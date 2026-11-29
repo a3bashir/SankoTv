@@ -197,6 +197,10 @@ private:
     QSize m_dragStartSize;
     QPoint m_anchorOffset; // last placed offset; served as defaultOffset()
     bool m_restored = false;
+    // The height the Library is meant to have (its saved size, or the user's resize): a placement
+    // with less room shortens it for there only, and the next one starts from this again
+    // (round FC-b, 2026-11-28).
+    int m_wantH = 0;
     std::function<QPair<QRect, QRect>()> m_anchorProvider;
 };
 

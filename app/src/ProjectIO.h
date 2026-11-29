@@ -222,8 +222,17 @@ inline constexpr int kFileVersionLockedScene = 5;
 // than drop the drawings silently - and one without stays the version it was. Reads 1 to 7.
 inline constexpr int kFileVersionLayerMotion = 6;
 inline constexpr int kFileVersionLayerDrawings = 7;
+//
+// VERSION 8 (round FC-b, 2026-11-28; Figma FC-1 section 6, the user's answer 8): a layer with
+// a run may say "cycles": [{"first", "last" (drawing ids), "lastLength", "end"}, ...] - its
+// drawings "first" .. "last" repeated after themselves, the last of them "lastLength" frames
+// long in each pass, the repeats stopping at "end" (frames at "runRate"; none: they fill up to
+// the next drawing or the panel's end). No picture is written for a repeat. Only a project with
+// a cycle is written so - an older build refuses it rather than drop the cycle silently - and
+// one without stays the version it was. Reads 1 to 8.
+inline constexpr int kFileVersionCycles = 8;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionLayerDrawings;
+inline constexpr int kFileVersionNewest = kFileVersionCycles;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

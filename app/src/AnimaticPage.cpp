@@ -1388,6 +1388,7 @@ QWidget *AnimaticPage::createTimingStrip()
     connect(m_timeline, &AnimaticTimeline::newDrawingRequested, this, &AnimaticPage::newDrawingRequested);
     connect(m_timeline, &AnimaticTimeline::rowsMinimumChanged, this, &AnimaticPage::rowsMinimumChanged);
     connect(m_timeline, &AnimaticTimeline::drawingBlockPressed, this, &AnimaticPage::drawingBlockPressed);
+    connect(m_timeline, &AnimaticTimeline::cycleHandleMoveRequested, this, &AnimaticPage::cycleHandleMoveRequested);
     connect(m_timeline, &AnimaticTimeline::drawingCutMoveRequested, this,
             &AnimaticPage::drawingCutMoveRequested);
     connect(m_timeline, &AnimaticTimeline::drawingsLaneContextMenuRequested, this,

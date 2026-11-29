@@ -38962,19 +38962,21 @@ void runI2Pass(const QString &scratch)
         const QString copyStep = stack->undoText();
         check(QStringLiteral("(dr10) THE + AND THE LANE'S MENU: the + at the row's left, pressed through the window "
                              "system, makes a drawing at the playhead (frame 12); a right-click on a block opens the "
-                             "lane's menu - New Frame, Duplicate Frame, Copy Frame, Cut Frame, the two Pastes, Delete "
-                             "Frame - and Duplicate Frame, pressed there, makes a drawing that holds the same stroke as "
-                             "the one it was made from"),
+                             "lane's menu - New Frame, Duplicate Frame, Copy Frame, Cut Frame, the two Pastes, Make "
+                             "Cycle..., Delete Frame - and Duplicate Frame, pressed there, makes a drawing that holds the "
+                             "same stroke as the one it was made from"),
               // (CHANGED 2026-11-26, the user's note 8: it read "New Drawing, New Drawing from This One,
               // Delete Drawing - and New Drawing from This One, pressed there", and its step was so named.)
               // (CHANGED 2026-11-28, round FC-a - Figma FC-1 section 2: the menu read "New Frame, Duplicate Frame,
               // Delete Frame" and its entries were layerDrawingNew, layerDrawingNewFrom, layerDrawingDelete.)
+              // (CHANGED 2026-11-28, round FC-b - Figma FC-1 section 4: Make Cycle... (layerCycleMake) before
+              // Delete Frame; the entries were the seven without it.)
               plusShown && afterPlus == QLatin1String("0,2,3,6,8,12,22") && m.opened
                   && m.name == QLatin1String("layerDrawingMenu")
                   && m.entries == QStringList({QStringLiteral("layerDrawingNew"), QStringLiteral("layerDrawingNewFrom"),
                                                QStringLiteral("layerFramesCopy"), QStringLiteral("layerFramesCut"),
                                                QStringLiteral("layerFramesPaste"), QStringLiteral("layerFramesPasteOver"),
-                                               QStringLiteral("layerDrawingDelete")})
+                                               QStringLiteral("layerCycleMake"), QStringLiteral("layerDrawingDelete")})
                   && m.found && m.enabled && strokeHere > 50 && copyInk == strokeHere
                   && copyStep == QLatin1String("Duplicate Frame") && stack->index() == before + 2,
               QStringLiteral("+ shown %1, after it '%2'; menu '%3' [%4]; the stroke %5 px, in the copy %6 px; after "
@@ -39973,16 +39975,18 @@ void runI2bPass(const QString &scratch)
         for (const QString &t : lane + layerMenu)
             oldName = oldName || t.contains(QLatin1String("Drawing"));
         check(QStringLiteral("(fr1) THE ENTRIES' NAMES: the lane's menu says New Frame (N), Duplicate Frame, Copy Frame, Cut "
-                             "Frame, the two Pastes and Delete Frame (Del); the Layers panel's layer menu has New Frame (N) "
+                             "Frame, the two Pastes, Make Cycle... and Delete Frame (Del); the Layers panel's layer menu has New Frame (N) "
                              "and Duplicate Frame; the + says \"New Frame (N)\"; the undo steps are \"New Frame\", "
                              "\"Duplicate Frame\" and \"Delete Frame\"; no entry says \"Drawing\""),
               // (CHANGED 2026-11-28, round FC-a - Figma FC-1 section 2: the lane's menu was "New Frame (N), Duplicate
               // Frame and Delete Frame (Del)", the list {"New Frame\tN", "Duplicate Frame", "Delete Frame\tDel"}.)
+              // (CHANGED 2026-11-28, round FC-b - Figma FC-1 section 4: "Make Cycle..." before "Delete Frame\tDel";
+              // the list was the seven without it.)
               runOk && lane == QStringList({QStringLiteral("New Frame\tN"), QStringLiteral("Duplicate Frame"),
                                             QStringLiteral("Copy Frame\tCtrl+C"), QStringLiteral("Cut Frame\tCtrl+X"),
                                             QStringLiteral("Paste Frames at the Playhead\tCtrl+V"),
                                             QStringLiteral("Paste Frames Over the Playhead"),
-                                            QStringLiteral("Delete Frame\tDel")})
+                                            QStringLiteral("Make Cycle..."), QStringLiteral("Delete Frame\tDel")})
                   && layerMenu.contains(QStringLiteral("New Frame\tN")) && layerMenu.contains(QStringLiteral("Duplicate Frame"))
                   && plusTip == QLatin1String("New Frame (N)") && undoNew == QLatin1String("New Frame")
                   && undoDuplicate == QLatin1String("Duplicate Frame") && undoDelete == QLatin1String("Delete Frame")
@@ -43887,18 +43891,23 @@ void runFcPass(const QString &scratch)
         tap(1);
         const LaneMenu m = menuAt(blockCentre(1), QString());
         check(QStringLiteral("(fc0) THE LANE'S MENU ON A FRAME (Figma FC-1 section 2): New Frame, Duplicate Frame, Copy "
-                             "Frame, Cut Frame, Paste Frames at the Playhead, Paste Frames Over the Playhead and Delete "
-                             "Frame - the two Pastes greyed until frames are copied, their reason a hover tooltip ('No "
-                             "frames are copied yet.')"),
+                             "Frame, Cut Frame, Paste Frames at the Playhead, Paste Frames Over the Playhead, Make Cycle... "
+                             "(round FC-b) and Delete Frame - the two Pastes greyed until frames are copied, their reason a "
+                             "hover tooltip ('No frames are copied yet.'), Make Cycle... on one frame with its own"),
+              // (CHANGED 2026-11-28, round FC-b - Figma FC-1 section 4: Make Cycle... (layerCycleMake) before Delete
+              // Frame, greyed on one frame with its reason; the entries were the seven without it, Delete Frame
+              // texts.value(6), and the greyed ones the two Pastes alone.)
               m.opened && m.name == QLatin1String("layerDrawingMenu")
                   && m.entries == QStringList({QStringLiteral("layerDrawingNew"), QStringLiteral("layerDrawingNewFrom"),
                                                QStringLiteral("layerFramesCopy"), QStringLiteral("layerFramesCut"),
                                                QStringLiteral("layerFramesPaste"), QStringLiteral("layerFramesPasteOver"),
-                                               QStringLiteral("layerDrawingDelete")})
+                                               QStringLiteral("layerCycleMake"), QStringLiteral("layerDrawingDelete")})
                   && m.texts.value(2) == QLatin1String("Copy Frame\tCtrl+C")
-                  && m.texts.value(6) == QLatin1String("Delete Frame\tDel")
+                  && m.texts.value(7) == QLatin1String("Delete Frame\tDel")
                   && m.offTips == QStringList({QStringLiteral("layerFramesPaste=No frames are copied yet."),
-                                               QStringLiteral("layerFramesPasteOver=No frames are copied yet.")}),
+                                               QStringLiteral("layerFramesPasteOver=No frames are copied yet."),
+                                               QStringLiteral("layerCycleMake=Select two frames or more (Shift+click) to "
+                                                              "cycle them.")}),
               QStringLiteral("opened %1 '%2' [%3] texts [%4]; off [%5]").arg(m.opened).arg(m.name)
                   .arg(m.entries.join(QLatin1Char(','))).arg(m.texts.join(QLatin1Char('|')))
                   .arg(m.offTips.join(QLatin1Char('|'))));
@@ -44456,9 +44465,11 @@ void runFcPass(const QString &scratch)
                              "three selected and counts them (\"Copy 3 Frames\", \"Cut 3 Frames\", \"Delete 3 Frames\"); "
                              "Copy 3 Frames pressed there copies them; off a frame the menu is New Frame and Paste Frames "
                              "at the Playhead"),
+              // (CHANGED 2026-11-28, round FC-b: Make Cycle... comes before Delete, so "Delete 3 Frames" is
+              // texts.value(7); it was texts.value(6).)
               m.found && still == QLatin1String("1,2,3") && m.texts.value(2) == QLatin1String("Copy 3 Frames\tCtrl+C")
                   && m.texts.value(3) == QLatin1String("Cut 3 Frames\tCtrl+X")
-                  && m.texts.value(6) == QLatin1String("Delete 3 Frames\tDel") && m.offTips.isEmpty() && copied == 3
+                  && m.texts.value(7) == QLatin1String("Delete 3 Frames\tDel") && m.offTips.isEmpty() && copied == 3
                   && off.entries == QStringList({QStringLiteral("layerDrawingNew"), QStringLiteral("layerFramesPaste")}),
               QStringLiteral("texts [%1] off [%2]; selected after [%3]; copied %4; off a frame [%5]")
                   .arg(m.texts.join(QLatin1Char('|')), m.offTips.join(QLatin1Char('|')), still).arg(copied)
@@ -44650,6 +44661,920 @@ void runFcPass(const QString &scratch)
 
     r.storyboard->setPointerDeviceForTest(-1);
     r.window.markCleanForTest();
+}
+
+// ---- (fb) ROUND FC-b: CYCLES (Figma FC-1 757:757 section 4, the user's answers 4 to 8) and the Brush
+// Library's place (the user's word of 2026-11-28) -------------------------------------------------------
+namespace fb {
+const QSize kSize(960, 540);
+
+// HARBOUR panel 1 (48 frames at 24): 0 the paper, 1 Rock (one frame), 2 Walk (a run at 0, 2, 4, 6 - its last
+// holds to the panel's end), 3 Bird (0, 2, 4, ... 12), 4 Hop (0, 2, 4, 6 and 20 - frame 4 holds 14 frames),
+// 5 Lock (0, 2, 4; locked); Walk selected. HARBOUR panel 2 (48 frames): Crab (one frame). Every drawing a
+// square of its own colour at its own place.
+QString writeFbProject(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Cycles.sankotv");
+    auto square = [](QImage &image, const QPointF &c, int side, const QColor &colour) {
+        QPainter p(&image);
+        p.fillRect(QRectF(c - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)), colour);
+        p.end();
+    };
+    auto runLayer = [&](const QString &name, const QVector<int> &starts, const std::function<QPointF(int)> &centreOf,
+                        const std::function<QColor(int)> &colourOf) {
+        Layer layer = makeRasterLayer(name, kSize);
+        layer.runRate = 24;
+        for (int k = 0; k < starts.size(); ++k) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = starts.at(k);
+            QImage image = makeLayerImage(kSize);
+            square(image, centreOf(k), 16, colourOf(k));
+            if (k == 0)
+                layer.image = image;
+            else
+                d.px.image = image;
+            layer.drawings.append(d);
+        }
+        layer.shown = 0;
+        return layer;
+    };
+    auto plain = [&](const QString &name, const QPointF &c, const QColor &colour) {
+        Layer layer = makeRasterLayer(name, kSize);
+        square(layer.image, c, 30, colour);
+        return layer;
+    };
+    Scene *harbour = new Scene;
+    harbour->number = 1;
+    harbour->location = QStringLiteral("HARBOUR");
+    Panel *a = makeBlankPanel(kSize);
+    a->layers.removeLast();
+    Layer lock = runLayer(QStringLiteral("Lock"), {0, 2, 4}, [](int k) { return QPointF(700 + 40 * k, 450); },
+                          [](int k) { return QColor(90 + 20 * k, 90, 90); });
+    lock.locked = true;
+    a->layers << plain(QStringLiteral("Rock"), {820, 400}, QColor(110, 110, 110))
+              << runLayer(QStringLiteral("Walk"), {0, 2, 4, 6}, [](int k) { return QPointF(100 + 60 * k, 150); },
+                          [](int k) { return QColor(200, 30 + 40 * k, 40); })
+              << runLayer(QStringLiteral("Bird"), {0, 2, 4, 6, 8, 10, 12},
+                          [](int k) { return QPointF(100 + 50 * k, 300); },
+                          [](int k) { return QColor(40, 60, 100 + 20 * k); })
+              << runLayer(QStringLiteral("Hop"), {0, 2, 4, 6, 20}, [](int k) { return QPointF(500 + 50 * k, 220); },
+                          [](int k) { return QColor(30, 120 + 25 * k, 90); })
+              << lock;
+    a->activeLayerIndex = 2;
+    a->setLength(48, 24);
+    harbour->panels.append(a);
+    Panel *b = makeBlankPanel(kSize);
+    b->layers.removeLast();
+    b->layers << plain(QStringLiteral("Crab"), {600, 450}, QColor(40, 170, 60));
+    b->activeLayerIndex = 1;
+    b->setLength(48, 24);
+    harbour->panels.append(b);
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Cycles");
+    data.fps = 24;
+    data.canvasSize = kSize;
+    data.scenes = {harbour};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete harbour;
+    return path;
+}
+} // namespace fb
+
+void runFbPass(const QString &scratch)
+{
+    using namespace workspace;
+    using fc::Art;
+    using fc::artOf;
+    out() << "--- (fb) round FC-b: cycles on the FRAMES lane; the Brush Library moves itself, the Brush Toolbar stays ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/fb");
+    const QString project = fb::writeFbProject(dir);
+    auto rig = std::make_unique<Rig>(project);
+    Rig &r = *rig;
+    const QVector<Scene *> scenes = r.ok ? r.window.scenesForTest() : QVector<Scene *>();
+    QUndoStack *stack = r.ok ? r.window.undoStackForTest() : nullptr;
+    auto *brushBtn = r.ok ? r.window.findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    QPushButton *dupButton = nullptr;
+    if (r.ok)
+        for (QPushButton *b : r.window.findChildren<QPushButton *>())
+            if (b->toolTip().contains(QLatin1String("<b>Duplicate Panel</b>")))
+                dupButton = b;
+    const bool shape = scenes.size() == 1 && scenes.at(0)->panels.size() == 2
+        && scenes.at(0)->panels.at(0)->layers.size() == 6 && scenes.at(0)->panels.at(0)->layers.at(2).drawings.size() == 4
+        && scenes.at(0)->panels.at(0)->layers.at(4).drawings.size() == 5;
+    if (!r.ok || !shape || !stack || !brushBtn || !dupButton) {
+        check(QStringLiteral("(fb) the fixture opens - HARBOUR's two panels, Walk, Bird, Hop and Lock's runs - with the "
+                             "Brush and Duplicate Panel"),
+              false, QStringLiteral("rig %1, shape %2, dup %3").arg(r.ok).arg(shape).arg(dupButton != nullptr));
+        if (r.ok)
+            r.window.markCleanForTest();
+        return;
+    }
+    Panel *pa = scenes.at(0)->panels.at(0);
+    const int rock = 1, walk = 2, birdL = 3, hop = 4, lockL = 5;
+    r.storyboard->setPointerDeviceForTest(lr::kPen);
+    auto sel = [&] { return r.storyboard->selectedFlatIndexForTest(); };
+    auto key = [&](int k, Qt::KeyboardModifiers mods = Qt::NoModifier) { return keyClaimed(&r.window, k, mods); };
+    auto place = [&](int flat, int frame) {
+        if (sel() != flat) {
+            emit r.animatic->panelSelectRequested(flat);
+            pump(250);
+        }
+        r.animatic->setPlayheadFrameInPanel(flat, frame);
+        pump(120);
+    };
+    auto startsOf = [](const Panel *panel, int layer) {
+        QStringList s;
+        for (const LayerDrawing &d : panel->layers.at(layer).drawings)
+            s << QString::number(d.start);
+        return s.join(QLatin1Char(','));
+    };
+    auto cyclesOf = [&](int layer) {
+        QStringList s;
+        for (const QVariant &v : r.storyboard->cyclesForTest(layer)) {
+            const QVariantMap m = v.toMap();
+            s << QStringLiteral("%1-%2 last %3 end %4").arg(m.value(QStringLiteral("first")).toInt())
+                     .arg(m.value(QStringLiteral("last")).toInt()).arg(m.value(QStringLiteral("lastLength")).toInt())
+                     .arg(m.value(QStringLiteral("end")).toInt());
+        }
+        return s.join(QStringLiteral("; "));
+    };
+    auto blocks = [&] { return r.timeline->drawingBlocksForTest(); };
+    // The lane as "number[r|h]" per block - r a repeat, h a cycle's hold - from the left.
+    auto laneText = [&] {
+        QStringList s;
+        for (const QVariant &v : blocks()) {
+            const QVariantMap m = v.toMap();
+            s << QString::number(m.value(QStringLiteral("drawing")).toInt() + 1)
+                     + (m.value(QStringLiteral("hold")).toBool()
+                            ? QStringLiteral("h")
+                            : (m.value(QStringLiteral("pass")).toInt() >= 2 ? QStringLiteral("r") : QString()));
+        }
+        return s.join(QLatin1Char(' '));
+    };
+    auto blockOf = [&](int index) {
+        for (const QVariant &v : blocks())
+            if (v.toMap().value(QStringLiteral("index")).toInt() == index)
+                return v.toMap();
+        return QVariantMap();
+    };
+    auto laneY = [&] { return r.timeline->drawingsLaneForTest().center().y(); };
+    auto blockCentre = [&](int index) {
+        const QVariantMap m = blockOf(index);
+        return QPointF((m.value(QStringLiteral("x0")).toDouble() + m.value(QStringLiteral("x1")).toDouble()) / 2.0,
+                       laneY());
+    };
+    auto frameX = [&](int frame) { return qreal(r.timeline->frameScreenXForTest(frame)); }; // panel 1's frames: the film's
+    auto mouseAt = [&](const QPointF &at, QEvent::Type type, Qt::MouseButtons state, Qt::MouseButton button,
+                       Qt::KeyboardModifiers mods) {
+        QWindow *win = r.surface->window()->windowHandle();
+        if (!win)
+            return;
+        const QPointF global(r.surface->mapToGlobal(at.toPoint()));
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(win, local, global, state,
+                                                                                             button, type, mods);
+    };
+    auto tapAt = [&](const QPointF &at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, mods);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, mods);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton, mods);
+        pump(150);
+    };
+    auto tap = [&](int index, Qt::KeyboardModifiers mods = Qt::NoModifier) { tapAt(blockCentre(index), mods); };
+    // A drag on the lane through the window system: pressed at `from`, moved in steps, let go at `to`.
+    auto dragLane = [&](qreal fromX, qreal toX) {
+        const QPointF from(fromX, laneY()), to(toX, laneY());
+        mouseAt(from, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        mouseAt(from, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        for (int i = 1; i <= 8; ++i)
+            mouseAt(from + (to - from) * (i / 8.0), QEvent::MouseMove, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        mouseAt(to, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        pump(200);
+    };
+    struct LaneMenu
+    {
+        bool opened = false, found = false;
+        QString name;
+        QStringList entries, texts, offTips;
+    };
+    auto menuAt = [&](const QPointF &at, const QString &entry) {
+        LaneMenu m;
+        bool looked = false;
+        QTimer::singleShot(200, r.surface, [&m, &looked, entry] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            m.opened = menu != nullptr;
+            if (!menu) {
+                looked = true;
+                return;
+            }
+            m.name = menu->objectName();
+            QAction *chosen = nullptr;
+            for (QAction *a : menu->actions()) {
+                if (a->isSeparator())
+                    continue;
+                m.entries << a->objectName();
+                m.texts << a->text();
+                if (!a->isEnabled())
+                    m.offTips << a->objectName() + QLatin1Char('=') + a->toolTip();
+                if (a->objectName() == entry)
+                    chosen = a;
+            }
+            m.found = chosen != nullptr;
+            if (chosen && chosen->isEnabled()) {
+                const QPointF on = menu->actionGeometry(chosen).center();
+                libbox::pointerTo(menu, on, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                QCoreApplication::processEvents();
+                libbox::pointerTo(menu, on, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+                libbox::pointerTo(menu, on, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+                QCoreApplication::processEvents();
+            }
+            if (auto *still = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                still->setAttribute(Qt::WA_NoMouseReplay);
+                still->close();
+            }
+            looked = true;
+        });
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton, Qt::NoModifier);
+        QElapsedTimer guard;
+        guard.start();
+        while (!looked && guard.elapsed() < 15000)
+            pump(20);
+        pump(150);
+        return m;
+    };
+    auto barNow = [&] {
+        r.canvas->expireNoteForTest();
+        pump(120);
+        return r.canvas->noteBarText();
+    };
+    auto said = [&] { return r.storyboard->lastNoteForTest(); };
+    auto amberNow = [&] { return r.canvas->noteBarKind() == DrawingCanvas::NoteKind::Warning; };
+    auto undo = [&] {
+        key(Qt::Key_Z, Qt::ControlModifier);
+        pump(150);
+    };
+    // Back to the step count an edit started from - never past it: a refused or broken edit (a red run) makes no step,
+    // and a plain Ctrl+Z would take an earlier check's step away (the first red run R2 showed it: fb4's Ctrl+Z after
+    // a refusal took Walk's cycle, and every later Walk check failed with it).
+    auto undoTo = [&](int index) {
+        for (int guard = 0; stack->index() > index && guard < 50; ++guard)
+            undo();
+    };
+    // The popover's stand-in: what it was offered, and the answer given.
+    QString offeredTitle, offeredFill;
+    int offeredTimes = 0, offeredFrames = 0, answer = -2, offered = 0;
+    r.storyboard->setCyclePopoverHookForTest([&](const QString &title, const QString &fill, int times, int frames) {
+        offeredTitle = title;
+        offeredFill = fill;
+        offeredTimes = times;
+        offeredFrames = frames;
+        ++offered;
+        return answer;
+    });
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    QVector<Art> walkArt;
+    for (int k = 0; k < 4; ++k)
+        walkArt << artOf(pa->layers.at(walk).pixelsOf(k));
+    auto toLayer = [&](int layer, int frame = 0) {
+        place(0, frame);
+        r.storyboard->layerRowClickedForTest(layer);
+        pump(120);
+    };
+    // Make Cycle on the frames from `first` to `last` (the lane's blocks) of `layer`, answered `length` (-1: the
+    // first choice): through the lane's menu.
+    auto makeCycleBy = [&](int layer, int first, int last, int length) {
+        toLayer(layer);
+        tap(first);
+        tap(last, Qt::ShiftModifier);
+        answer = length;
+        offered = 0;
+        const LaneMenu m = menuAt(blockCentre(first), QStringLiteral("layerCycleMake"));
+        answer = -2;
+        return m;
+    };
+    toLayer(walk);
+    brushBtn->click();
+    r.timeline->setZoomForTest(1600); // 16 px a frame
+    pump(200);
+
+    // (fb0) MAKE CYCLE... IN THE LANE'S MENU (answer 7: no key): greyed on one frame and on frames picked apart, with why;
+    // on one run of frames it opens the popover.
+    {
+        toLayer(walk);
+        tap(1);
+        const LaneMenu one = menuAt(blockCentre(1), QString());
+        tap(0);
+        tap(2, Qt::ControlModifier);
+        const LaneMenu apart = menuAt(blockCentre(0), QString());
+        check(QStringLiteral("(fb0) MAKE CYCLE... IS GREYED on one frame and on frames picked apart with Ctrl+click, each "
+                             "with why (the menu only - answer 7)"),
+              one.entries.contains(QStringLiteral("layerCycleMake"))
+                  && one.offTips.contains(QStringLiteral("layerCycleMake=Select two frames or more (Shift+click) to cycle "
+                                                         "them."))
+                  && apart.offTips.contains(QStringLiteral("layerCycleMake=A cycle repeats one run of frames: Shift+click "
+                                                           "to select one.")),
+              QStringLiteral("one [%1]; apart [%2]").arg(one.offTips.join(QLatin1Char('|')), apart.offTips.join(QLatin1Char('|'))));
+        tap(0);
+        tap(3, Qt::ShiftModifier);
+        answer = -2; // Cancel
+        offered = 0;
+        const LaneMenu run = menuAt(blockCentre(1), QStringLiteral("layerCycleMake"));
+        check(QStringLiteral("(fb0) control: on frames 1 to 4 it is on and opens the popover - \"Make Cycle  ·  Walk, frames 1 "
+                             "to 4 (8 frames)\", \"To the panel's end (fills frame 4's hold)\", 3 times, 24 frames; "
+                             "Cancel makes nothing"),
+              run.found && !run.offTips.join(QString()).contains(QLatin1String("layerCycleMake")) && offered == 1
+                  && offeredTitle == QStringLiteral("Make Cycle") + dot + QStringLiteral("Walk, frames 1 to 4 (8 frames)")
+                  && offeredFill == QLatin1String("To the panel's end (fills frame 4's hold)") && offeredTimes == 3
+                  && offeredFrames == 24 && cyclesOf(walk).isEmpty(),
+              QStringLiteral("found %1, offered %2: '%3' '%4' %5 %6; cycles '%7'").arg(run.found).arg(offered)
+                  .arg(offeredTitle, offeredFill).arg(offeredTimes).arg(offeredFrames).arg(cyclesOf(walk)));
+    }
+
+    // (fb1) TO THE PANEL'S END: Walk's frames 1 to 4 cycle to the end - the drawn frames stay, the repeats fill frame 4's
+    // hold; the tag; the bar's note; one undo step.
+    const int stepsBefore = stack->index();
+    {
+        makeCycleBy(walk, 0, 3, -1);
+        const QString note = said();
+        const QString lane = laneText();
+        const QVariantList marks = r.timeline->cycleMarksForTest();
+        const QString tag = marks.isEmpty() ? QString() : marks.first().toMap().value(QStringLiteral("tag")).toString();
+        QString wantLane = QStringLiteral("1 2 3 4");
+        for (int k = 0; k < 20; ++k)
+            wantLane += QStringLiteral(" %1r").arg(k % 4 + 1);
+        check(QStringLiteral("(fb1) TO THE PANEL'S END: Walk's frames 1 to 4 cycle - the drawn frames stay where they were, "
+                             "20 repeats fill frame 4's hold to the panel's end (the last frame counted as long as the one "
+                             "before it); the tag \"CYCLE  1–4  × 6\"; \"Walk: frames 1 to 4 cycle to the panel's end (6 "
+                             "times, 48 frames)\"; one step \"Make Cycle\""),
+              cyclesOf(walk) == QLatin1String("1-4 last 2 end -1") && startsOf(pa, walk) == QLatin1String("0,2,4,6")
+                  && lane == wantLane && tag == QStringLiteral("CYCLE  1") + QChar(0x2013) + QStringLiteral("4  ")
+                                                 + QChar(0x00D7) + QStringLiteral(" 6")
+                  && note == QLatin1String("Walk: frames 1 to 4 cycle to the panel's end (6 times, 48 frames)")
+                  && stack->index() == stepsBefore + 1 && stack->undoText() == QLatin1String("Make Cycle"),
+              QStringLiteral("cycles '%1'; starts '%2'; lane '%3'; tag '%4'; note '%5'; steps %6 '%7'").arg(cyclesOf(walk))
+                  .arg(startsOf(pa, walk), lane, tag, note).arg(stack->index() - stepsBefore).arg(stack->undoText()));
+        undoTo(stepsBefore);
+        const QString undone = cyclesOf(walk) + QLatin1Char('|') + laneText();
+        key(Qt::Key_Y, Qt::ControlModifier);
+        pump(150);
+        check(QStringLiteral("(fb1) control: undone, no cycle and the lane is the four frames again; redone, the cycle"),
+              undone == QLatin1String("|1 2 3 4") && cyclesOf(walk) == QLatin1String("1-4 last 2 end -1"),
+              QStringLiteral("undone '%1'; redone '%2'").arg(undone, cyclesOf(walk)));
+    }
+
+    // (fb2) A REPEAT IS ITS FRAME (answer 4): on frame 11 the canvas, the film and the bar show Walk's frame 2; a stroke
+    // there draws on frame 2 - every repeat of it changes - and the bar says so.
+    {
+        toLayer(walk, 10);
+        const int shownAt10 = pa->layers.at(walk).shown;
+        const Art canvasArt = artOf(pa->layers.at(walk).pixelsOf(pa->layers.at(walk).shown));
+        const int filmAt10 = pa->drawingAtPlace(pa->layers.at(walk), shotcam::panelAt(10, 48));
+        const QString bar10 = barNow();
+        place(0, 2);
+        const QString bar2 = barNow();
+        place(0, 10);
+        auto *folder = r.storyboard->layerFolder();
+        folder->setHeldForTest(true);
+        const Art before = artOf(pa->layers.at(walk).pixelsOf(1));
+        const int strokeFrom = stack->index();
+        stroke(r.canvas, 0);
+        pump(200);
+        const QString strokeNote = said();
+        const Art after = artOf(pa->layers.at(walk).pixelsOf(1));
+        place(0, 18); // another repeat of frame 2
+        const int shownAt18 = pa->layers.at(walk).shown;
+        const Art at18 = artOf(pa->layers.at(walk).pixelsOf(pa->layers.at(walk).shown));
+        folder->setHeldForTest(false);
+        check(QStringLiteral("(fb2) A REPEAT IS ITS FRAME: on frame 11 the canvas shows Walk's frame 2, the film too, and the "
+                             "bar says \"Walk · frame 2 of 4 · repeat 2 of 6 · held 2 frames\"; a stroke there draws on "
+                             "frame 2 - \"Drawing on Walk's frame 2: its 5 repeats change too\" - and on frame 19, another "
+                             "repeat, the canvas shows it"),
+              shownAt10 == 1 && canvasArt == walkArt.at(1) && filmAt10 == 1
+                  && bar10 == QStringLiteral("Walk") + dot + QStringLiteral("frame 2 of 4") + dot
+                                  + QStringLiteral("repeat 2 of 6") + dot + QStringLiteral("held 2 frames")
+                  && strokeNote == QLatin1String("Drawing on Walk's frame 2: its 5 repeats change too") && after != before
+                  && shownAt18 == 1 && at18 == after,
+              QStringLiteral("shown %1, art %2, film %3; bar '%4'; stroke note '%5'; frame 2 %6 -> %7; at 19 shown %8 %9")
+                  .arg(shownAt10 + 1).arg(canvasArt.text()).arg(filmAt10 + 1).arg(bar10, strokeNote, before.text(),
+                                                                                    after.text())
+                  .arg(shownAt18 + 1).arg(at18.text()));
+        undoTo(strokeFrom); // the stroke
+        check(QStringLiteral("(fb2) control: on the drawn frame 2 (frame 3) the bar says no repeat: \"Walk · frame 2 of 4 · "
+                             "held 2 frames\""),
+              bar2 == QStringLiteral("Walk") + dot + QStringLiteral("frame 2 of 4") + dot + QStringLiteral("held 2 frames"),
+              QStringLiteral("'%1'").arg(bar2));
+    }
+
+    // (fb3) HOW A CYCLE LOOKS (Figma FC-1 section 4): a repeat is a lighter block with its frame's number; the drawn
+    // frames as before; the end handle at the panel's end.
+    {
+        toLayer(walk, 0);
+        const QVariantMap drawn = blockOf(1), rep = blockOf(5);
+        const QVariantList marks = r.timeline->cycleMarksForTest();
+        const double endX = marks.isEmpty() ? -1 : marks.first().toMap().value(QStringLiteral("endX")).toDouble();
+        const double laneEnd = blockOf(int(blocks().size()) - 1).value(QStringLiteral("x1")).toDouble();
+        check(QStringLiteral("(fb3) THE REPEATS ARE LIGHTER BLOCKS: frame 2's repeat (block 6) half as strong as the drawn "
+                             "frame 2, labelled \"2\"; the end handle at the lane's end"),
+              rep.value(QStringLiteral("pass")).toInt() == 2 && rep.value(QStringLiteral("drawing")).toInt() == 1
+                  && rep.value(QStringLiteral("label")).toString() == QLatin1String("2")
+                  && qAbs(rep.value(QStringLiteral("strength")).toDouble()
+                          - drawn.value(QStringLiteral("strength")).toDouble() / 2.0) < 1e-6
+                  && qAbs(endX - laneEnd) < 0.6,
+              QStringLiteral("repeat pass %1 drawing %2 label '%3' strength %4 (drawn %5); end %6 lane end %7")
+                  .arg(rep.value(QStringLiteral("pass")).toInt()).arg(rep.value(QStringLiteral("drawing")).toInt() + 1)
+                  .arg(rep.value(QStringLiteral("label")).toString()).arg(rep.value(QStringLiteral("strength")).toDouble())
+                  .arg(drawn.value(QStringLiteral("strength")).toDouble()).arg(endX).arg(laneEnd));
+        check(QStringLiteral("(fb3) control: the drawn frames are as before - pass 1, full strength 0.22, their numbers"),
+              drawn.value(QStringLiteral("pass")).toInt() == 1
+                  && qAbs(drawn.value(QStringLiteral("strength")).toDouble() - 0.22) < 1e-6
+                  && drawn.value(QStringLiteral("label")).toString() == QLatin1String("2"),
+              QStringLiteral("pass %1 strength %2 label '%3'").arg(drawn.value(QStringLiteral("pass")).toInt())
+                  .arg(drawn.value(QStringLiteral("strength")).toDouble()).arg(drawn.value(QStringLiteral("label")).toString()));
+    }
+
+    // (fb4) N TIMES (answer 5): Bird's frames 1 to 4 three times - the repeats go in after them and the frames after
+    // move later, as a paste moves them; "Up to frame 5" is greyed (frame 4 holds no longer than frame 3).
+    {
+        const int before = stack->index();
+        makeCycleBy(birdL, 0, 3, 24);
+        const QString fill = offeredFill;
+        const QString note = said();
+        check(QStringLiteral("(fb4) THREE TIMES: Bird's frames 1 to 4 (8 frames) three times - 24 frames; frames 5 to 7 moved "
+                             "16 frames later; \"Bird: frames 1 to 4 cycle (3 times, 24 frames): the frames after it moved "
+                             "16 frames later\"; the first choice greyed (no time before frame 5)"),
+              cyclesOf(birdL) == QLatin1String("1-4 last 2 end 24") && startsOf(pa, birdL) == QLatin1String("0,2,4,6,24,26,28")
+                  && fill.isEmpty()
+                  && note == QLatin1String("Bird: frames 1 to 4 cycle (3 times, 24 frames): the frames after it moved 16 "
+                                           "frames later")
+                  && stack->index() == before + 1,
+              QStringLiteral("cycles '%1'; starts '%2'; fill '%3'; note '%4'").arg(cyclesOf(birdL), startsOf(pa, birdL),
+                                                                                   fill, note));
+        undoTo(before);
+        const QString undone = startsOf(pa, birdL) + QLatin1Char('|') + cyclesOf(birdL);
+        makeCycleBy(birdL, 0, 3, 48); // six times: frame 7 would start at 52, past the end (47)
+        const QString refusal = said();
+        const bool amber = amberNow();
+        undoTo(before);
+        // (A check of its own since red run R2: it was called a control, but the refusal is the same shifting's.)
+        check(QStringLiteral("(fb4) NEVER PAST THE PANEL'S END: undone, Bird is as it was; six times would push frame 7 past "
+                             "the panel's end - refused in amber, nothing changes"),
+              undone == QLatin1String("0,2,4,6,8,10,12|") && startsOf(pa, birdL) == QLatin1String("0,2,4,6,8,10,12")
+                  && cyclesOf(birdL).isEmpty() && amber
+                  && refusal == QLatin1String("Not enough room: the cycle and the frames after it would pass the panel's "
+                                              "end by 5 frames - choose fewer, To the panel's end, or lengthen the panel")
+                  && stack->index() == before,
+              QStringLiteral("undone '%1'; now '%2' '%3'; '%4' (amber %5)").arg(undone, startsOf(pa, birdL), cyclesOf(birdL),
+                                                                              refusal).arg(amber));
+    }
+
+    // (fb5) UP TO FRAME 5: Hop's frame 4 holds 14 frames - its frames 1 to 4 cycle up to frame 5, nothing moves; a last
+    // pass may stop part-way ("× 2 + 4").
+    {
+        const int before = stack->index();
+        makeCycleBy(hop, 0, 3, -1);
+        const QString fill = offeredFill;
+        const QString note = said();
+        const QString lane = laneText();
+        const QVariantList marks = r.timeline->cycleMarksForTest();
+        const QString tag = marks.isEmpty() ? QString() : marks.first().toMap().value(QStringLiteral("tag")).toString();
+        check(QStringLiteral("(fb5) UP TO FRAME 5: offered as \"Up to frame 5\"; Hop's frames 1 to 4 fill frame 4's hold up to "
+                             "frame 5 - nothing moves; the last pass stops part-way: \"CYCLE  1–4  × 2 + 4\", \"Hop: frames "
+                             "1 to 4 cycle up to frame 5 (2 times and 4 frames, 20 frames)\""),
+              fill == QLatin1String("Up to frame 5") && cyclesOf(hop) == QLatin1String("1-4 last 2 end -1")
+                  && startsOf(pa, hop) == QLatin1String("0,2,4,6,20") && lane == QLatin1String("1 2 3 4 1r 2r 3r 4r 1r 2r 5")
+                  && tag == QStringLiteral("CYCLE  1") + QChar(0x2013) + QStringLiteral("4  ") + QChar(0x00D7)
+                                + QStringLiteral(" 2 + 4")
+                  && note == QLatin1String("Hop: frames 1 to 4 cycle up to frame 5 (2 times and 4 frames, 20 frames)")
+                  && stack->index() == before + 1,
+              QStringLiteral("fill '%1'; cycles '%2'; starts '%3'; lane '%4'; tag '%5'; note '%6'")
+                  .arg(fill, cyclesOf(hop), startsOf(pa, hop), lane, tag, note));
+    }
+
+    // (fb6) A REPEAT'S MENU (Figma FC-1 section 4): Edit Cycle..., End Cycle at the Playhead, Make Repeats into Frames,
+    // Remove Cycle, Copy, Paste at the Playhead - each a step of its own.
+    {
+        toLayer(walk, 0);
+        tap(9); // a repeat of frame 2 (frame 19): the playhead to it
+        const int at = r.animatic->playheadFrameInPanel();
+        const LaneMenu m = menuAt(blockCentre(9), QString());
+        check(QStringLiteral("(fb6) A REPEAT'S MENU: tapped, the playhead goes to it (frame 19); right-clicked: Edit Cycle..., "
+                             "End Cycle at the Playhead, Make Repeats into Frames, Remove Cycle, Copy Frame, Paste Frames "
+                             "at the Playhead"),
+              at == 18 && m.opened
+                  && m.entries == QStringList({QStringLiteral("layerCycleEdit"), QStringLiteral("layerCycleEndHere"),
+                                               QStringLiteral("layerCycleIntoFrames"), QStringLiteral("layerCycleRemove"),
+                                               QStringLiteral("layerFramesCopy"), QStringLiteral("layerFramesPaste")}),
+              QStringLiteral("playhead %1; [%2]").arg(at).arg(m.entries.join(QLatin1Char(','))));
+        // End Cycle at the Playhead: the repeats after it go; frame 2 holds to the panel's end.
+        const int before = stack->index();
+        menuAt(blockCentre(9), QStringLiteral("layerCycleEndHere"));
+        const QString ended = cyclesOf(walk);
+        const QString endedLane = laneText();
+        const int heldAt30 = pa->drawingAtPlace(pa->layers.at(walk), shotcam::panelAt(30, 48));
+        const QString endNote = said();
+        undoTo(before);
+        // Remove Cycle: the repeats go, frame 4 holds as before.
+        menuAt(blockCentre(9), QStringLiteral("layerCycleRemove"));
+        const QString removed = cyclesOf(walk) + QLatin1Char('|') + laneText();
+        const int frame4At30 = pa->drawingAtPlace(pa->layers.at(walk), shotcam::panelAt(30, 48));
+        undoTo(before);
+        // Make Repeats into Frames: each repeat a drawing of its own; the cycle gone, the frames stay.
+        menuAt(blockCentre(9), QStringLiteral("layerCycleIntoFrames"));
+        const Layer &w = pa->layers.at(walk);
+        bool copies = w.drawings.size() == 24 && w.cycles.isEmpty();
+        QSet<QString> ids;
+        for (int i = 0; i < w.drawings.size(); ++i) {
+            ids.insert(w.drawings.at(i).id);
+            copies = copies && w.drawings.at(i).start == 2 * i && artOf(w.pixelsOf(i)) == walkArt.at(i % 4);
+        }
+        const QString intoNote = said();
+        const QString intoStep = stack->undoText();
+        const int intoSteps = stack->index() - before;
+        undoTo(before);
+        check(QStringLiteral("(fb6) END, REMOVE, MAKE INTO FRAMES: End Cycle at the Playhead on frame 19 ends it there - frame "
+                             "2 holds on to the panel's end; Remove Cycle leaves frames 1 to 4, frame 4 holding as before; "
+                             "Make Repeats into Frames makes 20 drawings of their own, each its frame's picture, at its "
+                             "place - no cycle; each one step, each undone"),
+              // (My first count, in the check's first run, had "1 2 3 4 1r 2r 3r 4r 1r 2r 3r 4r 2h": frame 19 is the
+              // third pass's frame 2, so the lane ends "1r 2r 2h".)
+              ended == QLatin1String("1-4 last 2 end 20") && endedLane == QLatin1String("1 2 3 4 1r 2r 3r 4r 1r 2r 2h")
+                  && heldAt30 == 1 && endNote == QLatin1String("Walk's cycle ends at frame 20: frame 2 holds on to the panel's end")
+                  && removed == QLatin1String("|1 2 3 4") && frame4At30 == 3 && copies && ids.size() == 24
+                  && intoNote == QLatin1String("Walk: 20 repeats made into frames 5 to 24 - the cycle is gone, the frames stay")
+                  && intoStep == QLatin1String("Make Repeats into Frames") && intoSteps == 1 && stack->index() == before
+                  && cyclesOf(walk) == QLatin1String("1-4 last 2 end -1"),
+              QStringLiteral("ended '%1' lane '%2' at 31 frame %3 '%4'; removed '%5' at 31 frame %6; into frames %7 (ids %8) "
+                             "'%9' '%10' (%13 step); steps back %11; cycles now '%12'")
+                  .arg(ended, endedLane).arg(heldAt30 + 1).arg(endNote, removed).arg(frame4At30 + 1).arg(copies)
+                  .arg(ids.size()).arg(intoNote, intoStep).arg(stack->index() - before).arg(cyclesOf(walk)).arg(intoSteps));
+        // Edit Cycle...: the same popover, for its length - three times; nothing after Walk's frames moves.
+        answer = 24;
+        offered = 0;
+        menuAt(blockCentre(9), QStringLiteral("layerCycleEdit"));
+        answer = -2;
+        const QString edited = cyclesOf(walk) + QLatin1Char('|') + offeredTitle;
+        undoTo(before);
+        check(QStringLiteral("(fb6) control: Edit Cycle... opens the popover for it (\"Edit Cycle  ·  Walk, frames 1 to 4 (8 "
+                             "frames)\") and three times ends it at frame 24"),
+              offered == 1
+                  && edited == QStringLiteral("1-4 last 2 end 24|Edit Cycle") + dot + QStringLiteral("Walk, frames 1 to 4 (8 frames)"),
+              QStringLiteral("offered %1: '%2'").arg(offered).arg(edited));
+    }
+
+    // (fb7) THE HANDLES (Figma FC-1 section 4: drag its end handle, by whole frames; the last frame's cut as any frame's):
+    // dragged through the window system.
+    {
+        toLayer(walk, 0);
+        const int before = stack->index();
+        dragLane(frameX(48) - 1, frameX(24)); // the end handle, from the panel's end back to frame 25
+        const QString ended = cyclesOf(walk);
+        const QString lane = laneText();
+        const QString step = stack->undoText();
+        const QVariantList marks = r.timeline->cycleMarksForTest();
+        const QString tag = marks.isEmpty() ? QString() : marks.first().toMap().value(QStringLiteral("tag")).toString();
+        undoTo(before);
+        dragLane(frameX(8), frameX(9)); // the cut after frame 4 (where the repeats start), one frame later
+        const QString longer = cyclesOf(walk);
+        const QString step2 = stack->undoText();
+        undoTo(before);
+        check(QStringLiteral("(fb7) THE HANDLES: the end handle dragged back to frame 25 - three times, then frame 4 holds to "
+                             "the panel's end (\"× 3\", \"Change Cycle Length\"); the cut after frame 4 dragged a frame "
+                             "later - frame 4 three frames in each pass (\"Change Frame Length\")"),
+              ended == QLatin1String("1-4 last 2 end 24")
+                  && lane == QLatin1String("1 2 3 4 1r 2r 3r 4r 1r 2r 3r 4r 4h")
+                  && tag == QStringLiteral("CYCLE  1") + QChar(0x2013) + QStringLiteral("4  ") + QChar(0x00D7) + QStringLiteral(" 3")
+                  && step == QLatin1String("Change Cycle Length") && longer == QLatin1String("1-4 last 3 end -1")
+                  && step2 == QLatin1String("Change Frame Length") && stack->index() == before,
+              QStringLiteral("ended '%1' lane '%2' tag '%3' '%4'; longer '%5' '%6'; steps %7").arg(ended, lane, tag, step,
+                                                                                              longer, step2)
+                  .arg(stack->index() - before));
+        dragLane(frameX(4), frameX(5)); // a drawn frame's cut (frame 3's), as before: the cycle keeps up
+        const QString drawnCut = startsOf(pa, walk) + QLatin1Char('|') + cyclesOf(walk);
+        undoTo(before);
+        check(QStringLiteral("(fb7) control: a drawn frame's cut drags as before - frame 3 starts a frame later, the cycle's "
+                             "pass one frame longer"),
+              drawnCut == QLatin1String("0,2,5,7|1-4 last 2 end -1"), QStringLiteral("'%1'").arg(drawnCut));
+    }
+
+    // (fb8) NOTHING NEW AMONG THE REPEATS (Figma FC-1 section 4): New Frame and a paste with the playhead on a repeat are
+    // refused in amber; a cut or Del of a repeat too.
+    {
+        toLayer(walk, 0);
+        tap(0);
+        key(Qt::Key_C, Qt::ControlModifier); // frame 1 copied
+        place(0, 10);
+        const QString startsBefore = startsOf(pa, walk);
+        const int before = stack->index();
+        key(Qt::Key_N);
+        const QString newNote = said();
+        const bool newAmber = amberNow();
+        tap(5); // the repeat at frame 11: the row has the keys
+        key(Qt::Key_V, Qt::ControlModifier);
+        const QString pasteNote = said();
+        tap(5);
+        key(Qt::Key_X, Qt::ControlModifier);
+        const QString cutNote = said();
+        const bool cutAmber = amberNow();
+        while (stack->index() > before)
+            undo();
+        check(QStringLiteral("(fb8) AMONG THE REPEATS: with the playhead on frame 11 (a repeat of frame 2) New Frame and Ctrl+V "
+                             "are refused - \"Frame 11 is a repeat of frame 2: add frames among frames 1 to 4, or Make "
+                             "Repeats into Frames first\" - and Ctrl+X on a repeat too; nothing changes"),
+              newAmber && newNote == QLatin1String("Frame 11 is a repeat of frame 2: add frames among frames 1 to 4, or Make "
+                                                   "Repeats into Frames first")
+                  && pasteNote == newNote && cutAmber
+                  && cutNote == QLatin1String("A repeat is its frame played again, not a frame of its own: End Cycle at "
+                                              "the Playhead or Remove Cycle takes repeats away")
+                  && startsOf(pa, walk) == startsBefore && cyclesOf(walk) == QLatin1String("1-4 last 2 end -1"),
+              QStringLiteral("new '%1' (amber %2); paste '%3'; cut '%4' (amber %5); starts '%6'; cycles '%7'")
+                  .arg(newNote).arg(newAmber).arg(pasteNote, cutNote).arg(cutAmber).arg(startsOf(pa, walk), cyclesOf(walk)));
+        // Control: on the drawn frame 2 New Frame goes in among frames 1 to 4 - the repeats follow.
+        place(0, 2);
+        const int newFrom = stack->index();
+        key(Qt::Key_N);
+        const QString inRun = startsOf(pa, walk) + QLatin1Char('|') + cyclesOf(walk);
+        undoTo(newFrom);
+        // (My first expectation, in the check's first run, was "0,2,4,4,6" - wrong: frame 2 is two frames long, so New
+        // Frame's own rule moves the later frames on to make two frames, as it does in any run.)
+        check(QStringLiteral("(fb8) control: on the drawn frame 2 (frame 3), New Frame goes in among frames 1 to 4 - frame 2 "
+                             "holds two frames, so the later frames move on two (New Frame's rule) - and the cycle is "
+                             "frames 1 to 5 now, its repeats following"),
+              inRun == QLatin1String("0,2,4,6,8|1-5 last 2 end -1"), QStringLiteral("'%1'").arg(inRun));
+    }
+
+    // (fb9) COPYING A CYCLE (answer 6): part of it copies plain frames; all of it with its repeats pastes as a cycle.
+    {
+        toLayer(hop, 0);
+        // Hop's cycle (fb5) whole: its drawn frames and its six repeats - blocks 0 to 9.
+        tap(0);
+        tap(9, Qt::ShiftModifier);
+        key(Qt::Key_C, Qt::ControlModifier);
+        const QString copyNote = said();
+        // Rock (one frame) selected; the LAYER row's track pressed (the row has the keys); the playhead at frame 1.
+        auto toRockRow = [&] {
+            r.storyboard->layerRowClickedForTest(rock);
+            pump(120);
+            tapAt(QPointF(frameX(30), r.timeline->layerRowForTest().top() + 8));
+            r.animatic->setPlayheadFrameInPanel(0, 0);
+            pump(120);
+        };
+        toRockRow();
+        const int before = stack->index();
+        key(Qt::Key_V, Qt::ControlModifier);
+        const QString pasted = startsOf(pa, rock) + QLatin1Char('|') + cyclesOf(rock);
+        undoTo(before);
+        // Part of it: frames 1 and 2 of Hop's - plain frames.
+        toLayer(hop, 0);
+        tap(0);
+        tap(1, Qt::ShiftModifier);
+        key(Qt::Key_C, Qt::ControlModifier);
+        toRockRow();
+        key(Qt::Key_V, Qt::ControlModifier);
+        const QString part = startsOf(pa, rock) + QLatin1Char('|') + cyclesOf(rock);
+        undoTo(before);
+        check(QStringLiteral("(fb9) A WHOLE CYCLE COPIED PASTES AS A CYCLE: Hop's frames 1 to 4 with their six repeats "
+                             "(\"Copied 10 frames of Hop (20 frames long): frames 1 to 4 as a cycle\") pasted on Rock at "
+                             "frame 1 - four drawings and a cycle of them to frame 21, Rock's own frame after it"),
+              copyNote == QLatin1String("Copied 10 frames of Hop (20 frames long): frames 1 to 4 as a cycle")
+                  && pasted == QLatin1String("0,2,4,6,20|1-4 last 2 end 20"),
+              QStringLiteral("'%1'; Rock after '%2'").arg(copyNote, pasted));
+        check(QStringLiteral("(fb9) control: part of it (frames 1 and 2) pastes as plain frames - no cycle"),
+              part == QLatin1String("0,2,4|") && stack->index() == before,
+              QStringLiteral("'%1'; steps %2").arg(part).arg(stack->index() - before));
+    }
+
+    // (fb10) THE ONION SKIN on a repeat (Figma FC-1 section 6): its neighbours in time - on frame 9 (frame 1's first
+    // repeat) the frame before is frame 4, the one after frame 2.
+    {
+        toLayer(walk, 8);
+        const bool was = r.canvas->isOnionSkinEnabled();
+        r.storyboard->setOnionSkinOn(true);
+        pump(200);
+        QStringList ghosts;
+        for (const DrawingCanvas::OnionGhost &g : r.canvas->drawingGhostsForTest())
+            ghosts << QStringLiteral("%1%2").arg(g.before ? QStringLiteral("b") : QStringLiteral("a")).arg(g.drawing + 1);
+        place(0, 2);
+        QStringList drawnGhosts;
+        for (const DrawingCanvas::OnionGhost &g : r.canvas->drawingGhostsForTest())
+            drawnGhosts << QStringLiteral("%1%2").arg(g.before ? QStringLiteral("b") : QStringLiteral("a")).arg(g.drawing + 1);
+        r.storyboard->setOnionSkinOn(was);
+        pump(150);
+        check(QStringLiteral("(fb10) THE ONION SKIN ON A REPEAT: on frame 9 (frame 1 played again) the ghost before is frame 4 "
+                             "and the one after frame 2 - its neighbours in time"),
+              ghosts.contains(QStringLiteral("b4")) && ghosts.contains(QStringLiteral("a2")),
+              QStringLiteral("[%1]").arg(ghosts.join(QLatin1Char(','))));
+        check(QStringLiteral("(fb10) control: on the drawn frame 2 the ghosts are frames 1 and 3, as before"),
+              drawnGhosts.contains(QStringLiteral("b1")) && drawnGhosts.contains(QStringLiteral("a3")),
+              QStringLiteral("[%1]").arg(drawnGhosts.join(QLatin1Char(','))));
+    }
+
+    // (fb11) LOCKED: a locked layer's frames make no cycle (amber).
+    {
+        toLayer(lockL, 0);
+        const QString before = cyclesOf(lockL);
+        r.storyboard->makeCycle(lockL, 0, 2, -1);
+        const QString note = said();
+        check(QStringLiteral("(fb11) A LOCKED LAYER MAKES NO CYCLE: \"Lock is locked\", nothing changes"),
+              note == QLatin1String("Lock is locked") && cyclesOf(lockL) == before && before.isEmpty(),
+              QStringLiteral("'%1'; cycles '%2'").arg(note, cyclesOf(lockL)));
+    }
+
+    // (fb12) SAVED AND OPENED AGAIN; DUPLICATE PANEL (answer 8: version 8 only with a cycle): the cycles come back as they
+    // were; the duplicate has them; a project with none stays version 7.
+    {
+        place(0, 0);
+        const int dupFrom = stack->index();
+        dupButton->click();
+        pump(300);
+        const Panel *copy = scenes.at(0)->panels.size() == 3 ? scenes.at(0)->panels.at(1) : nullptr;
+        QString dupCycles;
+        if (copy) {
+            Layer w = copy->layers.at(walk);
+            w.countRunAt(24);
+            for (int c = 0; c < w.cycles.size(); ++c)
+                dupCycles += QStringLiteral("%1-%2 ").arg(w.drawingIndexOf(w.cycles.at(c).firstId) + 1)
+                                 .arg(w.drawingIndexOf(w.cycles.at(c).lastId) + 1);
+        }
+        undoTo(dupFrom);
+        const QString saved = dir + QStringLiteral("/Saved.sankotv");
+        const bool ok = r.window.saveProjectForTest(saved);
+        pump(200);
+        QFile f(saved);
+        int version = 0;
+        if (f.open(QIODevice::ReadOnly))
+            version = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("version")).toInt();
+        f.close();
+        place(0, 0); // (the undone duplicate left panel 2 selected: the cycles are read on panel 1)
+        const QString walkBefore = cyclesOf(walk), hopBefore = cyclesOf(hop);
+        r.window.markCleanForTest();
+        const bool reopened = r.window.loadProjectForTest(saved);
+        pump(400);
+        const QVector<Scene *> again = r.window.scenesForTest();
+        pa = again.value(0) && !again.value(0)->panels.isEmpty() ? again.value(0)->panels.at(0) : nullptr;
+        toLayer(walk, 0);
+        const QString walkAfter = pa ? cyclesOf(walk) : QString();
+        const QString hopAfter = pa ? cyclesOf(hop) : QString();
+        const QString laneAfter = laneText();
+        check(QStringLiteral("(fb12) SAVED AND OPENED AGAIN: written as version 8; Walk's and Hop's cycles come back as they "
+                             "were, the lane with them; Duplicate Panel's copy has Walk's cycle"),
+              ok && version == 8 && reopened && walkAfter == walkBefore && hopAfter == hopBefore
+                  && walkAfter == QLatin1String("1-4 last 2 end -1") && laneAfter.startsWith(QLatin1String("1 2 3 4 1r 2r"))
+                  && dupCycles == QLatin1String("1-4 "),
+              QStringLiteral("saved %1 version %2, reopened %3; Walk '%4' -> '%5'; Hop '%6' -> '%7'; lane '%8'; duplicate '%9'")
+                  .arg(ok).arg(version).arg(reopened).arg(walkBefore, walkAfter, hopBefore, hopAfter, laneAfter, dupCycles));
+        // Control: every cycle removed, the project is written as version 7 (its runs) again.
+        if (pa) {
+            r.storyboard->layerRowClickedForTest(walk);
+            pump(120);
+            r.storyboard->removeCycle(walk, 0);
+            r.storyboard->layerRowClickedForTest(hop);
+            pump(120);
+            r.storyboard->removeCycle(hop, 0);
+        }
+        const QString plainSaved = dir + QStringLiteral("/Plain.sankotv");
+        const bool ok2 = r.window.saveProjectForTest(plainSaved);
+        pump(200);
+        QFile f2(plainSaved);
+        int version2 = 0;
+        if (f2.open(QIODevice::ReadOnly))
+            version2 = QJsonDocument::fromJson(f2.readAll()).object().value(QStringLiteral("version")).toInt();
+        f2.close();
+        check(QStringLiteral("(fb12) control: with no cycle left the project is written as version 7, as before"),
+              ok2 && version2 == 7, QStringLiteral("saved %1 version %2").arg(ok2).arg(version2));
+    }
+
+    // PICTURES, no check: the lane with Walk's cycle (to the panel's end) and Hop's (up to frame 5), and the Make Cycle
+    // popover, saved beside the fixture for the round's record (fb_lane_walk.png, fb_lane_hop.png, fb_popover.png).
+    {
+        toLayer(walk, 0);
+        r.storyboard->makeCycle(walk, 0, 3, -1); // (fb12's control took both away)
+        toLayer(hop, 0);
+        r.storyboard->makeCycle(hop, 0, 3, -1);
+        toLayer(walk, 10);
+        r.timeline->setZoomForTest(1600);
+        pump(200);
+        const QRect laneRow = r.timeline->layerRowForTest();
+        r.surface->grab(QRect(0, laneRow.top() - 4, r.surface->width(), laneRow.height() + 8))
+            .save(dir + QStringLiteral("/fb_lane_walk.png"));
+        toLayer(hop, 12);
+        pump(200);
+        r.surface->grab(QRect(0, laneRow.top() - 4, r.surface->width(), laneRow.height() + 8))
+            .save(dir + QStringLiteral("/fb_lane_hop.png"));
+        toLayer(birdL, 0);
+        tap(0);
+        tap(3, Qt::ShiftModifier);
+        r.storyboard->setCyclePopoverHookForTest({});
+        r.storyboard->openCyclePopover(birdL, -1, r.surface->mapToGlobal(blockCentre(1).toPoint()));
+        pump(300);
+        if (QWidget *pop = r.storyboard->cyclePopoverForTest()) {
+            pop->grab().save(dir + QStringLiteral("/fb_popover.png"));
+            // A popup closed by the check with Qt's pointer elsewhere sets Qt's replayMousePress, and a later pass's
+            // menu-closing click lands on the canvas: the first quick check's (ct) failed so (2026-11-28; the
+            // memory's "Any Qt::Popup" trap, as (lm9)'s Ease popover). No replay for this close.
+            pop->setAttribute(Qt::WA_NoMouseReplay);
+            pop->close();
+        }
+        pump(150);
+    }
+
+    r.storyboard->setCyclePopoverHookForTest({});
+    r.storyboard->setPointerDeviceForTest(-1);
+    r.window.markCleanForTest();
+    rig.reset();
+    pump(300);
+
+    // (fb13) THE BRUSH LIBRARY'S PLACE (the user's word of 2026-11-28): where there is no room for it above or below the
+    // Brush Toolbar, the Library moves itself - beside the toolbar, inside the canvas, never over it - and the toolbar
+    // stays where it is. A taller window (1040 px), its canvas taller than the Library's least height (420 px); the
+    // toolbar put by its own stored place (its settings), the Library opened by the Brush button.
+    {
+        auto rig2 = std::make_unique<Rig>(project, QSize(1880, 1040));
+        Rig &q = *rig2;
+        auto *library = q.ok ? q.window.findChild<brushlib::BrushLibraryPanel *>() : nullptr;
+        auto *brush = q.ok ? q.window.findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+        FloatingToolWindow *bar = nullptr;
+        if (q.ok)
+            for (FloatingToolWindow *w : q.window.findChildren<FloatingToolWindow *>())
+                if (w->objectName() == QLatin1String("floatToolbar"))
+                    bar = w;
+        if (!library || !brush || !bar) {
+            check(QStringLiteral("(fb13) the taller rig opens with the Library, the Brush button and the Brush Toolbar"), false,
+                  QStringLiteral("rig %1 library %2 brush %3 bar %4").arg(q.ok).arg(library != nullptr)
+                      .arg(brush != nullptr).arg(bar != nullptr));
+            if (q.ok)
+                q.window.markCleanForTest();
+            return;
+        }
+        const QPoint canvasAt = q.canvas->mapToGlobal(QPoint(0, 0));
+        const QRect canvasRect(canvasAt, q.canvas->size());
+        const int barX = bar->pos().x() - canvasAt.x();
+        // The toolbar at `y` of the canvas, as a drag the user let go there would leave it (its stored place).
+        auto placeBar = [&](int y) {
+            if (library->isVisible())
+                library->autoHide();
+            pump(120);
+            QSettings s = sankoSettings();
+            s.setValue(QStringLiteral("storyboard/floatToolbars/v2/brush/edge"), 0);
+            s.setValue(QStringLiteral("storyboard/floatToolbars/v2/brush/offset"), QPoint(barX, y));
+            s.setValue(QStringLiteral("storyboard/floatToolbars/v2/brush/visible"), true);
+            bar->restoreManagedState();
+            pump(200);
+        };
+        // The Library opened at the Brush button (the Brush is the tool; a click on it opens the Library).
+        auto openLibrary = [&] {
+            brush->click();
+            pump(200);
+            if (!library->isVisible())
+                brush->click();
+            pump(400);
+        };
+        auto said = [&](const QRect &lib, const QRect &b0, const QRect &b1) {
+            return QStringLiteral("library %1 at %2,%3 %4x%5; toolbar %6,%7 %8x%9 -> %10,%11; canvas %12,%13 %14x%15")
+                .arg(library->isVisible()).arg(lib.x()).arg(lib.y()).arg(lib.width()).arg(lib.height()).arg(b0.x())
+                .arg(b0.y()).arg(b0.width()).arg(b0.height()).arg(b1.x()).arg(b1.y()).arg(canvasRect.x())
+                .arg(canvasRect.y()).arg(canvasRect.width()).arg(canvasRect.height());
+        };
+        // In the canvas's middle: less than 420 px above it and below it.
+        placeBar((q.canvas->height() - bar->height()) / 2);
+        const QRect midBefore = bar->frameGeometry();
+        openLibrary();
+        const QRect midLib = library->frameGeometry();
+        const QRect midAfter = bar->frameGeometry();
+        const bool beside = midLib.right() < midAfter.left() || midLib.left() > midAfter.right();
+        check(QStringLiteral("(fb13) THE LIBRARY MOVES ITSELF: the Brush Toolbar in the canvas's middle - less than the "
+                             "Library's least height (420 px) above it and below it - the Library opens beside the toolbar, "
+                             "inside the canvas and not over the toolbar, and the toolbar stays where it was"),
+              library->isVisible() && midAfter == midBefore && beside && !midLib.intersects(midAfter)
+                  && canvasRect.contains(midLib) && midBefore.top() - canvasRect.top() < 420
+                  && canvasRect.bottom() - midBefore.bottom() < 420,
+              said(midLib, midBefore, midAfter) + QStringLiteral("; beside %1").arg(beside));
+        // Control: at the canvas's top - room below it - the Library opens under the toolbar at the Brush button, as before.
+        placeBar(0);
+        const QRect topBefore = bar->frameGeometry();
+        openLibrary();
+        const QRect topLib = library->frameGeometry();
+        const QRect topAfter = bar->frameGeometry();
+        check(QStringLiteral("(fb13) control: the toolbar at the canvas's top, room below it - the Library opens under it, as "
+                             "before, and the toolbar stays"),
+              library->isVisible() && topAfter == topBefore && topLib.top() > topAfter.bottom()
+                  && topLib.top() - topAfter.bottom() <= 6 && !topLib.intersects(topAfter) && canvasRect.contains(topLib),
+              said(topLib, topBefore, topAfter));
+        if (library->isVisible())
+            library->autoHide();
+        QSettings s = sankoSettings();
+        s.remove(QStringLiteral("storyboard/floatToolbars/v2/brush"));
+        q.window.markCleanForTest();
+    }
 }
 
 // ---- (ss) THE SAFE SAVE (saving step 1, 2026-11-23; approved by the user that day) -------------
@@ -47317,6 +48242,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("fb")) {
+        runFbPass(scratch); // round FC-b: cycles; the Brush Library moves itself
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("fc")) {
         runFcPass(scratch); // round FC-a: copying frames; Space never presses a button; the film's frame note
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -47661,6 +48594,7 @@ int main(int argc, char **argv)
     runLrPass(scratch);           // the arrows; the bulbs in their neighbours' grey and line (2026-11-27)
     runLtPass(scratch);           // Up / Down over the Layers list; the three short tips (2026-11-28)
     runFcPass(scratch);           // round FC-a: copying frames; Space and buttons; the film's frame note (2026-11-28)
+    runFbPass(scratch);           // round FC-b: cycles; the Brush Library moves itself (2026-11-28)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

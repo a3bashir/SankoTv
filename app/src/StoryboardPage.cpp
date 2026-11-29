@@ -88,6 +88,7 @@
 #include <QPlainTextEdit>
 #include <QKeySequence>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QShortcut>
@@ -8358,7 +8359,12 @@ void StoryboardPage::timelineDelete()
         // Del deletes them - one step, no box - and the row stays chosen, in its lane.
         if (!m_layerKeyFocus.drawingIds.isEmpty()) {
             int li = -1;
-            const QVector<int> sel = usableFrameSelection(nullptr, &li);
+            bool repeats = false;
+            const QVector<int> sel = usableFrameSelection(nullptr, &li, &repeats);
+            if (repeats) { // (round FC-b) a repeat is no frame of its own: refused, the selection kept
+                sayWarning(repeatsAreNoFramesNote());
+                return;
+            }
             if (!sel.isEmpty())
                 deleteFrames(li, sel);
             const int flat = m_layerKeyFocus.flat, layer = m_layerKeyFocus.layer;
@@ -9827,6 +9833,9 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
                         return;
                     }
             });
+    // DRAWING ON A REPEAT (round FC-b, Figma FC-1 section 4) draws on the frame it repeats - and so
+    // on every repeat of it: the bar says so, in grey, as the stroke begins.
+    connect(m_canvas, &DrawingCanvas::liveBrushStrokeStarted, this, [this] { noteStrokeOnRepeat(); });
     // The timeline's and the transport's notes are said in the same place (batch I-1b, answer
     // 1: the status bar since round 1) - a lock's refusal in amber.
     m_animatic->setNoteSink([this](const QString &text, bool warning) {
@@ -9930,6 +9939,9 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
             [this](int layer, int drawing, int startFrame, bool alone) {
                 moveDrawingCut(layer, drawing, startFrame, alone);
             });
+    // A cycle's end handle, or the cut after its last drawn frame, let go (round FC-b).
+    connect(m_animatic, &AnimaticPage::cycleHandleMoveRequested, this,
+            [this](int layer, int cycle, int what, int frame) { moveCycleHandle(layer, cycle, what, frame); });
     connect(m_animatic, &AnimaticPage::drawingsLaneContextMenuRequested, this,
             &StoryboardPage::onDrawingsLaneMenu);
     // A clip's amber chip (batch 6d): the one thing to do about it.
@@ -10262,6 +10274,9 @@ QString StoryboardPage::previewRunNoteText() const
     const int fps = cameraFps();
     const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
     const double at = shotcam::panelAt(qBound(0, m_animatic->playheadFrameInPanel(), frames - 1), frames);
+    if (layer->hasCycles()) // (round FC-b: on a repeat, which time through)
+        return DrawingCanvas::runNoteAt(*layer, panel->runFrameAtPlace(*layer, at),
+                                        qMax(1, int(std::lround(double(frames) * qMax(1, layer->runRate) / fps))), fps);
     return DrawingCanvas::runNoteFor(*layer, panel->drawingAtPlace(*layer, at), fps);
 }
 
@@ -15837,8 +15852,9 @@ void StoryboardPage::setLayerKeyFocus(bool row, int flat, int layer, int key)
         syncFrameSelection(); // no block is drawn selected any more, and the bar's note goes
 }
 
-// THE FRAMES LANE'S SELECTION (round FC-a): the row is chosen, in its lane, with those drawings.
-void StoryboardPage::setFrameSelection(int flat, int layer, const QVector<int> &drawings, int anchor)
+// THE FRAMES LANE'S SELECTION (round FC-a): the row is chosen, in its lane, with those blocks
+// (round FC-b: a cycle's repeats among them, by their keys).
+void StoryboardPage::setFrameSelection(int flat, int layer, const QVector<int> &blocks, int anchor)
 {
     const bool wasReady = layerKeyPasteReady();
     m_layerKeyFocus = LayerKeyFocus();
@@ -15849,21 +15865,34 @@ void StoryboardPage::setFrameSelection(int flat, int layer, const QVector<int> &
     int si = -1, pi = -1;
     if (flatToScenePanel(flat, &si, &pi)) {
         const Panel *panel = m_scenes.at(si)->panels.at(pi);
-        if (layer >= 0 && layer < panel->layers.size()) {
-            const Layer &l = panel->layers.at(layer);
-            QVector<int> sorted = drawings;
+        if (layer >= 0 && layer < panel->layers.size() && panel->layerHasRun(panel->layers.at(layer))) {
+            const QVector<RunBlock> lane = laneBlocks(panel, layer);
+            QVector<int> sorted = blocks;
             std::sort(sorted.begin(), sorted.end());
             sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
             for (int i : std::as_const(sorted))
-                if (i >= 0 && i < l.drawings.size())
-                    m_layerKeyFocus.drawingIds << l.drawings.at(i).id;
-            if (anchor >= 0 && anchor < l.drawings.size() && !m_layerKeyFocus.drawingIds.isEmpty())
-                m_layerKeyFocus.anchorId = l.drawings.at(anchor).id;
+                if (i >= 0 && i < lane.size())
+                    m_layerKeyFocus.drawingIds << lane.at(i).key;
+            if (anchor >= 0 && anchor < lane.size() && !m_layerKeyFocus.drawingIds.isEmpty())
+                m_layerKeyFocus.anchorId = lane.at(anchor).key;
         }
     }
     if (layerKeyPasteReady() != wasReady)
         emit layerKeyPasteChanged();
     syncFrameSelection();
+}
+
+QVector<RunBlock> StoryboardPage::laneBlocks(const Panel *panel, int layerIndex, Layer *countedOut) const
+{
+    if (!panel || layerIndex < 0 || layerIndex >= panel->layers.size())
+        return {};
+    const int fps = cameraFps();
+    Layer counted = panel->layers.at(layerIndex);
+    counted.countRunAt(fps);
+    const QVector<RunBlock> blocks = counted.runBlocks(qMax(1, shotcam::panelFrames(*panel, fps)));
+    if (countedOut)
+        *countedOut = counted;
+    return blocks;
 }
 
 int StoryboardPage::frameSelectionAnchor() const
@@ -15874,11 +15903,14 @@ int StoryboardPage::frameSelectionAnchor() const
     if (!flatToScenePanel(m_layerKeyFocus.flat, &si, &pi))
         return -1;
     const Panel *panel = m_scenes.at(si)->panels.at(pi);
-    const int li = m_layerKeyFocus.layer;
-    return li >= 0 && li < panel->layers.size() ? panel->layers.at(li).drawingIndexOf(m_layerKeyFocus.anchorId) : -1;
+    const QVector<RunBlock> lane = laneBlocks(panel, m_layerKeyFocus.layer);
+    for (int i = 0; i < lane.size(); ++i)
+        if (lane.at(i).key == m_layerKeyFocus.anchorId)
+            return i;
+    return -1;
 }
 
-QVector<int> StoryboardPage::usableFrameSelection(Panel **panelOut, int *layerOut) const
+QVector<int> StoryboardPage::usableFrameSlots(Panel **panelOut, int *layerOut) const
 {
     QVector<int> out;
     if (!m_layerKeyFocus.row || m_layerKeyFocus.drawingIds.isEmpty() || m_layerKeyFocus.flat != currentFlatIndex())
@@ -15888,12 +15920,15 @@ QVector<int> StoryboardPage::usableFrameSelection(Panel **panelOut, int *layerOu
     if (!panel || li < 0 || li >= panel->layers.size() || li != panel->activeLayerIndex
         || !panel->layerHasRun(panel->layers.at(li)))
         return out;
-    const Layer &layer = panel->layers.at(li);
-    for (const QString &id : m_layerKeyFocus.drawingIds) {
-        const int i = layer.drawingIndexOf(id);
-        if (i < 0)
-            return QVector<int>(); // a drawing gone (undone, deleted): the selection with it
-        out << i;
+    const QVector<RunBlock> lane = laneBlocks(panel, li);
+    for (const QString &key : m_layerKeyFocus.drawingIds) {
+        int at = -1;
+        for (int i = 0; i < lane.size() && at < 0; ++i)
+            if (lane.at(i).key == key)
+                at = i;
+        if (at < 0)
+            return QVector<int>(); // a drawing or a repeat gone (undone, deleted): the selection with it
+        out << at;
     }
     std::sort(out.begin(), out.end());
     if (panelOut)
@@ -15903,15 +15938,41 @@ QVector<int> StoryboardPage::usableFrameSelection(Panel **panelOut, int *layerOu
     return out;
 }
 
+QVector<int> StoryboardPage::usableFrameSelection(Panel **panelOut, int *layerOut, bool *withRepeats) const
+{
+    Panel *panel = nullptr;
+    int li = -1;
+    const QVector<int> picked = usableFrameSlots(&panel, &li);
+    QVector<int> out;
+    bool repeats = false;
+    if (!picked.isEmpty()) {
+        const QVector<RunBlock> lane = laneBlocks(panel, li);
+        for (int s : picked) {
+            if (lane.at(s).repeat())
+                repeats = true;
+            else if (!out.contains(lane.at(s).drawing))
+                out << lane.at(s).drawing;
+        }
+        std::sort(out.begin(), out.end());
+        if (panelOut)
+            *panelOut = panel;
+        if (layerOut)
+            *layerOut = li;
+    }
+    if (withRepeats)
+        *withRepeats = repeats;
+    return out;
+}
+
 void StoryboardPage::syncFrameSelection()
 {
-    if (m_layerKeyFocus.row && !m_layerKeyFocus.drawingIds.isEmpty() && usableFrameSelection().isEmpty()) {
+    if (m_layerKeyFocus.row && !m_layerKeyFocus.drawingIds.isEmpty() && usableFrameSlots().isEmpty()) {
         // Another panel or layer, or a drawing of it gone: nothing is selected now; the row stays chosen.
         m_layerKeyFocus.drawingIds.clear();
         m_layerKeyFocus.anchorId.clear();
     }
     if (m_animatic)
-        m_animatic->setSelectedDrawings(usableFrameSelection());
+        m_animatic->setSelectedDrawings(usableFrameSlots());
     if (m_canvas)
         m_canvas->setFrameSelectionNote(frameSelectionNote());
 }
@@ -15920,16 +15981,16 @@ QString StoryboardPage::frameSelectionNote() const
 {
     Panel *panel = nullptr;
     int li = -1;
-    const QVector<int> sel = usableFrameSelection(&panel, &li);
+    const QVector<int> sel = usableFrameSlots(&panel, &li);
     if (sel.size() < 2)
         return QString(); // one frame: the run's own note says it ("Bird · frame 2 of 7 · held 2 frames")
-    Layer counted = panel->layers.at(li);
-    counted.countRunAt(cameraFps());
-    const int frames = qMax(1, shotcam::panelFrames(*panel, cameraFps()));
-    int length = 0;
+    Layer counted;
+    const QVector<RunBlock> lane = laneBlocks(panel, li, &counted);
+    int length = 0, repeats = 0;
     for (int i : sel) {
-        const int end = i + 1 < counted.drawings.size() ? qMin(frames, counted.drawingStart(i + 1)) : frames;
-        length += qMax(0, end - counted.drawingStart(i));
+        length += lane.at(i).end - lane.at(i).start;
+        if (lane.at(i).repeat())
+            ++repeats;
     }
     const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
     bool run = true;
@@ -15937,12 +15998,20 @@ QString StoryboardPage::frameSelectionNote() const
         if (sel.at(k) != sel.at(k - 1) + 1)
             run = false;
     QString which;
-    if (run) {
-        which = QStringLiteral("frames %1 to %2 selected").arg(sel.first() + 1).arg(sel.last() + 1);
+    if (repeats > 0) {
+        // With a cycle's repeats (round FC-b): how many of each, not their numbers.
+        const int drawn = int(sel.size()) - repeats;
+        which = drawn > 0 ? QStringLiteral("%1 and %2 selected")
+                                .arg(drawn == 1 ? QStringLiteral("1 frame") : QStringLiteral("%1 frames").arg(drawn),
+                                     repeats == 1 ? QStringLiteral("1 repeat") : QStringLiteral("%1 repeats").arg(repeats))
+                          : (repeats == 1 ? QStringLiteral("1 repeat selected")
+                                          : QStringLiteral("%1 repeats selected").arg(repeats));
+    } else if (run) {
+        which = QStringLiteral("frames %1 to %2 selected").arg(lane.at(sel.first()).drawing + 1).arg(lane.at(sel.last()).drawing + 1);
     } else {
         QStringList numbers;
         for (int i : sel)
-            numbers << QString::number(i + 1);
+            numbers << QString::number(lane.at(i).drawing + 1);
         const QString last = numbers.takeLast();
         which = QStringLiteral("frames %1 and %2 selected").arg(numbers.join(QStringLiteral(", ")), last);
     }
@@ -15958,7 +16027,7 @@ void StoryboardPage::framesLanePressed(int layerIndex, int drawingIndex, Qt::Key
         setFrameSelection(flat, layerIndex, {}, -1); // the lane off a frame: none selected
         return;
     }
-    const QVector<int> now = usableFrameSelection();
+    const QVector<int> now = usableFrameSlots();
     const bool same = !now.isEmpty() && m_layerKeyFocus.layer == layerIndex;
     if (mods.testFlag(Qt::ShiftModifier) && same && frameSelectionAnchor() >= 0) {
         // The run from the anchor to this one, whole frames; the anchor stays where the run began.
@@ -15982,8 +16051,19 @@ void StoryboardPage::framesLanePressed(int layerIndex, int drawingIndex, Qt::Key
         setFrameSelection(flat, layerIndex, next, anchor);
         return;
     }
-    // A click (or the first frame of a Shift / Ctrl selection): that frame alone, the playhead to it.
-    goToDrawing(layerIndex, drawingIndex);
+    // A click (or the first frame of a Shift / Ctrl selection): that frame alone, the playhead to it
+    // - a repeat's, or a cycle's hold's, first frame (round FC-b: `drawingIndex` is the lane's).
+    const QVector<RunBlock> lane = laneBlocks(currentPanel(), layerIndex);
+    if (drawingIndex < lane.size() && lane.at(drawingIndex).repeat()) {
+        Panel *panel = currentPanel();
+        if (panel && panel->activeLayerIndex != layerIndex)
+            setActiveLayer(layerIndex);
+        if (m_animatic)
+            m_animatic->setPlayheadFrameInPanel(currentFlatIndex(), lane.at(drawingIndex).start);
+        refreshLayerMotionUi();
+    } else {
+        goToDrawing(layerIndex, drawingIndex < lane.size() ? lane.at(drawingIndex).drawing : drawingIndex);
+    }
     setFrameSelection(currentFlatIndex(), layerIndex, {drawingIndex}, drawingIndex);
 }
 
@@ -15991,7 +16071,7 @@ bool StoryboardPage::clearFrameSelection()
 {
     if (!m_layerKeyFocus.row || m_layerKeyFocus.drawingIds.isEmpty())
         return false;
-    const bool had = !usableFrameSelection().isEmpty();
+    const bool had = !usableFrameSlots().isEmpty();
     setFrameSelection(m_layerKeyFocus.flat, m_layerKeyFocus.layer, {}, -1);
     return had;
 }
@@ -16256,8 +16336,14 @@ bool StoryboardPage::showDrawingsAtPlayhead()
     for (const Layer &layer : std::as_const(panel->layers))
         if (panel->layerHasRun(layer) && panel->drawingAtPlace(layer, at) != layer.shown)
             needed = true;
-    if (!needed)
+    if (!needed) {
+        // (Round FC-b: from a frame to one of its repeats the drawing stays, its neighbours in time
+        // do not - the onion skin's ghosts follow the playhead.)
+        const Layer *active = panel->activeLayer();
+        if (active && active->hasCycles() && m_canvas->isOnionSkinEnabled())
+            updateDrawingGhosts();
         return false;
+    }
     // Whatever is live lands first, on the drawing it was made on: a stroke on its way from
     // the engine, a shape, a floating selection, a Move under way.
     m_canvas->settleForLayerChange();
@@ -16339,7 +16425,32 @@ void StoryboardPage::updateDrawingGhosts()
     QVector<DrawingCanvas::OnionGhost> ghosts;
     const Panel *panel = currentPanel();
     const Layer *layer = panel ? panel->activeLayer() : nullptr;
-    if (m_canvas->isOnionSkinEnabled() && layer && panel->layerHasRun(*layer)
+    if (m_canvas->isOnionSkinEnabled() && layer && panel->layerHasRun(*layer) && layer->hasCycles()
+        && panel->layerEffectivelyVisible(*layer)) {
+        // WITH A CYCLE (round FC-b, Figma FC-1 section 6): the frames before and after as they play -
+        // on a repeat, its neighbours in time, the lane's blocks either side of the playhead's.
+        using SankoOnionSkin::Side;
+        const QVector<RunBlock> lane = laneBlocks(panel, panel->activeLayerIndex);
+        const DrawingCanvas::MotionView v = motionView();
+        int current = v.valid ? Layer::runBlockAt(lane, v.frame) : -1;
+        for (int i = 0; i < lane.size() && current < 0; ++i)
+            if (lane.at(i).drawing == layer->shown)
+                current = i;
+        for (Side side : {Side::After, Side::Before}) {
+            const SankoOnionSkin::Choice choice = SankoOnionSkin::choice(side);
+            for (int distance = choice.count; distance >= 1 && current >= 0; --distance) {
+                const int at = side == Side::Before ? current - distance : current + distance;
+                if (at < 0 || at >= lane.size())
+                    continue;
+                DrawingCanvas::OnionGhost ghost;
+                ghost.pixmap = drawingGhostFor(layer->pixelsOf(lane.at(at).drawing), choice.color, side == Side::Before);
+                ghost.opacity = SankoOnionSkin::opacityAt(side, distance);
+                ghost.drawing = lane.at(at).drawing;
+                ghost.before = side == Side::Before;
+                ghosts.append(ghost);
+            }
+        }
+    } else if (m_canvas->isOnionSkinEnabled() && layer && panel->layerHasRun(*layer)
         && panel->layerEffectivelyVisible(*layer)) {
         using SankoOnionSkin::Side;
         const int shown = layer->shown, count = int(layer->drawings.size());
@@ -16456,7 +16567,17 @@ bool StoryboardPage::newDrawing(bool fromThisOne)
     Layer probe = panel->layers.at(index);
     probe.countRunAt(fps);
     const int count = probe.drawingCount();
-    const int cur = probe.hasRun() ? probe.drawingAt(playhead) : 0;
+    // AMONG A CYCLE'S REPEATS (round FC-b, Figma FC-1 section 4): refused in amber - a frame goes
+    // among the frames it repeats (the repeats follow), or the repeats become frames first. (The
+    // run's order is worked on as if there were no cycle: plainDrawingAt.)
+    int repeatCycle = -1;
+    RunBlock repeatBlock;
+    const int repeated = probe.hasCycles() ? probe.repeatAt(playhead, frames, &repeatCycle, &repeatBlock) : -1;
+    if (repeated >= 0 && !repeatBlock.hold) {
+        sayWarning(amongRepeatsNote(playhead, probe, repeatCycle, repeated));
+        return false;
+    }
+    const int cur = probe.hasRun() ? probe.plainDrawingAt(playhead) : 0;
     const int curStart = probe.drawingStart(cur);
     // ON 2S: at the playhead, never sooner than two frames after the drawing under it starts.
     const int start = qMax(playhead, curStart + 2);
@@ -16474,6 +16595,24 @@ bool StoryboardPage::newDrawing(bool fromThisOne)
                                          "panel longer first."));
         return false;
     }
+    // IN A CYCLE'S LAST DRAWN FRAME (round FC-b) the new frame is one of the cycle's - where its
+    // repeats start stays; when on 2s it would land on its repeats, there is no room for it.
+    int joinCycle = -1;
+    Layer::CycleSpan joinSpan;
+    if (probe.hasCycles()) {
+        const int c = probe.cycleOfDrawing(cur);
+        if (c >= 0 && probe.cycleSpan(c, &joinSpan) && cur == joinSpan.b && playhead < joinSpan.repeats) {
+            if (start >= joinSpan.repeats) {
+                const int left = joinSpan.repeats - playhead;
+                sayWarning(what + QStringLiteral(": frame %1 ends the cycle and its repeats start %2 later - put the "
+                                                 "playhead earlier in it, or Make Repeats into Frames first")
+                                      .arg(cur + 1)
+                                      .arg(left == 1 ? QStringLiteral("1 frame") : QStringLiteral("%1 frames").arg(left)));
+                return false;
+            }
+            joinCycle = c;
+        }
+    }
 
     m_canvas->settleForLayerChange(); // whatever is live lands on the drawing it was made on
     const QVector<Layer> before = panel->layers;
@@ -16490,14 +16629,16 @@ bool StoryboardPage::newDrawing(bool fromThisOne)
     } else {
         layer.countRunAt(fps);
     }
-    for (int i = cur + 1; i < layer.drawings.size(); ++i)
-        layer.drawings[i].start += shift;
+    if (shift != 0 && cur + 1 < layer.drawings.size())
+        layer.shiftDrawingsFrom(cur + 1, shift); // (round FC-b: a cycle after it keeps its length)
     LayerDrawing made;
     made.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     made.start = start;
     if (fromThisOne) {
-        // A copy of the drawing under the playhead: its pixels shared until one is drawn on.
-        made.px = cur == layer.shown ? static_cast<const LayerPixels &>(layer) : layer.drawings.at(cur).px;
+        // A copy of the drawing under the playhead: its pixels shared until one is drawn on (after a
+        // cycle's end, the frame it ended on - round FC-b).
+        const int seen = layer.drawingAt(playhead);
+        made.px = seen == layer.shown ? static_cast<const LayerPixels &>(layer) : layer.drawings.at(seen).px;
     } else {
         made.px.image = makeLayerImage(panel->canvasSize());
         made.px.stageRect = QRect(-panel->frameAt(), panel->canvasSize());
@@ -16505,6 +16646,12 @@ bool StoryboardPage::newDrawing(bool fromThisOne)
     layer.drawings.insert(cur + 1, made);
     if (layer.shown > cur)
         ++layer.shown;
+    if (joinCycle >= 0 && joinCycle < layer.cycles.size()) {
+        // One of the cycle's now, its last: as long as the rest of the frame it split was in it.
+        layer.cycles[joinCycle].lastId = made.id;
+        layer.cycles[joinCycle].lastLength = joinSpan.repeats - start;
+    }
+    layer.normalizeCycles();
 
     // The playhead steps onto it, and it is the drawing on the canvas.
     if (m_animatic && playhead != start)
@@ -16546,9 +16693,11 @@ bool StoryboardPage::deleteDrawing(int layerIndex, int drawingIndex)
     const int beforeActive = panel->activeLayerIndex;
     Layer &layer = panel->layers[layerIndex];
     layer.countRunAt(cameraFps());
-    // The one before it holds over its frames; the first one's go to the one after.
+    // The one before it holds over its frames; the first one's go to the one after - in a cycle
+    // too (round FC-b: its repeats follow; a cycle left with one frame goes).
     if (drawingIndex == layer.shown)
         layer.show(drawingIndex > 0 ? drawingIndex - 1 : 1);
+    layer.forgetDrawingInCycles(drawingIndex);
     layer.drawings.removeAt(drawingIndex);
     if (layer.shown > drawingIndex)
         --layer.shown;
@@ -16558,6 +16707,7 @@ bool StoryboardPage::deleteDrawing(int layerIndex, int drawingIndex)
         layer.drawings.clear();
         layer.shown = 0;
     }
+    layer.normalizeCycles();
     settleDrawingsAtPlayhead(panel);
     panel->unfoldNow();
     pushLayerCommand(panel, before, beforeActive, QStringLiteral("Delete Frame"));
@@ -16602,12 +16752,9 @@ bool StoryboardPage::moveDrawingCut(int layerIndex, int drawingIndex, int startF
     const int beforeActive = panel->activeLayerIndex;
     Layer &layer = panel->layers[layerIndex];
     layer.countRunAt(fps);
-    if (alone) {
-        layer.drawings[drawingIndex].start = start;
-    } else {
-        for (int i = drawingIndex; i < layer.drawings.size(); ++i)
-            layer.drawings[i].start += delta;
-    }
+    // (Round FC-b: Layer::moveCut - the timeline's drag shows the same - keeps each cycle with it:
+    // its end moves with the time after the cut; alone, its repeats start where they did.)
+    layer.moveCut(drawingIndex, start, alone);
     // ("Move Drawing Cut" / "Change Drawing Length" until 2026-11-27: "frame" everywhere.)
     const QString what = alone ? QStringLiteral("Move Frame Cut") : QStringLiteral("Change Frame Length");
     settleDrawingsAtPlayhead(panel);
@@ -16701,6 +16848,25 @@ void StoryboardPage::stepLayerFrame(int delta)
     Layer counted = panel->layers.at(index); // a copy: the counting is the workspace's (countRunAt)
     counted.countRunAt(cameraFps());
     const int frame = m_animatic->playheadFrameInPanel();
+    if (counted.hasCycles()) {
+        // WITH A CYCLE (round FC-b): the lane's blocks in time - a repeat is a frame to step to.
+        const QVector<RunBlock> lane = laneBlocks(panel, index);
+        int current = 0;
+        for (int i = 0; i < lane.size(); ++i)
+            if (lane.at(i).start <= frame)
+                current = i;
+        const int target = current + (delta < 0 ? -1 : 1);
+        if (target < 0 || target >= lane.size()) {
+            sayNote(target < 0 ? QStringLiteral("%1's first frame: nothing before it").arg(counted.name)
+                               : QStringLiteral("%1's last frame: nothing after it").arg(counted.name));
+            return;
+        }
+        if (lane.at(target).repeat())
+            m_animatic->setPlayheadFrameInPanel(currentFlatIndex(), lane.at(target).start);
+        else
+            goToDrawing(index, lane.at(target).drawing);
+        return;
+    }
     int current = 0;
     for (int i = 0; i < counted.drawings.size(); ++i)
         if (counted.drawingStart(i) <= frame)
@@ -16804,6 +16970,55 @@ void StoryboardPage::onDrawingsLaneMenu(int layerIndex, int drawingIndex, const 
     QMenu menu(this);
     menu.setObjectName(QStringLiteral("layerDrawingMenu"));
     menu.setStyleSheet(layerKeyMenuSheet());
+    // ROUND FC-b: `drawingIndex` is the lane's (a cycle's repeats count). A REPEAT'S MENU (Figma
+    // FC-1 section 4): the cycle's own entries, then Copy and Paste at the Playhead.
+    Layer counted;
+    const QVector<RunBlock> lane = laneBlocks(panel, layerIndex, &counted);
+    const RunBlock pressed = drawingIndex >= 0 && drawingIndex < lane.size() ? lane.at(drawingIndex) : RunBlock();
+    if (drawingIndex >= 0 && drawingIndex < lane.size() && pressed.repeat()) {
+        const int cycle = pressed.cycle;
+        QAction *edit = menu.addAction(QStringLiteral("Edit Cycle..."));
+        edit->setObjectName(QStringLiteral("layerCycleEdit"));
+        connect(edit, &QAction::triggered, this,
+                [this, layerIndex, cycle, globalPos] { openCyclePopover(layerIndex, cycle, globalPos); });
+        QAction *endHere = menu.addAction(QStringLiteral("End Cycle at the Playhead"));
+        endHere->setObjectName(QStringLiteral("layerCycleEndHere"));
+        {
+            const DrawingCanvas::MotionView v = motionView();
+            const int at = v.valid ? Layer::runBlockAt(lane, v.frame) : -1;
+            const bool onRepeat = at >= 0 && lane.at(at).cycle == cycle && lane.at(at).pass >= 2;
+            sankoGreyWithReason(&menu, endHere, QStringLiteral("Put the playhead on one of the cycle's repeats."),
+                                !onRepeat);
+        }
+        connect(endHere, &QAction::triggered, this, [this, layerIndex, cycle] { endCycleAtPlayhead(layerIndex, cycle); });
+        QAction *intoFrames = menu.addAction(QStringLiteral("Make Repeats into Frames"));
+        intoFrames->setObjectName(QStringLiteral("layerCycleIntoFrames"));
+        connect(intoFrames, &QAction::triggered, this,
+                [this, layerIndex, cycle] { makeRepeatsIntoFrames(layerIndex, cycle); });
+        QAction *remove = menu.addAction(QStringLiteral("Remove Cycle"));
+        remove->setObjectName(QStringLiteral("layerCycleRemove"));
+        connect(remove, &QAction::triggered, this, [this, layerIndex, cycle] { removeCycle(layerIndex, cycle); });
+        menu.addSeparator();
+        const QVector<int> picked = usableFrameSlots();
+        const int count = qMax(1, int(picked.size()));
+        QAction *copyAct = menu.addAction(
+            (count == 1 ? QStringLiteral("Copy Frame") : QStringLiteral("Copy %1 Frames").arg(count))
+            + QStringLiteral("\tCtrl+C"));
+        copyAct->setObjectName(QStringLiteral("layerFramesCopy"));
+        connect(copyAct, &QAction::triggered, this, [this] { copyFrames(); });
+        QAction *pasteAct = menu.addAction(QStringLiteral("Paste Frames at the Playhead\tCtrl+V"));
+        pasteAct->setObjectName(QStringLiteral("layerFramesPaste"));
+        sankoGreyWithReason(&menu, pasteAct, QStringLiteral("No frames are copied yet."), !m_frameClip.has);
+        connect(pasteAct, &QAction::triggered, this, [this] { pasteFrames(false); });
+        if (m_clipMenuHookForTest) {
+            m_clipMenuHookForTest(&menu);
+            return;
+        }
+        menu.exec(globalPos);
+        return;
+    }
+    if (drawingIndex >= 0 && drawingIndex < lane.size())
+        drawingIndex = pressed.drawing; // a drawn frame: from here on, its drawing
     QAction *fresh = menu.addAction(QStringLiteral("New Frame\tN"));
     fresh->setObjectName(QStringLiteral("layerDrawingNew"));
     connect(fresh, &QAction::triggered, this, [this] { newDrawing(false); });
@@ -16834,6 +17049,37 @@ void StoryboardPage::onDrawingsLaneMenu(int layerIndex, int drawingIndex, const 
         over->setObjectName(QStringLiteral("layerFramesPasteOver"));
         sankoGreyWithReason(&menu, over, QStringLiteral("No frames are copied yet."), !m_frameClip.has);
         connect(over, &QAction::triggered, this, [this] { pasteFrames(true); });
+        menu.addSeparator();
+        // MAKE CYCLE... (round FC-b, Figma FC-1 section 4; the menu only, no key - answer 7): on one
+        // run of two or more frames in no cycle; frames picked apart with Ctrl+click are no run.
+        QAction *cycleAct = menu.addAction(QStringLiteral("Make Cycle..."));
+        cycleAct->setObjectName(QStringLiteral("layerCycleMake"));
+        {
+            QString why;
+            const QVector<int> picked = sel.isEmpty() ? QVector<int>{drawingIndex} : sel;
+            bool oneRun = true;
+            for (int k = 1; k < picked.size(); ++k)
+                if (picked.at(k) != picked.at(k - 1) + 1)
+                    oneRun = false;
+            int inCycle = -1;
+            for (int i : picked)
+                if (inCycle < 0)
+                    inCycle = counted.cycleOfDrawing(i);
+            if (inCycle >= 0) {
+                Layer::CycleSpan s;
+                counted.cycleSpan(inCycle, &s);
+                why = QStringLiteral("Frames %1 to %2 cycle already: right-click a repeat to edit it.")
+                          .arg(s.a + 1)
+                          .arg(s.b + 1);
+            } else if (!oneRun) {
+                why = QStringLiteral("A cycle repeats one run of frames: Shift+click to select one.");
+            } else if (picked.size() < 2) {
+                why = QStringLiteral("Select two frames or more (Shift+click) to cycle them.");
+            }
+            sankoGreyWithReason(&menu, cycleAct, why, !why.isEmpty());
+        }
+        connect(cycleAct, &QAction::triggered, this,
+                [this, layerIndex, globalPos] { openCyclePopover(layerIndex, -1, globalPos); });
         menu.addSeparator();
         QAction *del = menu.addAction(QStringLiteral("Delete %1\tDel").arg(frames));
         del->setObjectName(QStringLiteral("layerDrawingDelete"));
@@ -16893,7 +17139,7 @@ bool StoryboardPage::copyFrames()
 {
     Panel *panel = nullptr;
     int li = -1;
-    const QVector<int> sel = usableFrameSelection(&panel, &li);
+    const QVector<int> sel = usableFrameSlots(&panel, &li);
     if (sel.isEmpty()) {
         sayWarning(QStringLiteral("No frame is selected: tap a frame on the FRAMES lane to copy it."));
         return false;
@@ -16901,21 +17147,51 @@ bool StoryboardPage::copyFrames()
     if (m_canvas)
         m_canvas->settleForLayerChange(); // a stroke still on its way lands on its drawing first
     const int fps = cameraFps();
-    const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
     const Layer &layer = panel->layers.at(li);
-    Layer counted = layer;
-    counted.countRunAt(fps);
+    Layer counted;
+    const QVector<RunBlock> lane = laneBlocks(panel, li, &counted);
     FrameClip clip;
     clip.has = true;
     clip.fps = fps;
     clip.layerName = layer.name;
+    // A WHOLE CYCLE (round FC-b, answer 6): every one of its drawn frames and of its repeats
+    // selected - it is copied as a cycle; part of one copies as plain frames.
+    QSet<int> whole;
+    for (int c = 0; c < counted.cycles.size(); ++c) {
+        bool all = true, any = false;
+        for (int i = 0; i < lane.size(); ++i)
+            if (lane.at(i).cycle == c && !lane.at(i).hold) {
+                any = true;
+                all = all && sel.contains(i);
+            }
+        if (any && all)
+            whole.insert(c);
+    }
+    QStringList asCycles;
     for (int i : sel) {
+        const RunBlock &block = lane.at(i);
+        const bool inWhole = block.cycle >= 0 && !block.hold && whole.contains(block.cycle);
+        if (inWhole && block.pass >= 2) {
+            clip.cycles.last().repeatFrames += block.end - block.start; // its repeats' time, after its frames
+            continue;
+        }
         FrameClipEntry e;
-        e.px = std::make_shared<const LayerPixels>(layer.pixelsOf(i)); // shared pixels, as Duplicate Frame's copy
+        e.px = std::make_shared<const LayerPixels>(layer.pixelsOf(block.drawing)); // shared, as Duplicate Frame's
         e.frameAt = panel->frameAt();
         e.canvas = panel->canvasSize();
-        const int end = i + 1 < counted.drawings.size() ? qMin(frames, counted.drawingStart(i + 1)) : frames;
-        e.length = qMax(1, end - counted.drawingStart(i)); // the last one as long as it holds
+        e.length = qMax(1, block.end - block.start); // the last one as long as it holds (to the panel's end)
+        if (inWhole) {
+            Layer::CycleSpan s;
+            counted.cycleSpan(block.cycle, &s);
+            if (block.drawing == s.a) {
+                FrameClipCycle cc;
+                cc.first = int(clip.frames.size());
+                clip.cycles << cc;
+                asCycles << QStringLiteral("frames %1 to %2").arg(s.a + 1).arg(s.b + 1);
+            }
+            if (block.drawing == s.b)
+                clip.cycles.last().last = int(clip.frames.size());
+        }
         clip.frames << e;
     }
     const bool wasReady = layerKeyPasteReady();
@@ -16923,16 +17199,43 @@ bool StoryboardPage::copyFrames()
     m_rowClipLast = RowClip::Frames;
     if (layerKeyPasteReady() != wasReady)
         emit layerKeyPasteChanged();
-    sayNote(QStringLiteral("Copied %1 of %2 (%3 long)")
-                .arg(framesWord(int(clip.frames.size())), layer.name, framesWord(clip.totalLength())));
+    QString note = QStringLiteral("Copied %1 of %2 (%3 long)")
+                       .arg(framesWord(int(sel.size())), layer.name, framesWord(clip.totalLength()));
+    if (!asCycles.isEmpty())
+        note += QStringLiteral(": %1 as a cycle").arg(asCycles.join(QStringLiteral(" and ")));
+    sayNote(note);
     return true;
+}
+
+QString StoryboardPage::repeatsAreNoFramesNote()
+{
+    return QStringLiteral("A repeat is its frame played again, not a frame of its own: End Cycle at the Playhead or "
+                          "Remove Cycle takes repeats away");
+}
+
+QString StoryboardPage::amongRepeatsNote(int filmFrame, const Layer &layer, int cycle, int drawing)
+{
+    Layer::CycleSpan s;
+    if (!layer.cycleSpan(cycle, &s))
+        return QString();
+    return QStringLiteral("Frame %1 is a repeat of frame %2: add frames among frames %3 to %4, or Make Repeats into "
+                          "Frames first")
+        .arg(filmFrame + 1)
+        .arg(drawing + 1)
+        .arg(s.a + 1)
+        .arg(s.b + 1);
 }
 
 bool StoryboardPage::cutFrames()
 {
     Panel *panel = nullptr;
     int li = -1;
-    const QVector<int> sel = usableFrameSelection(&panel, &li);
+    bool repeats = false;
+    const QVector<int> sel = usableFrameSelection(&panel, &li, &repeats);
+    if (repeats) { // round FC-b
+        sayWarning(repeatsAreNoFramesNote());
+        return false;
+    }
     if (sel.isEmpty()) {
         sayWarning(QStringLiteral("No frame is selected: tap a frame on the FRAMES lane to cut it."));
         return false;
@@ -17020,17 +17323,19 @@ bool StoryboardPage::takeFrames(Panel *panel, int layerIndex, const QVector<int>
         layer.show(keep);
     }
     const QString shownId = layer.drawings.at(layer.shown).id;
-    QVector<LayerDrawing> kept;
-    for (int i = 0; i < layer.drawings.size(); ++i)
-        if (!drawings.contains(i))
-            kept << layer.drawings.at(i);
-    layer.drawings = kept;
+    // One at a time from the last, so each cycle keeps its time as each goes (round FC-b:
+    // Layer::forgetDrawingInCycles - the frame before holds over it, in a cycle as anywhere).
+    for (int k = int(drawings.size()) - 1; k >= 0; --k) {
+        layer.forgetDrawingInCycles(drawings.at(k));
+        layer.drawings.removeAt(drawings.at(k));
+    }
     layer.shown = qMax(0, layer.drawingIndexOf(shownId));
     layer.drawings[0].start = 0;
     if (layer.drawings.size() == 1) {
         layer.drawings.clear(); // one drawing left: a layer as any other, that drawing its own pixels
         layer.shown = 0;
     }
+    layer.normalizeCycles();
     settleDrawingsAtPlayhead(panel);
     panel->unfoldNow();
     pushLayerCommand(panel, before, beforeActive, step);
@@ -17086,6 +17391,49 @@ bool StoryboardPage::pasteFrames(bool over)
         lengths << n;
         pasted += n;
     }
+    // A WHOLE CYCLE COPIED (round FC-b, answer 6) pastes as a cycle: its repeats' time after its
+    // last frame, then the frames that came after it.
+    QVector<int> repeatsAfter(lengths.size(), 0);
+    for (const FrameClipCycle &cc : std::as_const(m_frameClip.cycles))
+        if (cc.last >= 0 && cc.last < repeatsAfter.size()) {
+            repeatsAfter[cc.last] = qMax(1, int(std::lround(double(cc.repeatFrames) * fps / qMax(1, m_frameClip.fps))));
+            pasted += repeatsAfter.at(cc.last);
+        }
+    {
+        // THE LAYER'S OWN CYCLES (round FC-b): never among the repeats - a frame goes among the frames
+        // they repeat (Figma FC-1 section 4's amber note); Paste Over never on a cycle; a cycle never
+        // inside another's frames.
+        Layer probeCycles = panel->layers.at(li);
+        probeCycles.countRunAt(fps);
+        int rc = -1;
+        RunBlock rb;
+        const int repeated = probeCycles.hasCycles() ? probeCycles.repeatAt(playhead, frames, &rc, &rb) : -1;
+        if (!over && repeated >= 0 && !rb.hold) {
+            sayWarning(amongRepeatsNote(playhead, probeCycles, rc, repeated));
+            return false;
+        }
+        for (int c = 0; c < probeCycles.cycles.size(); ++c) {
+            Layer::CycleSpan s;
+            if (!probeCycles.cycleSpan(c, &s))
+                continue;
+            const int spanEnd = s.next == INT_MAX ? frames : s.next;
+            if (over && playhead < spanEnd && playhead + pasted > s.from) {
+                sayWarning(QStringLiteral("Paste Over would cover %1's cycle of frames %2 to %3: Make Repeats into "
+                                          "Frames or Remove Cycle first, or paste at the playhead")
+                               .arg(probeCycles.name)
+                               .arg(s.a + 1)
+                               .arg(s.b + 1));
+                return false;
+            }
+            if (!m_frameClip.cycles.isEmpty() && playhead > s.from && playhead < s.repeats) {
+                sayWarning(QStringLiteral("A cycle cannot go inside another: paste it before frame %1 or after the "
+                                          "cycle of frames %1 to %2")
+                               .arg(s.a + 1)
+                               .arg(s.b + 1));
+                return false;
+            }
+        }
+    }
     // The run as it will be, worked out on a copy in the project's frames: every drawing as an item
     // (one of the layer's, a copied one, or the rest of a split one) with its start.
     Layer probe = panel->layers.at(li);
@@ -17109,15 +17457,19 @@ bool StoryboardPage::pasteFrames(bool over)
     auto addCopied = [&](int at) {
         for (int k = 0; k < lengths.size(); ++k) {
             items.append({Copied, k, at, true});
-            at += lengths.at(k);
+            at += lengths.at(k) + repeatsAfter.at(k);
         }
     };
     const int end = playhead + pasted;
     int split = -1;
     bool after = false;       // frames after the pasted ones that moved later
     bool restDropped = false; // the split frame held to the end: its rest gave way to them
+    // (Round FC-b: the run's order as if there were no cycle; the rest of a split frame shows what
+    // was seen at the playhead - after a cycle's end, the frame it ended on.)
+    const int seenAtPlayhead = probe.drawingAt(playhead);
+    int joinCycle = -1, joinRepeats = 0;
     if (!over) {
-        const int cur = probe.drawingAt(playhead);
+        const int cur = probe.plainDrawingAt(playhead);
         for (int i = 0; i < cur; ++i)
             items.append({Own, i, probe.drawingStart(i), probe.drawingStart(i) < frames});
         if (probe.drawingStart(cur) == playhead) {
@@ -17134,16 +17486,26 @@ bool StoryboardPage::pasteFrames(bool over)
             // first - kept while it fits before the end, dropped when it would start past it.
             const bool holdsToEnd = cur + 1 >= count || probe.drawingStart(cur + 1) >= frames;
             if (!holdsToEnd) {
-                items.append({Rest, cur, end, true});
+                items.append({Rest, seenAtPlayhead, end, true});
                 after = true;
             } else if (end < frames) {
-                items.append({Rest, cur, end, false});
+                items.append({Rest, seenAtPlayhead, end, false});
                 after = true;
             } else {
                 restDropped = true;
             }
             for (int i = cur + 1; i < count; ++i)
                 items.append({Own, i, probe.drawingStart(i) + pasted, probe.drawingStart(i) < frames});
+        }
+        // A paste inside the last drawn frame of a cycle (round FC-b): the rest of that frame is the
+        // cycle's last, as long as it was in it (where the repeats start moves with the paste).
+        if (split >= 0) {
+            const int c = probe.cycleOfDrawing(split);
+            Layer::CycleSpan s;
+            if (c >= 0 && probe.cycleSpan(c, &s) && s.b == split && playhead < s.repeats) {
+                joinCycle = c;
+                joinRepeats = s.repeats;
+            }
         }
     } else {
         // OVER: what started before the playhead stays; the pasted frames cover their length;
@@ -17197,6 +17559,7 @@ bool StoryboardPage::pasteFrames(bool over)
     layer.drawings[layer.shown].px = static_cast<const LayerPixels &>(layer);
     QVector<LayerDrawing> made;
     QVector<int> pastedAt;
+    int restAt = -1;
     for (const Item &item : std::as_const(items)) {
         LayerDrawing d;
         if (item.kind == Own) {
@@ -17207,6 +17570,8 @@ bool StoryboardPage::pasteFrames(bool over)
                                        : layer.drawings.at(item.index).px; // the rest: the same picture
             if (item.kind == Copied)
                 pastedAt << int(made.size());
+            else
+                restAt = int(made.size());
         }
         d.start = item.start;
         made << d;
@@ -17219,10 +17584,32 @@ bool StoryboardPage::pasteFrames(bool over)
     made[shown].px = LayerPixels();
     layer.drawings = made;
     layer.shown = shown;
+    // THE CYCLES (round FC-b): each keeps its drawings (by id); an end after the playhead moves with
+    // the frames a paste moves later; the rest of a cycle's split last frame is its last now; a
+    // whole cycle copied is a cycle again, its repeats' time after its frames (answer 6).
+    if (!over)
+        for (LayerCycle &cy : layer.cycles)
+            if (cy.end > playhead)
+                cy.end += pasted;
+    if (joinCycle >= 0 && joinCycle < layer.cycles.size() && restAt >= 0) {
+        layer.cycles[joinCycle].lastId = made.at(restAt).id;
+        layer.cycles[joinCycle].lastLength = joinRepeats - playhead;
+    }
+    for (const FrameClipCycle &cc : std::as_const(m_frameClip.cycles)) {
+        if (cc.first < 0 || cc.last <= cc.first || cc.last >= pastedAt.size())
+            continue;
+        LayerCycle cy;
+        cy.firstId = made.at(pastedAt.at(cc.first)).id;
+        cy.lastId = made.at(pastedAt.at(cc.last)).id;
+        cy.lastLength = lengths.at(cc.last);
+        cy.end = made.at(pastedAt.at(cc.last)).start + lengths.at(cc.last) + repeatsAfter.at(cc.last);
+        layer.cycles.append(cy);
+    }
     if (layer.drawings.size() == 1) {
         layer.drawings.clear();
         layer.shown = 0;
     }
+    layer.normalizeCycles();
     settleDrawingsAtPlayhead(panel);
     panel->unfoldNow();
     const QString step = over ? QStringLiteral("Paste Frames Over") : QStringLiteral("Paste Frames");
@@ -17235,8 +17622,16 @@ bool StoryboardPage::pasteFrames(bool over)
     refreshOnionForDrawing();
     m_canvas->refreshNoteBar();
     reportLayerDrawing(step, panel, li);
-    // The pasted frames are the selection now: what was pasted, ready to copy or delete again.
-    setFrameSelection(currentFlatIndex(), li, pastedAt, pastedAt.value(0, -1));
+    // The pasted frames are the selection now: what was pasted, ready to copy or delete again (with a
+    // pasted cycle, its repeats too - round FC-b: the lane's blocks the paste put in).
+    QVector<int> pastedBlocks;
+    {
+        const QVector<RunBlock> lane = laneBlocks(panel, li);
+        for (int i = 0; i < lane.size(); ++i)
+            if (lane.at(i).start >= playhead && lane.at(i).start < end && !(restAt >= 0 && lane.at(i).drawing == restAt))
+                pastedBlocks << i;
+    }
+    setFrameSelection(currentFlatIndex(), li, pastedBlocks, pastedBlocks.value(0, -1));
     const QString what = framesWord(int(lengths.size()));
     const QString name = panel->layers.at(li).name;
     if (over)
@@ -17244,16 +17639,551 @@ bool StoryboardPage::pasteFrames(bool over)
                     .arg(what, name).arg(playhead + 1).arg(end));
     else if (split >= 0 && restDropped)
         sayNote(QStringLiteral("Pasted %1 on %2 at frame %3: its frame %4 holds up to them, and they to the panel's end")
-                    .arg(what, name).arg(playhead + 1).arg(split + 1));
+                    .arg(what, name).arg(playhead + 1).arg(seenAtPlayhead + 1));
     else if (split >= 0)
         sayNote(QStringLiteral("Pasted %1 on %2 at frame %3, inside its frame %4: the rest of it and the frames after "
-                               "moved %5 later").arg(what, name).arg(playhead + 1).arg(split + 1).arg(framesWord(pasted)));
+                               "moved %5 later").arg(what, name).arg(playhead + 1).arg(seenAtPlayhead + 1).arg(framesWord(pasted)));
     else if (after)
         sayNote(QStringLiteral("Pasted %1 on %2 at frame %3: the frames after them moved %4 later")
                     .arg(what, name).arg(playhead + 1).arg(framesWord(pasted)));
     else
         sayNote(QStringLiteral("Pasted %1 on %2 at frame %3").arg(what, name).arg(playhead + 1));
     return true;
+}
+
+// --- CYCLES (round FC-b): see the header. ----------------------------------------------------
+
+namespace {
+// "4 times" / "10 times and 3 frames": a cycle's length in times through, as its tag says it.
+QString cycleTimesText(int length, int period)
+{
+    const int times = length / qMax(1, period), rest = length % qMax(1, period);
+    QString text = times == 1 ? QStringLiteral("once") : QStringLiteral("%1 times").arg(times);
+    if (rest > 0)
+        text += rest == 1 ? QStringLiteral(" and 1 frame") : QStringLiteral(" and %1 frames").arg(rest);
+    return text;
+}
+} // namespace
+
+void StoryboardPage::finishRunEdit(Panel *panel, int layerIndex, const QVector<Layer> &before, int beforeActive,
+                                   const QString &step)
+{
+    settleDrawingsAtPlayhead(panel);
+    panel->unfoldNow();
+    pushLayerCommand(panel, before, beforeActive, step);
+    m_layerFolder->sweep();
+    m_canvas->refreshTransformBox();
+    refreshLayerCanvas();
+    rebuildLayerPanel();
+    refreshLayerMotionUi();
+    refreshOnionForDrawing();
+    m_canvas->refreshNoteBar();
+    reportLayerDrawing(step, panel, layerIndex);
+    setFrameSelection(currentFlatIndex(), layerIndex, {}, -1); // the row stays chosen, nothing selected
+}
+
+QVariantList StoryboardPage::cyclesForTest(int layerIndex) const
+{
+    QVariantList list;
+    const Panel *panel = currentPanel();
+    if (!panel || layerIndex < 0 || layerIndex >= panel->layers.size())
+        return list;
+    Layer counted = panel->layers.at(layerIndex);
+    counted.countRunAt(cameraFps());
+    for (int c = 0; c < counted.cycles.size(); ++c) {
+        Layer::CycleSpan s;
+        if (!counted.cycleSpan(c, &s))
+            continue;
+        list.append(QVariantMap{{QStringLiteral("first"), s.a + 1},
+                                {QStringLiteral("last"), s.b + 1},
+                                {QStringLiteral("lastLength"), counted.cycles.at(c).lastLength},
+                                {QStringLiteral("end"), counted.cycles.at(c).end},
+                                {QStringLiteral("from"), s.from},
+                                {QStringLiteral("period"), s.period},
+                                {QStringLiteral("repeats"), s.repeats},
+                                {QStringLiteral("until"), s.until == INT_MAX ? -1 : s.until}});
+    }
+    return list;
+}
+
+// What every cycle edit asks first: the panel on the canvas, the layer with a run, not locked, the
+// film not up (as New Frame).
+namespace {
+bool cycleEditable(Panel *panel, int layerIndex)
+{
+    return panel && layerIndex >= 0 && layerIndex < panel->layers.size() && panel->layerHasRun(panel->layers.at(layerIndex));
+}
+} // namespace
+
+bool StoryboardPage::makeCycle(int layerIndex, int first, int last, int total)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    const int fps = cameraFps();
+    const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
+    Layer probe = target;
+    probe.countRunAt(fps);
+    if (first < 0 || last <= first || last >= probe.drawings.size())
+        return false;
+    for (int i = first; i <= last; ++i)
+        if (probe.cycleOfDrawing(i) >= 0) {
+            sayWarning(QStringLiteral("Make Cycle: frame %1 is in a cycle already - right-click one of its repeats to "
+                                      "edit it").arg(i + 1));
+            return false;
+        }
+    const int nextBefore = last + 1 < probe.drawings.size() ? probe.drawingStart(last + 1) : -1;
+    if (!probe.makeCycle(first, last, total)) {
+        sayWarning(total < 0 ? QStringLiteral("Make Cycle: no time is left before frame %1 to fill - choose a number of "
+                                              "times or frames").arg(last + 2)
+                             : QStringLiteral("Make Cycle: that is no longer than frames %1 to %2 - choose more")
+                                   .arg(first + 1)
+                                   .arg(last + 1));
+        return false;
+    }
+    // NEVER PAST THE PANEL'S END, as a paste: the cycle and the frames it moves later stay in it.
+    Layer::CycleSpan s;
+    probe.cycleSpan(probe.cycleOfDrawing(first), &s);
+    if (total >= 0) {
+        const int past = s.b + 1 < probe.drawings.size() ? probe.drawingStart(probe.drawings.size() - 1) - (frames - 1)
+                                                         : (s.from + total) - frames;
+        if (past > 0) {
+            sayWarning(QStringLiteral("Not enough room: the cycle %1 would pass the panel's end by %2 - choose fewer, "
+                                      "To the panel's end, or lengthen the panel")
+                           .arg(s.b + 1 < probe.drawings.size() ? QStringLiteral("and the frames after it")
+                                                                 : QStringLiteral("itself"),
+                                past == 1 ? QStringLiteral("1 frame") : QStringLiteral("%1 frames").arg(past)));
+            return false;
+        }
+    }
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.countRunAt(fps);
+    layer.makeCycle(first, last, total);
+    finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("Make Cycle"));
+    // "Bird: frames 1 to 4 cycle to the panel's end (4 times, 32 frames)" (Figma FC-1 section 5).
+    const int until = s.until == INT_MAX ? frames : qMin(s.until, frames);
+    const QString where = total >= 0 ? QString()
+                                     : (s.next == INT_MAX ? QStringLiteral(" to the panel's end")
+                                                          : QStringLiteral(" up to frame %1").arg(last + 2));
+    QString note = QStringLiteral("%1: frames %2 to %3 cycle%4 (%5, %6)")
+                       .arg(target.name)
+                       .arg(first + 1)
+                       .arg(last + 1)
+                       .arg(where, cycleTimesText(until - s.from, s.period),
+                            framesWord(until - s.from));
+    const int moved = nextBefore >= 0 ? probe.drawingStart(last + 1) - nextBefore : 0;
+    if (moved > 0)
+        note += QStringLiteral(": the frames after it moved %1 later").arg(framesWord(moved));
+    sayNote(note);
+    return true;
+}
+
+bool StoryboardPage::editCycle(int layerIndex, int cycle, int total)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    const int fps = cameraFps();
+    const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
+    Layer probe = target;
+    probe.countRunAt(fps);
+    Layer::CycleSpan was;
+    if (!probe.cycleSpan(cycle, &was))
+        return false;
+    if (!probe.setCycleLength(cycle, total, frames)) {
+        sayWarning(total < 0 ? QStringLiteral("Edit Cycle: no time is left before frame %1 to fill").arg(was.b + 2)
+                             : QStringLiteral("Edit Cycle: that is no longer than frames %1 to %2 - choose more")
+                                   .arg(was.a + 1)
+                                   .arg(was.b + 1));
+        return false;
+    }
+    Layer::CycleSpan s;
+    probe.cycleSpan(cycle, &s);
+    const int past = s.b + 1 < probe.drawings.size() ? probe.drawingStart(probe.drawings.size() - 1) - (frames - 1)
+                                                     : (s.until == INT_MAX ? 0 : s.until - frames);
+    if (past > 0) {
+        sayWarning(QStringLiteral("Not enough room: the cycle would pass the panel's end by %1 - choose fewer, To the "
+                                  "panel's end, or lengthen the panel")
+                       .arg(framesWord(past)));
+        return false;
+    }
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.countRunAt(fps);
+    layer.setCycleLength(cycle, total, frames);
+    finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("Edit Cycle"));
+    const int until = s.until == INT_MAX ? frames : qMin(s.until, frames);
+    sayNote(QStringLiteral("%1: frames %2 to %3 cycle %4 (%5)")
+                .arg(target.name)
+                .arg(s.a + 1)
+                .arg(s.b + 1)
+                .arg(cycleTimesText(until - s.from, s.period), framesWord(until - s.from)));
+    return true;
+}
+
+bool StoryboardPage::endCycleAtPlayhead(int layerIndex, int cycle)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    const DrawingCanvas::MotionView v = motionView();
+    Layer counted;
+    const QVector<RunBlock> lane = laneBlocks(panel, layerIndex, &counted);
+    const int at = v.valid ? Layer::runBlockAt(lane, v.frame) : -1;
+    if (at < 0 || lane.at(at).cycle != cycle || lane.at(at).pass < 2) {
+        sayWarning(QStringLiteral("End Cycle at the Playhead: put the playhead on one of the cycle's repeats."));
+        return false;
+    }
+    // The repeats after the playhead go: the frame under it holds on to the next frame or the
+    // panel's end (Figma FC-1 section 4).
+    const RunBlock block = lane.at(at);
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.countRunAt(cameraFps());
+    layer.cycles[cycle].end = block.end;
+    layer.normalizeCycles();
+    finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("End Cycle"));
+    Layer::CycleSpan s;
+    counted.cycleSpan(cycle, &s);
+    sayNote(QStringLiteral("%1's cycle ends at frame %2: frame %3 holds on %4")
+                .arg(target.name)
+                .arg(block.end)
+                .arg(block.drawing + 1)
+                .arg(s.next == INT_MAX ? QStringLiteral("to the panel's end")
+                                       : QStringLiteral("up to frame %1").arg(s.b + 2)));
+    return true;
+}
+
+bool StoryboardPage::makeRepeatsIntoFrames(int layerIndex, int cycle)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    Layer counted;
+    const QVector<RunBlock> lane = laneBlocks(panel, layerIndex, &counted);
+    Layer::CycleSpan s;
+    if (!counted.cycleSpan(cycle, &s))
+        return false;
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.countRunAt(cameraFps());
+    // Each repeat (and the frame held after the cycle's end) a drawing of its own: a copy of the
+    // frame it showed, its pixels shared until one is drawn on - after the cycle's last drawn frame,
+    // in time order. The cycle goes; the frames stay (Figma FC-1 section 4).
+    QVector<LayerDrawing> made;
+    for (const RunBlock &block : lane)
+        if (block.cycle == cycle && block.repeat()) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = block.start;
+            d.px = layer.pixelsOf(block.drawing);
+            made << d;
+        }
+    layer.cycles.removeAt(cycle);
+    const int b = layer.drawingIndexOf(counted.drawings.at(s.b).id);
+    for (int k = 0; k < made.size(); ++k)
+        layer.drawings.insert(b + 1 + k, made.at(k));
+    if (layer.shown > b)
+        layer.shown += int(made.size());
+    layer.normalizeCycles();
+    finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("Make Repeats into Frames"));
+    sayNote(made.isEmpty() ? QStringLiteral("%1's cycle had no repeat to make into a frame").arg(target.name)
+                           : QStringLiteral("%1: %2 made into frames %3 to %4 - the cycle is gone, the frames stay")
+                                 .arg(target.name,
+                                      made.size() == 1 ? QStringLiteral("1 repeat")
+                                                       : QStringLiteral("%1 repeats").arg(made.size()))
+                                 .arg(b + 2)
+                                 .arg(b + 1 + made.size()));
+    return true;
+}
+
+bool StoryboardPage::removeCycle(int layerIndex, int cycle)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    if (cycle < 0 || cycle >= target.cycles.size())
+        return false;
+    Layer::CycleSpan s;
+    target.cycleSpan(cycle, &s);
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.cycles.removeAt(cycle);
+    finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("Remove Cycle"));
+    sayNote(QStringLiteral("%1's cycle removed: frames %2 to %3 stay, frame %3 holding as before")
+                .arg(target.name)
+                .arg(s.a + 1)
+                .arg(s.b + 1));
+    return true;
+}
+
+bool StoryboardPage::moveCycleHandle(int layerIndex, int cycle, int what, int frame)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex) || !m_canvas || !m_undoStack)
+        return false;
+    const Layer &target = panel->layers.at(layerIndex);
+    if (target.locked) {
+        sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
+        return false;
+    }
+    const int fps = cameraFps();
+    const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
+    Layer probe = target;
+    probe.countRunAt(fps);
+    if (what == 1) {
+        if (!probe.setCycleRepeatsAt(cycle, frame))
+            return false;
+    } else if (!probe.setCycleLength(cycle, probe.cycleTotalForEnd(cycle, frame, frames), frames)) {
+        return false;
+    }
+    const int lastStart = probe.drawingStart(probe.drawingCount() - 1);
+    if (lastStart > frames - 1)
+        return false; // (the drag never lets it - the timeline bounds it)
+    m_canvas->settleForLayerChange();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[layerIndex];
+    layer.countRunAt(fps);
+    if (what == 1)
+        layer.setCycleRepeatsAt(cycle, frame);
+    else
+        layer.setCycleLength(cycle, layer.cycleTotalForEnd(cycle, frame, frames), frames);
+    finishRunEdit(panel, layerIndex, before, beforeActive,
+                  what == 1 ? QStringLiteral("Change Frame Length") : QStringLiteral("Change Cycle Length"));
+    return true;
+}
+
+void StoryboardPage::noteStrokeOnRepeat()
+{
+    Panel *panel = currentPanel();
+    const Layer *layer = panel ? panel->activeLayer() : nullptr;
+    if (!layer || !layer->hasCycles())
+        return;
+    const DrawingCanvas::MotionView v = motionView();
+    if (!v.valid)
+        return;
+    const QVector<RunBlock> lane = laneBlocks(panel, panel->activeLayerIndex);
+    const int at = Layer::runBlockAt(lane, v.frame);
+    if (at < 0 || !lane.at(at).repeat())
+        return;
+    int repeats = 0;
+    for (const RunBlock &block : lane)
+        if (block.cycle == lane.at(at).cycle && block.repeat() && block.drawing == lane.at(at).drawing)
+            ++repeats;
+    sayNote(QStringLiteral("Drawing on %1's frame %2: its %3 change too")
+                .arg(layer->name)
+                .arg(lane.at(at).drawing + 1)
+                .arg(repeats == 1 ? QStringLiteral("repeat") : QStringLiteral("%1 repeats").arg(repeats)));
+}
+
+namespace {
+// THE CYCLE POPOVER (round FC-b, Figma FC-1 section 4): in the Ease popover's card - a title, the
+// three lengths (to the end / n times / for n frames), Cycle and Cancel.
+const char *kCyclePopoverSheet =
+    "QLabel#cycleTitle { color: #e6e6e6; font-size: 12px; font-weight: 600; }"
+    "QLabel { color: #cccccc; font-size: 11px; }"
+    "QRadioButton { color: #cccccc; font-size: 11px; spacing: 8px; }"
+    "QRadioButton:disabled { color: #5c5c62; }"
+    "QRadioButton::indicator { width: 11px; height: 11px; border-radius: 6px;"
+    " border: 1px solid #6a6a70; background: transparent; }"
+    "QRadioButton::indicator:checked { border: 1px solid %ACCENT%;"
+    " background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,"
+    " stop:0 %ACCENT%, stop:0.5 %ACCENT%, stop:0.6 transparent, stop:1 transparent); }"
+    "QSpinBox { background-color: #1c1c1c; color: #cccccc; border: 1px solid #2a2a2a;"
+    " border-radius: 4px; padding: 2px 6px; font-size: 11px; min-width: 44px; }"
+    "QPushButton { background-color: #2a2a2a; color: #e6e6e6; border: none; border-radius: 5px;"
+    " padding: 5px 16px; font-size: 11px; }"
+    "QPushButton:hover { background-color: #3a3a3a; }"
+    "QPushButton#cycleApply { background-color: %ACCENT%; color: #ffffff; font-weight: 600; }"
+    "QPushButton#cycleApply:hover { background-color: %ACCENT_HOVER%; }";
+} // namespace
+
+void StoryboardPage::openCyclePopover(int layerIndex, int cycle, const QPoint &globalPos)
+{
+    Panel *panel = currentPanel();
+    if (!cycleEditable(panel, layerIndex))
+        return;
+    Layer counted;
+    laneBlocks(panel, layerIndex, &counted);
+    const int frames = qMax(1, shotcam::panelFrames(*panel, cameraFps()));
+    int first = -1, last = -1, period = 1, length = 0;
+    QString fill;
+    bool filling = false;
+    if (cycle < 0) {
+        const QVector<int> sel = usableFrameSelection();
+        bool oneRun = sel.size() >= 2;
+        for (int k = 1; k < sel.size(); ++k)
+            if (sel.at(k) != sel.at(k - 1) + 1)
+                oneRun = false;
+        if (!oneRun) {
+            sayWarning(QStringLiteral("Make Cycle: select one run of two frames or more (Shift+click)."));
+            return;
+        }
+        first = sel.first();
+        last = sel.last();
+        for (int i = first; i <= last; ++i)
+            if (counted.cycleOfDrawing(i) >= 0) {
+                sayWarning(QStringLiteral("Make Cycle: frame %1 is in a cycle already.").arg(i + 1));
+                return;
+            }
+        // One pass, as Layer::makeCycle will count it: the last frame no longer than the one before.
+        const int next = last + 1 < counted.drawings.size() ? counted.drawingStart(last + 1) : INT_MAX;
+        const int hold = next == INT_MAX ? INT_MAX : next - counted.drawingStart(last);
+        const int lastLength = qMax(1, qMin(hold, counted.drawingStart(last) - counted.drawingStart(last - 1)));
+        period = counted.drawingStart(last) - counted.drawingStart(first) + lastLength;
+        const int repeats = counted.drawingStart(first) + period;
+        if (next == INT_MAX)
+            fill = QStringLiteral("To the panel's end (fills frame %1's hold)").arg(last + 1);
+        else if (repeats < next)
+            fill = QStringLiteral("Up to frame %1").arg(last + 2);
+        length = 3 * period;
+    } else {
+        Layer::CycleSpan s;
+        if (!counted.cycleSpan(cycle, &s))
+            return;
+        first = s.a;
+        last = s.b;
+        period = s.period;
+        fill = s.next == INT_MAX ? QStringLiteral("To the panel's end") : QStringLiteral("Up to frame %1").arg(s.b + 2);
+        filling = counted.cycles.at(cycle).end < 0;
+        length = (s.until == INT_MAX ? frames : s.until) - s.from;
+    }
+    const QString title = QStringLiteral("%1  ") .arg(cycle < 0 ? QStringLiteral("Make Cycle") : QStringLiteral("Edit Cycle"))
+        + QChar(0x00B7)
+        + QStringLiteral("  %1, frames %2 to %3 (%4)").arg(counted.name).arg(first + 1).arg(last + 1).arg(framesWord(period));
+    const int times = qMax(2, cycle < 0 ? 3 : length / qMax(1, period));
+    auto apply = [this, layerIndex, cycle, first, last](int total) {
+        if (cycle < 0)
+            makeCycle(layerIndex, first, last, total);
+        else
+            editCycle(layerIndex, cycle, total);
+    };
+    if (m_cyclePopoverHookForTest) {
+        const int answer = m_cyclePopoverHookForTest(title, fill, times, qMax(period + 1, length));
+        if (answer != -2)
+            apply(answer);
+        return;
+    }
+    if (m_cyclePopover)
+        m_cyclePopover->close();
+    auto *popover = new EasePopover(this);
+    popover->setObjectName(QStringLiteral("cyclePopover"));
+    popover->setStyleSheet(SankoTheme::themed(kCyclePopoverSheet));
+    auto *v = new QVBoxLayout(popover);
+    v->setContentsMargins(14, 12, 14, 12);
+    v->setSpacing(8);
+    auto *head = new QLabel(title, popover);
+    head->setObjectName(QStringLiteral("cycleTitle"));
+    v->addWidget(head);
+    auto *toEnd = new QRadioButton(fill.isEmpty() ? QStringLiteral("Up to frame %1").arg(last + 2) : fill, popover);
+    toEnd->setObjectName(QStringLiteral("cycleToEnd"));
+    toEnd->setEnabled(!fill.isEmpty());
+    if (fill.isEmpty())
+        toEnd->setToolTip(QStringLiteral("Frame %1 holds no longer than frame %2: there is no time before frame %3 to fill.")
+                              .arg(last + 1)
+                              .arg(last)
+                              .arg(last + 2));
+    v->addWidget(toEnd);
+    auto *timesRow = new QHBoxLayout;
+    auto *byTimes = new QRadioButton(popover);
+    byTimes->setObjectName(QStringLiteral("cycleTimes"));
+    auto *timesBox = new QSpinBox(popover);
+    timesBox->setObjectName(QStringLiteral("cycleTimesValue"));
+    timesBox->setRange(2, 999);
+    timesBox->setValue(times);
+    timesRow->addWidget(byTimes);
+    timesRow->addWidget(timesBox);
+    timesRow->addWidget(new QLabel(QStringLiteral("times"), popover));
+    timesRow->addStretch(1);
+    v->addLayout(timesRow);
+    auto *framesRow = new QHBoxLayout;
+    auto *byFrames = new QRadioButton(QStringLiteral("For"), popover);
+    byFrames->setObjectName(QStringLiteral("cycleFrames"));
+    auto *framesBox = new QSpinBox(popover);
+    framesBox->setObjectName(QStringLiteral("cycleFramesValue"));
+    framesBox->setRange(period + 1, 99999);
+    framesBox->setValue(qMax(period + 1, length));
+    framesRow->addWidget(byFrames);
+    framesRow->addWidget(framesBox);
+    framesRow->addWidget(new QLabel(QStringLiteral("frames"), popover));
+    framesRow->addStretch(1);
+    v->addLayout(framesRow);
+    auto *group = new QButtonGroup(popover);
+    group->addButton(toEnd);
+    group->addButton(byTimes);
+    group->addButton(byFrames);
+    if (!fill.isEmpty() && (cycle < 0 || filling))
+        toEnd->setChecked(true);
+    else
+        byTimes->setChecked(true);
+    // A number chosen picks its line.
+    connect(timesBox, &QSpinBox::valueChanged, byTimes, [byTimes](int) { byTimes->setChecked(true); });
+    connect(framesBox, &QSpinBox::valueChanged, byFrames, [byFrames](int) { byFrames->setChecked(true); });
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    auto *ok = new QPushButton(cycle < 0 ? QStringLiteral("Cycle") : QStringLiteral("Change"), popover);
+    ok->setObjectName(QStringLiteral("cycleApply"));
+    ok->setDefault(true);
+    auto *cancel = new QPushButton(QStringLiteral("Cancel"), popover);
+    cancel->setObjectName(QStringLiteral("cycleCancel"));
+    buttons->addWidget(ok);
+    buttons->addWidget(cancel);
+    v->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, popover, &QWidget::close);
+    connect(ok, &QPushButton::clicked, popover, [=] {
+        const int total = toEnd->isChecked() ? -1 : (byTimes->isChecked() ? timesBox->value() * period : framesBox->value());
+        popover->close();
+        apply(total);
+    });
+    popover->adjustSize();
+    const QRect area = (QGuiApplication::screenAt(globalPos) ? QGuiApplication::screenAt(globalPos)
+                                                             : QGuiApplication::primaryScreen())
+                           ->availableGeometry();
+    QPoint at(globalPos.x() - popover->width() / 2, globalPos.y() - popover->height() - 8);
+    if (at.y() < area.top())
+        at.setY(globalPos.y() + 8);
+    at.setX(qBound(area.left(), at.x(), qMax(area.left(), area.right() - popover->width())));
+    popover->move(at);
+    m_cyclePopover = popover;
+    popover->show();
+    ok->setFocus();
 }
 
 

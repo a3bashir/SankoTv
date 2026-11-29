@@ -1206,7 +1206,42 @@ QString DrawingCanvas::runNoteText() const
     if (!m_frameSelectionNote.isEmpty())
         return m_frameSelectionNote;
     const MotionView v = motionView();
+    if (layer->hasCycles() && v.valid) {
+        // (Round FC-b: the frame under the playhead may be one of a cycle's repeats.)
+        const double toRun = double(qMax(1, layer->runRate)) / qMax(1, v.fps);
+        return runNoteAt(*layer, int(std::floor(v.frame * toRun + 1e-6)), qMax(1, int(std::lround(v.frames * toRun))),
+                         v.fps);
+    }
     return runNoteFor(*layer, layer->shown, v.valid ? v.fps : layer->runRate);
+}
+
+QString DrawingCanvas::runNoteAt(const Layer &layer, int runFrame, int runFrames, int fps)
+{
+    if (!layer.hasCycles())
+        return runNoteFor(layer, layer.drawingAt(runFrame), fps);
+    const QVector<RunBlock> blocks = layer.runBlocks(runFrames);
+    const int at = Layer::runBlockAt(blocks, runFrame);
+    if (at < 0)
+        return runNoteFor(layer, layer.drawingAt(runFrame), fps);
+    const RunBlock &block = blocks.at(at);
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    QString text = layer.name + dot + QStringLiteral("frame %1 of %2").arg(block.drawing + 1).arg(layer.drawingCount());
+    if (block.pass >= 2) {
+        Layer::CycleSpan s;
+        if (layer.cycleSpan(block.cycle, &s)) {
+            const int until = qMin(s.until, runFrames);
+            const int passes = (until - s.from + s.period - 1) / s.period;
+            text += dot + QStringLiteral("repeat %1 of %2").arg(block.pass).arg(qMax(block.pass, passes));
+        }
+    } else if (block.hold) {
+        text += dot + QStringLiteral("after its cycle");
+    }
+    const bool toEnd = at + 1 >= blocks.size() && (block.pass < 2 || block.hold);
+    if (toEnd)
+        return text + dot + QStringLiteral("held to the panel's end");
+    const double perRunFrame = double(fps) / qMax(1, layer.runRate);
+    const int frames = qMax(1, int(std::lround((block.end - block.start) * perRunFrame)));
+    return text + dot + (frames == 1 ? QStringLiteral("held 1 frame") : QStringLiteral("held %1 frames").arg(frames));
 }
 
 QString DrawingCanvas::runNoteFor(const Layer &layer, int shownIndex, int fps)

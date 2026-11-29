@@ -1266,23 +1266,26 @@ const Layer *AnimaticTimeline::runLayer(int *layerIndex, int *flat) const
     return layer;
 }
 
-QVector<int> AnimaticTimeline::runStarts(const Layer &layer) const
+Layer AnimaticTimeline::countedRun(const Layer &layer) const
 {
-    // In the project's frames, as the workspace's edits count them (Layer::countRunAt).
+    // In the project's frames, as the workspace's edits count them (Layer::countRunAt); a cut or a
+    // cycle's handle being dragged where the drag has it - by the edit the release will ask for.
     Layer counted = layer;
     counted.countRunAt(m_fps);
-    QVector<int> starts;
-    for (const LayerDrawing &drawing : counted.drawings)
-        starts.append(drawing.start);
-    if (m_drag == Drag::DrawingCut && m_cutDragActive && m_cutDragDrawing >= 1 && m_cutDragDrawing < starts.size()) {
-        const int delta = m_cutDragFrame - starts.at(m_cutDragDrawing);
-        if (m_cutDragAlone)
-            starts[m_cutDragDrawing] = m_cutDragFrame;
-        else
-            for (int i = m_cutDragDrawing; i < starts.size(); ++i)
-                starts[i] += delta;
+    if (m_drag != Drag::DrawingCut || !m_cutDragActive)
+        return counted;
+    if (m_cutDragCycle >= 0) {
+        const int frames = m_selected >= 0 && m_selected < m_blocks.size() ? m_blocks.at(m_selected).frames : 1;
+        if (m_cutDragCycleWhat == 1)
+            counted.setCycleRepeatsAt(m_cutDragCycle, m_cutDragFrame);
+        else if (m_cutDragCycleWhat == 2)
+            counted.setCycleLength(m_cutDragCycle, counted.cycleTotalForEnd(m_cutDragCycle, m_cutDragFrame, frames),
+                                   frames);
+        return counted;
     }
-    return starts;
+    if (m_cutDragDrawing >= 1 && m_cutDragDrawing < counted.drawings.size())
+        counted.moveCut(m_cutDragDrawing, m_cutDragFrame, m_cutDragAlone);
+    return counted;
 }
 
 QRect AnimaticTimeline::drawingsLaneRect() const
@@ -1299,34 +1302,43 @@ QVector<AnimaticTimeline::DrawingBlock> AnimaticTimeline::drawingBlocks() const
     if (!layer || !m_layerRowRun || m_selected < 0 || m_selected >= m_blocks.size())
         return blocks;
     const Block &b = m_blocks.at(m_selected);
-    const QVector<int> starts = runStarts(*layer);
+    const Layer counted = countedRun(*layer);
+    // The lane in time (round FC-b): a block for each drawing - and, with a cycle, for each of its
+    // repeats and the hold after its end (Layer::runBlocks). Without a cycle block i is drawing i.
+    const QVector<RunBlock> run = counted.runBlocks(b.frames);
     const double ppf = pxPerFrame();
     const int inPanel = playheadFrame() - b.startFrame;
     using SankoKeyColors::Row;
     const QColor own = SankoKeyColors::key(Row::Layer);
-    // The drawing under the playhead - or, off this panel, the one the layer shows.
-    int current = qBound(0, layer->shown, int(starts.size()) - 1);
-    if (inPanel >= 0 && inPanel < b.frames) {
-        current = 0;
-        for (int i = 1; i < starts.size() && starts.at(i) <= inPanel; ++i)
-            current = i;
-    }
-    for (int i = 0; i < starts.size(); ++i) {
-        if (starts.at(i) >= b.frames)
-            break; // past the panel's end: kept, unseen
+    // The block under the playhead - or, off this panel, the first of the drawing the layer shows.
+    int current = -1;
+    if (inPanel >= 0 && inPanel < b.frames)
+        current = Layer::runBlockAt(run, inPanel);
+    if (current < 0)
+        for (int i = 0; i < run.size() && current < 0; ++i)
+            if (run.at(i).drawing == layer->shown)
+                current = i;
+    const int lastDrawing = counted.drawingCount() - 1;
+    for (int i = 0; i < run.size(); ++i) {
+        const RunBlock &r = run.at(i);
         DrawingBlock block;
         block.index = i;
-        block.start = starts.at(i);
-        block.last = i + 1 >= starts.size() || starts.at(i + 1) >= b.frames;
-        block.end = block.last ? b.frames : starts.at(i + 1);
+        block.drawing = r.drawing;
+        block.cycle = r.cycle;
+        block.pass = r.pass;
+        block.hold = r.hold;
+        block.start = r.start;
+        block.end = r.end;
+        block.last = i + 1 >= run.size();
         block.x0 = contentXToScreen((b.startFrame + block.start) * ppf);
         block.x1 = contentXToScreen((b.startFrame + block.end) * ppf);
         block.shown = i == current;
         block.selected = m_selectedDrawings.contains(i);
         block.hovered = i == m_hoverDrawing;
         block.tint = own;
-        // The blocks the onion skin ghosts, in its colours (Preferences > Onion Skin).
-        if (m_onionShown && i != current) {
+        // The blocks the onion skin ghosts, in its colours (Preferences > Onion Skin) - in time,
+        // so on a repeat its neighbours are the frames played before and after it.
+        if (m_onionShown && current >= 0 && i != current) {
             using SankoOnionSkin::Side;
             const Side side = i < current ? Side::Before : Side::After;
             if (qAbs(i - current) <= SankoOnionSkin::choice(side).count)
@@ -1335,13 +1347,61 @@ QVector<AnimaticTimeline::DrawingBlock> AnimaticTimeline::drawingBlocks() const
         const bool plainTint = block.tint == own;
         // A NEW, EMPTY FRAME IS GREY (the user's note 7, 2026-11-26) until something is drawn
         // on it; then it takes the colour of the others. (An empty drawing has no ghost either.)
-        block.blank = drawingBlank(layer->pixelsOf(i));
+        block.blank = drawingBlank(layer->pixelsOf(r.drawing));
         if (block.blank)
             block.tint = QColor(0x8a, 0x8c, 0x99);
-        block.strength = block.shown ? 0.46 : (block.last && i + 1 >= starts.size() && plainTint ? 0.10 : 0.22);
+        block.strength = block.shown ? 0.46
+                                     : (block.last && !block.repeat() && r.drawing >= lastDrawing && plainTint ? 0.10
+                                                                                                             : 0.22);
+        // A REPEAT IS A LIGHTER BLOCK (Figma FC-1 section 4): it shows the number of the frame it
+        // repeats; the drawn frames stay as they are.
+        if (block.repeat() && !block.shown)
+            block.strength *= 0.5;
         blocks.append(block);
     }
     return blocks;
+}
+
+int AnimaticTimeline::laneIndexOfDrawing(int drawing) const
+{
+    for (const DrawingBlock &block : drawingBlocks())
+        if (block.drawing == drawing && !block.repeat())
+            return block.index;
+    return -1;
+}
+
+int AnimaticTimeline::cycleHandleAt(const QPoint &pos, int *what) const
+{
+    if (!inDrawingsLane(pos))
+        return -1;
+    const Layer *layer = runLayer();
+    if (!layer || !layer->hasCycles() || m_selected < 0 || m_selected >= m_blocks.size())
+        return -1;
+    constexpr int kCutGrab = 4; // as a drawing's cut takes
+    const Block &b = m_blocks.at(m_selected);
+    const QVector<DrawingBlock> blocks = drawingBlocks();
+    const Layer counted = countedRun(*layer);
+    for (int c = 0; c < counted.cycles.size(); ++c) {
+        Layer::CycleSpan s;
+        if (!counted.cycleSpan(c, &s))
+            continue;
+        // Where its repeats start: the cut after its last drawn frame.
+        const int repeatsX = int(std::lround(contentXToScreen((b.startFrame + s.repeats) * pxPerFrame())));
+        if (s.repeats < b.frames && qAbs(repeatsX - pos.x()) <= kCutGrab) {
+            *what = 1;
+            return c;
+        }
+        // Its end - unless the next drawing starts there (that drawing's cut moves it).
+        if (s.until != s.next || s.until == INT_MAX) {
+            const int until = s.until == INT_MAX ? b.frames : qMin(s.until, b.frames);
+            const int endX = int(std::lround(contentXToScreen((b.startFrame + until) * pxPerFrame())));
+            if (qAbs(endX - pos.x()) <= kCutGrab) {
+                *what = 2;
+                return c;
+            }
+        }
+    }
+    return -1;
 }
 
 bool AnimaticTimeline::inDrawingsLane(const QPoint &pos) const
@@ -1368,12 +1428,12 @@ int AnimaticTimeline::drawingCutAt(const QPoint &pos) const
     constexpr int kCutGrab = 4; // px either side, as a clip's edge takes
     int best = -1, bestD = kCutGrab + 1;
     for (const DrawingBlock &block : drawingBlocks()) {
-        if (block.index < 1)
-            continue; // the first drawing starts the panel
+        if (block.drawing < 1 || block.repeat())
+            continue; // the first drawing starts the panel; a repeat's cut is its cycle's (round FC-b)
         const int d = qAbs(int(std::lround(block.x0)) - pos.x());
         if (d < bestD) {
             bestD = d;
-            best = block.index;
+            best = block.drawing;
         }
     }
     return best;
@@ -1400,8 +1460,9 @@ QString AnimaticTimeline::drawingBlockLabel(const DrawingBlock &block) const
         f.setWeight(QFont::DemiBold); // as it is drawn (paintDrawingsLane)
     const QFontMetrics fm(f);
     const qreal room = block.x1 - block.x0 - 8.0;
-    const QString number = QString::number(block.index + 1);
-    if (block.last) {
+    // The drawing's number - a repeat's is the frame it repeats (round FC-b).
+    const QString number = QString::number(block.drawing + 1);
+    if (block.last && (block.pass < 2 || block.hold)) { // (a repeat cut off by the panel's end is no hold)
         const QString held = number + QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  holds to the panel's end");
         if (fm.horizontalAdvance(held) <= room)
             return held;
@@ -1434,14 +1495,16 @@ void AnimaticTimeline::paintDrawingsLane(QPainter &p)
         // THE POINTER OVER IT (the user's note 7, 2026-11-26): a little lighter, no more.
         if (block.hovered)
             p.fillRect(r, QColor(255, 255, 255, kDrawingHoverAlpha));
-        // The cut where it starts, a little stronger than the tint: 1 px, the lane's height.
+        // The cut where it starts, a little stronger than the tint: 1 px, the lane's height (a
+        // repeat's fainter, round FC-b).
         QColor cut = own;
-        cut.setAlphaF(0.70f);
+        cut.setAlphaF(block.repeat() ? 0.35f : 0.70f);
         p.fillRect(QRectF(block.x0, lane.top(), 1.0, lane.height()), cut);
         const QString label = drawingBlockLabel(block);
         if (!label.isEmpty()) {
             p.setFont(block.shown ? shownFont : f);
-            p.setPen(block.shown ? QColor(Qt::white) : QColor(0xcf, 0xcb, 0xea));
+            p.setPen(block.shown ? QColor(Qt::white)
+                                 : (block.repeat() ? QColor(0x9c, 0x98, 0xc0) : QColor(0xcf, 0xcb, 0xea)));
             p.drawText(r.adjusted(5, 0, -3, 0), Qt::AlignVCenter | Qt::AlignLeft, label);
         }
     }
@@ -1461,13 +1524,93 @@ void AnimaticTimeline::paintDrawingsLane(QPainter &p)
         i = j;
     }
     // The run as one band: a line along its top and its bottom (kDrawingsBandH: 3 px since
-    // the user's proposal; 1 px before).
+    // the user's proposal; 1 px before) - dashed over a cycle's repeats (round FC-b, Figma FC-1
+    // section 4), the dashes counted from the lane's left so they run on from block to block.
     QColor band = own;
     band.setAlphaF(0.50f);
-    const qreal x0 = blocks.first().x0, x1 = blocks.last().x1;
-    p.fillRect(QRectF(x0, lane.top(), x1 - x0, kDrawingsBandH), band);
-    p.fillRect(QRectF(x0, lane.bottom() + 1 - kDrawingsBandH, x1 - x0, kDrawingsBandH), band);
+    auto bandOver = [&](qreal x0, qreal x1, bool dashed) {
+        if (x1 <= x0)
+            return;
+        if (!dashed) {
+            p.fillRect(QRectF(x0, lane.top(), x1 - x0, kDrawingsBandH), band);
+            p.fillRect(QRectF(x0, lane.bottom() + 1 - kDrawingsBandH, x1 - x0, kDrawingsBandH), band);
+            return;
+        }
+        constexpr int kDash = 5; // 5 px on, 5 off
+        for (int x = int(std::floor(x0)); x < x1; ++x) {
+            if (((x - lane.left()) / kDash) % 2 != 0)
+                continue;
+            const qreal from = qMax<qreal>(x, x0), to = qMin<qreal>(x + 1, x1);
+            p.fillRect(QRectF(from, lane.top(), to - from, kDrawingsBandH), band);
+            p.fillRect(QRectF(from, lane.bottom() + 1 - kDrawingsBandH, to - from, kDrawingsBandH), band);
+        }
+    };
+    for (int i = 0; i < blocks.size();) {
+        int j = i;
+        while (j + 1 < blocks.size() && blocks.at(j + 1).repeat() == blocks.at(i).repeat())
+            ++j;
+        bandOver(blocks.at(i).x0, blocks.at(j).x1, blocks.at(i).repeat());
+        i = j + 1;
+    }
+    paintCycleMarks(p, lane, blocks);
     p.restore();
+}
+
+// A CYCLE'S TAG AND END (round FC-b, Figma FC-1 section 4): at its first frame the tag says which
+// frames and how many times through ("CYCLE 1–4 × 4"; a last pass cut short: "× 10 + 3", the
+// frames of it played); a handle marks its end, to drag it longer or shorter.
+void AnimaticTimeline::paintCycleMarks(QPainter &p, const QRect &lane, const QVector<DrawingBlock> &blocks) const
+{
+    const Layer *layer = runLayer();
+    if (!layer || !layer->hasCycles() || m_selected < 0 || m_selected >= m_blocks.size())
+        return;
+    const Block &b = m_blocks.at(m_selected);
+    const Layer counted = countedRun(*layer);
+    QFont tagFont = font();
+    tagFont.setPixelSize(8);
+    tagFont.setWeight(QFont::DemiBold);
+    const QFontMetrics fm(tagFont);
+    using SankoKeyColors::Row;
+    const QColor edge = SankoKeyColors::keyEdge(Row::Layer);
+    for (int c = 0; c < counted.cycles.size(); ++c) {
+        Layer::CycleSpan s;
+        if (!counted.cycleSpan(c, &s) || s.from >= b.frames)
+            continue;
+        qreal x0 = -1;
+        for (const DrawingBlock &block : blocks)
+            if (block.cycle == c && block.pass == 1) {
+                x0 = block.x0;
+                break;
+            }
+        if (x0 < 0)
+            continue;
+        const int until = s.until == INT_MAX ? b.frames : qMin(s.until, b.frames);
+        const QString tag = cycleTagText(s.a, s.b, until - s.from, s.period);
+        const QRectF pill(x0 + 2, lane.top() + kDrawingsBandH + 1, fm.horizontalAdvance(tag) + 8, 11);
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0x7c, 0x6e, 0xf6));
+        p.drawRoundedRect(pill, 3, 3);
+        p.setFont(tagFont);
+        p.setPen(Qt::white);
+        p.drawText(pill, Qt::AlignCenter, tag);
+        p.restore();
+        // The end handle: 3 px, the lane's height, in the selected frame's outline colour.
+        const qreal endX = contentXToScreen((b.startFrame + until) * pxPerFrame());
+        p.fillRect(QRectF(endX - 1.5, lane.top(), 3.0, lane.height()), edge);
+    }
+}
+
+QString AnimaticTimeline::cycleTagText(int first, int last, int length, int period)
+{
+    const int times = length / qMax(1, period), rest = length % qMax(1, period);
+    QString tag = QStringLiteral("CYCLE  %1") + QChar(0x2013) + QStringLiteral("%2  ") + QChar(0x00D7)
+        + QStringLiteral(" %3");
+    tag = tag.arg(first + 1).arg(last + 1).arg(times);
+    if (rest > 0)
+        tag += QStringLiteral(" + %1").arg(rest);
+    return tag;
 }
 
 void AnimaticTimeline::layoutNewDrawingButton()
@@ -1582,7 +1725,34 @@ QVariantList AnimaticTimeline::drawingBlocksForTest() const
                                 {QStringLiteral("hovered"), block.hovered}, // the pointer is over it
                                 {QStringLiteral("tint"), block.tint.name()},
                                 {QStringLiteral("strength"), block.strength},
-                                {QStringLiteral("label"), drawingBlockLabel(block)}});
+                                {QStringLiteral("label"), drawingBlockLabel(block)},
+                                {QStringLiteral("drawing"), block.drawing}, // round FC-b
+                                {QStringLiteral("cycle"), block.cycle},
+                                {QStringLiteral("pass"), block.pass},
+                                {QStringLiteral("hold"), block.hold}});
+    return list;
+}
+
+QVariantList AnimaticTimeline::cycleMarksForTest() const
+{
+    QVariantList list;
+    const Layer *layer = runLayer();
+    if (!layer || !layer->hasCycles() || m_selected < 0 || m_selected >= m_blocks.size())
+        return list;
+    const Block &b = m_blocks.at(m_selected);
+    const Layer counted = countedRun(*layer);
+    for (int c = 0; c < counted.cycles.size(); ++c) {
+        Layer::CycleSpan s;
+        if (!counted.cycleSpan(c, &s) || s.from >= b.frames)
+            continue;
+        const int until = s.until == INT_MAX ? b.frames : qMin(s.until, b.frames);
+        list.append(QVariantMap{{QStringLiteral("tag"), cycleTagText(s.a, s.b, until - s.from, s.period)},
+                                {QStringLiteral("until"), until},
+                                {QStringLiteral("repeats"), s.repeats},
+                                {QStringLiteral("endX"), contentXToScreen((b.startFrame + until) * pxPerFrame())},
+                                {QStringLiteral("repeatsX"),
+                                 contentXToScreen((b.startFrame + s.repeats) * pxPerFrame())}});
+    }
     return list;
 }
 
@@ -4597,14 +4767,29 @@ void AnimaticTimeline::canvasMousePress(QMouseEvent *e)
                 // keeps the selection it adds to - so the row's "no key" goes only with a block's
                 // press or, -1, the lane off a block. A cut's press waits for its release.)
                 const int cut = drawingCutAt(pos);
-                if (cut >= 1) {
+                // A CYCLE'S HANDLE (round FC-b): the cut after its last drawn frame, or its end -
+                // where no drawing's own cut is.
+                int cycleWhat = 0;
+                const int cycle = cut >= 1 ? -1 : cycleHandleAt(pos, &cycleWhat);
+                if (cut >= 1 || cycle >= 0) {
                     m_drag = Drag::DrawingCut;
                     m_cutDragDrawing = cut;
+                    m_cutDragCycle = cycle;
+                    m_cutDragCycleWhat = cycle >= 0 ? cycleWhat : 0;
                     m_cutDragLayer = layerIndex;
                     m_cutDragFrom = 0;
-                    for (const DrawingBlock &block : drawingBlocks())
-                        if (block.index == cut)
-                            m_cutDragFrom = block.start;
+                    if (cycle >= 0) {
+                        const Layer counted = countedRun(*runLayer());
+                        Layer::CycleSpan s;
+                        if (counted.cycleSpan(cycle, &s))
+                            m_cutDragFrom = cycleWhat == 1 ? s.repeats
+                                                           : (s.until == INT_MAX ? m_blocks.at(m_selected).frames
+                                                                                 : s.until);
+                    } else {
+                        for (const DrawingBlock &block : drawingBlocks())
+                            if (block.drawing == cut && !block.repeat())
+                                m_cutDragFrom = block.start;
+                    }
                     m_cutDragFrame = m_cutDragFrom;
                     m_cutDragAlone = e->modifiers().testFlag(Qt::AltModifier);
                     m_cutDragMods = e->modifiers();
@@ -5028,6 +5213,46 @@ void AnimaticTimeline::canvasMouseMove(QMouseEvent *e)
             m_canvas->setCursor(Qt::SizeHorCursor);
         }
         const Layer *layer = runLayer();
+        if (layer && m_cutDragCycle >= 0 && m_selected >= 0 && m_selected < m_blocks.size()) {
+            // A CYCLE'S HANDLE (round FC-b): where its repeats start - after its last drawn frame,
+            // before its end - or its end: after its first repeat frame; the drawings after it
+            // stay in the panel.
+            const Block &b = m_blocks.at(m_selected);
+            Layer counted = *layer;
+            counted.countRunAt(m_fps);
+            Layer::CycleSpan s;
+            if (!counted.cycleSpan(m_cutDragCycle, &s))
+                return;
+            int least = 0, most = 0;
+            if (m_cutDragCycleWhat == 1) {
+                least = counted.drawingStart(s.b) + 1;
+                most = qMax(least, (s.until == INT_MAX ? b.frames : s.until) - 1);
+            } else {
+                least = s.repeats + 1;
+                const int after = s.b + 1 < counted.drawings.size()
+                    ? (b.frames - 1) - (counted.drawingStart(counted.drawings.size() - 1) - s.until)
+                    : b.frames;
+                most = qMax(least, after);
+            }
+            const int frame = qBound(least, frameAtScreenX(pos.x()) - b.startFrame, most);
+            if (frame != m_cutDragFrame) {
+                m_cutDragFrame = frame;
+                m_canvas->update();
+            }
+            const Layer shown = countedRun(*layer);
+            Layer::CycleSpan now;
+            if (shown.cycleSpan(m_cutDragCycle, &now)) {
+                const int until = now.until == INT_MAX ? b.frames : qMin(now.until, b.frames);
+                const int held = now.repeats - shown.drawingStart(now.b);
+                followChip(e->globalPosition().toPoint(),
+                           m_cutDragCycleWhat == 1
+                               ? QStringLiteral("frame %1  ").arg(now.b + 1) + QChar(0x00B7)
+                                     + (held == 1 ? QStringLiteral("  held 1 frame in each pass")
+                                                  : QStringLiteral("  held %1 frames in each pass").arg(held))
+                               : cycleTagText(now.a, now.b, until - now.from, now.period));
+            }
+            return;
+        }
         if (!layer || m_selected < 0 || m_selected >= m_blocks.size() || m_cutDragDrawing < 1
             || m_cutDragDrawing >= layer->drawings.size())
             return;
@@ -5195,10 +5420,12 @@ void AnimaticTimeline::canvasMouseMove(QMouseEvent *e)
             }
         }
     } else if (inDrawingsLane(pos)) {
-        // The drawings lane (batch I-2): over a cut the clip edge's cursor, over a block the
-        // hand a clip shows.
-        cursor = drawingCutAt(pos) >= 1 ? Qt::SizeHorCursor
-                                        : (drawingBlockAt(pos) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        // The drawings lane (batch I-2): over a cut - or a cycle's handle (round FC-b) - the clip
+        // edge's cursor, over a block the hand a clip shows.
+        int cycleWhat = 0;
+        cursor = drawingCutAt(pos) >= 1 || cycleHandleAt(pos, &cycleWhat) >= 0
+            ? Qt::SizeHorCursor
+            : (drawingBlockAt(pos) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
     } else if (pos.y() < kRulerY + kRulerH) {
         cursor = Qt::PointingHandCursor;
     }
@@ -5458,16 +5685,36 @@ void AnimaticTimeline::canvasMouseRelease(QMouseEvent *e)
         const bool moved = m_cutDragActive && m_cutDragFrame != m_cutDragFrom;
         const bool tapped = !m_cutDragActive;
         const int layer = m_cutDragLayer, drawing = m_cutDragDrawing, frame = m_cutDragFrame;
+        const int cycle = m_cutDragCycle, cycleWhat = m_cutDragCycleWhat;
         const bool alone = m_cutDragAlone;
+        // (The lane's place of the drawing that starts at the cut, read before the drag lets go.)
+        const int tappedIndex = tapped && drawing >= 1 ? laneIndexOfDrawing(drawing) : -1;
+        int tappedCycleIndex = -1; // a cycle's handle tapped: the block that starts there
+        if (tapped && cycle >= 0)
+            for (const DrawingBlock &block : drawingBlocks())
+                if (block.start == m_cutDragFrom) {
+                    tappedCycleIndex = block.index;
+                    break;
+                }
         m_drag = Drag::None;
         m_cutDragActive = false;
         m_cutDragDrawing = m_cutDragLayer = -1;
+        m_cutDragCycle = -1;
+        m_cutDragCycleWhat = 0;
         m_canvas->setCursor(Qt::ArrowCursor);
         m_canvas->update();
         hideChip();
+        if (cycle >= 0) {
+            // A CYCLE'S HANDLE (round FC-b): let go elsewhere, the workspace's step; tapped, the
+            // block that starts there, as a tap on it.
+            if (moved)
+                emit cycleHandleMoveRequested(layer, cycle, cycleWhat, frame);
+            emit drawingBlockPressed(layer, tapped ? tappedCycleIndex : -1, tapped ? m_cutDragMods : Qt::NoModifier);
+            return;
+        }
         if (tapped) {
             // A tap on a cut: the drawing that starts there, with the keys held at the press.
-            emit drawingBlockPressed(layer, drawing, m_cutDragMods & ~Qt::AltModifier);
+            emit drawingBlockPressed(layer, tappedIndex, m_cutDragMods & ~Qt::AltModifier);
         } else {
             if (moved)
                 emit drawingCutMoveRequested(layer, drawing, frame, alone);

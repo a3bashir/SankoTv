@@ -316,6 +316,8 @@ public:
     // "x0", "x1", "shown" (under the playhead), "selected", "tint" ("#rrggbb" its colour),
     // "strength" (its fill's opacity), "label".
     QVariantList drawingBlocksForTest() const;
+    // Each cycle's tag on the lane, as drawn ("CYCLE  1–4  × 4"), with its end handle's x (round FC-b).
+    QVariantList cycleMarksForTest() const;
     QAbstractButton *newDrawingButtonForTest() const;
     // SINCE HAND TEST I2-1 (2026-11-26, the user's notes 5 and 7). The lane is 41 px (the row
     // 71), its bands 3 px, to the user's Figma "Proposal drawing size" (737:872); a block with
@@ -416,6 +418,9 @@ signals:
     // A press on the lane (round FC-a): a block with the keys held (Shift: a run, Ctrl: one more or
     // less), or -1 - the lane off a block, or a cut dragged (the row chosen, no frame selected).
     void drawingBlockPressed(int layerIndex, int drawingIndex, Qt::KeyboardModifiers mods);
+    // A cycle's handle let go somewhere else (round FC-b): `what` 1 the cut after its last drawn
+    // frame (where its repeats start), 2 its end - at `frame` of the panel (the project's rate).
+    void cycleHandleMoveRequested(int layerIndex, int cycle, int what, int frame);
     void drawingCutMoveRequested(int layerIndex, int drawingIndex, int startFrameInPanel, bool alone);
     void drawingsLaneContextMenuRequested(int layerIndex, int drawingIndex, const QPoint &globalPos);
     // Right-click on the SCENES track (Phase 1D): that scene's menu.
@@ -555,7 +560,14 @@ private:
     static constexpr int kPanelRunMinH = 30;
     struct DrawingBlock
     {
+        // Its place in the lane, in time (round FC-b): the drawing's index while the layer has no
+        // cycle; with one, the repeats and a cycle's hold count too (Layer::runBlocks). What the
+        // lane's selection, its presses and its menu name.
         int index = 0;
+        int drawing = 0;        // the drawing it shows
+        int cycle = -1, pass = 0; // a cycle's drawn frames (pass 1) or a repeat (2, 3 ...)
+        bool hold = false;      // the frame a cycle ended on, held after its end
+        bool repeat() const { return pass >= 2 || hold; }
         int start = 0, end = 0; // frames of the panel, the project's rate; end exclusive
         qreal x0 = 0, x1 = 0;
         bool shown = false, selected = false, last = false;
@@ -566,13 +578,20 @@ private:
     };
     // The selected layer of the panel on the canvas, when it has a run: its place and block.
     const Layer *runLayer(int *layerIndex = nullptr, int *flat = nullptr) const;
-    // The run's starts in the project's frames, with a dragged cut where the drag has it.
-    QVector<int> runStarts(const Layer &layer) const;
+    // The run in the project's frames, with a dragged cut (or a cycle's) where the drag has it.
+    Layer countedRun(const Layer &layer) const;
     QVector<DrawingBlock> drawingBlocks() const;
     QRect drawingsLaneRect() const; // on the canvas; empty without a run
     bool inDrawingsLane(const QPoint &pos) const;
-    int drawingBlockAt(const QPoint &pos) const; // -1: none
+    int drawingBlockAt(const QPoint &pos) const; // its place in the lane (index); -1: none
     int drawingCutAt(const QPoint &pos) const;   // the drawing that STARTS at the cut under the pointer; -1
+    // A CYCLE'S HANDLES (round FC-b, Figma FC-1 section 4): the cut after its last drawn frame
+    // (`what` 1) and its end (2) - where they are not a drawing's own cut. The cycle; -1: none.
+    int cycleHandleAt(const QPoint &pos, int *what) const;
+    // The lane's place (index) of the block that drawing `drawing` starts; -1.
+    int laneIndexOfDrawing(int drawing) const;
+    void paintCycleMarks(QPainter &p, const QRect &lane, const QVector<DrawingBlock> &blocks) const;
+    static QString cycleTagText(int first, int last, int length, int period);
     QString drawingBlockLabel(const DrawingBlock &block) const;
     void paintDrawingsLane(QPainter &p);
     void layoutNewDrawingButton();
@@ -587,6 +606,7 @@ private:
     bool m_onionShown = false;
     QVector<int> m_selectedDrawings; // ascending (round FC-a; one until then)
     int m_cutDragDrawing = -1, m_cutDragLayer = -1;
+    int m_cutDragCycle = -1, m_cutDragCycleWhat = 0; // a cycle's handle dragged (round FC-b): 1 its last frame's cut, 2 its end
     int m_cutDragFrom = 0, m_cutDragFrame = 0; // frames of the panel
     bool m_cutDragAlone = false, m_cutDragActive = false;
     Qt::KeyboardModifiers m_cutDragMods; // a tap on a cut selects as a tap on its block (Shift, Ctrl)

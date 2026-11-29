@@ -1231,6 +1231,7 @@ void BrushLibraryPanel::openAtDefault()
             h = geo.height();
         }
         resize(w, h);
+        m_wantH = h;
         m_restored = true;
     }
     reanchor();
@@ -1270,17 +1271,48 @@ void BrushLibraryPanel::reanchor()
     // The panel may never overlap the toolbar, so its height is capped to
     // the space on the chosen side (floored at the resize minimum — below
     // that the margined clamp takes over, as everywhere else).
-    const int available = toolbarOnTop
-        ? margin.bottom() - (toolbarRect.bottom() + 1 + kMargin) + 1
-        : (toolbarRect.top() - kMargin) - margin.top();
-    const int h = qMax(kMinH, qMin(height(), available));
-    if (h != height())
-        resize(width(), h);
-    const int y = toolbarOnTop ? toolbarRect.bottom() + 1 + kMargin
-                               : toolbarRect.top() - kMargin - height();
-    // Left edge on the BUTTON's left edge; the position-only clamp shifts
-    // it inward at the right margin instead of clipping.
-    move(clampedPos(QPoint(buttonRect.left(), y)));
+    //
+    // THE LIBRARY MOVES ITSELF, THE TOOLBAR STAYS (round FC-b; the user's
+    // word of 2026-11-28 and Documents\SankoTV-Design\reference\
+    // brush_library_position.png): where the toolbar's side of the canvas
+    // has not even the Library's least height, it opens on the other side
+    // (shortened there too if it must be); with that on neither side, BESIDE
+    // the toolbar, left or right. Only with no room anywhere does it take its
+    // least height on the toolbar's side as before - overlapping, so the
+    // toolbar makes room (its managed placement) - there being no other way.
+    const int want = qMax(kMinH, m_wantH > 0 ? m_wantH : height());
+    const int roomBelow = margin.bottom() - (toolbarRect.bottom() + 1 + kMargin) + 1;
+    const int roomAbove = (toolbarRect.top() - kMargin) - margin.top();
+    const int roomPreferred = toolbarOnTop ? roomBelow : roomAbove;
+    const int roomOther = toolbarOnTop ? roomAbove : roomBelow;
+    auto placeVertically = [&](bool below, int h) {
+        if (h != height())
+            resize(width(), h);
+        const int y = below ? toolbarRect.bottom() + 1 + kMargin : toolbarRect.top() - kMargin - h;
+        // Left edge on the BUTTON's left edge; the position-only clamp shifts
+        // it inward at the right margin instead of clipping.
+        move(clampedPos(QPoint(buttonRect.left(), y)));
+    };
+    if (roomPreferred >= kMinH) {
+        placeVertically(toolbarOnTop, qMin(want, roomPreferred)); // as it always was
+    } else if (roomOther >= kMinH) {
+        placeVertically(!toolbarOnTop, qMin(want, roomOther));
+    } else {
+        const int roomLeft = (toolbarRect.left() - kMargin) - margin.left();
+        const int roomRight = margin.right() - (toolbarRect.right() + 1 + kMargin) + 1;
+        const int h = qMax(kMinH, qMin(want, margin.height()));
+        if (qMax(roomLeft, roomRight) >= width() && margin.height() >= kMinH) {
+            // Beside the toolbar, as high on the canvas as it is - on the side nearer the Brush button.
+            const bool right = roomRight >= width()
+                && (roomLeft < width() || buttonRect.center().x() >= toolbarRect.center().x());
+            if (h != height())
+                resize(width(), h);
+            const int x = right ? toolbarRect.right() + 1 + kMargin : toolbarRect.left() - kMargin - width();
+            move(clampedPos(QPoint(x, toolbarRect.top())));
+        } else {
+            placeVertically(toolbarOnTop, qMax(kMinH, qMin(want, roomPreferred))); // no other way
+        }
+    }
     m_anchorOffset = pos() - anchorWidget()->mapToGlobal(QPoint(0, 0));
 }
 
@@ -1403,6 +1435,8 @@ void BrushLibraryPanel::mouseReleaseEvent(QMouseEvent *event)
     if (m_resizing != Edge::None || m_dragging) {
         m_anchorOffset =
             pos() - anchorWidget()->mapToGlobal(QPoint(0, 0));
+        if (m_resizing != Edge::None)
+            m_wantH = height(); // the user's height, what every placement starts from now
         saveGeometry();
     }
     m_resizing = Edge::None;

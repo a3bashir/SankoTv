@@ -54,6 +54,8 @@ class QShortcut;
 class QSplitter;
 
 struct LayerPixels;
+struct Layer;
+struct RunBlock;
 struct Panel;
 struct Scene;
 struct ConsistencyEntry;
@@ -726,9 +728,45 @@ public:
     // selection after it. Each pasted drawing is a drawing of its own, at its place in the
     // camera's frame.
     bool pasteFrames(bool over);
+    // --- CYCLES (round FC-b, 2026-11-28; Figma FC-1 757:757 section 4, approved with the user's
+    // answers 4 to 8) ----------------------------------------------------------------------------
+    // THE LANE: with a cycle every repeat, and the hold after a cycle's end, is a block of the
+    // FRAMES lane of its own (Layer::runBlocks) - the lane's indices above count them; a layer with
+    // no cycle has one block per frame, as before. MAKE CYCLE... (the lane's menu on one run of two
+    // or more drawn frames; no key - answer 7; greyed for frames picked apart with Ctrl+click): a
+    // popover - to the panel's end ("Up to frame N" with a frame after them: nothing moves) / n
+    // times / for n frames (the frames after move later, as a paste moves them - answer 5). The
+    // repeats are the drawn frames played again (answer 4): a stroke on a repeat is on its frame
+    // and on every repeat of it. A REPEAT's menu: Edit Cycle..., End Cycle at the Playhead, Make
+    // Repeats into Frames (each a drawing of its own; the cycle goes, the frames stay), Remove
+    // Cycle (the repeats go, the last frame holds as before), Copy, Paste at the Playhead. The
+    // cycle's end handle and the cut after its last drawn frame drag by whole frames. Copying part
+    // of a cycle copies plain frames; all of it with its repeats pastes as a cycle (answer 6). A
+    // new frame among the repeats is refused in amber. Each edit is one undo step.
+    bool makeCycle(int layerIndex, int first, int last, int total); // total -1: to the end / the next frame
+    bool editCycle(int layerIndex, int cycle, int total);
+    bool endCycleAtPlayhead(int layerIndex, int cycle);
+    bool makeRepeatsIntoFrames(int layerIndex, int cycle);
+    bool removeCycle(int layerIndex, int cycle);
+    bool moveCycleHandle(int layerIndex, int cycle, int what, int frame);
+    // The popover: Make Cycle for the selection (`cycle` -1), else Edit Cycle for that cycle.
+    void openCyclePopover(int layerIndex, int cycle, const QPoint &globalPos);
+    // The checks' stand-in for the popover: given what it would offer - its title, its first
+    // choice's words (empty: greyed), the times and frames it starts at - it answers the length
+    // chosen (-1: the first choice; -2: Cancel).
+    using CyclePopoverHook = std::function<int(const QString &title, const QString &fill, int times, int frames)>;
+    void setCyclePopoverHookForTest(CyclePopoverHook hook) { m_cyclePopoverHookForTest = std::move(hook); }
+    QWidget *cyclePopoverForTest() const { return m_cyclePopover; }
+    // Each cycle of the panel's layer: first, last (drawing numbers from 1), lastLength, end, in
+    // the project's frames.
+    QVariantList cyclesForTest(int layerIndex) const;
+    // "Drawing on Bird's frame 2: its 3 repeats change too" when a stroke begins with the playhead
+    // on a repeat (the canvas's liveBrushStrokeStarted); public for the checks.
+    void noteStrokeOnRepeat();
+    // The selection, as the lane's indices (a layer with no cycle: its drawings' indices).
     QList<int> selectedDrawingsForTest() const
     {
-        const QVector<int> now = usableFrameSelection();
+        const QVector<int> now = usableFrameSlots();
         return QList<int>(now.begin(), now.end());
     }
     QString frameSelectionNoteForTest() const { return frameSelectionNote(); }
@@ -1054,20 +1092,33 @@ private:
         // drawing. Ctrl+C / X and Del are theirs. `anchorId`: the frame a Shift+click's run starts
         // from (the last one clicked without Shift). `lane`: the last press on the row was in the
         // FRAMES lane (which note a Ctrl+C with nothing selected says).
+        // (Round FC-b: a cycle's repeat block by its key - RunBlock::key - as a drawing by its id.)
         QStringList drawingIds;
         QString anchorId;
         bool lane = false;
     };
     LayerKeyFocus m_layerKeyFocus;
     void setLayerKeyFocus(bool row, int flat = -1, int layer = -1, int key = -1);
-    // The FRAMES lane's selection: those drawings (indices now) of `layer` in panel `flat` (empty:
-    // the row is chosen, in its lane, with no frame).
-    void setFrameSelection(int flat, int layer, const QVector<int> &drawings, int anchor);
-    // The anchor's index now; -1 when it is not a drawing of the selection's layer.
+    // The FRAMES lane's selection: those blocks (the lane's indices now) of `layer` in panel `flat`
+    // (empty: the row is chosen, in its lane, with no frame).
+    void setFrameSelection(int flat, int layer, const QVector<int> &blocks, int anchor);
+    // The anchor's lane index now; -1 when it is not a block of the selection's layer.
     int frameSelectionAnchor() const;
     // The selection as it can be used now: its panel the one on the canvas, its layer the selected
-    // one with a run, every index a drawing it has. Empty otherwise (and `panel` / `layer` unset).
-    QVector<int> usableFrameSelection(Panel **panel = nullptr, int *layer = nullptr) const;
+    // one with a run, every block one it has - as the lane's indices, ascending. Empty otherwise
+    // (and `panel` / `layer` unset).
+    QVector<int> usableFrameSlots(Panel **panel = nullptr, int *layer = nullptr) const;
+    // The drawn frames of it (the drawings' indices, ascending); `withRepeats`: a repeat (or a
+    // cycle's hold) is among the blocks too.
+    QVector<int> usableFrameSelection(Panel **panel = nullptr, int *layer = nullptr, bool *withRepeats = nullptr) const;
+    // THE LANE'S BLOCKS (round FC-b): `layerIndex`'s run on `panel` in the project's frames -
+    // the layer so counted in `counted` - as the FRAMES lane shows them (Layer::runBlocks).
+    QVector<RunBlock> laneBlocks(const Panel *panel, int layerIndex, Layer *counted = nullptr) const;
+    // The amber note when a cut or a delete reaches a cycle's repeats (round FC-b).
+    static QString repeatsAreNoFramesNote();
+    // The amber note for a frame added among a cycle's repeats (Figma FC-1 section 4): "Frame 11 is
+    // a repeat of frame 2: add frames among frames 1 to 4, or Make Repeats into Frames first".
+    static QString amongRepeatsNote(int filmFrame, const Layer &layer, int cycle, int drawing);
     // The timeline's blocks and the bar's note brought up to the selection (after any change of
     // panel, layer or drawings): a selection that is no longer usable is dropped.
     void syncFrameSelection();
@@ -1087,10 +1138,19 @@ private:
         QSize canvas;
         int length = 1;
     };
+    // A WHOLE CYCLE COPIED with its repeats (round FC-b, answer 6): its drawn frames are entries
+    // `first` .. `last` (the last one as long as it shows in each pass); `repeatFrames` its
+    // repeats' time after them. Part of a cycle copies as plain frames and has none.
+    struct FrameClipCycle
+    {
+        int first = 0, last = 0;
+        int repeatFrames = 0;
+    };
     struct FrameClip
     {
         bool has = false;
         QVector<FrameClipEntry> frames;
+        QVector<FrameClipCycle> cycles;
         int fps = 24;
         QString layerName;
         int totalLength() const
@@ -1098,10 +1158,18 @@ private:
             int n = 0;
             for (const FrameClipEntry &e : frames)
                 n += e.length;
+            for (const FrameClipCycle &c : cycles)
+                n += c.repeatFrames;
             return n;
         }
     };
     FrameClip m_frameClip;
+    CyclePopoverHook m_cyclePopoverHookForTest;
+    QPointer<QWidget> m_cyclePopover;
+    // Every layer edit of a cycle ends here: settled, one undo step `step`, the rows and the
+    // canvas brought up to it, the lane's selection dropped to none (the row stays chosen).
+    void finishRunEdit(Panel *panel, int layerIndex, const QVector<Layer> &before, int beforeActive,
+                       const QString &step);
     static LayerPixels placedOnPanel(const FrameClipEntry &entry, const Panel &panel);
     // Drawings `drawings` (ascending, fewer than the run has) out of `layerIndex`'s run, each as
     // Delete Frame takes one; one undo step `step`. The checks are the caller's.

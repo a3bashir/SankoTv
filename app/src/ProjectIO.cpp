@@ -1433,6 +1433,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyLocked = false;
     bool anyMotion = false; // a layer with motion kept (batch I-1): version 6
     bool anyRun = false;    // a layer with a run of drawings (batch I-2): version 7
+    bool anyCycle = false;  // a run with a cycle (round FC-b): version 8
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1524,6 +1525,22 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     }
                     layerObj[QStringLiteral("drawings")] = drawingsArray;
                     layerObj[QStringLiteral("runRate")] = layer.runRate;
+                    // ITS CYCLES (round FC-b; version 8): what they are - which drawings, how
+                    // long - never pictures (the user's answer 8: version 8 only with a cycle).
+                    if (!layer.cycles.isEmpty()) {
+                        QJsonArray cyclesArray;
+                        for (const LayerCycle &cycle : layer.cycles) {
+                            QJsonObject cycleObj;
+                            cycleObj[QStringLiteral("first")] = cycle.firstId;
+                            cycleObj[QStringLiteral("last")] = cycle.lastId;
+                            cycleObj[QStringLiteral("lastLength")] = cycle.lastLength;
+                            if (cycle.end >= 0)
+                                cycleObj[QStringLiteral("end")] = cycle.end;
+                            cyclesArray.append(cycleObj);
+                        }
+                        layerObj[QStringLiteral("cycles")] = cyclesArray;
+                        anyCycle = true;
+                    }
                     if (!drawingsArray.isEmpty())
                         layerObj[QStringLiteral("imageFile")] =
                             drawingsArray.first().toObject().value(QStringLiteral("imageFile"));
@@ -1632,6 +1649,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyCycle ? kFileVersionCycles
         : (anyRun ? kFileVersionLayerDrawings
                   : (anyMotion ? kFileVersionLayerMotion
                                : (anyLocked ? kFileVersionLockedScene
@@ -2426,6 +2444,23 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                                            drawingObj.value(QStringLiteral("start")).toInt(0));
                                 layer.drawings.append(drawing);
                             }
+                            // ITS CYCLES (version 8; round FC-b): a cycle naming a drawing the run
+                            // has not, or with no room left for a repeat, is let go
+                            // (Layer::normalizeCycles), as a start that does not rise is moved on.
+                            if (fileVersion >= kFileVersionCycles) {
+                                for (const QJsonValue &cv : layerObj.value(QStringLiteral("cycles")).toArray()) {
+                                    const QJsonObject cycleObj = cv.toObject();
+                                    LayerCycle cycle;
+                                    cycle.firstId = cycleObj.value(QStringLiteral("first")).toString();
+                                    cycle.lastId = cycleObj.value(QStringLiteral("last")).toString();
+                                    cycle.lastLength = qMax(1, cycleObj.value(QStringLiteral("lastLength")).toInt(1));
+                                    cycle.end = cycleObj.contains(QStringLiteral("end"))
+                                        ? qMax(0, cycleObj.value(QStringLiteral("end")).toInt(0))
+                                        : -1;
+                                    layer.cycles.append(cycle);
+                                }
+                                layer.normalizeCycles();
+                            }
                         }
                     }
                     const Layer asRead = layer; // every field but the pixels
@@ -2438,6 +2473,7 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                     if (entry > 0) {
                         layer.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
                         layer.drawings.clear();
+                        layer.cycles.clear();
                         layer.keys.clear();
                         layer.animate = false;
                         runStandIns.append({panel, asRead.id, entry, layer.id});

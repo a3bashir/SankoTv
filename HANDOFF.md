@@ -1,5 +1,205 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-11-29 (morning): ROUND FC-b COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST FC-b - CYCLES ON THE FRAMES LANE; THE BRUSH LIBRARY MOVES ITSELF, THE BRUSH TOOLBAR STAYS; FIGMA FC-1 (757:757) MARKED BUILT; FIGMA GA-1 (766:757) ANSWERED - BUILT AFTER CAMERA PHASE 3. NEXT: ROUND PN (CTRL+V'S NOTE AFTER A CLICK IN THE LAYERS LIST; PASTE OVER'S NOTE IN DRAWING NUMBERS), THEN A FIGMA PROPOSAL FOR CAMERA PHASE 3
+THE USER'S WORD (pasted 2026-11-29 about 08:15, verbatim):
+"Hand test FC-b done: all steps looked right. Read every Dev Recorder session made after 21:02 on 28 November, oldest
+first. Confirm from system.txt that it ran the Nov 28 2026 21:02:43 build (git 695bd49fd+dirty) and that the title bar
+named "TEST COPY - small pirate, FC-b", then report pass, fail or "not tested" per step of handtest_FCb.md.
+My answers to Figma GA-1 (766:757). Record them in HANDOFF now; GA-1 is built after Camera Phase 3:
+1. Folders stay one level deep for this round.
+2. An animated group keeps one depth, the folder's, as today.
+3. A layer moved into or out of an animated group stays where it is at the playhead, with a key of its own.
+4. A group's copied key pastes on groups only.
+5. Version 9 only for a project with a group's motion: fine.
+6. The group's opacity key multiplies the folder's Opacity slider.
+If it ran the right build and nothing failed:
+1. Commit and push FC-b with its HANDOFF notes, matching its hash list, git status clean. Mark Figma FC-1 (757:757) BUILT.
+2. Then a small round. Build:
+   - Ctrl+V after a click in the Layers list: today it does nothing and says nothing. Show an amber note in the bar saying
+where to click to paste.
+   - Paste Over's note: name the drawing numbers, as the other frame notes do, not film frames.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list. Don't commit until my hand test
+passes.
+3. A proposal first, before building, for Camera Phase 3 (3D assets in the camera), the next point on the roadmap.
+Propose in a Figma frame, in the area labelled "Claude Code please Start new design here 002", using SankoTV's existing
+UI, starting from what HANDOFF and your notes already plan for Camera Phase 3:
+   - what it adds, and what I can do with it on a storyboard;
+   - how it works with today's camera, its keys, depth and the layers;
+   - its size, and how it splits into short rounds;
+   - anything it needs that SankoTV doesn't have yet (file formats, libraries and their licences, speed);
+   - your questions.
+   Screenshot it and stop for my approval before building any of point 3.
+Don't use Figma or any other window while the quick check or the gate runs: do point 3's Figma work before the quick
+check starts or after the gate ends.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+GA-1 ANSWERED (group animation, Figma 766:757; built after Camera Phase 3, the roadmap's point 3): 1 folders stay one
+level deep for this round; 2 an animated group keeps one depth, the folder's, as today (D11); 3 a layer moved into or out
+of an animated group stays where it is at the playhead, with a key of its own; 4 a group's copied key pastes on groups
+only; 5 version 9 only for a project with a group's motion; 6 the group's opacity key multiplies the folder's Opacity
+slider. GA-1's own proposals stand for the rest (sections 1 to 11 as drawn).
+HAND TEST FC-b READ: two sessions after 21:02 - 20261128-223505 (22:35:05, 543.7 s, on the Dell) and 20261128-224416
+(22:44:16, 464.5 s, moved to the Cintiq at about 156 s); both Release, built Nov 28 2026 21:02:43, git 695bd49fd+dirty;
+the title bar "SANKO TV — TEST COPY - small pirate, FC-b" (screenshots, both sessions). Session 1 ended by Ctrl+S (the
+copy saved 22:43:50, version 8, one cycle: Bird's frames 1 to 4, lastLength 2, end 40) and a quit; session 2 opened the
+copy from Recent Projects and ended by quitting with Discard at "Unsaved Changes". The original small pirate: 94 files,
+every hash as before. NO STEP FAILED: 0 PASS (the copy open before the recorder started; OCEAN panel 1, Bird; Zoom to
+Frames at 11.5 s); 1 PASS (Make Cycle... in the menu before Delete Frame; the popover "Make Cycle · Bird, frames 1 to 4 (8
+frames)", "Up to frame 5" greyed, 3 times; the lane 1 2 3 4 then eight lighter blocks under dashed bands, the tag "CYCLE
+1–4 × 3", frame 5 on at frame 25; the bar "Bird: frames 1 to 4 cycle (3 times, 24 frames): the frames after it moved 16
+frames later"; Ctrl+Z - no cycle; Ctrl+Y - back); 2 PARTLY TESTED (the bar on a repeat PASS while the playhead was dragged
+over them - "Bird · frame 2 of 24 · repeat 2 of 3 · held 2 frames", the lighter "2" lit; the film played through the cycle
+PASS; but the click went to the DRAWN frame 2 - "Bird · frame 2 of 24 · held 2 frames" - and a stroke on a repeat with its
+note was NOT TESTED: the one canvas press, 212.5 s, was off the paper and made no stroke); 3 PARTLY TESTED (Make Cycle...
+greyed on frame 1 alone three times - 232.5 s inside the cycle, 249.5 s and 381.5 s with none - PASS; resting on it for
+the reason NOT TESTED; the Ctrl+click case NOT TESTED as written: the one Ctrl+click, 471.0 s, took frame 4 out of frames
+1 to 4 and left ONE run - "Bird · frames 1 to 3 selected · 6 frames long" - so Make Cycle... was on and cycled them, as
+built: greyed only for frames that are not one run - asked of the user); 4 PARTLY TESTED (the end handle dragged RIGHT
+twice, not left: 110.4 s on the cycle made 3 times - its end is frame 5's cut, which moves it: more repeats, frame 5 on
+later, played, Ctrl+Z; 429.8 s on a cycle of frames 9 to 11 - "CYCLE 9–11 × 5" - PASS; the cut where the lighter blocks
+start NOT TESTED); 5 PASS in session 2 on the reopened copy (the repeat's menu: Edit Cycle..., End Cycle at the Playhead,
+Make Repeats into Frames, Remove Cycle, Copy 16 Frames, the Pastes; Remove Cycle "Bird's cycle removed: frames 1 to 4 stay,
+frame 4 holding as before"; on a new cycle of frames 4 and 5 - "Bird: frames 4 to 5 cycle (3 times, 12 frames): the
+frames after it moved 8 frames later" - Make Repeats into Frames twice with Ctrl+Z, "Bird: 4 repeats made into frames 6
+to 9 - the cycle is gone, the frames stay", 28 frames; End Cycle at the Playhead twice, "Bird's cycle ends at frame 16:
+frame 4 holds on up to frame 6" and "... ends at frame 14: frame 5 holds on up to frame 6"; Edit Cycle... "Edit Cycle ·
+Bird, frames 4 to 5 (4 frames)", Change: "Bird: frames 4 to 5 cycle 5 times (20 frames)", frame 6 from frame 19 to 31 -
+its hold of 4 frames kept; End Cycle again; Remove Cycle "frames 4 to 5 stay, frame 5 holding as before"); 6 NOT TESTED
+(N never pressed); 7 NOT TESTED as written (frames 21 to 24 never cycled; a cycle of frames 9 to 11 - "Make Cycle · Bird,
+frames 9 to 11 (6 frames)", "Up to frame 12" greyed - was made For 8 frames after trying each choice: frame 12 on 2
+frames later; undone); 8 NOT TESTED (no copy, no paste); 9 PASS seen another way (the Onion Skin on from the start, off by
+O at 461 s, on again at 497 s; with frames 1 to 4 cycled at 503.8 s and the playhead on frame 4, its after-ghost changed
+from frame 5 to frame 1 - the first repeat, its neighbour in time; the playhead never stood on the first lighter "1" with
+the onion skin on); 10 PASS for saving and reopening (above; the cycle back with its tag "CYCLE 1–4 × 5" and its lighter
+blocks, then edited in step 5) - "both of Bird's cycles" was one (step 7 not done) and the film was NOT played after
+reopening; 11 PASS (the Library under the toolbar at the canvas's top - 143, 152, 161, 173, 448.5, 458 s; above it at the
+bottom - 214.5 to 226 s; BESIDE it in the middle - 452.5 s, the toolbar at the canvas's left, the Library to its right;
+the toolbar never moved when the Library opened). SEEN, NOT A STEP (told to the user, nothing changed): (a) the Ctrl+click
+rule above; (b) Edit Cycle's note does not say the frames after it moved (12 later here), Make Cycle's does; (c) End
+Cycle's note "ends at frame 16" counts the film's frames while "frame 4" counts Bird's - as Paste Over's did. Crops and
+timelines: Documents\SankoTV-Design\batch-FCb-2026-11-28\handtest_FCb\.
+FIGMA FC-1 (757:757): marked BUILT after this commit (FC-a 695bd49fd, FC-b this commit).
+
+## 2026-11-28 (night): ROUND FC-b BUILT - CYCLES ON THE FRAMES LANE (FIGMA FC-1 757:757 SECTION 4, THE USER'S ANSWERS 4 TO 8); THE BRUSH LIBRARY MOVES ITSELF, THE BRUSH TOOLBAR STAYS. HAND-TESTED AND COMMITTED IN THIS COMMIT (THE SECTION ABOVE); FIGMA FC-1 MARKED BUILT. THE GROUP-ANIMATION PROPOSAL GA-1 (POINT 3) MADE IN FIGMA AFTER THE GATE - ANSWERED 2026-11-29 (THE SECTION ABOVE), BUILT AFTER CAMERA PHASE 3
+THE USER'S WORD: the FC-a commit section below (pasted 2026-11-28 about 19:05) - its point 2 (cycles; the Brush
+Library's place) and point 3 (the proposal); the roadmap there.
+WHAT CHANGED (the main tree, uncommitted; 14 files, hash list app/build/_probe/split/sha_FCb_gate.txt: StoryboardModel.h
+(LF), ProjectIO.h / .cpp, AnimaticTimeline.h / .cpp, AnimaticPage.h / .cpp, StoryboardPage.h / .cpp, DrawingCanvas.h /
+.cpp, brushlib/BrushLibraryPanel.h / .cpp, tests/ProjectLifecycleTest.cpp):
+1. THE MODEL (StoryboardModel.h). LayerCycle {firstId, lastId, lastLength, end}: a run's drawings first .. last (two or
+more) played again after themselves; each pass is their time with the last one lastLength long (made: no longer than the
+frame before it, so a last frame holding to the panel's end counts as that); the repeats fill the last one's hold from
+where the first pass ends - up to the next drawing or the panel's end (end -1), or up to end, after which the frame they
+ended on holds on to the next drawing. Layer::cycles; CycleSpan; drawingAt() is cycle-aware (a repeat shows its drawn
+frame - so the canvas, the film, exports, thumbnails and the camera's cache follow with no change of theirs), and
+plainDrawingAt() is the run's order for edits; runBlocks(frames) is the FRAMES lane in time (RunBlock: a drawing, each
+repeat, a cycle's hold after its end; its key "<drawing id>", "<first id>~n", "<first id>~h"; without a cycle block i is
+drawing i). Edits that keep cycles: normalizeCycles, forgetDrawingInCycles (Delete's rule: the frame before holds over),
+shiftDrawingsFrom, moveCut (a drawn cut: a cycle's end moves with the time after the cut; Alt alone: its repeats start
+where they did), makeCycle (times / frames: the drawings after move later by what they need - answer 5), setCycleLength,
+setCycleRepeatsAt, cycleTotalForEnd, repeatAt. countRunAt counts lastLength and end too; asDrawing drops the cycles.
+2. SAVING (ProjectIO): version 8 ONLY with a cycle (answer 8): a layer's "cycles": [{"first", "last" (drawing ids),
+"lastLength", "end" (absent: fill)}] - words, no pictures; read from version 8, normalized; the load's stand-in layers
+have none. kFileVersionNewest = 8 (an older build refuses such a project; one without a cycle stays the version it was).
+3. THE LANE (AnimaticTimeline): its blocks are Layer::runBlocks' - DrawingBlock.index is the block's place in the lane
+(the drawing's index without a cycle, so every older check counts as before), with .drawing, .cycle, .pass, .hold. A
+REPEAT is a lighter block (half the strength), its cut and number fainter, its number its frame's; the bands are dashed
+over the repeats; THE TAG at the cycle's first frame ("CYCLE  1–4  × 6"; a last pass cut short "× 2 + 4"); THE END
+HANDLE (3 px, the selected frame's outline colour). Two handles drag (cycleHandleAt, before a drawn cut is taken): the
+cut after the last drawn frame (its time in each pass; nothing after the cycle moves) and the end (by whole frames; the
+drawings after it move with it, and dragged to the panel's end with none after it is "to the end" again). A drawn cut
+drags as before (Layer::moveCut). countedRun() shows a drag as the release will make it.
+4. THE PAGE (StoryboardPage). The selection by the blocks' keys: usableFrameSlots (the lane's indices),
+usableFrameSelection (the drawn frames; withRepeats). THE LANE'S MENU: Make Cycle... before Delete - greyed, with why,
+on one frame, on frames picked apart with Ctrl+click and on frames already in a cycle. A REPEAT'S MENU: Edit Cycle..., End
+Cycle at the Playhead (greyed off a repeat), Make Repeats into Frames, Remove Cycle | Copy, Paste Frames at the Playhead.
+THE POPOVER (EasePopover's card; QRadioButton / QSpinBox in the Preferences' look): "Make Cycle  ·  Walk, frames 1 to 4
+(8 frames)"; "To the panel's end (fills frame 4's hold)" / "Up to frame 5" (greyed when frame 4 holds no longer than
+frame 3) / [3] times / For [24] frames; Cycle (Change for Edit) / Cancel. Each edit one undo step: Make Cycle, Edit Cycle,
+End Cycle, Make Repeats into Frames, Remove Cycle, Change Cycle Length, Change Frame Length. Times and frames past the
+panel's end: refused in amber. AMONG THE REPEATS New Frame and a paste are refused in amber ("Frame 11 is a repeat of frame
+2: add frames among frames 1 to 4, or Make Repeats into Frames first"), a cut or Del of a repeat too, Paste Over on a
+cycle too, a cycle pasted inside another's frames too; a new frame or a paste inside a cycle's last drawn frame is one of
+its frames. COPY: every drawn frame and repeat of a cycle selected - copied as a cycle ("Copied 10 frames of Hop (20 frames
+long): frames 1 to 4 as a cycle") and pasted as one (its length fixed); part of one copies plain frames (answer 6). NOTES:
+"Walk: frames 1 to 4 cycle to the panel's end (6 times, 48 frames)"; on a repeat (canvas and film) "Walk · frame 2 of 4 ·
+repeat 2 of 6 · held 2 frames" (DrawingCanvas::runNoteAt); "Drawing on Walk's frame 2: its 5 repeats change too" as a
+stroke begins on a repeat (liveBrushStrokeStarted). The onion skin, with a cycle: the lane's blocks either side of the
+playhead's (neighbours in time). Shift+Left / Shift+Right step the lane's blocks with a cycle.
+5. THE BRUSH LIBRARY'S PLACE (BrushLibraryPanel::reanchor; the user's word and reference\brush_library_position.png): on
+the toolbar's side as before (below it in the canvas's top half, above in the bottom half, shortened to the room) while
+that side has the Library's least height (420 px); else on the other side; else BESIDE the toolbar (left or right, the
+side nearer the Brush button), inside the canvas, never over the toolbar - the toolbar stays. Only with no room anywhere
+(a canvas shorter than 420 px + its margin) does it do as before: 420 under the toolbar, which then makes room - there is
+no other way (told to the user). m_wantH: the height it is meant to have (its saved size, or the user's resize), so a
+placement with less room shortens it for there only.
+CHECKS: the new slice fb (runFbPass, fixture Cycles.sankotv - HARBOUR panel 1, 48 frames: Rock (one frame), Walk (0, 2,
+4, 6), Bird (0 .. 12 on 2s), Hop (0, 2, 4, 6, 20), Lock (locked); panel 2: Crab), 27 checks: (fb0) Make Cycle... greyed /
+on, the popover's offer + control; (fb1) to the panel's end + control (undo / redo); (fb2) a repeat is its frame -
+canvas, film, bar, a stroke and its note + control; (fb3) the lane's look + control; (fb4) three times moves the frames
+after; never past the end; (fb5) up to frame 5, a part pass; (fb6) the repeat's menu; End, Remove, Make into Frames + Edit
+(control); (fb7) the handles + control (a drawn cut); (fb8) among the repeats refused + control; (fb9) a whole cycle pastes
+as one + control (part: plain); (fb10) the onion skin on a repeat + control; (fb11) a locked layer; (fb12) saved as
+version 8 and reopened, Duplicate Panel + control (version 7 without a cycle); (fb13) the Library beside the toolbar in a
+1040-px rig + control (at the top: under it, as before). Pictures for the record (no check): fb_lane_walk.png,
+fb_lane_hop.png, fb_popover.png in Documents\SankoTV-Design\batch-FCb-2026-11-28\pics\.
+OLDER CHECKS CHANGED (batch-FCb-2026-11-28\changed_checks_FCb_diff.txt, verbatim, 4 hunks): (dr10), (fr1), (fc0) and
+(fc13) - the lane's menu has Make Cycle... before Delete (fc0: greyed on one frame with its reason; fc13: Delete is
+texts.value(7)).
+RED RUNS (batch-FCb-2026-11-28\red_runs\): R1 = A drawingAt ignores cycles + B no "beside" + C repeats not lighter ->
+(fb2), (fb6), (fb13), (fb3); every control passed. R2 = D cycles not saved + E no refusal among repeats + F n times moves
+nothing - its first run CASCADED (12 failures: (fb4)'s Ctrl+Z after F's refusal took Walk's cycle away, and every later
+Walk check failed with it); the checks now undo only back to their own start (undoTo), and the second run R2b -> (fb4) x2,
+(fb8), (fb12); every control passed ((fb4)'s second check, called a control until then, is a check: its refusal is the
+same shifting's). R3 = G a whole cycle never copied as one + H Make Cycle never greyed + I the onion skin by index ->
+(fb9), (fb0), (fb10); every control passed. Markers out; the 13 sources back at sha_FCb_prered.txt's hashes (the checks
+file changed by undoTo); fb 27 / 27 after. Slices fc 33, i2 36, i2b 23, i1b2 32, i1b 30, lr 22, lt 10, os 23, sl 14
+green; the BrushLibrary family 187 / 187.
+MY MISTAKES: (1) a variable named "slots" (a Qt keyword): the first build failed; (2) three expected values wrong in the
+fb slice's first run - (fb6)'s lane miscounted, (fb8)'s control's New Frame (frame 2 holds two frames, so New Frame's rule
+moves the later frames), (fb12) read on panel 2 after Duplicate's undo; (3) the first (fb13) used the 900-px rig, whose
+canvas (381 px) cannot hold the Library anywhere; (4) unconditional Ctrl+Z in the checks (R2's cascade).
+(5) the picture step's Make Cycle popover closed by the check with no WA_NoMouseReplay - the memory's "any Qt::Popup"
+trap: the first quick check's (ct) failed (below).
+QUICK CHECK (Release, nothing else running): the first, 20:12-20:36 - Camera 354 / 354; Lifecycle 2105 of 2106: (ct) "a
+click on the camera frame that closes a menu does not reach the canvas" failed - the fb pass runs before it and its
+picture step closed the Make Cycle popover (a Qt::Popup) from the check with Qt's pointer elsewhere, leaving Qt's
+replayMousePress set (memory qt-menu-replay-flag, as (lm9)'s Ease popover in batch I-1); read, the app not changed: the
+check sets WA_NoMouseReplay before its close(). The second, Lifecycle alone (Camera's exe unchanged), 20:38-21:00: 2106 /
+2106 (FC-a's 2079 + 27). Outputs: batch-FCb-2026-11-28\quick1_ct_failed\ and quick2_lifecycle.txt.
+THE TEST COPY: "TEST COPY - small pirate, FC-b" (C:\SankoTV-TestCopies; the three steps: copied, make_motion_copy.py - 79
+paths, MakeRunCopy 24 keys - "with something drawn 24", exit 0; 117 files, version 7, named 104 missing 0; the original's
+94 files hashed before and after, unchanged). HAND TEST FC-b: Documents\SankoTV-Design\handtest_FCb.md (12 steps, with
+saving and opening a project with a cycle again, and the Library). FULL GATE FCb (21:01-22:07, 4017 s; no window opened
+by me during it): EVERY FAMILY GREEN IN BOTH BUILDS - Release and Debug each: Lifecycle 2106 / 2106 (fb 27 / 27), Camera
+354, BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShape 19, PaintPixelLock 13,
+CanvasBrushLock 3. Its two TESTWINDOW lines (213.7 s, 287.4 s) are the libbox check's own witness window ("SankoTV check -
+another program's window"), the same two as in gate FCa. The 14 sources match sha_FCb_gate.txt after it. THE EXE STAMP:
+built Nov 28 2026 21:02:43, git 695bd49fd+dirty (Release exe 21:03:04; hashes batch-FCb-2026-11-28\sha_FCb_exes.txt;
+the log and the family outputs there too, gate_FCb\). handtest_FCb.md's step 11 reworded after reading reanchor again: on
+a tall canvas a toolbar in the middle still has 420 px under or above it, so the Library opens there (shortened); beside
+it only with room on neither side; a bottom-of-the-canvas step added (it opens above).
+FIGMA GA-1, THE GROUP-ANIMATION PROPOSAL (point 3; made 22:10-22:16, after the gate ended - no Figma during the quick
+check or the gate): 766:757 "PROPOSAL 2026-11-28 GA-1 - Group animation (waiting for your approval ...)", 1660 x 3119,
+below FC-1 (757:757) in area 002 (rectangle 571:698 grown to 35134). The user's Ball (folder "Ball", "ball" the outline
+and "color_ball" the fill, 7 frames each - Dev Recorder session 20261128-185122). Sections: 1 the Animate diamond on the
+group's row; 2 group keys (position, rotation, scale, opacity; the five eases; Copy / Cut / Paste Key at the Playhead /
+Delete Key); 3 every layer follows (the film, exports, Camera tool, Move pose show it; the Drawing view stays unmoved, as
+today); 4 the pivot (the art's centre at the first key, frame space; not moved by hand, as a layer's today); 5 the LAYER
+row with the group selected and with a member selected (its own keys bright, the group's dim, its FRAMES lane); 6 the Move
+tool on a group (Animate on: the group's key; off: its layers' pixels, one box, as today; a member: its own key on top); 7
+groups inside groups (one level deep today; kept so); 8 depths (D11: a folder has one depth, its members' own kept unused -
+kept so); 9 layers with frames (runs and cycles untouched); 10 a layer moved into / out of an animated group (it stays
+where it was, by a key of its own); 11 copy and paste of group keys, Duplicate Panel, undo, saving (version 9 only with a
+group's motion); 12 SIX QUESTIONS: (1) groups in groups now or later; (2) one depth per group or members' own; (3) stays
+in place or jumps when moved in / out; (4) a group key pastes on groups only or on layers too; (5) version 9; (6) the
+opacity key multiplies the folder's Opacity or replaces it. Read from the code before drawing (three claims of my first
+script were wrong and corrected: each member's own depth - it is the folder's (effectiveParallax, D11); drawing on a moved
+layer - the Drawing view does not show motion; Alt+drag of a pivot - a layer's pivot is not moved by hand). One visual fix
+after the first screenshot (the ease marks' pills too narrow for "Ease In/Out"). Screenshot:
+Documents\SankoTV-Design\figma-GA1\GA-1_full.png. STOPPED FOR THE USER'S APPROVAL.
+
 ## 2026-11-28 (night): ROUND FC-a COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST FC-a - FRAMES SELECTED, COPIED, CUT AND PASTED; SPACE NEVER PRESSES A BUTTON; THE FILM'S FRAME NOTE. NEXT: ROUND FC-b (CYCLES, AND THE BRUSH LIBRARY FITS ITSELF ON THE SCREEN), THEN A FIGMA PROPOSAL FOR GROUP ANIMATION; THE NEW ROADMAP BELOW
 THE USER'S WORD (pasted 2026-11-28 about 19:05, verbatim):
 "Hand test FC-a done: all steps looked right. Read every Dev Recorder session made after 16:41 on 28 November, oldest

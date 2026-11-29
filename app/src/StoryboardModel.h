@@ -15,8 +15,10 @@
 #include <QUuid>
 #include <QVector>
 
-#include <cmath>   // std::floor
-#include <cstring> // memcpy in Panel::flattenFingerprint
+#include <algorithm> // std::sort in Layer::normalizeCycles
+#include <climits>   // INT_MAX: a cycle that fills to the panel's end
+#include <cmath>     // std::floor
+#include <cstring>   // memcpy in Panel::flattenFingerprint
 
 // One AI-generated "take" of a panel: a single Seedance render attempt. A panel
 // can accumulate many takes; the director selects the best one.
@@ -127,6 +129,37 @@ struct LayerDrawing
     LayerPixels px;
 };
 
+// A CYCLE (round FC-b, 2026-11-28; Figma FC-1 757:757 section 4 and the user's answers 4 to 8):
+// a run's drawings `firstId` .. `lastId` (two or more, in the run's order) played again and
+// again after themselves. The drawings stay as they are - the repeats are no pictures of their
+// own, so a stroke on a drawing is on every repeat of it (answer 4). Each pass is the drawn
+// frames' time with the last one `lastLength` long (a last frame that held to the panel's end
+// counts as long as the one before it). The repeats fill the last one's hold from where the
+// first pass ends: up to the next drawing or the panel's end (`end` -1), or up to `end`, after
+// which the frame they end on holds on until the next drawing (the panel's end). All in frames
+// at the layer's runRate, as the drawings' starts are.
+struct LayerCycle
+{
+    QString firstId, lastId;
+    int lastLength = 1;
+    int end = -1;
+};
+
+// ONE BLOCK OF THE FRAMES LANE (round FC-b): a drawing; with a cycle, each repeat of one, and
+// the hold after a cycle that ends before the next drawing. Frames at the layer's runRate.
+// Without a cycle block i is drawing i, so the lane and its selection count as they always have.
+struct RunBlock
+{
+    int start = 0, end = 0; // end exclusive; the panel's end for the last block
+    int drawing = 0;        // the drawing it shows
+    int cycle = -1;         // the cycle it is part of (its drawn frames, a repeat, the hold after it)
+    int pass = 0;           // in a cycle: 1 its drawn frames, 2, 3 ... the times through after them
+    bool hold = false;      // the frame a cycle ended on, held after its end
+    QString key;            // the selection's name for it: the drawing's id; "<first id>~<n>" for
+                            // a cycle's n-th repeat block (from 0), "<first id>~h" for its hold
+    bool repeat() const { return pass >= 2 || hold; }
+};
+
 // One drawing layer inside a panel. QImage (not QPixmap) so strokes and
 // compositing work at pixel level off the GPU.
 struct Layer : LayerPixels
@@ -184,16 +217,357 @@ struct Layer : LayerPixels
     QVector<LayerDrawing> drawings;
     int shown = 0;
     int runRate = 24;
+    // THE RUN'S CYCLES (round FC-b; LayerCycle), in time order, none sharing a drawing.
+    QVector<LayerCycle> cycles;
     bool hasRun() const { return drawings.size() > 1; }
+    bool hasCycles() const { return hasRun() && !cycles.isEmpty(); }
     int drawingCount() const { return hasRun() ? int(drawings.size()) : 1; }
     int drawingStart(int i) const { return hasRun() && i >= 0 && i < drawings.size() ? drawings.at(i).start : 0; }
-    // The drawing shown at `frame` (counted at runRate): the last that starts at or before it.
-    int drawingAt(int frame) const
+    // The drawing whose own time holds `frame` (counted at runRate): the last that starts at or
+    // before it, as if there were no cycle - what an edit of the run's order works on.
+    int plainDrawingAt(int frame) const
     {
         int at = 0;
         for (int i = 1; i < drawings.size() && drawings.at(i).start <= frame; ++i)
             at = i;
         return at;
+    }
+    // Where cycle `c` is (round FC-b), worked out from its drawings: false when it names a
+    // drawing the run has not, or fewer than two.
+    struct CycleSpan
+    {
+        int a = -1, b = -1; // its first and last drawn frame
+        int from = 0;       // where its drawn frames start
+        int period = 1;     // one pass
+        int repeats = 0;    // where its repeats start (from + period)
+        int next = INT_MAX; // the next drawing's start (none: INT_MAX)
+        int until = INT_MAX; // where its repeats stop (INT_MAX: the panel's end)
+    };
+    bool cycleSpan(int c, CycleSpan *out) const
+    {
+        if (!hasRun() || c < 0 || c >= cycles.size())
+            return false;
+        const LayerCycle &cy = cycles.at(c);
+        CycleSpan s;
+        s.a = drawingIndexOf(cy.firstId);
+        s.b = drawingIndexOf(cy.lastId);
+        if (s.a < 0 || s.b <= s.a)
+            return false;
+        s.from = drawings.at(s.a).start;
+        s.period = qMax(1, drawings.at(s.b).start - s.from + qMax(1, cy.lastLength));
+        s.repeats = s.from + s.period;
+        s.next = s.b + 1 < drawings.size() ? drawings.at(s.b + 1).start : INT_MAX;
+        s.until = cy.end < 0 ? s.next : qMin(cy.end, s.next);
+        *out = s;
+        return true;
+    }
+    // The drawn frame a cycle shows at `frame` (one of its repeats): its place in a pass.
+    int drawingInCycle(const CycleSpan &s, int frame) const
+    {
+        const int phase = ((frame - s.from) % s.period + s.period) % s.period;
+        int k = s.a;
+        for (int i = s.a + 1; i <= s.b && drawings.at(i).start - s.from <= phase; ++i)
+            k = i;
+        return k;
+    }
+    // The cycle whose drawn frames hold drawing `i`, -1: none.
+    int cycleOfDrawing(int i) const
+    {
+        for (int c = 0; c < cycles.size(); ++c) {
+            CycleSpan s;
+            if (cycleSpan(c, &s) && i >= s.a && i <= s.b)
+                return c;
+        }
+        return -1;
+    }
+    // The drawing shown at `frame` (counted at runRate): the last that starts at or before it -
+    // or, on a cycle's repeat, the drawn frame it repeats; after a cycle's end, the one it ended on.
+    int drawingAt(int frame) const
+    {
+        const int at = plainDrawingAt(frame);
+        for (int c = 0; c < cycles.size(); ++c) {
+            CycleSpan s;
+            if (cycleSpan(c, &s) && at == s.b && frame >= s.repeats && s.until > s.repeats)
+                return drawingInCycle(s, frame < s.until ? frame : s.until - 1);
+        }
+        return at;
+    }
+    // THE FRAMES LANE IN TIME (round FC-b; RunBlock): every block up to `frames` (the panel's
+    // length at runRate) - a block that starts at or past it is not seen, the last one ends there.
+    QVector<RunBlock> runBlocks(int frames) const
+    {
+        QVector<RunBlock> out;
+        const int count = drawingCount();
+        frames = qMax(1, frames);
+        auto add = [&](RunBlock block) {
+            if (block.start >= frames || block.end <= block.start)
+                return false;
+            block.end = qMin(block.end, frames);
+            out.append(block);
+            return true;
+        };
+        for (int i = 0; i < count; ++i) {
+            const int start = drawingStart(i);
+            const int next = i + 1 < count ? drawingStart(i + 1) : INT_MAX;
+            int c = -1;
+            CycleSpan s;
+            for (int k = 0; k < cycles.size() && c < 0; ++k)
+                if (cycleSpan(k, &s) && i >= s.a && i <= s.b)
+                    c = k;
+            RunBlock block;
+            block.start = start;
+            block.drawing = i;
+            block.key = hasRun() ? drawings.at(i).id : QString();
+            if (c < 0) {
+                block.end = next;
+                if (!add(block))
+                    break;
+                continue;
+            }
+            block.cycle = c;
+            block.pass = 1;
+            block.end = i < s.b ? next : qMin(s.repeats, next);
+            if (!add(block))
+                break;
+            if (i < s.b)
+                continue;
+            // The repeats, pass after pass, to where they stop; then the frame they ended on.
+            const QString first = cycles.at(c).firstId;
+            int n = 0;
+            bool seen = true;
+            for (int passStart = s.repeats, pass = 2; seen && passStart < s.until && passStart < frames;
+                 passStart += s.period, ++pass) {
+                for (int k = s.a; k <= s.b; ++k) {
+                    RunBlock rep;
+                    rep.start = passStart + drawings.at(k).start - s.from;
+                    if (rep.start >= s.until)
+                        break;
+                    rep.end = qMin(s.until, k < s.b ? passStart + drawings.at(k + 1).start - s.from
+                                                    : passStart + s.period);
+                    rep.drawing = k;
+                    rep.cycle = c;
+                    rep.pass = pass;
+                    rep.key = first + QStringLiteral("~") + QString::number(n++);
+                    if (!add(rep)) {
+                        seen = false;
+                        break;
+                    }
+                }
+            }
+            if (seen && s.until < next && s.until > s.repeats) {
+                RunBlock held;
+                held.start = s.until;
+                held.end = next;
+                held.drawing = drawingInCycle(s, s.until - 1);
+                held.cycle = c;
+                held.hold = true;
+                held.key = first + QStringLiteral("~h");
+                add(held);
+            }
+        }
+        return out;
+    }
+    // The block of `blocks` (runBlocks) that holds `frame`; -1: none.
+    static int runBlockAt(const QVector<RunBlock> &blocks, int frame)
+    {
+        for (int i = 0; i < blocks.size(); ++i)
+            if (frame >= blocks.at(i).start && frame < blocks.at(i).end)
+                return i;
+        return -1;
+    }
+    // After an edit of the run: every cycle still names two of its drawings and has room for a
+    // repeat, its last frame no longer than its hold, its end inside that hold - else it goes.
+    // Cycles that come to share a drawing keep the first.
+    void normalizeCycles()
+    {
+        if (!hasRun()) {
+            cycles.clear();
+            return;
+        }
+        QVector<LayerCycle> kept;
+        int lastB = -1;
+        for (int c = 0; c < cycles.size(); ++c) {
+            LayerCycle cy = cycles.at(c);
+            const int a = drawingIndexOf(cy.firstId), b = drawingIndexOf(cy.lastId);
+            if (a < 0 || b <= a || a <= lastB)
+                continue;
+            const int next = b + 1 < drawings.size() ? drawings.at(b + 1).start : INT_MAX;
+            const int hold = next == INT_MAX ? INT_MAX : next - drawings.at(b).start;
+            cy.lastLength = qBound(1, cy.lastLength, qMax(1, hold));
+            const int repeats = drawings.at(b).start + cy.lastLength;
+            if (cy.end >= 0)
+                cy.end = qMin(cy.end, next);
+            if ((cy.end >= 0 ? cy.end : next) <= repeats)
+                continue; // no room left for a repeat
+            kept.append(cy);
+            lastB = b;
+        }
+        std::sort(kept.begin(), kept.end(), [this](const LayerCycle &x, const LayerCycle &y) {
+            return drawingIndexOf(x.firstId) < drawingIndexOf(y.firstId);
+        });
+        cycles = kept;
+    }
+    // Drawing `i` is about to leave the run: each cycle keeps its time - the frame before it in
+    // a cycle holds over it, its first frame's place goes to the one after (Delete Frame's rule).
+    void forgetDrawingInCycles(int i)
+    {
+        for (LayerCycle &cy : cycles) {
+            const int a = drawingIndexOf(cy.firstId), b = drawingIndexOf(cy.lastId);
+            if (a < 0 || b < 0)
+                continue;
+            if (i == a && a + 1 <= b) {
+                cy.firstId = drawings.at(a + 1).id;
+            } else if (i == b && b - 1 >= a) {
+                cy.lastLength += drawings.at(b).start - drawings.at(b - 1).start;
+                cy.lastId = drawings.at(b - 1).id;
+            }
+        }
+    }
+    // Drawings `i` onward moved `delta` frames (later or sooner): a cycle whose drawn frames move
+    // keeps its length - its end moves with them - and one that ended where drawing `i` started
+    // still ends there.
+    void shiftDrawingsFrom(int i, int delta)
+    {
+        if (!hasRun() || delta == 0 || i < 0 || i >= drawings.size())
+            return;
+        for (int c = 0; c < cycles.size(); ++c) {
+            CycleSpan s;
+            if (!cycleSpan(c, &s) || cycles.at(c).end < 0)
+                continue;
+            if (s.b >= i || (s.b + 1 == i && cycles.at(c).end == s.next))
+                cycles[c].end += delta;
+        }
+        for (int k = i; k < drawings.size(); ++k)
+            drawings[k].start += delta;
+        normalizeCycles();
+    }
+    // The cut where drawing `i` starts, moved to `start` (frames at runRate): with the drawings
+    // after it, or `alone`. Alone, a cycle's last frame keeps where its repeats start, and a
+    // cycle that ended at the cut still ends there.
+    void moveCut(int i, int start, bool alone)
+    {
+        if (!hasRun() || i < 1 || i >= drawings.size() || start == drawings.at(i).start)
+            return;
+        if (!alone) {
+            shiftDrawingsFrom(i, start - drawings.at(i).start);
+            return;
+        }
+        const int old = drawings.at(i).start;
+        for (int c = 0; c < cycles.size(); ++c) {
+            CycleSpan s;
+            if (!cycleSpan(c, &s))
+                continue;
+            if (i == s.b)
+                cycles[c].lastLength = qMax(1, cycles.at(c).lastLength - (start - old));
+            else if (i == s.b + 1 && cycles.at(c).end == old)
+                cycles[c].end = start;
+        }
+        drawings[i].start = start;
+        normalizeCycles();
+    }
+    // CYCLE EDITS (round FC-b; Figma FC-1 section 4). Drawings a .. b (two or more, in no cycle)
+    // made a cycle: `total` frames from its first frame (the repeats put in after the drawn ones,
+    // the drawings after moved later by what they need, as a paste moves them - answer 5), or,
+    // `total` -1, filling the last frame's hold up to the next drawing or the panel's end
+    // (nothing moves). The last frame counts as long as the one before it when it holds longer.
+    // False when nothing can be made so (the caller has said why).
+    bool makeCycle(int a, int b, int total)
+    {
+        if (!hasRun() || a < 0 || b <= a || b >= drawings.size())
+            return false;
+        for (int i = a; i <= b; ++i)
+            if (cycleOfDrawing(i) >= 0)
+                return false;
+        const int next = b + 1 < drawings.size() ? drawings.at(b + 1).start : INT_MAX;
+        const int hold = next == INT_MAX ? INT_MAX : next - drawings.at(b).start;
+        LayerCycle cy;
+        cy.firstId = drawings.at(a).id;
+        cy.lastId = drawings.at(b).id;
+        cy.lastLength = qMax(1, qMin(hold, drawings.at(b).start - drawings.at(b - 1).start));
+        const int from = drawings.at(a).start;
+        const int period = drawings.at(b).start - from + cy.lastLength;
+        if (total < 0) {
+            if (next != INT_MAX && from + period >= next)
+                return false; // no time before the next drawing to fill
+            cy.end = -1;
+        } else {
+            if (total <= period)
+                return false;
+            cy.end = from + total;
+            if (b + 1 < drawings.size()) {
+                // The repeats go in where the drawn frames end; what came after moves on.
+                const int shift = total - period;
+                for (int k = b + 1; k < drawings.size(); ++k)
+                    drawings[k].start += shift;
+            }
+        }
+        cycles.append(cy);
+        normalizeCycles();
+        return cycleOfDrawing(a) >= 0;
+    }
+    // Cycle `c` to be `total` frames long from its first frame (-1: filling up to the next drawing
+    // or the panel's end). The drawings after it move by the change, sooner or later. `frames`:
+    // the panel's length at runRate - a cycle to its end has that as its old end.
+    bool setCycleLength(int c, int total, int frames)
+    {
+        CycleSpan s;
+        if (!cycleSpan(c, &s))
+            return false;
+        if (total < 0) {
+            if (s.next != INT_MAX && s.repeats >= s.next)
+                return false;
+            cycles[c].end = -1;
+            normalizeCycles();
+            return true;
+        }
+        if (total <= s.period)
+            return false;
+        const int oldUntil = s.until == INT_MAX ? qMax(frames, s.repeats + 1) : s.until;
+        const int until = s.from + total;
+        if (s.b + 1 < drawings.size() && until != oldUntil)
+            for (int k = s.b + 1; k < drawings.size(); ++k)
+                drawings[k].start += until - oldUntil;
+        cycles[c].end = until;
+        normalizeCycles();
+        return true;
+    }
+    // Cycle `c`'s end handle let go at `endFrame`: the length setCycleLength takes - -1 (to the
+    // panel's end, `frames` at runRate) when it reaches the end with no drawing after it.
+    int cycleTotalForEnd(int c, int endFrame, int frames) const
+    {
+        CycleSpan s;
+        if (!cycleSpan(c, &s))
+            return -1;
+        if (s.b + 1 >= drawings.size() && endFrame >= frames)
+            return -1;
+        return qMax(s.period + 1, endFrame - s.from);
+    }
+    // Cycle `c`'s first repeat to start at `repeatsAt` (its last drawn frame longer or shorter -
+    // the cut after it dragged); the repeats follow; nothing after the cycle moves.
+    bool setCycleRepeatsAt(int c, int repeatsAt)
+    {
+        CycleSpan s;
+        if (!cycleSpan(c, &s))
+            return false;
+        const int bStart = drawings.at(s.b).start;
+        const int most = s.until == INT_MAX ? repeatsAt : s.until - 1;
+        cycles[c].lastLength = qMax(1, qMin(repeatsAt, most) - bStart);
+        normalizeCycles();
+        return true;
+    }
+    // The drawing that the frame `frame` shows when it is in a cycle's repeats or the hold after
+    // it - the cycle in `*cycle`, the repeat block in `*block` (runBlocks) - or -1 outside them.
+    int repeatAt(int frame, int frames, int *cycle = nullptr, RunBlock *block = nullptr) const
+    {
+        const QVector<RunBlock> blocks = runBlocks(frames);
+        const int at = runBlockAt(blocks, frame);
+        if (at < 0 || !blocks.at(at).repeat())
+            return -1;
+        if (cycle)
+            *cycle = blocks.at(at).cycle;
+        if (block)
+            *block = blocks.at(at);
+        return blocks.at(at).drawing;
     }
     int drawingIndexOf(const QString &drawingId) const
     {
@@ -223,6 +597,7 @@ struct Layer : LayerPixels
         Layer one = *this;
         static_cast<LayerPixels &>(one) = pixelsOf(i);
         one.drawings.clear();
+        one.cycles.clear();
         one.shown = 0;
         return one;
     }
@@ -252,7 +627,14 @@ struct Layer : LayerPixels
             const int moved = int(std::floor(double(drawings.at(i).start) * rate / runRate + 0.5));
             drawings[i].start = moved > drawings.at(i - 1).start ? moved : drawings.at(i - 1).start + 1;
         }
+        // A cycle's last frame and its end, counted the same way (round FC-b).
+        for (LayerCycle &cy : cycles) {
+            cy.lastLength = qMax(1, int(std::floor(double(cy.lastLength) * rate / runRate + 0.5)));
+            if (cy.end >= 0)
+                cy.end = int(std::floor(double(cy.end) * rate / runRate + 0.5));
+        }
         runRate = rate;
+        normalizeCycles();
     }
     // Every drawing's pixels, the shown one's first: for whatever must reach all of them (a
     // fold, a margin, a resize).

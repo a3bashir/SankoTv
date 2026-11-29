@@ -379,6 +379,7 @@ signals:
     void newDrawingRequested();
     void rowsMinimumChanged(); // the timeline's rows need another least height (2026-11-26)
     void drawingBlockPressed(int layerIndex, int drawingIndex, Qt::KeyboardModifiers mods);
+    void cycleHandleMoveRequested(int layerIndex, int cycle, int what, int frame); // round FC-b
     void drawingCutMoveRequested(int layerIndex, int drawingIndex, int startFrameInPanel, bool alone);
     void drawingsLaneContextMenuRequested(int layerIndex, int drawingIndex, const QPoint &globalPos);
 

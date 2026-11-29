@@ -132,6 +132,11 @@ public:
     QString runNoteText() const;
     // The words for drawing `shown` of `layer`'s run, its length counted at `fps`.
     static QString runNoteFor(const Layer &layer, int shown, int fps);
+    // The same at a frame of the run (`runFrame`, the panel `runFrames` long, both at the layer's
+    // runRate) - with a cycle (round FC-b) a repeat says which time through it is: "Bird · frame 2
+    // of 4 · repeat 2 of 4 · held 2 frames"; after a cycle's end, "after its cycle". A layer with
+    // no cycle: runNoteFor's words.
+    static QString runNoteAt(const Layer &layer, int runFrame, int runFrames, int fps);
     // "Bird  ·  frames 2 to 4 selected  ·  6 frames long" - the page's, while two or more frames
     // are selected on the FRAMES lane; empty: none (round FC-a).
     void setFrameSelectionNote(const QString &note);
