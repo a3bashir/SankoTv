@@ -17654,22 +17654,39 @@ bool StoryboardPage::pasteFrames(bool over)
     const QString what = framesWord(int(lengths.size()));
     const QString name = panel->layers.at(li).name;
     if (over)
-        sayNote(QStringLiteral("Pasted %1 over %2's %3: nothing after them moved")
+        sayNote(QStringLiteral("Pasted %1 over %2's %3: nothing after %4 moved")
                     .arg(what, name,
                          coveredFirst == coveredLast
                              ? QStringLiteral("frame %1").arg(coveredFirst + 1)
-                             : QStringLiteral("frames %1 to %2").arg(coveredFirst + 1).arg(coveredLast + 1)));
-    else if (split >= 0 && restDropped)
-        sayNote(QStringLiteral("Pasted %1 on %2 at frame %3: its frame %4 holds up to them, and they to the panel's end")
-                    .arg(what, name).arg(playhead + 1).arg(seenAtPlayhead + 1));
-    else if (split >= 0)
-        sayNote(QStringLiteral("Pasted %1 on %2 at frame %3, inside its frame %4: the rest of it and the frames after "
-                               "moved %5 later").arg(what, name).arg(playhead + 1).arg(seenAtPlayhead + 1).arg(framesWord(pasted)));
-    else if (after)
-        sayNote(QStringLiteral("Pasted %1 on %2 at frame %3: the frames after them moved %4 later")
-                    .arg(what, name).arg(playhead + 1).arg(framesWord(pasted)));
-    else
-        sayNote(QStringLiteral("Pasted %1 on %2 at frame %3").arg(what, name).arg(playhead + 1));
+                             : QStringLiteral("frames %1 to %2").arg(coveredFirst + 1).arg(coveredLast + 1),
+                         // (round 3A: one pasted frame is "it", as in the inserting notes below)
+                         lengths.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")));
+    else {
+        // WHERE THEY WENT, IN THE LAYER'S OWN FRAMES (round 3A, the user's word of 2026-11-29): "as
+        // Hop's frames 2 to 4" - the numbers the lane shows on them now, as Paste Over's note names
+        // the frames it covers - where it said "on Hop at frame 3", the film's frame. How far the
+        // others moved stays a length. (Every text goes in as one argument list: a layer's name
+        // may hold a "%2" of its own.)
+        const int pastedFirst = pastedAt.value(0, 0) + 1;
+        const int pastedLast = pastedAt.isEmpty() ? pastedFirst : pastedAt.last() + 1;
+        const bool one = pastedFirst == pastedLast;
+        const QString as = one ? QStringLiteral("%1's frame %2").arg(name, QString::number(pastedFirst))
+                               : QStringLiteral("%1's frames %2 to %3")
+                                     .arg(name, QString::number(pastedFirst), QString::number(pastedLast));
+        const QString splitFrame = QString::number(seenAtPlayhead + 1);
+        if (split >= 0 && restDropped)
+            sayNote(QStringLiteral("Pasted %1 as %2: its frame %3 holds up to %4, and %5 to the panel's end")
+                        .arg(what, as, splitFrame, one ? QStringLiteral("it") : QStringLiteral("them"),
+                             one ? QStringLiteral("it") : QStringLiteral("they")));
+        else if (split >= 0)
+            sayNote(QStringLiteral("Pasted %1 as %2, inside its frame %3: the rest of it and the frames after moved %4 "
+                                   "later").arg(what, as, splitFrame, framesWord(pasted)));
+        else if (after)
+            sayNote(QStringLiteral("Pasted %1 as %2: the frames after %3 moved %4 later")
+                        .arg(what, as, one ? QStringLiteral("it") : QStringLiteral("them"), framesWord(pasted)));
+        else
+            sayNote(QStringLiteral("Pasted %1 as %2").arg(what, as));
+    }
     return true;
 }
 
@@ -17684,6 +17701,13 @@ QString cycleTimesText(int length, int period)
     if (rest > 0)
         text += rest == 1 ? QStringLiteral(" and 1 frame") : QStringLiteral(" and %1 frames").arg(rest);
     return text;
+}
+// "2nd", "3rd", "11th": which time through a cycle (End Cycle's note, round 3A).
+QString ordinalText(int n)
+{
+    const int tens = n % 100, units = n % 10;
+    const char *suffix = tens >= 11 && tens <= 13 ? "th" : units == 1 ? "st" : units == 2 ? "nd" : units == 3 ? "rd" : "th";
+    return QString::number(n) + QLatin1String(suffix);
 }
 } // namespace
 
@@ -17834,6 +17858,10 @@ bool StoryboardPage::editCycle(int layerIndex, int cycle, int total)
     }
     Layer::CycleSpan s;
     probe.cycleSpan(cycle, &s);
+    // How far the frames after the cycle moved, later (+) or earlier (-): the next frame's start
+    // against where it was (`was.next`, before the edit). None after it: nothing moved.
+    const int moved = was.b + 1 < probe.drawings.size() && was.next != INT_MAX
+        ? probe.drawingStart(was.b + 1) - was.next : 0;
     const int past = s.b + 1 < probe.drawings.size() ? probe.drawingStart(probe.drawings.size() - 1) - (frames - 1)
                                                      : (s.until == INT_MAX ? 0 : s.until - frames);
     if (past > 0) {
@@ -17850,11 +17878,18 @@ bool StoryboardPage::editCycle(int layerIndex, int cycle, int total)
     layer.setCycleLength(cycle, total, frames);
     finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("Edit Cycle"));
     const int until = s.until == INT_MAX ? frames : qMin(s.until, frames);
-    sayNote(QStringLiteral("%1: frames %2 to %3 cycle %4 (%5)")
-                .arg(target.name)
-                .arg(s.a + 1)
-                .arg(s.b + 1)
-                .arg(cycleTimesText(until - s.from, s.period), framesWord(until - s.from)));
+    QString note = QStringLiteral("%1: frames %2 to %3 cycle %4 (%5)")
+                       .arg(target.name)
+                       .arg(s.a + 1)
+                       .arg(s.b + 1)
+                       .arg(cycleTimesText(until - s.from, s.period), framesWord(until - s.from));
+    // ...and when the frames after it moved, it says so, as Make Cycle's note does (round 3A, the
+    // user's word of 2026-11-29: it said nothing of them).
+    if (moved > 0)
+        note += QStringLiteral(": the frames after it moved %1 later").arg(framesWord(moved));
+    else if (moved < 0)
+        note += QStringLiteral(": the frames after it moved %1 earlier").arg(framesWord(-moved));
+    sayNote(note);
     return true;
 }
 
@@ -17889,11 +17924,12 @@ bool StoryboardPage::endCycleAtPlayhead(int layerIndex, int cycle)
     finishRunEdit(panel, layerIndex, before, beforeActive, QStringLiteral("End Cycle"));
     Layer::CycleSpan s;
     counted.cycleSpan(cycle, &s);
-    sayNote(QStringLiteral("%1's cycle ends at frame %2: frame %3 holds on %4")
-                .arg(target.name)
-                .arg(block.end)
-                .arg(block.drawing + 1)
-                .arg(s.next == INT_MAX ? QStringLiteral("to the panel's end")
+    // WHERE IT ENDS, IN THE LAYER'S OWN FRAMES (round 3A, the user's word of 2026-11-29): the frame
+    // under the playhead and which time through - "ends on frame 2, the 3rd time through" - where it
+    // said "ends at frame 20", the film's frame.
+    sayNote(QStringLiteral("%1's cycle ends on frame %2, the %3 time through: that frame holds on %4")
+                .arg(target.name, QString::number(block.drawing + 1), ordinalText(block.pass),
+                     s.next == INT_MAX ? QStringLiteral("to the panel's end")
                                        : QStringLiteral("up to frame %1").arg(s.b + 2)));
     return true;
 }

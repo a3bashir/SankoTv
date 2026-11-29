@@ -44116,10 +44116,11 @@ void runFcPass(const QString &scratch)
         check(QStringLiteral("(fc5) PASTE AT A CUT, ON ANOTHER LAYER (answer 1): Seagull, the playhead on frame 9 where its "
                              "frame 3 starts, Ctrl+V - Bird's three frames go in there (frames 9 to 14), Seagull's frames 3 "
                              "and 4 move six frames later; one step (\"Paste Frames\"); the pasted frames are selected; the "
-                             "bar says so; undone, as it was"),
+                             "bar says so, in Seagull's own frames - \"as Seagull's frames 3 to 5\" (round 3A; it said "
+                             "\"at frame 9\", the film's); undone, as it was"),
               at == 8 && taken && starts == QLatin1String("0,4,8,10,12,14,18") && same && step == QLatin1String("Paste Frames")
                   && nowSelected == QLatin1String("2,3,4")
-                  && note == QLatin1String("Pasted 3 frames on Seagull at frame 9: the frames after them moved 6 frames later")
+                  && note == QLatin1String("Pasted 3 frames as Seagull's frames 3 to 5: the frames after them moved 6 frames later")
                   && back == QLatin1String("0,4,8,12"),
               QStringLiteral("playhead %1; taken %2; '%3' step '%4'; pasted art %5 (same %6); selected [%7]; '%8'; undone "
                              "'%9'")
@@ -44155,10 +44156,11 @@ void runFcPass(const QString &scratch)
         undo();
         check(QStringLiteral("(fc6) PASTE INSIDE A FRAME: the playhead on frame 7, inside Seagull's frame 2 - it holds frames "
                              "5 and 6, the pasted three follow (7 to 12), then the rest of frame 2 (the same picture, frames "
-                             "13 and 14) and frames 3 and 4, six frames later"),
+                             "13 and 14) and frames 3 and 4, six frames later; the bar names them in Seagull's own frames - "
+                             "\"as Seagull's frames 3 to 5, inside its frame 2\" (round 3A; it said \"at frame 7\")"),
               starts == QLatin1String("0,4,6,8,10,12,14,18") && art
-                  && note == QLatin1String("Pasted 3 frames on Seagull at frame 7, inside its frame 2: the rest of it and "
-                                           "the frames after moved 6 frames later")
+                  && note == QLatin1String("Pasted 3 frames as Seagull's frames 3 to 5, inside its frame 2: the rest of it "
+                                           "and the frames after moved 6 frames later")
                   && startsOf(pa, seagull) == QLatin1String("0,4,8,12"),
               QStringLiteral("'%1' art %2 '%3'; undone '%4'").arg(starts).arg(art).arg(note, startsOf(pa, seagull)));
     }
@@ -45202,13 +45204,17 @@ void runFbPass(const QString &scratch)
         const int intoSteps = stack->index() - before;
         undoTo(before);
         check(QStringLiteral("(fb6) END, REMOVE, MAKE INTO FRAMES: End Cycle at the Playhead on frame 19 ends it there - frame "
-                             "2 holds on to the panel's end; Remove Cycle leaves frames 1 to 4, frame 4 holding as before; "
+                             "2 holds on to the panel's end, and the bar says where in Walk's own frames: \"ends on frame 2, "
+                             "the 3rd time through\" (round 3A; it said \"ends at frame 20\", the film's); Remove Cycle "
+                             "leaves frames 1 to 4, frame 4 holding as before; "
                              "Make Repeats into Frames makes 20 drawings of their own, each its frame's picture, at its "
                              "place - no cycle; each one step, each undone"),
               // (My first count, in the check's first run, had "1 2 3 4 1r 2r 3r 4r 1r 2r 3r 4r 2h": frame 19 is the
               // third pass's frame 2, so the lane ends "1r 2r 2h".)
               ended == QLatin1String("1-4 last 2 end 20") && endedLane == QLatin1String("1 2 3 4 1r 2r 3r 4r 1r 2r 2h")
-                  && heldAt30 == 1 && endNote == QLatin1String("Walk's cycle ends at frame 20: frame 2 holds on to the panel's end")
+                  && heldAt30 == 1
+                  && endNote == QLatin1String("Walk's cycle ends on frame 2, the 3rd time through: that frame holds on to the "
+                                              "panel's end")
                   && removed == QLatin1String("|1 2 3 4") && frame4At30 == 3 && copies && ids.size() == 24
                   && intoNote == QLatin1String("Walk: 20 repeats made into frames 5 to 24 - the cycle is gone, the frames stay")
                   && intoStep == QLatin1String("Make Repeats into Frames") && intoSteps == 1 && stack->index() == before
@@ -45883,7 +45889,8 @@ void runPnPass(const QString &scratch)
         check(QStringLiteral("(pn1) control: after a click on Walk's FRAMES lane (its frame 2) the same Ctrl+V pastes the "
                              "two frames there - one step \"Paste Frames\"; undone, as it was"),
               rowChosen && pasted && starts == QLatin1String("0,2,4,6,8,10") && step == QLatin1String("Paste Frames")
-                  && pastedNote.startsWith(QLatin1String("Pasted 2 frames on Walk")) && startsOf(pa, walk) == QLatin1String("0,2,4,6"),
+                  && pastedNote.startsWith(QLatin1String("Pasted 2 frames as Walk's frames 2 to 3"))
+                  && startsOf(pa, walk) == QLatin1String("0,2,4,6"),
               QStringLiteral("row %1; pasted %2; '%3' step '%4'; '%5'; undone '%6'").arg(rowChosen).arg(pasted)
                   .arg(starts, step, pastedNote, startsOf(pa, walk)));
     }
@@ -45966,16 +45973,17 @@ void runPnPass(const QString &scratch)
                   && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
               QStringLiteral("copied %1; over %2 '%3' '%4'; over %5 '%6' '%7'; undone '%8'").arg(copied).arg(overA)
                   .arg(startsA, noteA).arg(overB).arg(startsB, noteB, startsOf(pa, hop)));
-        // Control: the paste that inserts keeps its note (at the playhead's frame, as before this round).
+        // Control: the paste that inserts has its own note (since round 3A in Hop's own frames too: it said "on Hop at
+        // frame 3", the film's frame).
         tap(1);
         const bool pasted = key(Qt::Key_V, Qt::ControlModifier);
         const QString starts = startsOf(pa, hop);
         const QString note = said();
         undoTo(steps);
-        check(QStringLiteral("(pn3) control: Ctrl+V at Hop's frame 2 inserts the three - \"Pasted 3 frames on Hop at frame "
-                             "3: the frames after them moved 6 frames later\", as before; undone"),
+        check(QStringLiteral("(pn3) control: Ctrl+V at Hop's frame 2 inserts the three - \"Pasted 3 frames as Hop's frames "
+                             "2 to 4: the frames after them moved 6 frames later\" - and the frames after do move; undone"),
               pasted && starts == QLatin1String("0,2,4,6,8,10,12,26")
-                  && note == QLatin1String("Pasted 3 frames on Hop at frame 3: the frames after them moved 6 frames later")
+                  && note == QLatin1String("Pasted 3 frames as Hop's frames 2 to 4: the frames after them moved 6 frames later")
                   && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
               QStringLiteral("pasted %1 '%2' '%3'; undone '%4'").arg(pasted).arg(starts, note, startsOf(pa, hop)));
     }
@@ -46029,6 +46037,433 @@ void runPnPass(const QString &scratch)
                   && int(scene->panels.size()) == panels,
               QStringLiteral("clicked %1; panel copied %2; taken %3; panels %4 -> %5; amber %6; undone %7").arg(clicked)
                   .arg(copiedPanel).arg(taken).arg(panels).arg(panelsAfter).arg(amber).arg(scene->panels.size()));
+    }
+
+    r.storyboard->setCyclePopoverHookForTest({});
+    r.storyboard->setPointerDeviceForTest(-1);
+    r.window.markCleanForTest();
+}
+
+// ---- (n3) ROUND 3A'S TWO SMALL THINGS (the user's word of 2026-11-29, with Camera Phase 3's round 3A) -----------
+// THE SELECTED FRAMES' OUTLINE is white and 2 px (it was the key colour's lighter shade - #a79ef9 for the default
+// purple - and 1 px: too faint to see which frames are selected); one outline around each run, as before.
+// THE FRAME NOTES name the layer's own frames, as Paste Over's has since round PN: an inserting paste says which
+// frames the pasted ones are now ("as Hop's frames 2 to 4" - it said "on Hop at frame 3", the film's frame); End
+// Cycle at the Playhead says the frame it ends on and which time through ("ends on frame 3, the 2nd time through" -
+// it said "ends at frame 12", the film's); Edit Cycle's note says when the frames after the cycle moved, later or
+// earlier (it said nothing of them). The fixture is round PN's (pn::writePnProject).
+void runN3Pass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (n3) round 3A: the selected frames' outline white and 2 px; the frame notes in the layer's own frames "
+             "---"
+          << Qt::endl;
+    const QString project = pn::writePnProject(scratch + QStringLiteral("/n3"));
+    auto rig = std::make_unique<Rig>(project);
+    Rig &r = *rig;
+    const QVector<Scene *> scenes = r.ok ? r.window.scenesForTest() : QVector<Scene *>();
+    QUndoStack *stack = r.ok ? r.window.undoStackForTest() : nullptr;
+    const bool shape = scenes.size() == 1 && scenes.at(0)->panels.size() == 2
+        && scenes.at(0)->panels.at(0)->layers.size() == 5 && scenes.at(0)->panels.at(0)->layers.at(4).drawings.size() == 5;
+    if (!r.ok || !shape || !stack) {
+        check(QStringLiteral("(n3) the fixture opens - HARBOUR's two panels, Walk, Bird and Hop's runs"), false,
+              QStringLiteral("rig %1, shape %2").arg(r.ok).arg(shape));
+        if (r.ok)
+            r.window.markCleanForTest();
+        return;
+    }
+    Panel *pa = scenes.at(0)->panels.at(0);
+    const int walk = 2, birdL = 3, hop = 4;
+    r.storyboard->setPointerDeviceForTest(lr::kPen);
+    auto sel = [&] { return r.storyboard->selectedFlatIndexForTest(); };
+    auto key = [&](int k, Qt::KeyboardModifiers mods = Qt::NoModifier) { return keyClaimed(&r.window, k, mods); };
+    auto place = [&](int flat, int frame) {
+        if (sel() != flat) {
+            emit r.animatic->panelSelectRequested(flat);
+            pump(250);
+        }
+        r.animatic->setPlayheadFrameInPanel(flat, frame);
+        pump(120);
+    };
+    auto startsOf = [](const Panel *panel, int layer) {
+        QStringList s;
+        for (const LayerDrawing &d : panel->layers.at(layer).drawings)
+            s << QString::number(d.start);
+        return s.join(QLatin1Char(','));
+    };
+    auto blockOf = [&](int index) {
+        for (const QVariant &v : r.timeline->drawingBlocksForTest())
+            if (v.toMap().value(QStringLiteral("index")).toInt() == index)
+                return v.toMap();
+        return QVariantMap();
+    };
+    auto laneY = [&] { return r.timeline->drawingsLaneForTest().center().y(); };
+    auto blockCentre = [&](int index) {
+        const QVariantMap m = blockOf(index);
+        return QPointF((m.value(QStringLiteral("x0")).toDouble() + m.value(QStringLiteral("x1")).toDouble()) / 2.0, laneY());
+    };
+    // The lane as it reads: each block its frame's number, a repeat with "r" ("1 2 1r 2r 3").
+    auto laneText = [&] {
+        QStringList s;
+        for (const QVariant &v : r.timeline->drawingBlocksForTest()) {
+            const QVariantMap m = v.toMap();
+            s << QString::number(m.value(QStringLiteral("drawing")).toInt() + 1)
+                     + (m.value(QStringLiteral("pass")).toInt() >= 2 ? QStringLiteral("r") : QString());
+        }
+        return s.join(QLatin1Char(' '));
+    };
+    // The frames' numbers of the blocks drawn selected ("2 3 4").
+    auto selectedFrames = [&] {
+        QStringList s;
+        for (const QVariant &v : r.timeline->drawingBlocksForTest())
+            if (v.toMap().value(QStringLiteral("selected")).toBool())
+                s << QString::number(v.toMap().value(QStringLiteral("drawing")).toInt() + 1);
+        return s.join(QLatin1Char(' '));
+    };
+    auto mouseAt = [&](const QPointF &at, QEvent::Type type, Qt::MouseButtons state, Qt::MouseButton button,
+                       Qt::KeyboardModifiers mods) {
+        QWindow *win = r.surface->window()->windowHandle();
+        if (!win)
+            return;
+        const QPointF global(r.surface->mapToGlobal(at.toPoint()));
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(win, local, global, state,
+                                                                                             button, type, mods);
+    };
+    auto tapAt = [&](const QPointF &at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, mods);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, mods);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton, mods);
+        pump(150);
+    };
+    auto tap = [&](int index, Qt::KeyboardModifiers mods = Qt::NoModifier) { tapAt(blockCentre(index), mods); };
+    // The lane's menu at a block, `entry` pressed the pen's way (the menu closed after with no mouse replay).
+    auto menuPick = [&](const QPointF &at, const QString &entry) {
+        bool found = false, looked = false;
+        QTimer::singleShot(200, r.surface, [&found, &looked, entry] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QAction *chosen = nullptr;
+            if (menu)
+                for (QAction *a : menu->actions())
+                    if (a->objectName() == entry)
+                        chosen = a;
+            found = chosen != nullptr && chosen->isEnabled();
+            if (found) {
+                const QPointF on = menu->actionGeometry(chosen).center();
+                libbox::pointerTo(menu, on, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                QCoreApplication::processEvents();
+                libbox::pointerTo(menu, on, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+                libbox::pointerTo(menu, on, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+                QCoreApplication::processEvents();
+            }
+            if (auto *still = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                still->setAttribute(Qt::WA_NoMouseReplay);
+                still->close();
+            }
+            looked = true;
+        });
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton, Qt::NoModifier);
+        QElapsedTimer guard;
+        guard.start();
+        while (!looked && guard.elapsed() < 15000)
+            pump(20);
+        pump(150);
+        return found;
+    };
+    auto said = [&] { return r.storyboard->lastNoteForTest(); };
+    auto undoTo = [&](int index) {
+        for (int guard = 0; stack->index() > index && guard < 50; ++guard) {
+            key(Qt::Key_Z, Qt::ControlModifier);
+            pump(150);
+        }
+    };
+    auto toLayer = [&](int layer, int frame = 0) {
+        place(0, frame);
+        r.storyboard->layerRowClickedForTest(layer);
+        pump(120);
+    };
+    // The popover's stand-in for Make Cycle and Edit Cycle: answered with a total of frames (-1: to the panel's end or
+    // up to the next frame; -2: closed with nothing chosen).
+    int answer = -2;
+    r.storyboard->setCyclePopoverHookForTest([&](const QString &, const QString &, int, int) { return answer; });
+    r.timeline->setZoomForTest(1600); // 16 px a frame: a frame held 2 frames is 32 px wide
+    toLayer(birdL);
+    pump(200);
+
+    // THE LANE AS IT IS PAINTED, with the playhead away from the frames looked at (its line is drawn at its frame) and
+    // the pointer off the lane (no block lit by it).
+    auto laneImage = [&] {
+        r.animatic->setPlayheadFrameInPanel(0, 40);
+        mouseAt(QPointF(r.surface->width() - 4, 4), QEvent::MouseMove, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        pump(120);
+        return r.surface->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+    };
+    // How many pixels in a row are pure white, from (x, y) on in steps of (dx, dy).
+    auto whiteRun = [](const QImage &image, int x, int y, int dx, int dy) {
+        int n = 0;
+        while (n < 12 && image.rect().contains(x, y) && QColor(image.pixel(x, y)) == QColor(255, 255, 255)) {
+            ++n;
+            x += dx;
+            y += dy;
+        }
+        return n;
+    };
+    auto edgeX = [&](int index, const char *edge) {
+        return int(std::lround(blockOf(index).value(QString::fromLatin1(edge)).toDouble()));
+    };
+
+    // (n3a) THE OUTLINE IS WHITE AND 2 PX: Bird's frames 2 to 4 selected - at the run's left edge two white pixels and
+    // no more, at its right edge two, along its top two, along its bottom two; white, not the key colour's shade.
+    {
+        tap(1);
+        tap(3, Qt::ShiftModifier);
+        const QString chosen = selectedFrames();
+        const QRect lane = r.timeline->drawingsLaneForTest();
+        const int x0 = edgeX(1, "x0"), x1 = edgeX(3, "x1"), cut = edgeX(2, "x0");
+        const int midX = int(blockCentre(2).x()), midY = laneY();
+        const QImage with = laneImage();
+        const int left = whiteRun(with, x0, midY, 1, 0), right = whiteRun(with, x1 - 1, midY, -1, 0);
+        const int top = whiteRun(with, midX, lane.top(), 0, 1), bottom = whiteRun(with, midX, lane.bottom(), 0, -1);
+        const QColor inside(with.pixel(cut, midY)), before(with.pixel(x0 - 1, midY)), after(with.pixel(x1, midY));
+        const QColor white(255, 255, 255);
+        check(QStringLiteral("(n3a) THE SELECTED FRAMES' OUTLINE IS WHITE AND 2 PX: with Bird's frames 2 to 4 selected, the "
+                             "run's left edge is two white pixels wide and its right edge two, its top two high and its "
+                             "bottom two - pure white (#ffffff), not the key colour's shade; the cut between frames 2 and 3 "
+                             "inside the run has no outline, nor the pixel before the run, nor the one after it"),
+              chosen == QLatin1String("2 3 4") && left == 2 && right == 2 && top == 2 && bottom == 2 && inside != white
+                  && before != white && after != white,
+              QStringLiteral("selected [%1]; white: left %2, right %3, top %4, bottom %5 px; inside %6, before %7, after %8")
+                  .arg(chosen).arg(left).arg(right).arg(top).arg(bottom).arg(inside.name(), before.name(), after.name()));
+        tapAt(QPointF(lane.right() - 6, midY)); // off every frame: nothing selected
+        const QString none = selectedFrames();
+        const QImage without = laneImage();
+        const int left0 = whiteRun(without, x0, midY, 1, 0), right0 = whiteRun(without, x1 - 1, midY, -1, 0);
+        const int top0 = whiteRun(without, midX, lane.top(), 0, 1), bottom0 = whiteRun(without, midX, lane.bottom(), 0, -1);
+        check(QStringLiteral("(n3a) control: with nothing selected the same four places have no white pixel"),
+              none.isEmpty() && left0 == 0 && right0 == 0 && top0 == 0 && bottom0 == 0,
+              QStringLiteral("selected [%1]; white: left %2, right %3, top %4, bottom %5 px").arg(none).arg(left0)
+                  .arg(right0).arg(top0).arg(bottom0));
+    }
+
+    // (n3b) ONE OUTLINE AROUND EACH RUN, as before: frames 2 to 4 and frame 6 selected - two outlines; frame 5 between
+    // them has none.
+    {
+        tap(1);
+        tap(3, Qt::ShiftModifier);
+        tap(5, Qt::ControlModifier);
+        const QString chosen = selectedFrames();
+        const QRect lane = r.timeline->drawingsLaneForTest();
+        const int midY = laneY();
+        const QImage image = laneImage();
+        const int runLeft = whiteRun(image, edgeX(1, "x0"), midY, 1, 0), runRight = whiteRun(image, edgeX(3, "x1") - 1, midY, -1, 0);
+        const int oneLeft = whiteRun(image, edgeX(5, "x0"), midY, 1, 0), oneRight = whiteRun(image, edgeX(5, "x1") - 1, midY, -1, 0);
+        const int betweenTop = whiteRun(image, int(blockCentre(4).x()), lane.top(), 0, 1);
+        const int betweenLeft = whiteRun(image, edgeX(4, "x0"), midY, 1, 0), betweenRight = whiteRun(image, edgeX(4, "x1") - 1, midY, -1, 0);
+        const int innerCuts = whiteRun(image, edgeX(2, "x0"), midY, 1, 0) + whiteRun(image, edgeX(3, "x0"), midY, 1, 0);
+        check(QStringLiteral("(n3b) ONE OUTLINE AROUND EACH RUN: with Bird's frames 2 to 4 and frame 6 selected, the run "
+                             "has its outline (2 px at its left and right ends) and frame 6 its own; frame 5 between them "
+                             "has none - not on its top, its left or its right - and the cuts inside the run have none"),
+              chosen == QLatin1String("2 3 4 6") && runLeft == 2 && runRight == 2 && oneLeft == 2 && oneRight == 2
+                  && betweenTop == 0 && betweenLeft == 0 && betweenRight == 0 && innerCuts == 0,
+              QStringLiteral("selected [%1]; run %2 / %3, frame 6 %4 / %5; frame 5 top %6 left %7 right %8; inner cuts %9")
+                  .arg(chosen).arg(runLeft).arg(runRight).arg(oneLeft).arg(oneRight).arg(betweenTop).arg(betweenLeft)
+                  .arg(betweenRight).arg(innerCuts));
+        tapAt(QPointF(lane.right() - 6, midY));
+    }
+
+    // (n3c) AN INSERTING PASTE'S NOTE NAMES THE LAYER'S OWN FRAMES: Bird's frames 1 to 3 copied (6 frames long), pasted
+    // on Hop (frames at 0, 2, 4, 6, 20) at a cut, inside a frame, and inside its last frame up to the panel's end.
+    {
+        toLayer(birdL);
+        tap(0);
+        tap(2, Qt::ShiftModifier);
+        const bool copied = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->framesCopiedCountForTest() == 3;
+        toLayer(hop);
+        const int steps = stack->index();
+        tap(1); // Hop's frame 2: the playhead on its cut
+        const bool pastedA = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString startsA = startsOf(pa, hop), noteA = said(), selectedA = selectedFrames();
+        undoTo(steps);
+        tap(3); // Hop's frame 4 (frames 7 to 20): the lane last pressed, then the playhead inside it
+        r.animatic->setPlayheadFrameInPanel(0, 10);
+        pump(120);
+        const bool pastedB = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString startsB = startsOf(pa, hop), noteB = said(), selectedB = selectedFrames();
+        undoTo(steps);
+        tap(4); // Hop's frame 5, its last (frames 21 to 48), then the playhead six frames from the panel's end
+        r.animatic->setPlayheadFrameInPanel(0, 42);
+        pump(120);
+        const bool pastedC = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString startsC = startsOf(pa, hop), noteC = said(), selectedC = selectedFrames();
+        undoTo(steps);
+        check(QStringLiteral("(n3c) AN INSERTING PASTE NAMES THE LAYER'S OWN FRAMES: three frames pasted on Hop at its "
+                             "frame 2's cut - \"Pasted 3 frames as Hop's frames 2 to 4: the frames after them moved 6 "
+                             "frames later\"; inside its frame 4 - \"... as Hop's frames 5 to 7, inside its frame 4: the "
+                             "rest of it and the frames after moved 6 frames later\"; inside its last frame, up to the "
+                             "panel's end - \"... as Hop's frames 6 to 8: its frame 5 holds up to them, and they to the "
+                             "panel's end\"; each time the lane's selected frames carry those numbers"),
+              copied && pastedA && startsA == QLatin1String("0,2,4,6,8,10,12,26")
+                  && noteA == QLatin1String("Pasted 3 frames as Hop's frames 2 to 4: the frames after them moved 6 frames later")
+                  && selectedA == QLatin1String("2 3 4") && pastedB && startsB == QLatin1String("0,2,4,6,10,12,14,16,26")
+                  && noteB == QLatin1String("Pasted 3 frames as Hop's frames 5 to 7, inside its frame 4: the rest of it and "
+                                            "the frames after moved 6 frames later")
+                  && selectedB == QLatin1String("5 6 7") && pastedC && startsC == QLatin1String("0,2,4,6,20,42,44,46")
+                  && noteC == QLatin1String("Pasted 3 frames as Hop's frames 6 to 8: its frame 5 holds up to them, and they "
+                                            "to the panel's end")
+                  && selectedC == QLatin1String("6 7 8") && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
+              QStringLiteral("copied %1; at the cut %2 '%3' '%4' [%5]; inside %6 '%7' '%8' [%9]; in the last %10 '%11' "
+                             "'%12' [%13]; undone '%14'")
+                  .arg(copied).arg(pastedA).arg(startsA, noteA, selectedA).arg(pastedB).arg(startsB, noteB, selectedB)
+                  .arg(pastedC).arg(startsC, noteC, selectedC, startsOf(pa, hop)));
+        // One frame pasted: "frame", "it".
+        toLayer(birdL);
+        tap(1);
+        const bool copiedOne = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->framesCopiedCountForTest() == 1;
+        toLayer(hop);
+        tap(1);
+        const bool pastedD = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString startsD = startsOf(pa, hop), noteD = said();
+        undoTo(steps);
+        tap(4);
+        r.animatic->setPlayheadFrameInPanel(0, 46);
+        pump(120);
+        const bool pastedE = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString startsE = startsOf(pa, hop), noteE = said();
+        undoTo(steps);
+        check(QStringLiteral("(n3c) ...and one frame pasted is \"frame\" and \"it\": \"Pasted 1 frame as Hop's frame 2: "
+                             "the frames after it moved 2 frames later\"; in the last frame, \"... as Hop's frame 6: its "
+                             "frame 5 holds up to it, and it to the panel's end\""),
+              copiedOne && pastedD && startsD == QLatin1String("0,2,4,6,8,22")
+                  && noteD == QLatin1String("Pasted 1 frame as Hop's frame 2: the frames after it moved 2 frames later")
+                  && pastedE && startsE == QLatin1String("0,2,4,6,20,46")
+                  && noteE == QLatin1String("Pasted 1 frame as Hop's frame 6: its frame 5 holds up to it, and it to the "
+                                            "panel's end")
+                  && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
+              QStringLiteral("copied %1; at the cut %2 '%3' '%4'; in the last %5 '%6' '%7'; undone '%8'").arg(copiedOne)
+                  .arg(pastedD).arg(startsD, noteD).arg(pastedE).arg(startsE, noteE, startsOf(pa, hop)));
+        // Control: Paste Frames Over the Playhead keeps its own note (round PN) - "over", and nothing moves.
+        tap(1);
+        const bool over = menuPick(blockCentre(1), QStringLiteral("layerFramesPasteOver"));
+        const QString startsF = startsOf(pa, hop), noteF = said();
+        undoTo(steps);
+        check(QStringLiteral("(n3c) control: Paste Frames Over the Playhead at the same cut says \"Pasted 1 frame over "
+                             "Hop's frame 2: nothing after it moved\" and moves nothing - the two pastes are told apart"),
+              over && startsF == QLatin1String("0,2,4,6,20")
+                  && noteF == QLatin1String("Pasted 1 frame over Hop's frame 2: nothing after it moved")
+                  && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
+              QStringLiteral("over %1 '%2' '%3'; undone '%4'").arg(over).arg(startsF, noteF, startsOf(pa, hop)));
+    }
+
+    // (n3d) END CYCLE'S NOTE: Hop's frames 3 and 4 cycle up to its frame 5 (the lane: 1 2 3 4 3r 4r 3r 4r 3r 4r 5); End
+    // Cycle at the Playhead on a repeat says the frame it ends on and which time through - Hop's own numbers.
+    {
+        toLayer(hop);
+        const int steps = stack->index();
+        tap(2);
+        tap(3, Qt::ShiftModifier);
+        answer = -1;
+        const bool made = menuPick(blockCentre(2), QStringLiteral("layerCycleMake"));
+        answer = -2;
+        const QString lane = laneText();
+        const int cycled = stack->index();
+        QStringList notes;
+        QVector<int> ends;
+        bool picked = true;
+        for (int block : {4, 6, 8, 5}) { // frame 3's repeat the 2nd, 3rd and 4th time through; frame 4's the 2nd
+            tap(block);
+            picked = menuPick(blockCentre(block), QStringLiteral("layerCycleEndHere")) && picked;
+            notes << said();
+            const QVariantList cycles = r.storyboard->cyclesForTest(hop);
+            ends << (cycles.isEmpty() ? -9 : cycles.first().toMap().value(QStringLiteral("end")).toInt());
+            undoTo(cycled);
+        }
+        undoTo(steps);
+        const QStringList want{
+            QStringLiteral("Hop's cycle ends on frame 3, the 2nd time through: that frame holds on up to frame 5"),
+            QStringLiteral("Hop's cycle ends on frame 3, the 3rd time through: that frame holds on up to frame 5"),
+            QStringLiteral("Hop's cycle ends on frame 3, the 4th time through: that frame holds on up to frame 5"),
+            QStringLiteral("Hop's cycle ends on frame 4, the 2nd time through: that frame holds on up to frame 5")};
+        check(QStringLiteral("(n3d) END CYCLE'S NOTE NAMES THE FRAME AND THE TIME THROUGH: Hop's frames 3 and 4 cycling up "
+                             "to its frame 5; End Cycle at the Playhead on frame 3's repeat the 2nd, 3rd and 4th time "
+                             "through, and on frame 4's the 2nd - \"Hop's cycle ends on frame 3, the 2nd time through: that "
+                             "frame holds on up to frame 5\" and so on - Hop's own frames, where it said the film's "
+                             "(\"ends at frame 10\"); the cycle ends there each time (after frames 10, 14, 18 and 12)"),
+              made && lane == QLatin1String("1 2 3 4 3r 4r 3r 4r 3r 4r 5") && picked && notes == want
+                  && ends == QVector<int>({10, 14, 18, 12}) && startsOf(pa, hop) == QLatin1String("0,2,4,6,20")
+                  && r.storyboard->cyclesForTest(hop).isEmpty(),
+              QStringLiteral("made %1, lane '%2'; picked %3; '%4'; ends %5, %6, %7, %8; undone '%9'").arg(made).arg(lane)
+                  .arg(picked).arg(notes.join(QStringLiteral("' | '"))).arg(ends.value(0)).arg(ends.value(1))
+                  .arg(ends.value(2)).arg(ends.value(3)).arg(startsOf(pa, hop)));
+    }
+
+    // (n3e) EDIT CYCLE'S NOTE SAYS WHEN THE FRAMES AFTER THE CYCLE MOVED: Bird's frames 1 and 2 cycled three times (12
+    // frames; its frames 3 on from frame 13); made five times - the frames after move 8 later; made twice - 12 earlier.
+    {
+        toLayer(birdL);
+        const int steps = stack->index();
+        tap(0);
+        tap(1, Qt::ShiftModifier);
+        answer = 12;
+        const bool made = menuPick(blockCentre(0), QStringLiteral("layerCycleMake"));
+        const QString cycled = startsOf(pa, birdL);
+        tap(2); // a repeat: its menu has Edit Cycle...
+        answer = 20;
+        const bool longer = menuPick(blockCentre(2), QStringLiteral("layerCycleEdit"));
+        const QString startsLonger = startsOf(pa, birdL), noteLonger = said();
+        tap(2);
+        answer = 8;
+        const bool shorter = menuPick(blockCentre(2), QStringLiteral("layerCycleEdit"));
+        const QString startsShorter = startsOf(pa, birdL), noteShorter = said();
+        tap(2);
+        const bool same = menuPick(blockCentre(2), QStringLiteral("layerCycleEdit")); // twice again: nothing moves
+        const QString startsSame = startsOf(pa, birdL), noteSame = said();
+        answer = -2;
+        undoTo(steps);
+        check(QStringLiteral("(n3e) EDIT CYCLE'S NOTE SAYS WHEN THE FRAMES AFTER IT MOVED: Bird's frames 1 and 2 cycling "
+                             "three times, made five times - \"Bird: frames 1 to 2 cycle 5 times (20 frames): the frames "
+                             "after it moved 8 frames later\"; then made twice - \"... cycle 2 times (8 frames): the frames "
+                             "after it moved 12 frames earlier\" - and the frames after do move so"),
+              made && cycled == QLatin1String("0,2,12,14,16,18,20") && longer
+                  && startsLonger == QLatin1String("0,2,20,22,24,26,28")
+                  && noteLonger == QLatin1String("Bird: frames 1 to 2 cycle 5 times (20 frames): the frames after it moved "
+                                                 "8 frames later")
+                  && shorter && startsShorter == QLatin1String("0,2,8,10,12,14,16")
+                  && noteShorter == QLatin1String("Bird: frames 1 to 2 cycle 2 times (8 frames): the frames after it moved "
+                                                  "12 frames earlier")
+                  && startsOf(pa, birdL) == QLatin1String("0,2,4,6,8,10,12"),
+              QStringLiteral("made %1 '%2'; longer %3 '%4' '%5'; shorter %6 '%7' '%8'; undone '%9'").arg(made).arg(cycled)
+                  .arg(longer).arg(startsLonger, noteLonger).arg(shorter).arg(startsShorter, noteShorter, startsOf(pa, birdL)));
+        check(QStringLiteral("(n3e) control: made twice again - the same length - nothing moves and the note says nothing "
+                             "of the frames after: \"Bird: frames 1 to 2 cycle 2 times (8 frames)\""),
+              same && startsSame == QLatin1String("0,2,8,10,12,14,16")
+                  && noteSame == QLatin1String("Bird: frames 1 to 2 cycle 2 times (8 frames)"),
+              QStringLiteral("edited %1 '%2' '%3'").arg(same).arg(startsSame, noteSame));
+        // Control: a cycle with no frame after it - Walk's frames 1 to 4 to the panel's end, then three times.
+        toLayer(walk);
+        const int walkSteps = stack->index();
+        tap(0);
+        tap(3, Qt::ShiftModifier);
+        answer = -1;
+        const bool walkMade = menuPick(blockCentre(0), QStringLiteral("layerCycleMake"));
+        tap(5);
+        answer = 24;
+        const bool walkEdited = menuPick(blockCentre(5), QStringLiteral("layerCycleEdit"));
+        answer = -2;
+        const QString walkNote = said(), walkStarts = startsOf(pa, walk);
+        undoTo(walkSteps);
+        check(QStringLiteral("(n3e) control: a cycle with no frame after it - Walk's frames 1 to 4, made three times - says "
+                             "\"Walk: frames 1 to 4 cycle 3 times (24 frames)\" and nothing of frames after"),
+              walkMade && walkEdited && walkStarts == QLatin1String("0,2,4,6")
+                  && walkNote == QLatin1String("Walk: frames 1 to 4 cycle 3 times (24 frames)")
+                  && startsOf(pa, walk) == QLatin1String("0,2,4,6") && r.storyboard->cyclesForTest(walk).isEmpty(),
+              QStringLiteral("made %1, edited %2 '%3' '%4'").arg(walkMade).arg(walkEdited).arg(walkStarts, walkNote));
     }
 
     r.storyboard->setCyclePopoverHookForTest({});
@@ -48717,6 +49152,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("n3")) {
+        runN3Pass(scratch); // round 3A: the selected frames' outline white and 2 px; the frame notes in the layer's frames
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("fc")) {
         runFcPass(scratch); // round FC-a: copying frames; Space never presses a button; the film's frame note
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -49063,6 +49506,7 @@ int main(int argc, char **argv)
     runFcPass(scratch);           // round FC-a: copying frames; Space and buttons; the film's frame note (2026-11-28)
     runFbPass(scratch);           // round FC-b: cycles; the Brush Library moves itself (2026-11-28)
     runPnPass(scratch);           // round PN: Ctrl+V's note after a Layers list click; Paste Over's note (2026-11-29)
+    runN3Pass(scratch);           // round 3A: the selection outline white and 2 px; the frame notes (2026-11-29)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

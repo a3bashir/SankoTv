@@ -1,5 +1,232 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-11-29 (evening): ROUND 3A COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3A AND THEIR OK OF THE 3A REPORT - THE 3D DRAWING ENGINE (NO UI YET), THE WHITE 2 PX SELECTION OUTLINE, THE FRAME NOTES IN THE LAYER'S OWN FRAMES. THE USER'S ANSWERS A TO D FOR ROUND 3B BELOW. NEXT: THE OTHER THREE "THE SELECTION" RECTANGLES AND THE CAPTION IN FIGMA FC-1, THEN ROUND 3B (THE 3D LAYER)
+THE USER'S WORD (pasted 2026-11-29 about 17:58, verbatim):
+"Hand test 3A done: all steps looked right. Read every Dev Recorder session made after 16:11 on 29 November, oldest
+first. Confirm from system.txt that it ran the Nov 29 2026 16:11:05 build (git 618bcadf1+dirty) and that the title bar
+named "TEST COPY - small pirate, 3A", then report pass, fail or "not tested" per step of handtest_3A.md.
+The 3A report is OK: the measurements, the licence report, fast_obj, and the decisions you made. opengl32sw.dll and a
+place where customers can read the notices stay on the BEFORE SELLING list.
+My answers:
+A. OpenGL is switched on only when a project has a 3D layer. In 3B, measure SankoTV itself with and without a 3D layer;
+these are measurements for me, not pass/fail checks.
+B. Imported pictures are capped at 2K, with a grey note saying so.
+C. In 3C, the full picture follows the pen while turning when the computer is fast enough; half size only when it is
+not.
+D. The room model: build a simple one yourself as a glTF (walls, floor, ceiling, a window, a door, a table), for the
+checks and for 3E's hand test. Record it as made for SankoTV.
+If it ran the right build and nothing failed:
+1. Commit and push 3A with its HANDOFF notes, matching its hash list, git status clean.
+2. Update the other three rectangles named "the selection" in FC-1 (757:819, 757:978, 758:817) and the caption 757:898
+to white, 2 px. Do it before the quick check starts or after the gate ends.
+3. Then build round 3B, as in C3-1 and the plan in HANDOFF: Import 3D Model... (glTF/GLB and OBJ), the 3D layer's row in
+the Layers panel, its picture on the canvas, in the film, the exports and the thumbnails, the model file copied into the
+project, saving and opening (version 9 only for a project with a 3D layer), and a missing file asked for, with my
+answers A, B and D. Also look into the .glb steps that ran twice as slow in 3A.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list, with the sample models and the room
+ready in a folder I can import from. Don't commit until my hand test passes.
+Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+HAND TEST 3A READ: one session after 16:11, 20261129-173207 (1570.6 s; ended by the window's close with the "Unsaved
+Changes" box - the project file was NOT saved: its time is still 16:08:18, only recovery copies were written).
+system.txt: Release, git 618bcadf1+dirty, built Nov 29 2026 16:11:05 - THE RIGHT BUILD; the title bar "SANKO TV - TEST
+COPY - small pirate, 3A" (and the box "Save changes to "TEST COPY - small pirate, 3A" before exiting?"). NOTHING FAILED.
+Per step of handtest_3A.md (the notes read from the status bar in the screenshots, the edits from the events):
+ 0 PASS: the recorder first, the copy opened (1.0 to 13.4 s), Zoom to Frames (28.2 s), Bird's lane.
+ 1 PASS: frame 2 clicked (29.4 s), Shift+click frame 4 (33.6 s) - ONE WHITE OUTLINE around frames 2 to 4, its top and
+   bottom white over the band; "Bird - frames 2 to 4 selected - 6 frames long". (The screenshots are half size: white
+   and plainly thicker than the old line; the 2 px itself is what (n3a) counts.)
+ 2 PASS: Ctrl+click frame 6 (63.6 s) - frame 6 its own white outline, frame 5 none; "frames 2, 3, 4 and 6 selected".
+ 3 PASS: Esc over the timeline (151.7 s) - nothing selected, no white left.
+ 4 PASS: frames 1 to 3, Ctrl+C (185.2 s) "Copied 3 frames of Bird (6 frames long)"; frame 10 clicked, Ctrl+V (194.3 s)
+   "Pasted 3 frames as Bird's frames 10 to 12: the frames after them moved 6 frames later", the three outlined in white
+   and numbered 10, 11, 12 (27 drawings); Ctrl+Z.
+ 5 PASS: frame 24 clicked, the TIMECODE row inside it (276.5 s, the playhead at frame 50), Ctrl+V (284.2 s) - "Pasted 3
+   frames as Bird's frames 25 to 27, inside its frame 24: the rest of it and the frames after move..." - THE NOTE'S LAST
+   WORDS ARE HIDDEN in every screenshot by another program's tooltip ("Adobe Photoshop 2026", over the status bar); the
+   event has the rest of frame 24 6 frames later (starts ... 46, 50, 52, 54, 56), frames 25 to 27 outlined, "28 - holds
+   to the panel's end". Ctrl+Z (408.1 s).
+ 6 PASS: frame 5 alone, Ctrl+C (629.4 s) "Copied 1 frame of Bird (2 frames long)"; frame 10, Ctrl+V (632.1 s) "Pasted 1
+   frame as Bird's frame 10: the frames after it moved 2 frames later"; Ctrl+Z; right-click frame 10, Paste Frames Over
+   the Playhead (666.6 s) "Pasted 1 frame over Bird's frame 10: nothing after it moved"; Ctrl+Z. THEN, NOT IN THE LIST:
+   six more pastes (Paste Over on frames 24, 25, 1, 1 and 27, one inserting paste as frame 20 - each note right, "it"
+   each time) and three Ctrl+Z - so THREE PASTE OVERS STAYED and Bird had 26 frames from here on.
+ 7 PASS: frames 1 to 4, Make Cycle..., 3 times, Cycle (787.6 s) - "Bird: frames 1 to 4 cycle (3 times, 24 frames): the
+   frames after it moved 16 frames later" (on the 26-frame Bird; the numbers are the same).
+ 8 PASS: Edit Cycle... first with "Up to frame 5" chosen (825.9 s) - the same length, nothing moved, "Bird: frames 1 to 4
+   cycle 3 times (24 frames)" and nothing of the frames after, as built ((n3e)'s control); then 5 times, Change (853.0
+   s) - "Bird: frames 1 to 4 cycle 5 times (40 frames): the frames after it moved 16 frames later".
+ 9 PASS: Edit Cycle..., 2 times (869.3 s) - "Bird: frames 1 to 4 cycle 2 times (16 frames): the frames after it moved 24
+   frames earlier".
+ 10 PASS: the repeat numbered 3 clicked (880.3 s, outlined in white), End Cycle at the Playhead (888.5 s) - "Bird's cycle
+   ends on frame 3, the 2nd time through: that frame holds on up to frame 5".
+ ALSO TRIED, NOT IN THE LIST, ALL AS BUILT (890 to 1437 s): Make Repeats into Frames ("4 repeats made into frames 5 to 8
+ - the cycle is gone, the frames stay"), End Cycle twice more ("ends on frame 4, the 2nd time through", "ends on frame 5,
+ the 3rd time through"), Edit Cycle after a dragged end ("moved 2 frames later", "moved 1 frame earlier" - "frame" for
+ one), Remove Cycle, Make Cycle up to the next frame ("cycle up to frame 5 (once and 3 frames, 11 frames)"), New Frame
+ from the menu and its undo, an Alt+drag of a cut, the cycle's end and frame lengths dragged; the Camera tool's Quick
+ Move popover opened and closed (1509 to 1542 s). No amber note, nothing refused.
+ Evidence: Documents\SankoTV-Design\batch-3A-2026-11-29\handtest_3A\ (the event list, the status-bar and lane strips).
+THE 3A REPORT IS OK'D (the measurements, the licence report, fast_obj, the decisions). opengl32sw.dll AND A PLACE WHERE
+ CUSTOMERS CAN READ THE NOTICES STAY ON THE BEFORE SELLING LIST (items 9 and 16, both OPEN, the user's word noted there).
+THE USER'S ANSWERS AND THE ROUND EACH GOES TO:
+ A OpenGL is switched on ONLY WHEN A PROJECT HAS A 3D LAYER - round 3B; and in 3B SankoTV ITSELF IS MEASURED with and
+   without a 3D layer (measurements for the user, not pass / fail checks).
+ B imported pictures are CAPPED AT 2K, with a GREY note saying so - round 3B (Import 3D Model...).
+ C the FULL picture follows the pen while turning when the computer is fast enough, half size only when it is not -
+   round 3C.
+ D THE ROOM MODEL IS MADE HERE, a simple glTF (walls, floor, ceiling, a window, a door, a table), for the checks and for
+   round 3E's hand test, recorded as MADE FOR SankoTV - round 3B (it is ready in the import folder from then on).
+ Also for 3B: look into the .glb steps that ran twice as slow in 3A.
+
+## 2026-11-29 (afternoon): ROUND 3A BUILT - THE 3D DRAWING ENGINE (CAMERA PHASE 3, NO UI YET), MEASURED, WITH ITS LICENCE REPORT; THE FRAMES LANE'S SELECTION OUTLINE WHITE AND 2 PX; THE FRAME NOTES IN THE LAYER'S OWN FRAMES. HAND-TESTED AND COMMITTED IN THIS COMMIT (THE SECTION ABOVE). ROUND 3B IS NEXT
+THE USER'S WORD: the PN commit section below (commit 618bcadf1, pushed) - its point 3: "Then build round 3A, as in C3-1
+section 7 ... Then report 3A's measurements and the licence report, and stop. Don't commit until my hand test passes and
+I OK the 3A report."
+WHAT CHANGED (the main tree, uncommitted; hash list app/build/_probe/split/sha_3A_gate.txt, 22 files):
+ changed: app/CMakeLists.txt, src/AnimaticTimeline.cpp / .h, src/StoryboardPage.cpp, tests/CameraTest.cpp,
+ tests/ProjectLifecycleTest.cpp; new: src/scene3d/ (Model3D.h / .cpp, GltfReader.cpp, ObjReader.cpp, View3D.h,
+ ModelRenderer.h / .cpp), tests/Model3DChecks.h / .cpp, tools/Model3DProbe.cpp, third_party/cgltf/ (cgltf.h, LICENSE),
+ third_party/fast_obj/ (fast_obj.h, LICENSE), docs/licensing/THIRD-PARTY-NOTICES.md and
+ camera-phase3-licensing-report-2026-11-29.md. New files are LF (written with Write); the changed ones keep their CRLF.
+1. THE 3D DRAWING ENGINE - namespace sanko3d, the static library SankoScene3D (CMake). NOT LINKED INTO SankoTV.exe: round
+ 3A has no UI, so only the Camera family and the measuring tool link it; round 3B links it into the exe with the 3D layer.
+ - Model3D: a model file read ONCE into one list of corners (32 bytes each: place, normal, picture coordinates), one list
+   of triangles, its parts (one per material), materials (base colour, base colour picture, wrap, double-sided, cut-out)
+   and pictures (QImage, RGBA8888); every part's place, turn and scale worked in (normals by the matrix's cofactors);
+   notes in plain words of what is not shown; readModel() by the file's ending (.glb, .gltf, .obj).
+ - GltfReader (cgltf 1.15): .gltf (data inside, or a .bin beside it) and .glb; every file opened with QFile (cgltf's own
+   opener cannot open a path outside the system's code page); only the BASE COLOUR picture of a material is decoded, each
+   once; triangles, strips and fans; missing normals made; mirrored parts' triangles turned. REFUSED with the reason:
+   Draco, meshopt, KTX2 / Basis; not glTF; damaged; a missing .bin.
+ - ObjReader (fast_obj 1.3): .obj with its .mtl and map_Kd; through fast_obj's callbacks and QFile; faces of any number
+   of corners cut into fans; v turned (an OBJ counts it from the bottom); corners with the same three numbers made one;
+   EVERY OBJ MATERIAL IS DRAWN FROM BOTH SIDES (the format has no word for one-sided, and files wind either way); faces
+   naming a material the .mtl has not, or no .mtl, take one grey and the model says so.
+ - View3D: the angle - orbit (0 = in front, on +Z; +90 = round to the model's +X side), tilt (+90 = above), roll (+ =
+   anticlockwise), lens (mm on a 36 mm wide frame), distance (0 = fitted), one sun (in the model's space) and the even
+   light (0.35); eyeMatrix / lensMatrix / pictureOf / lightOn.
+ - ModelRenderer: OpenGL 3.3 OFF SCREEN through Qt GUI's own classes (QOpenGLContext, QOffscreenSurface,
+   QOpenGLExtraFunctions) - NO Qt6::OpenGL, no new Qt module, Qt6OpenGL.dll does not ship (the user allowed it; it was
+   not needed), and not QRhi (BEFORE SELLING 3). draw(model, view, size) -> QImage Format_RGBA8888_Premultiplied, alpha
+   0 where the model is not; 4 samples a pixel (setSmoothing 4 / 2 / 0); drawn upside down on purpose so the rows come
+   back in the QImage's order; a model's copy kept on the card by Model::id (forget), the drawing surfaces kept between
+   draws (rest); ready() says in plain words when a driver has no OpenGL 3.3; lastTiming() for the measuring tool.
+   Looks: SHADED only (round 3D makes Clay, Flat, Outline); a double-sided surface takes the normal that faces the eye;
+   see-through materials are CUT OUT at their cutoff (glTF BLEND at 0.5), never blended.
+ - tools/Model3DProbe.cpp (target SankoModel3DProbe): the measuring tool; judges nothing; no gate family runs it.
+2. THE SELECTED FRAMES' OUTLINE (AnimaticTimeline::paintDrawingsLane): white, 2 px (kDrawingSelectionW), four bars inside
+ the run's own rectangle, painted AFTER the band lines (they tinted its top and bottom); it was 1 px in
+ SankoKeyColors::keyEdge(Row::Layer) (#a79ef9 for the default purple). One outline around each run, as before. The
+ cycle's end handle keeps the key colour's lighter shade.
+3. THE FRAME NOTES (StoryboardPage.cpp), in the layer's own frames:
+ - an inserting paste: "Pasted 3 frames as Hop's frames 2 to 4: the frames after them moved 6 frames later" (it said
+   "on Hop at frame 3", the film's frame); inside a frame "... as Hop's frames 5 to 7, inside its frame 4: the rest of it
+   and the frames after moved 6 frames later"; in the last frame up to the panel's end "... as Hop's frames 6 to 8: its
+   frame 5 holds up to them, and they to the panel's end"; one frame is "frame" / "it". The numbers are the pasted
+   drawings' own places in the run (pastedAt), the ones the lane shows on them.
+ - End Cycle at the Playhead: "Hop's cycle ends on frame 3, the 2nd time through: that frame holds on up to frame 5" (it
+   said "ends at frame 10", the film's frame) - the repeat's frame and its pass (ordinalText).
+ - Edit Cycle: "Bird: frames 1 to 2 cycle 5 times (20 frames): the frames after it moved 8 frames later" / "... 12 frames
+   earlier"; nothing when nothing moved (it said nothing of them).
+ - NOT ASKED, DONE, TOLD THE USER: Paste Over's note with ONE frame pasted says "nothing after it moved" (it said "them").
+CHECKS, NONE JUDGED BY THE CLOCK:
+ Camera family, (m3), 37 checks, tests/Model3DChecks.cpp - EVERY MODEL MADE BY THE CHECKS THEMSELVES (a cube with a colour
+ to each face, a square with a four-coloured picture; written as .gltf, .glb, .obj + .mtl), so the gate needs no sample
+ from the web: (m3a) glTF in its three forms, a folder named in Cyrillic and Japanese + control (the .bin gone); (m3b) OBJ
+ with its .mtl + control (no .mtl); (m3c) refusals say why + control; (m3d) the renderer can draw and says what draws;
+ (m3e) which way is which, glTF and OBJ; (m3f) the picture the right way up (.gltf, .glb, OBJ), control (no picture), the
+ base colour tints it, roll anticlockwise; (m3g) where and how big (the maths' corners to 1.5 px, lens 70 = twice, twice
+ as far = half), fitted; (m3h) one sun and the even light = lightOn() to 2 levels + control; (m3i) nearer hides farther
+ + control; (m3j) a part's place and scale, its normals (the roof stretched three times) + control, mirrored and turned
+ parts; (m3k) one side, both sides + control; (m3l) cut-out (MASK, BLEND) + control; (m3m) smooth edges and the
+ premultiplied form, the smoothing set to 0 / 2 / 4, the half-size picture, the same picture byte for byte + control;
+ (m3n) what the renderer refuses + control, a model with no id (0) drawn as itself and not kept; (m3o) normals made,
+ only the base colour picture read and once. SANKO_CAMERA_ONLY=m3 runs them alone.
+ Lifecycle family, the new slice n3 (runN3Pass, round PN's fixture), 10 checks: (n3a) the outline white and 2 px - the
+ white pixels counted at the run's left, right, top and bottom + control (nothing selected: none); (n3b) one outline
+ around each run; (n3c) an inserting paste's three notes with the lane's selected frames carrying those numbers, one
+ frame, + control (Paste Over); (n3d) End Cycle's note the 2nd, 3rd and 4th time through; (n3e) Edit Cycle's note later
+ and earlier + two controls (the same length; no frame after it).
+OLDER CHECKS CHANGED (batch-3A-2026-11-29\changed_checks_3A_diff.txt, verbatim, 5 hunks): (fc5) "on Seagull at frame 9"
+ -> "as Seagull's frames 3 to 5"; (fc6) "at frame 7, inside its frame 2" -> "as Seagull's frames 3 to 5, inside its frame
+ 2"; (fb6) "Walk's cycle ends at frame 20: frame 2 holds on to the panel's end" -> "Walk's cycle ends on frame 2, the 3rd
+ time through: that frame holds on to the panel's end"; (pn1) control starts "Pasted 2 frames as Walk's frames 2 to 3";
+ (pn3) control "as Hop's frames 2 to 4". (fc2) was read first: it compares colours, names none - unchanged.
+RED RUNS (batch-3A-2026-11-29\red_runs\; "// RED RUN" markers, all out; the 20 sources back at sha_3A_prered.txt):
+ R1 the old outline + the film's numbers + End Cycle's film frame + Edit Cycle's clause off -> n3: (n3a) (n3b) (n3c) x2
+ (n3d) (n3e), its 4 controls pass; fc: (fc5) (fc6); fb: (fb6); pn: (pn1) control, (pn3) control. R2 the outline white but
+ 1 px -> (n3a) (n3b) ("left 1, right 1, top 1, bottom 1"). R3 the band painted over the outline -> (n3a) ("top 0, bottom
+ 0"). R4 the readers (normals by the plain matrix; no mirrored turn; an OBJ's v not turned; Draco not refused; no normals
+ made; no decode-once) -> (m3c) (m3f) OBJ (m3j) x2 (m3o) x2. R5 the drawing (no depth test; no sun; no smoothing; no
+ cut-out) -> (m3h) (m3i) (m3k) (m3l) (m3m) and (m3e) OBJ (an OBJ is drawn from both sides: with no depth test its last
+ face shows). R6 no culling + the orbit's direction turned -> (m3e) x2 (m3h) and its control (it reads a face at orbit
+ 45) (m3j) (m3k). R7 the picture not flipped -> the four (m3f) picture checks. R8 setSmoothing doing nothing -> (m3m)
+ smoothing. R9 a model with no id kept like any other -> (m3n) no id (the square came out white: the cube's kept copy).
+ After each: restored, rebuilt, green (slices\green_m3_final.txt 37 / 37; green_after_red_* n3 10, fc 33, fb 27, pn 9,
+ i1b2 32, i1b 30, i2 36, i2b 23, lt 10).
+SELF-REVIEW BEFORE THE GATE (two gaps closed in ModelRenderer, after the quick check's Lifecycle run had started - the
+ Camera family was run again whole on the final exe): a Model with id 0 (made by hand, not by a reader) shared whatever
+ copy was kept under 0 - now its copy is made for the one draw and freed, (m3n) + R9; a picture scaled down for a
+ graphics card with a small limit is put back to RGBA8888 before it goes to the card (no check: no card here has the
+ limit). KNOWN, NOT CLOSED, FOR ROUND 3B: QImageReader's own limit refuses a picture over 256 MB decoded (8K RGBA) - the
+ model then says "1 picture could not be read"; fast_obj does not read a map_Kd line with options ("-s 1 1 1 file").
+MY MISTAKES: (1) the normals' maths first written with the matrix's adjugate, not its cofactors - seen on re-reading
+ before the first build; (m3j)'s stretched roof now pins it (R4). (2) C3-1 section 8 said QRhi "is kept in reserve" and
+ did not say the BRUSH ENGINE already draws through QRhi (Direct3D 11): corrected in the licence report, section 3; the
+ choice of OpenGL stands (BEFORE SELLING 3). (3) The measuring tool's reports first went straight into Documents:
+ Norton refused the rebuilt exe the overwrite; they are written in C:\SankoTV-Samples3D\measurements-3A and copied.
+THE SAMPLE MODELS (C:\SankoTV-Samples3D\, SOURCES.md; about 118 MB; NOT in the repository or the product): POLY HAVEN
+ HAS NO ROOM, NO CAR YOU CAN SEE AND NO HUMAN FIGURE BUT STATUES - the nearest taken: Modular Urban Apartments Facade (a
+ kit of building fronts; 270,045 triangles), Covered Car (12,592), Gothic Statue (27,739; also its 1K and 4K pictures),
+ all CC0, every file's MD5 checked; the OBJ sample ambientCG "3D Tree Stump 001" (CC0; 49,945 triangles); the three Poly
+ Haven models also packed as .glb (pack_glb.py there). A REAL ROOM IS STILL NEEDED for round 3E's hand test.
+3A'S MEASUREMENTS (Documents\SankoTV-Design\camera\phase3-3A-measurements\3A-measurements-2026-11-29.md, the raw
+ probe_*.txt, pictures\, samples_sheet.png) - NVIDIA GeForce RTX 4090, OpenGL 3.3.0, Release:
+ - import 12 to 147 ms (the facade 141 ms; a 4K picture 145 ms of 147): nearly all of it decoding JPEGs; glTF = GLB.
+ - a full 2687 x 1080 picture while turning 1.9 to 2.4 ms (drawn 0.1 ms, brought back 1.8 ms), half size 0.7 ms; 4K 5.0
+   to 6.0 ms, its half 1.6 ms; the first picture of a model 8 to 50 ms. The time follows the PICTURE's size, not the
+   model's. Seen three times, on .glb, a step twice as slow - not explained.
+ - memory: a 2K picture is 16 MB (4K: 64 MB); the picture kept 11.1 MB (4K 31.6 MB); THE PROCESS: 4 MB -> 111 MB with
+   OpenGL on -> 296 MB with one model drawn at 1080p (492 MB at 4K) -> 275 MB (357 MB) with everything let go and OpenGL
+   closed: THE DRIVER KEEPS IT. 2 samples a pixel: 243 / 364 MB; none: 219 / 300 MB.
+ QUESTIONS PUT TO THE USER: A go on to 3B with "OpenGL only when a project has a 3D layer"? B cap imported pictures at 2K?
+ C the full picture while turning when the computer is fast enough?
+THE LICENCE REPORT (app/docs/licensing/camera-phase3-licensing-report-2026-11-29.md; research, not legal advice): cgltf
+ 1.15 MIT; jsmn inside it MIT (a second notice); fast_obj 1.3 MIT (tinyobjloader passed over: its licence file carries
+ more than one text); Qt's OpenGL module NOT added; FLAG opengl32sw.dll (Mesa llvmpipe: MIT, Boost 1.0; LLVM: NCSA, BSD)
+ would be USED for the first time by 3D layers; the sample models CC0, not shipped; glTF royalty-free (Khronos), its name
+ a trademark. BEFORE SELLING: item 16 opened, a note under item 9; nothing marked done.
+QUICK CHECK (Release, nothing else running, 15:41-16:08): Camera 391 / 391 (354 + the 37 (m3); run again whole after the
+ self-review's edits), Lifecycle 2125 / 2125 (2115 + n3's 10; 1358 s). TESTWINDOW: two lines - 213.1 s, the libbox
+ check's own witness window as always, and 732.2 s, a window with NO TITLE that something else activated (nothing of mine
+ was running then; every check passed). Outputs: batch-3A-2026-11-29\quick\.
+THE TEST COPY: "TEST COPY - small pirate, 3A" (C:\SankoTV-TestCopies; the three steps: copied, make_motion_copy.py - 79
+ paths, missing 0 - MakeRunCopy 24 keys - "with something drawn 24", exit 0; 117 files, version 7, named 104 missing 0;
+ the original's 94 files hashed before and after, unchanged). HAND TEST 3A: Documents\SankoTV-Design\handtest_3A.md (11
+ steps, 0 to 10: the outline, the three inserting notes, Paste Over's "it", Make / Edit / End Cycle's notes). The 3D
+ engine has nothing to try by hand (no UI): its report is the measurements and the licence report.
+FULL GATE 3A (bash app/tools/fullgate.sh 3A; 16:09:02 to 17:17:17, 4095 s, mode normal, exit 0; nothing else run, no
+ Figma, no window opened by me): EVERY FAMILY GREEN IN BOTH BUILDS - Release and Debug each: Lifecycle 2125 / 0 (1359 s;
+ Debug 1798 s), Camera 391 / 0 (the 37 (m3) in each), BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74,
+ DevRecorder 46, QuickShape 19, PaintPixelLock 13, CanvasBrushLock 3; "FAMILIES FAILING (Release): 0", "(Debug): 0".
+ TESTWINDOW: one line in each build's Lifecycle (213.3 s; Debug 287.8 s), the libbox check's own witness window, as
+ always; the quick check's window with no title did not come again. After it: sha_3A_gate.txt 22 / 22 OK; 0 "RED RUN"
+ markers; app/build/Release has no Qt6OpenGL.dll (Qt6Concurrent, Core, Gui, Multimedia, MultimediaWidgets, Network, Svg,
+ Widgets; opengl32sw.dll as before). THE EXE STAMP: Nov 29 2026 16:11:05, git 618bcadf1+dirty (the file 16:11:25;
+ SHA-256 fad9fcde4705...ce7fb4, batch-3A-2026-11-29\sha_3A_exes.txt); written into handtest_3A.md. The gate's log and
+ the 36 family outputs: batch-3A-2026-11-29\gate\.
+FIGMA, AFTER THE GATE (17:18): the user's node "the selection" 757:887 (FC-1, "Shift+tap: frames 2 to 4 selected") - its
+ stroke #a79ef9 1 px inside -> #ffffff 2 px inside, one rectangle around the run as before; nothing else in the file
+ touched; picture batch-3A-2026-11-29\figma\figma_757-831_after.png. SEEN AND LEFT, TOLD THE USER (not asked): three
+ other rectangles named "the selection" in FC-1 are still #a79ef9 1 px (757:819 "a tap: frame 2 selected", 757:978
+ "cut: before", 758:817 "a cycle: before"), and the text 757:898 still says "the selected frame's outline today,
+ #a79ef9".
+NEXT: the user's hand test 3A and their OK of the 3A report (questions A, B, C; the licence flags) - then, on their word,
+ the 3A commit; round 3B only after that.
+
 ## 2026-11-29 (afternoon): ROUND PN COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST PN - CTRL+V AFTER A CLICK IN THE LAYERS LIST SAYS WHERE TO CLICK; PASTE OVER'S NOTE NAMES THE LAYER'S OWN FRAMES. FIGMA C3-1 (770:757) APPROVED WITH 7 ANSWERS - THE PLAN OF ROUNDS 3A TO 3E BELOW. NEXT: ROUND 3A (THE 3D DRAWING ENGINE, NO UI: MEASUREMENTS AND THE LICENCE REPORT, THEN STOP), WITH THE FRAMES LANE'S WHITE 2 PX SELECTION OUTLINE AND THE FRAME NOTES IN DRAWING NUMBERS
 THE USER'S WORD (pasted 2026-11-29 about 14:35, verbatim):
 "Hand test PN done: all steps looked right. Read every Dev Recorder session made after 09:15 on 29 November, oldest
@@ -7340,6 +7567,27 @@ may ship in a closed-source commercial product, flag it - do not decide.
    Stretch, TLSF, Boost, libjpeg, zlib), QuickShapeKit, SankoPaintEngine,
    the brush assets and scans, the fonts the UI and the PDF export use. A
    full third-party notice list is its own task.
+   (2026-11-29, Camera Phase 3 round 3A) STARTED, NOT DONE: the list now
+   has a file, app/docs/licensing/THIRD-PARTY-NOTICES.md, holding only
+   what round 3A adds (item 16). AND A FLAG ON opengl32sw.dll: it is Qt's
+   software OpenGL (Mesa llvmpipe; windeployqt copies it; 20.6 MB), which
+   Qt loads when a computer's graphics driver has no usable OpenGL. Until
+   now nothing in SankoTV asked for OpenGL in ordinary use (the brushes
+   draw through Direct3D 11); a 3D LAYER WOULD BE THE FIRST THING TO USE
+   IT (from round 3B, when the 3D engine is in the exe). Its licences as
+   Qt records them (doc.qt.io/qt-6/qt-attribution-llvmpipe.html,
+   licenses-used-in-qt.html, read 2026-11-29): MIT and Boost Software
+   License 1.0, "Copyright (C) 1999-2007 Brian Paul"; LLVM inside it:
+   University of Illinois/NCSA, BSD. Two ways, the user's and the
+   lawyer's: keep shipping it with its notices in SankoTV's list, or stop
+   shipping it (windeployqt --no-opengl-sw) and grey Import 3D Model...
+   where there is no OpenGL - after checking the brushes' own OpenGL
+   fallback does not need it. Report: app/docs/licensing/
+   camera-phase3-licensing-report-2026-11-29.md section 4.
+   (2026-11-29 evening) THE USER'S WORD with their OK of the 3A report:
+   "opengl32sw.dll and a place where customers can read the notices stay
+   on the BEFORE SELLING list." STAYS OPEN; nothing decided between the
+   two ways.
 
 10. OPEN - NOTICED, NOT EXAMINED: the repository root is an OpenToonz
     checkout (toonz/, thirdparty/, stuff/, its LICENSE.txt). The app builds
@@ -7539,6 +7787,31 @@ may ship in a closed-source commercial product, flag it - do not decide.
     signing (an OV or EV code-signing certificate, the installer and the
     exe) helps Windows trust it but does not guarantee it is allowed
     (item 14 tests both). Not licensing; a product requirement.
+
+16. OPEN - CAMERA PHASE 3'S LIBRARIES (opened 2026-11-29, round 3A; the
+    user allowed them that day: "You may add cgltf, an OBJ reader with an
+    MIT-style licence, and Qt's OpenGL module; put their notices with
+    SankoTV's other licence notices, and list each one in the licence
+    report"). ADDED: cgltf 1.15 (MIT, Johannes Kuhlmann; reads glTF /
+    GLB), jsmn INSIDE cgltf.h (MIT, Serge A. Zaitsev - a second copyright
+    holder, found by reading the header), fast_obj 1.3 (MIT, Richard
+    Knight / "thisistherk"; reads OBJ and .mtl). One header each in
+    app/third_party/ with its LICENSE; their notices verbatim in
+    app/docs/licensing/THIRD-PARTY-NOTICES.md. NOT ADDED: Qt's OpenGL
+    module - the engine draws through classes Qt GUI already has
+    (QOpenGLContext, QOffscreenSurface, QOpenGLExtraFunctions), so no new
+    Qt module is linked and Qt6OpenGL.dll does not ship. NOT YET IN
+    SankoTV.exe: round 3A's engine is a library the Camera test family
+    and the measuring tool link; it goes into the exe with round 3B. MIT
+    asks that the copyright notice and permission text go with every
+    copy: SankoTV HAS NO PLACE YET WHERE A CUSTOMER CAN READ ITS NOTICES
+    (an About box or a file beside the exe) - to be built before selling,
+    for every notice of items 1, 9 and 11 as well. Confirm with the
+    lawyer. Report (research, not legal advice): app/docs/licensing/
+    camera-phase3-licensing-report-2026-11-29.md.
+    (2026-11-29 evening) The user OK'd the 3A report (fast_obj and the
+    licence report with it) and said the place where customers can read
+    the notices STAYS ON THIS LIST. STAYS OPEN.
 
 ALSO BEFORE SELLING, not licensing: the Developer Recorder below comes out.
 

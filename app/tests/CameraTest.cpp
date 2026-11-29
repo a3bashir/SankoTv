@@ -25,6 +25,7 @@
 #include "camera/ShotCamera.h"
 #include "export/MovieEncoder.h"
 #include "export/ProjectExport.h"
+#include "Model3DChecks.h"
 
 #include <QApplication>
 #include <QHash>
@@ -670,6 +671,18 @@ int main(int argc, char **argv)
     const QString scratch = QDir::tempPath() + QStringLiteral("/sanko_camera_test");
     QDir(scratch).removeRecursively();
     QDir().mkpath(scratch);
+
+    // SANKO_CAMERA_ONLY=m3: the 3D drawing engine's checks alone (Camera Phase 3, round 3A) - for a quick
+    // run while working on src/scene3d/. The gate runs the whole family, where they come last.
+    if (qEnvironmentVariable("SANKO_CAMERA_ONLY") == QLatin1String("m3")) {
+        ts << "--- (m3) the 3D drawing engine: models read and drawn (SANKO_CAMERA_ONLY=m3) ---\n";
+        runModel3DChecks(scratch, check);
+        QDir(scratch).removeRecursively();
+        ts << "\nRESULT " << (g_failures ? "FAIL" : "PASS") << " (checks=" << g_checks
+           << " failures=" << g_failures << ") - the (m3) slice only\n";
+        outFile.close();
+        return g_failures;
+    }
 
     // One scene, the four fixture panels, 3 s each.
     Scene *scene = new Scene;
@@ -4788,6 +4801,10 @@ int main(int argc, char **argv)
         }
         delete runScene;
     }
+
+    // ---- (m3) Camera Phase 3, round 3A: the 3D drawing engine (tests/Model3DChecks.cpp) ----------------
+    ts << "--- (m3) the 3D drawing engine: models read and drawn ---\n";
+    runModel3DChecks(scratch, check);
 
     delete scene;
     QDir(scratch).removeRecursively();

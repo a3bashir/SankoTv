@@ -448,6 +448,52 @@ target_link_libraries(SankoCameraTest PRIVATE Qt6::Widgets
     QuickShape::Kit SankoPaint::Engine dbghelp)
 sanko_link_media_foundation(SankoCameraTest)
 
+# --- Camera Phase 3, round 3A (2026-11-29): THE 3D DRAWING ENGINE, NO UI YET --
+# src/scene3d/: a model file (glTF / GLB through cgltf, OBJ with its .mtl through
+# fast_obj) read into SankoTV's own model, and that model drawn off screen into
+# a picture with OpenGL 3.3 - through the classes Qt GUI already has
+# (QOpenGLContext, QOffscreenSurface, QOpenGLExtraFunctions), so NO new Qt
+# module is found or linked and Qt6OpenGL.dll does not ship (the user allowed
+# it; it turned out not to be needed).
+# A LIBRARY OF ITS OWN, AND NOT YET IN SankoTV.exe: round 3A has no UI, so the
+# application does not link it - the Camera family (its (m3) checks) and the
+# measuring tool below do. Round 3B links it into SankoTV with the 3D layer.
+# LICENSING: cgltf and fast_obj are MIT, one header each in third_party/ with
+# their LICENSE files; their notices are in docs/licensing/
+# THIRD-PARTY-NOTICES.md and the report is docs/licensing/
+# camera-phase3-licensing-report-2026-11-29.md (CLAUDE.md rule 13).
+qt_add_library(SankoScene3D STATIC
+    src/scene3d/Model3D.cpp
+    src/scene3d/Model3D.h
+    src/scene3d/GltfReader.cpp
+    src/scene3d/ObjReader.cpp
+    src/scene3d/View3D.h
+    src/scene3d/ModelRenderer.cpp
+    src/scene3d/ModelRenderer.h
+)
+target_include_directories(SankoScene3D
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/scene3d
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fast_obj)
+target_link_libraries(SankoScene3D PUBLIC Qt6::Gui)
+target_link_libraries(SankoCameraTest PRIVATE SankoScene3D)
+# The engine's checks, (m3): models made by the checks themselves, read back
+# and drawn (tests/Model3DChecks.cpp) - the Camera family's last section.
+target_sources(SankoCameraTest PRIVATE
+    tests/Model3DChecks.cpp
+    tests/Model3DChecks.h)
+
+# SankoModel3DProbe <report.txt> <pictures-folder> <model>...: round 3A's
+# MEASURING TOOL (import time, a full picture and a half-size one, memory).
+# It prints what it measured and judges nothing; no gate family runs it.
+qt_add_executable(SankoModel3DProbe
+    tools/Model3DProbe.cpp
+)
+target_link_libraries(SankoModel3DProbe PRIVATE SankoScene3D Qt6::Gui)
+if(WIN32)
+    target_link_libraries(SankoModel3DProbe PRIVATE psapi)
+endif()
+
 # --- Preset promotion instrument (permanent tool) ---------------------------
 # SankoPresetDiff <override.sankobrush>: prints the field-by-field diff of a
 # built-in override against its stock recipe, in recipe vocabulary, and

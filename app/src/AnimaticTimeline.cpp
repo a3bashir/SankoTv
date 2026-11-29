@@ -1508,21 +1508,6 @@ void AnimaticTimeline::paintDrawingsLane(QPainter &p)
             p.drawText(r.adjusted(5, 0, -3, 0), Qt::AlignVCenter | Qt::AlignLeft, label);
         }
     }
-    // THE SELECTION (round FC-a, Figma FC-1 section 1): each run of selected frames outlined as one,
-    // in the selected frame's outline - one frame alone as before; frames Ctrl+clicked apart each
-    // their own.
-    p.setPen(QPen(SankoKeyColors::keyEdge(Row::Layer), 1.0));
-    p.setBrush(Qt::NoBrush);
-    for (int i = 0; i < blocks.size(); ++i) {
-        if (!blocks.at(i).selected)
-            continue;
-        int j = i;
-        while (j + 1 < blocks.size() && blocks.at(j + 1).selected && blocks.at(j + 1).index == blocks.at(j).index + 1)
-            ++j;
-        const QRectF r(blocks.at(i).x0, lane.top(), blocks.at(j).x1 - blocks.at(i).x0, lane.height());
-        p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5));
-        i = j;
-    }
     // The run as one band: a line along its top and its bottom (kDrawingsBandH: 3 px since
     // the user's proposal; 1 px before) - dashed over a cycle's repeats (round FC-b, Figma FC-1
     // section 4), the dashes counted from the lane's left so they run on from block to block.
@@ -1551,6 +1536,26 @@ void AnimaticTimeline::paintDrawingsLane(QPainter &p)
             ++j;
         bandOver(blocks.at(i).x0, blocks.at(j).x1, blocks.at(i).repeat());
         i = j + 1;
+    }
+    // THE SELECTION (round FC-a, Figma FC-1 section 1): each run of selected frames outlined as one -
+    // one frame alone as before; frames Ctrl+clicked apart each their own. WHITE AND 2 PX (round 3A,
+    // the user's word of 2026-11-29: it was the key colour's lighter shade, #a79ef9 for the default
+    // purple, 1 px - too faint to see which frames are selected). Painted as four bars, inside the
+    // run's own rectangle, AFTER the band, whose lines would tint its top and bottom.
+    for (int i = 0; i < blocks.size(); ++i) {
+        if (!blocks.at(i).selected)
+            continue;
+        int j = i;
+        while (j + 1 < blocks.size() && blocks.at(j + 1).selected && blocks.at(j + 1).index == blocks.at(j).index + 1)
+            ++j;
+        const qreal x0 = std::round(blocks.at(i).x0), x1 = std::round(blocks.at(j).x1);
+        const qreal w = qMin<qreal>(kDrawingSelectionW, (x1 - x0) / 2.0);
+        const QColor white(Qt::white);
+        p.fillRect(QRectF(x0, lane.top(), x1 - x0, kDrawingSelectionW), white);
+        p.fillRect(QRectF(x0, lane.top() + lane.height() - kDrawingSelectionW, x1 - x0, kDrawingSelectionW), white);
+        p.fillRect(QRectF(x0, lane.top(), w, lane.height()), white);
+        p.fillRect(QRectF(x1 - w, lane.top(), w, lane.height()), white);
+        i = j;
     }
     paintCycleMarks(p, lane, blocks);
     p.restore();
@@ -1596,7 +1601,8 @@ void AnimaticTimeline::paintCycleMarks(QPainter &p, const QRect &lane, const QVe
         p.setPen(Qt::white);
         p.drawText(pill, Qt::AlignCenter, tag);
         p.restore();
-        // The end handle: 3 px, the lane's height, in the selected frame's outline colour.
+        // The end handle: 3 px, the lane's height, in the key colour's lighter shade (the selected
+        // frame's outline had that colour until round 3A made it white; the handle keeps it).
         const qreal endX = contentXToScreen((b.startFrame + until) * pxPerFrame());
         p.fillRect(QRectF(endX - 1.5, lane.top(), 3.0, lane.height()), edge);
     }

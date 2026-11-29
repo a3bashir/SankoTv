@@ -556,6 +556,9 @@ private:
     static constexpr int kDrawingsLaneY = 25;
     static constexpr int kDrawingsLaneH = 41;
     static constexpr int kDrawingsBandH = 3;
+    // The selected frames' outline: white, this thick (round 3A, the user's word of 2026-11-29; it
+    // was 1 px in the key colour's lighter shade).
+    static constexpr int kDrawingSelectionW = 2;
     static constexpr int kKeysLaneH = 24;
     static constexpr int kPanelRunMinH = 30;
     struct DrawingBlock

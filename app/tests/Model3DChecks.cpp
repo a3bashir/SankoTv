@@ -1,0 +1,1089 @@
+// THE CAMERA FAMILY'S (m3) CHECKS - Camera Phase 3, round 3A (2026-11-29): the 3D drawing engine,
+// src/scene3d/, with no UI yet (Figma C3-1 770:757, the user's answers of 2026-11-29).
+//
+// Every model here is MADE BY THE CHECKS THEMSELVES, in the family's scratch folder - a cube with a colour
+// to each face, a square with a four-coloured picture - written out as .gltf (its data inside it, or in a
+// .bin beside it), as .glb and as .obj with its .mtl, then read back through the engine's own readers and
+// drawn through its own renderer. So each check knows exactly what the right answer is: which face must
+// be at the picture's centre, which colour, how wide. No sample model from the web is needed to run the
+// gate, and NOTHING HERE IS JUDGED BY THE CLOCK (round 3A's timings are measurements, made by
+// tools/Model3DProbe.cpp).
+//
+// The renderer draws off screen: no window opens.
+
+#include "Model3DChecks.h"
+
+#include "Model3D.h"
+#include "ModelRenderer.h"
+#include "View3D.h"
+
+#include <QBuffer>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QVector2D>
+#include <QVector3D>
+#include <QtMath>
+
+#include <cmath>
+#include <cstring>
+
+namespace {
+
+using sanko3d::Model;
+using sanko3d::View;
+
+// ---- the fixtures' own description ---------------------------------------------------------------------
+
+struct MeshPart
+{
+    QVector<QVector3D> positions, normals; // normals may be empty: the file has none then
+    QVector<QVector2D> uvs;                // glTF's way (v = 0 at the picture's top); may be empty
+    QVector<quint16> indices;
+    int material = -1;
+};
+
+struct Spec
+{
+    QVector<MeshPart> parts;
+    QJsonArray materials;          // as glTF writes them
+    QVector<QByteArray> pictures;  // PNG bytes; picture i is glTF image i and texture i
+    QJsonObject node;              // more of the one node: "scale", "rotation", "translation", "matrix"
+    QStringList required;          // "extensionsRequired"
+};
+
+// A flat face of four corners: its centre and two edges; it looks along u x v, and its corners go
+// anticlockwise seen from there.
+MeshPart quad(const QVector3D &centre, const QVector3D &u, const QVector3D &v, int material, bool withNormals = true,
+              bool withUvs = false)
+{
+    MeshPart p;
+    p.positions = {centre - u * 0.5f - v * 0.5f, centre + u * 0.5f - v * 0.5f, centre + u * 0.5f + v * 0.5f,
+                   centre - u * 0.5f + v * 0.5f};
+    if (withNormals) {
+        const QVector3D n = QVector3D::crossProduct(u, v).normalized();
+        p.normals = {n, n, n, n};
+    }
+    if (withUvs)
+        p.uvs = {QVector2D(0, 1), QVector2D(1, 1), QVector2D(1, 0), QVector2D(0, 0)};
+    p.indices = {0, 1, 2, 0, 2, 3};
+    p.material = material;
+    return p;
+}
+
+QJsonObject material(const QString &name, const QColor &colour, int texture = -1, bool doubleSided = false,
+                     const QString &alphaMode = QString())
+{
+    QJsonObject pbr;
+    pbr.insert(QStringLiteral("baseColorFactor"),
+               QJsonArray{colour.redF(), colour.greenF(), colour.blueF(), colour.alphaF()});
+    pbr.insert(QStringLiteral("metallicFactor"), 0.0);
+    if (texture >= 0)
+        pbr.insert(QStringLiteral("baseColorTexture"), QJsonObject{{QStringLiteral("index"), texture}});
+    QJsonObject m;
+    m.insert(QStringLiteral("name"), name);
+    m.insert(QStringLiteral("pbrMetallicRoughness"), pbr);
+    if (doubleSided)
+        m.insert(QStringLiteral("doubleSided"), true);
+    if (!alphaMode.isEmpty())
+        m.insert(QStringLiteral("alphaMode"), alphaMode);
+    return m;
+}
+
+// THE CUBE: one unit wide around the origin, a colour to each face.
+struct Face
+{
+    QVector3D n, u, v;
+    QColor colour;
+    const char *name;
+};
+const Face kFaces[6] = {
+    {QVector3D(0, 0, 1), QVector3D(1, 0, 0), QVector3D(0, 1, 0), QColor(255, 0, 0), "front +Z red"},
+    {QVector3D(0, 0, -1), QVector3D(-1, 0, 0), QVector3D(0, 1, 0), QColor(0, 255, 255), "back -Z cyan"},
+    {QVector3D(1, 0, 0), QVector3D(0, 0, -1), QVector3D(0, 1, 0), QColor(0, 255, 0), "right +X green"},
+    {QVector3D(-1, 0, 0), QVector3D(0, 0, 1), QVector3D(0, 1, 0), QColor(255, 0, 255), "left -X magenta"},
+    {QVector3D(0, 1, 0), QVector3D(1, 0, 0), QVector3D(0, 0, -1), QColor(0, 0, 255), "top +Y blue"},
+    {QVector3D(0, -1, 0), QVector3D(1, 0, 0), QVector3D(0, 0, 1), QColor(255, 255, 0), "bottom -Y yellow"},
+};
+
+Spec cubeSpec()
+{
+    Spec s;
+    for (int i = 0; i < 6; ++i) {
+        s.parts << quad(kFaces[i].n * 0.5f, kFaces[i].u, kFaces[i].v, i);
+        s.materials.append(material(QString::fromLatin1(kFaces[i].name), kFaces[i].colour));
+    }
+    return s;
+}
+
+QByteArray pngOf(const QImage &image)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+// THE FOUR-COLOURED PICTURE: top left red, top right green, bottom left blue, bottom right white.
+QImage quadrantPicture()
+{
+    QImage image(64, 64, QImage::Format_RGBA8888);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x)
+            image.setPixelColor(x, y, y < 32 ? (x < 32 ? QColor(255, 0, 0) : QColor(0, 255, 0))
+                                             : (x < 32 ? QColor(0, 0, 255) : QColor(255, 255, 255)));
+    return image;
+}
+
+// THE HALF-GONE PICTURE: its left half green and wholly see-through, its right half orange and solid.
+QImage halfGonePicture()
+{
+    QImage image(64, 64, QImage::Format_RGBA8888);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x)
+            image.setPixelColor(x, y, x < 32 ? QColor(0, 255, 0, 0) : QColor(255, 128, 0, 255));
+    return image;
+}
+
+// The square with a picture on it: two units wide in the XY plane, looking along +Z.
+Spec picturedSquare(const QColor &colour = QColor(255, 255, 255), const QImage &picture = quadrantPicture(),
+                    const QString &alphaMode = QString())
+{
+    Spec s;
+    s.parts << quad(QVector3D(0, 0, 0), QVector3D(2, 0, 0), QVector3D(0, 2, 0), 0, true, true);
+    s.materials.append(material(QStringLiteral("pictured"), colour, 0, false, alphaMode));
+    s.pictures << pngOf(picture);
+    return s;
+}
+
+// ---- the writers ---------------------------------------------------------------------------------------
+
+enum class Form { Embedded, WithBin, Glb };
+
+void pad4(QByteArray &bytes, char fill)
+{
+    while (bytes.size() % 4 != 0)
+        bytes.append(fill);
+}
+
+bool writeBytes(const QString &path, const QByteArray &bytes)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+}
+
+bool writeGltf(const QString &path, const Spec &spec, Form form)
+{
+    QByteArray bin;
+    QJsonArray views, accessors, primitives;
+    auto addView = [&](const QByteArray &bytes) {
+        pad4(bin, '\0');
+        QJsonObject view;
+        view.insert(QStringLiteral("buffer"), 0);
+        view.insert(QStringLiteral("byteOffset"), int(bin.size()));
+        view.insert(QStringLiteral("byteLength"), int(bytes.size()));
+        bin += bytes;
+        views.append(view);
+        return int(views.size()) - 1;
+    };
+    auto addAccessor = [&](int view, int componentType, int count, const QString &type) {
+        QJsonObject a;
+        a.insert(QStringLiteral("bufferView"), view);
+        a.insert(QStringLiteral("componentType"), componentType);
+        a.insert(QStringLiteral("count"), count);
+        a.insert(QStringLiteral("type"), type);
+        accessors.append(a);
+        return int(accessors.size()) - 1;
+    };
+    auto floats = [](const QVector<float> &values) {
+        return QByteArray(reinterpret_cast<const char *>(values.constData()), values.size() * qsizetype(sizeof(float)));
+    };
+    for (const MeshPart &part : spec.parts) {
+        QJsonObject attributes;
+        QVector<float> p;
+        QVector3D lo = part.positions.first(), hi = lo;
+        for (const QVector3D &q : part.positions) {
+            p << q.x() << q.y() << q.z();
+            lo = QVector3D(qMin(lo.x(), q.x()), qMin(lo.y(), q.y()), qMin(lo.z(), q.z()));
+            hi = QVector3D(qMax(hi.x(), q.x()), qMax(hi.y(), q.y()), qMax(hi.z(), q.z()));
+        }
+        const int positions = addAccessor(addView(floats(p)), 5126, int(part.positions.size()), QStringLiteral("VEC3"));
+        QJsonObject withBounds = accessors.at(positions).toObject();
+        withBounds.insert(QStringLiteral("min"), QJsonArray{lo.x(), lo.y(), lo.z()});
+        withBounds.insert(QStringLiteral("max"), QJsonArray{hi.x(), hi.y(), hi.z()});
+        accessors.replace(positions, withBounds);
+        attributes.insert(QStringLiteral("POSITION"), positions);
+        if (!part.normals.isEmpty()) {
+            QVector<float> n;
+            for (const QVector3D &q : part.normals)
+                n << q.x() << q.y() << q.z();
+            attributes.insert(QStringLiteral("NORMAL"),
+                              addAccessor(addView(floats(n)), 5126, int(part.normals.size()), QStringLiteral("VEC3")));
+        }
+        if (!part.uvs.isEmpty()) {
+            QVector<float> t;
+            for (const QVector2D &q : part.uvs)
+                t << q.x() << q.y();
+            attributes.insert(QStringLiteral("TEXCOORD_0"),
+                              addAccessor(addView(floats(t)), 5126, int(part.uvs.size()), QStringLiteral("VEC2")));
+        }
+        const QByteArray indexBytes(reinterpret_cast<const char *>(part.indices.constData()),
+                                    part.indices.size() * qsizetype(sizeof(quint16)));
+        QJsonObject primitive;
+        primitive.insert(QStringLiteral("attributes"), attributes);
+        primitive.insert(QStringLiteral("indices"),
+                         addAccessor(addView(indexBytes), 5123, int(part.indices.size()), QStringLiteral("SCALAR")));
+        if (part.material >= 0)
+            primitive.insert(QStringLiteral("material"), part.material);
+        primitives.append(primitive);
+    }
+    QJsonArray images, textures;
+    const QString baseName = QFileInfo(path).completeBaseName();
+    for (int i = 0; i < spec.pictures.size(); ++i) {
+        QJsonObject image;
+        if (form == Form::Glb) {
+            image.insert(QStringLiteral("bufferView"), addView(spec.pictures.at(i)));
+            image.insert(QStringLiteral("mimeType"), QStringLiteral("image/png"));
+        } else {
+            const QString name = QStringLiteral("%1_picture%2.png").arg(baseName).arg(i);
+            if (!writeBytes(QFileInfo(path).absolutePath() + QLatin1Char('/') + name, spec.pictures.at(i)))
+                return false;
+            image.insert(QStringLiteral("uri"), name);
+        }
+        images.append(image);
+        textures.append(QJsonObject{{QStringLiteral("source"), i}});
+    }
+    pad4(bin, '\0');
+    QJsonObject buffer;
+    buffer.insert(QStringLiteral("byteLength"), int(bin.size()));
+    if (form == Form::Embedded) {
+        buffer.insert(QStringLiteral("uri"),
+                      QStringLiteral("data:application/octet-stream;base64,") + QString::fromLatin1(bin.toBase64()));
+    } else if (form == Form::WithBin) {
+        const QString name = baseName + QStringLiteral(".bin");
+        if (!writeBytes(QFileInfo(path).absolutePath() + QLatin1Char('/') + name, bin))
+            return false;
+        buffer.insert(QStringLiteral("uri"), name);
+    }
+    QJsonObject node = spec.node;
+    node.insert(QStringLiteral("mesh"), 0);
+    QJsonObject doc;
+    doc.insert(QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")}});
+    doc.insert(QStringLiteral("scene"), 0);
+    doc.insert(QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}});
+    doc.insert(QStringLiteral("nodes"), QJsonArray{node});
+    doc.insert(QStringLiteral("meshes"), QJsonArray{QJsonObject{{QStringLiteral("primitives"), primitives}}});
+    if (!spec.materials.isEmpty())
+        doc.insert(QStringLiteral("materials"), spec.materials);
+    if (!images.isEmpty()) {
+        doc.insert(QStringLiteral("images"), images);
+        doc.insert(QStringLiteral("textures"), textures);
+    }
+    doc.insert(QStringLiteral("accessors"), accessors);
+    doc.insert(QStringLiteral("bufferViews"), views);
+    doc.insert(QStringLiteral("buffers"), QJsonArray{buffer});
+    if (!spec.required.isEmpty()) {
+        doc.insert(QStringLiteral("extensionsRequired"), QJsonArray::fromStringList(spec.required));
+        doc.insert(QStringLiteral("extensionsUsed"), QJsonArray::fromStringList(spec.required));
+    }
+    QByteArray json = QJsonDocument(doc).toJson(QJsonDocument::Compact);
+    if (form != Form::Glb)
+        return writeBytes(path, json);
+    pad4(json, ' ');
+    QByteArray glb;
+    auto u32 = [&](quint32 value) { glb.append(reinterpret_cast<const char *>(&value), 4); };
+    glb.append("glTF", 4);
+    u32(2);
+    u32(quint32(12 + 8 + json.size() + 8 + bin.size()));
+    u32(quint32(json.size()));
+    glb.append("JSON", 4);
+    glb += json;
+    u32(quint32(bin.size()));
+    glb.append("BIN\0", 4);
+    glb += bin;
+    return writeBytes(path, glb);
+}
+
+struct ObjMaterial
+{
+    QString name;
+    QColor colour;
+    QString map; // a picture file beside the .mtl, or empty
+};
+
+// Each part as ONE face of however many corners it has (a square is one four-cornered face: the reader
+// must cut it in two), with its own v / vt / vn lines; `vt` written the OBJ way (v from the bottom).
+bool writeObj(const QString &path, const QVector<MeshPart> &parts, const QVector<ObjMaterial> &materials, bool withMtl)
+{
+    const QString baseName = QFileInfo(path).completeBaseName();
+    QByteArray obj;
+    if (withMtl)
+        obj += "mtllib " + baseName.toUtf8() + ".mtl\n";
+    int firstP = 1, firstT = 1, firstN = 1;
+    for (const MeshPart &part : parts) {
+        for (const QVector3D &q : part.positions)
+            obj += QStringLiteral("v %1 %2 %3\n").arg(q.x()).arg(q.y()).arg(q.z()).toLatin1();
+        for (const QVector2D &q : part.uvs)
+            obj += QStringLiteral("vt %1 %2\n").arg(q.x()).arg(1.0f - q.y()).toLatin1();
+        for (const QVector3D &q : part.normals)
+            obj += QStringLiteral("vn %1 %2 %3\n").arg(q.x()).arg(q.y()).arg(q.z()).toLatin1();
+        if (part.material >= 0 && part.material < materials.size())
+            obj += "usemtl " + materials.at(part.material).name.toUtf8() + "\n";
+        obj += "f";
+        for (int i = 0; i < part.positions.size(); ++i) {
+            obj += " " + QByteArray::number(firstP + i);
+            if (!part.uvs.isEmpty() || !part.normals.isEmpty())
+                obj += "/";
+            if (!part.uvs.isEmpty())
+                obj += QByteArray::number(firstT + i);
+            if (!part.normals.isEmpty())
+                obj += "/" + QByteArray::number(firstN + i);
+        }
+        obj += "\n";
+        firstP += int(part.positions.size());
+        firstT += int(part.uvs.size());
+        firstN += int(part.normals.size());
+    }
+    if (!writeBytes(path, obj))
+        return false;
+    if (!withMtl)
+        return true;
+    QByteArray mtl;
+    for (const ObjMaterial &m : materials) {
+        mtl += "newmtl " + m.name.toUtf8() + "\n";
+        mtl += QStringLiteral("Kd %1 %2 %3\n").arg(m.colour.redF()).arg(m.colour.greenF()).arg(m.colour.blueF()).toLatin1();
+        if (!m.map.isEmpty())
+            mtl += "map_Kd " + m.map.toUtf8() + "\n";
+    }
+    return writeBytes(QFileInfo(path).absolutePath() + QLatin1Char('/') + baseName + QStringLiteral(".mtl"), mtl);
+}
+
+// ---- reading pictures back -----------------------------------------------------------------------------
+
+QColor pixelAt(const QImage &image, const QPointF &p)
+{
+    if (image.isNull())
+        return QColor(1, 2, 3, 4); // no colour a check asks for
+    return image.pixelColor(qBound(0, int(std::floor(p.x())), image.width() - 1),
+                            qBound(0, int(std::floor(p.y())), image.height() - 1));
+}
+
+bool closeTo(const QColor &a, const QColor &b, int tolerance = 2)
+{
+    return qAbs(a.red() - b.red()) <= tolerance && qAbs(a.green() - b.green()) <= tolerance
+        && qAbs(a.blue() - b.blue()) <= tolerance && qAbs(a.alpha() - b.alpha()) <= tolerance;
+}
+
+QString hex(const QColor &c)
+{
+    return c.name(QColor::HexArgb);
+}
+
+QColor lit(const QColor &base, float light)
+{
+    return QColor(qRound(base.red() * light), qRound(base.green() * light), qRound(base.blue() * light));
+}
+
+// The box around the pixels more than half solid, and how many there are.
+struct Covered
+{
+    QRect box;
+    int count = 0;
+};
+Covered coveredOf(const QImage &image)
+{
+    Covered c;
+    int x0 = image.width(), y0 = image.height(), x1 = -1, y1 = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const uchar *row = image.constScanLine(y);
+        for (int x = 0; x < image.width(); ++x)
+            if (row[x * 4 + 3] > 127) {
+                ++c.count;
+                x0 = qMin(x0, x);
+                x1 = qMax(x1, x);
+                y0 = qMin(y0, y);
+                y1 = qMax(y1, y);
+            }
+    }
+    if (c.count > 0)
+        c.box = QRect(QPoint(x0, y0), QPoint(x1, y1));
+    return c;
+}
+
+QString text(const QVector3D &v)
+{
+    return QStringLiteral("(%1, %2, %3)").arg(v.x(), 0, 'f', 3).arg(v.y(), 0, 'f', 3).arg(v.z(), 0, 'f', 3);
+}
+
+QVector3D normalOf(const sanko3d::Vertex &v)
+{
+    return QVector3D(v.nx, v.ny, v.nz);
+}
+
+QVector3D positionOf(const sanko3d::Vertex &v)
+{
+    return QVector3D(v.px, v.py, v.pz);
+}
+
+// Every corner's normal within a hair of `want`.
+bool normalsAre(const Model &model, const QVector3D &want, QString *seen)
+{
+    bool all = !model.vertices.isEmpty();
+    for (const sanko3d::Vertex &v : model.vertices)
+        all = all && QVector3D::dotProduct(normalOf(v), want.normalized()) > 0.9999f;
+    if (seen && !model.vertices.isEmpty())
+        *seen = text(normalOf(model.vertices.first()));
+    return all;
+}
+
+// Every triangle winds anticlockwise seen from the side its corners' normals point to.
+bool windsOutward(const Model &model)
+{
+    bool all = model.indices.size() >= 3;
+    for (qsizetype t = 0; t + 2 < model.indices.size(); t += 3) {
+        const sanko3d::Vertex &a = model.vertices.at(model.indices.at(t)), &b = model.vertices.at(model.indices.at(t + 1)),
+                              &c = model.vertices.at(model.indices.at(t + 2));
+        const QVector3D face = QVector3D::crossProduct(positionOf(b) - positionOf(a), positionOf(c) - positionOf(a));
+        all = all && QVector3D::dotProduct(face, normalOf(a)) > 0.0f;
+    }
+    return all;
+}
+
+QString colourList(const QVector<QColor> &colours)
+{
+    QStringList list;
+    for (const QColor &c : colours)
+        list << hex(c);
+    return list.join(QLatin1Char(' '));
+}
+
+} // namespace
+
+void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
+{
+    const QString dir = scratch + QStringLiteral("/m3");
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QSize size(400, 300);
+    auto flat = [](float orbit, float tilt) { // no sun: every surface shows its own colour
+        View v;
+        v.orbitDeg = orbit;
+        v.tiltDeg = tilt;
+        v.ambient = 1.0f;
+        return v;
+    };
+    auto read = [](const QString &path, QString *error = nullptr) {
+        Model m;
+        QString why;
+        if (!sanko3d::readModel(path, &m, &why))
+            m = Model();
+        if (error)
+            *error = why;
+        return m;
+    };
+    auto counts = [](const Model &m) {
+        return QStringLiteral("%1 %2 triangles, %3 corners, %4 parts, %5 materials, box %6 .. %7, %8 notes")
+            .arg(m.format)
+            .arg(m.triangleCount())
+            .arg(m.vertices.size())
+            .arg(m.parts.size())
+            .arg(m.materials.size())
+            .arg(text(m.boundsMin), text(m.boundsMax))
+            .arg(m.notes.size());
+    };
+    const QString cubeCounts = QStringLiteral("12 triangles, 24 corners, 6 parts, 6 materials, box (-0.500, -0.500, "
+                                              "-0.500) .. (0.500, 0.500, 0.500), 0 notes");
+    const Spec cube = cubeSpec();
+    QVector<ObjMaterial> cubeMtl;
+    QVector<MeshPart> cubeFaces;
+    for (int i = 0; i < 6; ++i) {
+        cubeMtl << ObjMaterial{QStringLiteral("face%1").arg(i), kFaces[i].colour, QString()};
+        cubeFaces << cube.parts.at(i);
+    }
+
+    // (m3a) THE THREE FORMS OF glTF.
+    const QString cubeGltf = dir + QStringLiteral("/cube.gltf"), cubeGlb = dir + QStringLiteral("/cube.glb");
+    // A folder named in Cyrillic and Japanese: the .bin beside the .gltf is opened through QFile.
+    const QString farDir = dir + QStringLiteral("/") + QString::fromUtf8("\xD0\xBC\xD0\xBE\xD0\xB4\xD0\xB5\xD0\xBB\xD1\x8C "
+                                                                           "\xE9\x83\xA8\xE5\xB1\x8B");
+    const QString cubeWithBin = farDir + QStringLiteral("/cube.gltf");
+    const bool wrote = writeGltf(cubeGltf, cube, Form::Embedded) && writeGltf(cubeGlb, cube, Form::Glb)
+        && writeGltf(cubeWithBin, cube, Form::WithBin);
+    {
+        const Model a = read(cubeGltf), b = read(cubeGlb), c = read(cubeWithBin);
+        check(QStringLiteral("(m3a) A glTF MODEL IS READ IN ITS THREE FORMS: a cube with a colour to each face - as a "
+                             ".gltf with its data inside it, as a .glb, and as a .gltf with its .bin beside it in a "
+                             "folder named in Cyrillic and Japanese - each 12 triangles, 24 corners, 6 parts, the box one "
+                             "unit wide around the middle, nothing left out"),
+              wrote && counts(a) == QStringLiteral("glTF ") + cubeCounts && counts(b) == QStringLiteral("GLB ") + cubeCounts
+                  && counts(c) == QStringLiteral("glTF ") + cubeCounts && a.id != 0 && a.id != b.id,
+              QStringLiteral("wrote %1; '%2' | '%3' | '%4'").arg(wrote).arg(counts(a), counts(b), counts(c)));
+        QString why;
+        const bool gone = QFile::remove(farDir + QStringLiteral("/cube.bin"));
+        const Model d = read(cubeWithBin, &why);
+        check(QStringLiteral("(m3a) control: with its .bin taken away the same .gltf is not read, and the reason says a "
+                             "file beside it is not there"),
+              gone && d.indices.isEmpty() && why.contains(QLatin1String("is not there")), why);
+    }
+
+    // (m3b) OBJ WITH ITS .mtl.
+    const QString cubeObj = dir + QStringLiteral("/cube.obj");
+    {
+        const bool wroteObj = writeObj(cubeObj, cubeFaces, cubeMtl, true);
+        const Model m = read(cubeObj);
+        bool colours = m.materials.size() == 6, bothSides = m.materials.size() == 6;
+        for (int i = 0; i < m.materials.size() && i < 6; ++i) {
+            const QVector4D b = m.materials.at(i).base;
+            colours = colours && closeTo(QColor::fromRgbF(b.x(), b.y(), b.z()), kFaces[i].colour, 1);
+            bothSides = bothSides && m.materials.at(i).doubleSided;
+        }
+        check(QStringLiteral("(m3b) AN OBJ MODEL IS READ WITH ITS .mtl: the same cube, each face one four-cornered face "
+                             "- cut into 12 triangles, 24 corners, 6 parts in the .mtl's six colours, every material "
+                             "drawn from both sides"),
+              wroteObj && counts(m) == QStringLiteral("OBJ ") + cubeCounts && colours && bothSides,
+              QStringLiteral("'%1'; colours %2, both sides %3").arg(counts(m)).arg(colours).arg(bothSides));
+        const QString bare = dir + QStringLiteral("/bare/cube.obj");
+        const bool wroteBare = writeObj(bare, cubeFaces, cubeMtl, false);
+        const Model n = read(bare);
+        check(QStringLiteral("(m3b) control: the same OBJ with no .mtl is still read - one grey material - and says no "
+                             ".mtl file was found beside it"),
+              wroteBare && n.triangleCount() == 12 && n.materials.size() == 1
+                  && n.notes.join(QLatin1Char('|')).contains(QLatin1String("No .mtl file")),
+              QStringLiteral("'%1'; notes '%2'").arg(counts(n), n.notes.join(QLatin1Char('|'))));
+    }
+
+    // (m3c) WHAT IS REFUSED, AND WHY.
+    {
+        QStringList whys;
+        bool refused = true;
+        for (const QString &need : {QStringLiteral("KHR_draco_mesh_compression"), QStringLiteral("EXT_meshopt_compression"),
+                                    QStringLiteral("KHR_texture_basisu")}) {
+            Spec s = cube;
+            s.required << need;
+            const QString path = dir + QStringLiteral("/needs_") + need + QStringLiteral(".gltf");
+            QString why;
+            refused = writeGltf(path, s, Form::Embedded) && read(path, &why).indices.isEmpty() && refused;
+            whys << why;
+        }
+        const bool named = whys.size() == 3 && whys.at(0).contains(QLatin1String("Draco"))
+            && whys.at(1).contains(QLatin1String("meshopt")) && whys.at(2).contains(QLatin1String("KTX2"));
+        QString notGltfWhy, notModelWhy, missingWhy;
+        writeBytes(dir + QStringLiteral("/words.glb"), QByteArray("this is not a model"));
+        const bool notGltf = read(dir + QStringLiteral("/words.glb"), &notGltfWhy).indices.isEmpty();
+        writeBytes(dir + QStringLiteral("/thing.fbx"), QByteArray("Kaydara FBX Binary"));
+        const bool notModel = read(dir + QStringLiteral("/thing.fbx"), &notModelWhy).indices.isEmpty();
+        const bool missing = read(dir + QStringLiteral("/nothing_here.glb"), &missingWhy).indices.isEmpty();
+        check(QStringLiteral("(m3c) WHAT IS REFUSED SAYS WHY: a glTF that needs Draco, one that needs meshopt and one "
+                             "that needs KTX2 pictures are not read and each reason names it; a .glb that is not glTF, "
+                             "an .fbx file and a file that is not there are refused with their own reasons"),
+              refused && named && notGltf && notGltfWhy.contains(QLatin1String("not a glTF file")) && notModel
+                  && notModelWhy.contains(QLatin1String("glTF (.glb, .gltf) and OBJ (.obj)")) && missing
+                  && missingWhy.contains(QLatin1String("cannot be opened")),
+              QStringLiteral("'%1' | '%2' | '%3' | '%4'").arg(whys.join(QStringLiteral("' | '")), notGltfWhy, notModelWhy,
+                                                              missingWhy));
+        Spec known = cube;
+        known.required << QStringLiteral("KHR_mesh_quantization");
+        const QString path = dir + QStringLiteral("/needs_known.gltf");
+        const bool wroteKnown = writeGltf(path, known, Form::Embedded);
+        const Model m = read(path);
+        check(QStringLiteral("(m3c) control: the same cube asking only for something SankoTV reads "
+                             "(KHR_mesh_quantization) is read as before"),
+              wroteKnown && counts(m) == QStringLiteral("glTF ") + cubeCounts, counts(m));
+    }
+
+    // ---- from here on, drawn -------------------------------------------------------------------------
+    sanko3d::ModelRenderer renderer;
+    QString notReady;
+    const bool ready = renderer.ready(&notReady);
+    check(QStringLiteral("(m3d) THE RENDERER CAN DRAW ON THIS COMPUTER and says what draws (the graphics card and its "
+                         "OpenGL version)"),
+          ready && !renderer.driver().isEmpty() && renderer.largestSide() >= 4096,
+          ready ? QStringLiteral("%1; largest side %2").arg(renderer.driver()).arg(renderer.largestSide()) : notReady);
+    auto draw = [&](const Model &model, const View &view, const QSize &pictureSize = QSize(400, 300)) {
+        return renderer.draw(model, view, pictureSize);
+    };
+
+    // (m3e) WHICH WAY IS WHICH, the same for a glTF and an OBJ.
+    {
+        struct Seen
+        {
+            float orbit, tilt;
+            int face;
+        };
+        const Seen views[6] = {{0, 0, 0}, {90, 0, 2}, {-90, 0, 3}, {180, 0, 1}, {0, 90, 4}, {0, -90, 5}};
+        const Model fromGltf = read(cubeGlb), fromObj = read(cubeObj);
+        bool gltfOk = true, objOk = true, cornersClear = true;
+        QVector<QColor> gltfSeen, objSeen;
+        for (const Seen &s : views) {
+            const QImage a = draw(fromGltf, flat(s.orbit, s.tilt)), b = draw(fromObj, flat(s.orbit, s.tilt));
+            const QColor ca = pixelAt(a, QPointF(200, 150)), cb = pixelAt(b, QPointF(200, 150));
+            gltfSeen << ca;
+            objSeen << cb;
+            gltfOk = gltfOk && closeTo(ca, kFaces[s.face].colour, 1);
+            objOk = objOk && closeTo(cb, kFaces[s.face].colour, 1);
+            cornersClear = cornersClear && pixelAt(a, QPointF(0, 0)).alpha() == 0 && pixelAt(a, QPointF(399, 299)).alpha() == 0
+                && a.format() == QImage::Format_RGBA8888_Premultiplied && a.size() == size;
+        }
+        check(QStringLiteral("(m3e) WHICH WAY IS WHICH: at orbit 0 the picture's centre is the cube's front (+Z, red); "
+                             "orbit +90 its right side (+X, green), -90 its left (magenta), 180 its back (cyan); tilt "
+                             "+90 its top (+Y, blue), -90 its bottom (yellow) - and the picture's corners are "
+                             "see-through, the picture the size asked"),
+              gltfOk && cornersClear, QStringLiteral("seen %1; corners clear %2").arg(colourList(gltfSeen)).arg(cornersClear));
+        check(QStringLiteral("(m3e) ...and the OBJ of the same cube shows the same six faces at the same six angles"),
+              objOk, QStringLiteral("seen %1").arg(colourList(objSeen)));
+    }
+
+    // The pictured square, in its four forms.
+    const QString squareGltf = dir + QStringLiteral("/square.gltf"), squareGlb = dir + QStringLiteral("/square.glb");
+    const QString squareObj = dir + QStringLiteral("/sq/square.obj");
+    const Spec square = picturedSquare();
+    const bool wroteSquares = writeGltf(squareGltf, square, Form::Embedded) && writeGltf(squareGlb, square, Form::Glb)
+        && writeBytes(dir + QStringLiteral("/sq/four.png"), square.pictures.first())
+        && writeObj(squareObj, square.parts, {ObjMaterial{QStringLiteral("pictured"), QColor(255, 255, 255),
+                                                          QStringLiteral("four.png")}}, true);
+    // Where the square's four quarters' middles land in a picture (top left, top right, bottom left,
+    // bottom right), worked out by the engine's own maths.
+    auto quarters = [&](const Model &m, const View &v) {
+        return QVector<QPointF>{sanko3d::pictureOf(m, v, size, QVector3D(-0.5f, 0.5f, 0)),
+                                sanko3d::pictureOf(m, v, size, QVector3D(0.5f, 0.5f, 0)),
+                                sanko3d::pictureOf(m, v, size, QVector3D(-0.5f, -0.5f, 0)),
+                                sanko3d::pictureOf(m, v, size, QVector3D(0.5f, -0.5f, 0))};
+    };
+    auto fourOf = [&](const Model &m, const View &v, const QVector<QPointF> &at) {
+        const QImage image = draw(m, v);
+        QVector<QColor> seen;
+        for (const QPointF &p : at)
+            seen << pixelAt(image, p);
+        return seen;
+    };
+    auto sameFour = [](const QVector<QColor> &seen, const QVector<QColor> &want) {
+        bool all = seen.size() == want.size();
+        for (int i = 0; all && i < want.size(); ++i)
+            all = closeTo(seen.at(i), want.at(i), 2);
+        return all;
+    };
+    const QVector<QColor> upright{QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255), QColor(255, 255, 255)};
+
+    // (m3f) THE PICTURE ON A SURFACE.
+    {
+        const Model a = read(squareGltf), b = read(squareGlb), c = read(squareObj);
+        const View v = flat(0, 0);
+        const QVector<QPointF> at = quarters(a, v);
+        const QVector<QColor> sa = fourOf(a, v, at), sb = fourOf(b, v, at), sc = fourOf(c, v, at);
+        check(QStringLiteral("(m3f) A MATERIAL'S PICTURE SITS THE RIGHT WAY UP: a square with a four-coloured picture - "
+                             "red top left, green top right, blue bottom left, white bottom right - shows them so from "
+                             "a .gltf (the picture a file beside it) and from a .glb (the picture inside it)"),
+              wroteSquares && a.textures.size() == 1 && b.textures.size() == 1 && sameFour(sa, upright) && sameFour(sb, upright),
+              QStringLiteral(".gltf %1 | .glb %2").arg(colourList(sa), colourList(sb)));
+        check(QStringLiteral("(m3f) ...and from an OBJ, whose picture coordinates count from the bottom: the same four "
+                             "colours in the same four places"),
+              c.textures.size() == 1 && sameFour(sc, upright), colourList(sc));
+        Spec plain;
+        plain.parts << quad(QVector3D(0, 0, 0), QVector3D(2, 0, 0), QVector3D(0, 2, 0), 0, true, true);
+        plain.materials.append(material(QStringLiteral("plain"), QColor(255, 255, 255)));
+        const QString plainPath = dir + QStringLiteral("/plain.gltf");
+        writeGltf(plainPath, plain, Form::Embedded);
+        const QVector<QColor> sp = fourOf(read(plainPath), v, at);
+        const QVector<QColor> white{QColor(255, 255, 255), QColor(255, 255, 255), QColor(255, 255, 255), QColor(255, 255, 255)};
+        check(QStringLiteral("(m3f) control: the same square with no picture is white in all four places"),
+              sameFour(sp, white), colourList(sp));
+        const QString tintedPath = dir + QStringLiteral("/tinted.gltf");
+        writeGltf(tintedPath, picturedSquare(QColor(128, 255, 255)), Form::Embedded);
+        const QVector<QColor> st = fourOf(read(tintedPath), v, at);
+        const QVector<QColor> tinted{QColor(128, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255), QColor(128, 255, 255)};
+        check(QStringLiteral("(m3f) THE BASE COLOUR TINTS THE PICTURE: with a base colour of half red the picture's red "
+                             "and white quarters have half their red, its green and blue quarters are as they were"),
+              sameFour(st, tinted), colourList(st));
+        View rolled = v;
+        rolled.rollDeg = 90.0f;
+        const QVector<QColor> sr = fourOf(a, rolled, at);
+        const QVector<QColor> turned{QColor(0, 255, 0), QColor(255, 255, 255), QColor(255, 0, 0), QColor(0, 0, 255)};
+        check(QStringLiteral("(m3f) ROLL TURNS THE PICTURE ANTICLOCKWISE: at roll +90 the red quarter (top left) is at "
+                             "the bottom left, green at the top left, white top right, blue bottom right"),
+              sameFour(sr, turned), colourList(sr));
+    }
+
+    // (m3g) WHERE AND HOW BIG: the lens and the distance.
+    {
+        const Model m = read(squareGltf);
+        const View v = flat(0, 0);
+        const Covered seen = coveredOf(draw(m, v));
+        const QPointF topLeft = sanko3d::pictureOf(m, v, size, QVector3D(-1, 1, 0)),
+                      bottomRight = sanko3d::pictureOf(m, v, size, QVector3D(1, -1, 0));
+        const bool placed = qAbs(seen.box.left() - topLeft.x()) <= 1.5 && qAbs(seen.box.top() - topLeft.y()) <= 1.5
+            && qAbs(seen.box.right() + 1 - bottomRight.x()) <= 1.5 && qAbs(seen.box.bottom() + 1 - bottomRight.y()) <= 1.5;
+        View longLens = v, twiceAway = v;
+        longLens.distance = twiceAway.distance = sanko3d::fittedDistance(m, v, size);
+        longLens.lensMm = 70.0f;
+        twiceAway.distance *= 2.0f;
+        const Covered zoomed = coveredOf(draw(m, longLens)), halved = coveredOf(draw(m, twiceAway));
+        const double zoomRatio = seen.box.width() > 0 ? double(zoomed.box.width()) / seen.box.width() : 0;
+        const double farRatio = seen.box.width() > 0 ? double(halved.box.width()) / seen.box.width() : 0;
+        check(QStringLiteral("(m3g) WHERE AND HOW BIG: the square's edges in the picture are where the engine's own "
+                             "maths puts its corners, to 1.5 px; a 70 mm lens at the same distance shows it twice as "
+                             "wide as a 35 mm one; twice the distance shows it half as wide"),
+              placed && qAbs(zoomRatio - 2.0) <= 0.03 && qAbs(farRatio - 0.5) <= 0.03,
+              QStringLiteral("box %1,%2 %3x%4 (want %5,%6 to %7,%8); 70 mm x%9; twice as far x%10")
+                  .arg(seen.box.left()).arg(seen.box.top()).arg(seen.box.width()).arg(seen.box.height())
+                  .arg(topLeft.x(), 0, 'f', 1).arg(topLeft.y(), 0, 'f', 1).arg(bottomRight.x(), 0, 'f', 1)
+                  .arg(bottomRight.y(), 0, 'f', 1).arg(zoomRatio, 0, 'f', 3).arg(farRatio, 0, 'f', 3));
+        const Model cubeModel = read(cubeGlb);
+        const QImage fitted = draw(cubeModel, flat(30, 20));
+        const Covered whole = coveredOf(fitted);
+        bool edgeClear = !fitted.isNull();
+        for (int x = 0; edgeClear && x < fitted.width(); ++x)
+            edgeClear = qAlpha(fitted.pixel(x, 0)) == 0 && qAlpha(fitted.pixel(x, fitted.height() - 1)) == 0;
+        for (int y = 0; edgeClear && y < fitted.height(); ++y)
+            edgeClear = qAlpha(fitted.pixel(0, y)) == 0 && qAlpha(fitted.pixel(fitted.width() - 1, y)) == 0;
+        check(QStringLiteral("(m3g) FITTED (distance 0): the whole cube, turned, is inside the picture - nothing of it "
+                             "on the picture's edge - and takes more than 40 % of its height"),
+              edgeClear && whole.box.height() > 0.4 * size.height(),
+              QStringLiteral("edge clear %1; %2 px high of %3").arg(edgeClear).arg(whole.box.height()).arg(size.height()));
+    }
+
+    // (m3h) THE LIGHT: one sun and the even light.
+    {
+        const Model m = read(cubeGlb);
+        View v;
+        v.orbitDeg = 45.0f; // the front (+Z) on the left, the right side (+X) on the right
+        v.ambient = 0.35f;
+        const QVector3D frontMiddle(0, 0, 0.5f), rightMiddle(0.5f, 0, 0);
+        auto two = [&](const QVector3D &sun, float ambient) {
+            View w = v;
+            w.sun = sun;
+            w.ambient = ambient;
+            const QImage image = draw(m, w);
+            return QVector<QColor>{pixelAt(image, sanko3d::pictureOf(m, w, size, frontMiddle)),
+                                   pixelAt(image, sanko3d::pictureOf(m, w, size, rightMiddle))};
+        };
+        auto want = [&](const QVector3D &sun, float ambient) {
+            View w = v;
+            w.sun = sun;
+            w.ambient = ambient;
+            return QVector<QColor>{lit(kFaces[0].colour, sanko3d::lightOn(w, kFaces[0].n)),
+                                   lit(kFaces[2].colour, sanko3d::lightOn(w, kFaces[2].n))};
+        };
+        const QVector3D fromFront(0, 0, 1), fromAbove(0, 1, 0);
+        const QVector<QColor> a = two(fromFront, 0.35f), b = two(fromAbove, 0.35f), c = two(View().sun, 0.35f);
+        check(QStringLiteral("(m3h) ONE SUN AND THE EVEN LIGHT: with the sun square on the cube's front, the front is "
+                             "its full red and the right side has the even light alone (35 % of its green: #005900); "
+                             "with the sun overhead both have the even light alone; with SankoTV's own sun the front "
+                             "is brighter than the side - each the sum the engine's lightOn() gives, to 2 levels"),
+              sameFour(a, want(fromFront, 0.35f)) && sameFour(b, want(fromAbove, 0.35f)) && sameFour(c, want(View().sun, 0.35f))
+                  && closeTo(a.at(0), QColor(255, 0, 0)) && closeTo(a.at(1), QColor(0, 89, 0)) && closeTo(b.at(0), QColor(89, 0, 0))
+                  && c.at(0).red() > 150 && c.at(0).red() < 180,
+              QStringLiteral("sun in front %1 (want %2); overhead %3 (want %4); own sun %5 (want %6)")
+                  .arg(colourList(a), colourList(want(fromFront, 0.35f)), colourList(b), colourList(want(fromAbove, 0.35f)),
+                       colourList(c), colourList(want(View().sun, 0.35f))));
+        const QVector<QColor> even = two(fromAbove, 1.0f);
+        check(QStringLiteral("(m3h) control: with the even light at 100 % the same two faces are their own red and green, "
+                             "wherever the sun is"),
+              closeTo(even.at(0), QColor(255, 0, 0), 1) && closeTo(even.at(1), QColor(0, 255, 0), 1), colourList(even));
+    }
+
+    // (m3i) THE NEARER SURFACE HIDES THE FARTHER, whatever order they come in.
+    {
+        Spec s;
+        s.parts << quad(QVector3D(0, 0, 0.5f), QVector3D(1, 0, 0), QVector3D(0, 1, 0), 0);  // near, small, drawn FIRST
+        s.parts << quad(QVector3D(0, 0, -0.5f), QVector3D(3, 0, 0), QVector3D(0, 3, 0), 1); // far, large, drawn after
+        s.materials.append(material(QStringLiteral("near red"), QColor(255, 0, 0)));
+        s.materials.append(material(QStringLiteral("far blue"), QColor(0, 0, 255)));
+        const QString path = dir + QStringLiteral("/depth.gltf");
+        writeGltf(path, s, Form::Embedded);
+        const Model m = read(path);
+        const View v = flat(0, 0);
+        const QImage image = draw(m, v);
+        const QColor middle = pixelAt(image, QPointF(200, 150));
+        const QColor beside = pixelAt(image, sanko3d::pictureOf(m, v, size, QVector3D(1.2f, 0, -0.5f)));
+        check(QStringLiteral("(m3i) THE NEARER SURFACE HIDES THE FARTHER: a small red square in front of a large blue "
+                             "one, the red drawn first and the blue after it - the picture's centre is red, beside the "
+                             "red it is blue"),
+              m.parts.size() == 2 && closeTo(middle, QColor(255, 0, 0), 1) && closeTo(beside, QColor(0, 0, 255), 1),
+              QStringLiteral("centre %1, beside %2; parts %3").arg(hex(middle), hex(beside)).arg(m.parts.size()));
+        Spec farOnly;
+        farOnly.parts << s.parts.at(1);
+        farOnly.parts[0].material = 0;
+        farOnly.materials.append(material(QStringLiteral("far blue"), QColor(0, 0, 255)));
+        const QString farPath = dir + QStringLiteral("/depth_far.gltf");
+        writeGltf(farPath, farOnly, Form::Embedded);
+        const QColor alone = pixelAt(draw(read(farPath), v), QPointF(200, 150));
+        check(QStringLiteral("(m3i) control: with the red square left out the picture's centre is the blue one"),
+              closeTo(alone, QColor(0, 0, 255), 1), hex(alone));
+    }
+
+    // (m3j) A PART'S PLACE, TURN AND SCALE ARE WORKED IN - its normals too.
+    {
+        // A roof at 45 degrees (it looks along (1, 1, 0)), stretched three times upward by its node: the
+        // surface is steeper then, so its normal leans the other way - (1, 1/3, 0) - not (1, 3, 0).
+        Spec roof;
+        roof.parts << quad(QVector3D(0, 0, 0), QVector3D(1, -1, 0).normalized(), QVector3D(0, 0, -1), 0);
+        roof.materials.append(material(QStringLiteral("roof"), QColor(200, 100, 50)));
+        const QString plainPath = dir + QStringLiteral("/roof.gltf"), tallPath = dir + QStringLiteral("/roof_tall.gltf");
+        writeGltf(plainPath, roof, Form::Embedded);
+        Spec tall = roof;
+        tall.node.insert(QStringLiteral("scale"), QJsonArray{1.0, 3.0, 1.0});
+        tall.node.insert(QStringLiteral("translation"), QJsonArray{5.0, 0.0, 0.0});
+        writeGltf(tallPath, tall, Form::Embedded);
+        const Model a = read(plainPath), b = read(tallPath);
+        QString seenA, seenB;
+        const bool plainOk = normalsAre(a, QVector3D(1, 1, 0), &seenA);
+        const bool tallOk = normalsAre(b, QVector3D(1, 1.0f / 3.0f, 0), &seenB);
+        const bool placed = qAbs(b.centre().x() - 5.0f) < 1e-4f
+            && qAbs((b.boundsMax.y() - b.boundsMin.y()) - 3.0f * (a.boundsMax.y() - a.boundsMin.y())) < 1e-4f;
+        check(QStringLiteral("(m3j) A PART'S PLACE AND SCALE ARE WORKED IN, ITS NORMALS TOO: a roof at 45 degrees "
+                             "stretched three times upward and moved 5 along by its node is three times as high, 5 "
+                             "along, and its normals lean to (1, 1/3, 0) - square to the steeper roof - and its "
+                             "triangles still wind outward"),
+              tallOk && placed && windsOutward(b),
+              QStringLiteral("normal %1 (want (0.949, 0.316, 0.000)); centre x %2; winds outward %3")
+                  .arg(seenB).arg(b.centre().x()).arg(windsOutward(b)));
+        check(QStringLiteral("(m3j) control: the same roof with no scale has its normals as written, (1, 1, 0)"),
+              plainOk && windsOutward(a), seenA);
+        // Mirrored by its node (x scaled by -1), and turned a quarter by its node (about Y: the front faces +X).
+        Spec front;
+        front.parts << quad(QVector3D(0.3f, 0, 0), QVector3D(1, 0, 0), QVector3D(0, 1, 0), 0);
+        front.materials.append(material(QStringLiteral("one side"), QColor(40, 200, 120)));
+        Spec mirrored = front, turned = front;
+        mirrored.node.insert(QStringLiteral("scale"), QJsonArray{-1.0, 1.0, 1.0});
+        turned.node.insert(QStringLiteral("rotation"), QJsonArray{0.0, 0.70710678, 0.0, 0.70710678});
+        const QString mirrorPath = dir + QStringLiteral("/mirrored.gltf"), turnPath = dir + QStringLiteral("/turned.gltf");
+        writeGltf(mirrorPath, mirrored, Form::Embedded);
+        writeGltf(turnPath, turned, Form::Embedded);
+        const Model c = read(mirrorPath), d = read(turnPath);
+        QString seenC, seenD;
+        const bool mirrorNormal = normalsAre(c, QVector3D(0, 0, 1), &seenC);
+        const bool turnNormal = normalsAre(d, QVector3D(1, 0, 0), &seenD);
+        const QColor mirrorSeen = pixelAt(draw(c, flat(0, 0)), QPointF(200, 150));
+        const QColor turnSeen = pixelAt(draw(d, flat(90, 0)), QPointF(200, 150));
+        const QColor turnFromFront = pixelAt(draw(d, flat(-90, 0)), QPointF(200, 150));
+        check(QStringLiteral("(m3j) MIRRORED AND TURNED PARTS: a one-sided square mirrored by its node (now around x = "
+                             "-0.3) still looks along +Z, its triangles wind outward and it is drawn seen from the "
+                             "front; turned a quarter by its node it looks along +X: drawn from orbit +90, not from "
+                             "orbit -90 (its back, not drawn)"),
+              mirrorNormal && windsOutward(c) && qAbs(c.centre().x() + 0.3f) < 1e-4f && closeTo(mirrorSeen, QColor(40, 200, 120), 1)
+                  && turnNormal && windsOutward(d) && closeTo(turnSeen, QColor(40, 200, 120), 1) && turnFromFront.alpha() == 0,
+              QStringLiteral("mirrored: normal %1, centre x %2, winds outward %3, seen %4; turned: normal %5, seen %6, "
+                             "from behind %7")
+                  .arg(seenC).arg(c.centre().x()).arg(windsOutward(c)).arg(hex(mirrorSeen), seenD, hex(turnSeen),
+                                                                             hex(turnFromFront)));
+    }
+
+    // (m3k) ONE SIDE, BOTH SIDES.
+    {
+        Spec one;
+        one.parts << quad(QVector3D(0, 0, 0), QVector3D(2, 0, 0), QVector3D(0, 2, 0), 0);
+        one.materials.append(material(QStringLiteral("one side"), QColor(200, 160, 40)));
+        Spec both = one;
+        both.materials = QJsonArray{material(QStringLiteral("both sides"), QColor(200, 160, 40), -1, true)};
+        const QString onePath = dir + QStringLiteral("/oneside.gltf"), bothPath = dir + QStringLiteral("/bothsides.gltf");
+        const QString objPath = dir + QStringLiteral("/sides/oneside.obj");
+        writeGltf(onePath, one, Form::Embedded);
+        writeGltf(bothPath, both, Form::Embedded);
+        writeObj(objPath, one.parts, {ObjMaterial{QStringLiteral("m"), QColor(200, 160, 40), QString()}}, true);
+        const Model a = read(onePath), b = read(bothPath), c = read(objPath);
+        View behind;
+        behind.orbitDeg = 180.0f;
+        behind.ambient = 0.35f;
+        behind.sun = QVector3D(0, 0, -1); // shining on the square's back
+        View front = behind;
+        front.orbitDeg = 0.0f;
+        const QColor oneBehind = pixelAt(draw(a, behind), QPointF(200, 150));
+        const QColor bothBehind = pixelAt(draw(b, behind), QPointF(200, 150));
+        const QColor bothFront = pixelAt(draw(b, front), QPointF(200, 150));
+        const QColor objBehind = pixelAt(draw(c, behind), QPointF(200, 150));
+        const QColor full(200, 160, 40), dim = lit(full, 0.35f);
+        check(QStringLiteral("(m3k) ONE SIDE, BOTH SIDES: seen from behind, a glTF square of a one-sided material is "
+                             "not drawn; of a double-sided one it is, lit as the side that faces the eye - full colour "
+                             "with the sun on its back, and from the front (the sun behind it) the even light alone; "
+                             "an OBJ's square is drawn from behind too"),
+              oneBehind.alpha() == 0 && closeTo(bothBehind, full) && closeTo(bothFront, dim) && closeTo(objBehind, full)
+                  && !a.materials.value(0).doubleSided && b.materials.value(0).doubleSided,
+              QStringLiteral("one-sided from behind %1; double-sided from behind %2 (want %3), from the front %4 (want "
+                             "%5); OBJ from behind %6")
+                  .arg(hex(oneBehind), hex(bothBehind), hex(full), hex(bothFront), hex(dim), hex(objBehind)));
+        const QColor oneFront = pixelAt(draw(a, flat(0, 0)), QPointF(200, 150));
+        check(QStringLiteral("(m3k) control: the one-sided square is drawn seen from the front"),
+              closeTo(oneFront, full, 1), hex(oneFront));
+    }
+
+    // (m3l) CUT-OUT MATERIALS.
+    {
+        const QString maskPath = dir + QStringLiteral("/mask.gltf"), blendPath = dir + QStringLiteral("/blend.gltf"),
+                      solidPath = dir + QStringLiteral("/solid.gltf");
+        writeGltf(maskPath, picturedSquare(QColor(255, 255, 255), halfGonePicture(), QStringLiteral("MASK")), Form::Embedded);
+        writeGltf(blendPath, picturedSquare(QColor(255, 255, 255), halfGonePicture(), QStringLiteral("BLEND")), Form::Embedded);
+        writeGltf(solidPath, picturedSquare(QColor(255, 255, 255), halfGonePicture()), Form::Embedded);
+        const Model a = read(maskPath), b = read(blendPath), c = read(solidPath);
+        const View v = flat(0, 0);
+        const QPointF left = sanko3d::pictureOf(a, v, size, QVector3D(-0.5f, 0, 0)),
+                      right = sanko3d::pictureOf(a, v, size, QVector3D(0.5f, 0, 0));
+        const QImage ia = draw(a, v), ib = draw(b, v), ic = draw(c, v);
+        const QColor orange(255, 128, 0);
+        check(QStringLiteral("(m3l) A CUT-OUT MATERIAL: a square whose picture is see-through on its left half and "
+                             "orange on its right - as a glTF MASK material its left half is not drawn and its right "
+                             "half is orange; a BLEND material is cut out the same way, and the model says so"),
+              pixelAt(ia, left).alpha() == 0 && closeTo(pixelAt(ia, right), orange) && pixelAt(ib, left).alpha() == 0
+                  && closeTo(pixelAt(ib, right), orange) && a.notes.isEmpty()
+                  && b.notes.join(QLatin1Char('|')).contains(QLatin1String("cut out")),
+              QStringLiteral("MASK left %1 right %2; BLEND left %3 right %4; notes '%5'")
+                  .arg(hex(pixelAt(ia, left)), hex(pixelAt(ia, right)), hex(pixelAt(ib, left)), hex(pixelAt(ib, right)),
+                       b.notes.join(QLatin1Char('|'))));
+        check(QStringLiteral("(m3l) control: as an ordinary (solid) material the same square's left half IS drawn, in "
+                             "the picture's own green"),
+              closeTo(pixelAt(ic, left), QColor(0, 255, 0)) && closeTo(pixelAt(ic, right), orange),
+              QStringLiteral("left %1 right %2").arg(hex(pixelAt(ic, left)), hex(pixelAt(ic, right))));
+    }
+
+    // (m3m) SMOOTH EDGES, THE PICTURE'S FORM, HALF SIZE, THE SAME PICTURE AGAIN.
+    {
+        const Model m = read(cubeGlb), other = read(squareGlb);
+        const View v = flat(30, 20);
+        const QImage full = draw(m, v);
+        int partly = 0, overBright = 0;
+        for (int y = 0; y < full.height(); ++y) {
+            const uchar *row = full.constScanLine(y);
+            for (int x = 0; x < full.width(); ++x) {
+                const int a = row[x * 4 + 3];
+                if (a > 0 && a < 255)
+                    ++partly;
+                if (row[x * 4] > a || row[x * 4 + 1] > a || row[x * 4 + 2] > a)
+                    ++overBright;
+            }
+        }
+        check(QStringLiteral("(m3m) SMOOTH EDGES, AND THE PICTURE'S FORM: the turned cube's outline has pixels that are "
+                             "partly solid (the edge is smoothed), and no pixel's colour is over its alpha - the "
+                             "premultiplied form a layer's picture is kept in"),
+              partly > 20 && overBright == 0 && full.format() == QImage::Format_RGBA8888_Premultiplied,
+              QStringLiteral("%1 partly solid pixels; %2 over their alpha").arg(partly).arg(overBright));
+        // The smoothing can be set (4 samples a pixel as made; 2; none): fewer cost less graphics memory.
+        auto partlySolid = [](const QImage &image) {
+            int n = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                const uchar *row = image.constScanLine(y);
+                for (int x = 0; x < image.width(); ++x)
+                    if (row[x * 4 + 3] > 0 && row[x * 4 + 3] < 255)
+                        ++n;
+            }
+            return n;
+        };
+        renderer.setSmoothing(0);
+        const QImage rough = draw(m, v);
+        const qint64 roughSurfaces = renderer.surfaceBytes();
+        renderer.setSmoothing(2);
+        const QImage lighter = draw(m, v);
+        const qint64 lighterSurfaces = renderer.surfaceBytes();
+        renderer.setSmoothing(4);
+        const QImage asMade = draw(m, v);
+        const qint64 madeSurfaces = renderer.surfaceBytes();
+        check(QStringLiteral("(m3m) THE SMOOTHING CAN BE SET: with none, the same picture has no partly solid pixel and "
+                             "its drawing surfaces are the smallest; with 2 samples a pixel it has some, and the surfaces "
+                             "are between; set back to 4 the picture is the first one, byte for byte"),
+              partlySolid(rough) == 0 && partlySolid(lighter) > 20 && asMade == full && rough != full && lighter != full
+                  && roughSurfaces < lighterSurfaces && lighterSurfaces < madeSurfaces && renderer.smoothing() == 4,
+              QStringLiteral("partly solid: none %1, two %2, four %3; surfaces %4, %5, %6 bytes; back to the first %7")
+                  .arg(partlySolid(rough)).arg(partlySolid(lighter)).arg(partly).arg(roughSurfaces).arg(lighterSurfaces)
+                  .arg(madeSurfaces).arg(asMade == full));
+        const QImage half = draw(m, v, QSize(200, 150));
+        const double fullShare = double(coveredOf(full).count) / (400.0 * 300.0),
+                     halfShare = double(coveredOf(half).count) / (200.0 * 150.0);
+        const QColor fullMiddle = pixelAt(full, QPointF(200, 150)), halfMiddle = pixelAt(half, QPointF(100, 75));
+        check(QStringLiteral("(m3m) THE HALF-SIZE PICTURE IS THE SAME PICTURE, SMALLER: 200 x 150 pixels, the cube "
+                             "covering the same share of it as of the full one (to 1 % of the picture) and the same "
+                             "colour at its centre"),
+              half.size() == QSize(200, 150) && fullShare > 0.05 && qAbs(fullShare - halfShare) < 0.01
+                  && closeTo(fullMiddle, halfMiddle),
+              QStringLiteral("covered %1 % and %2 %; centres %3 and %4")
+                  .arg(fullShare * 100, 0, 'f', 2).arg(halfShare * 100, 0, 'f', 2).arg(hex(fullMiddle), hex(halfMiddle)));
+        const QImage again = draw(m, v);
+        const QImage between = draw(other, flat(0, 0));
+        const QImage third = draw(m, v);
+        renderer.forget(m.id);
+        renderer.rest();
+        const QImage fresh = draw(m, v);
+        check(QStringLiteral("(m3m) THE SAME MODEL AND ANGLE GIVE THE SAME PICTURE, byte for byte: drawn twice, drawn "
+                             "again after another model, and after its copy on the graphics card and the drawing "
+                             "surfaces were let go and made again"),
+              !full.isNull() && again == full && third == full && fresh == full && !between.isNull() && between != full
+                  && renderer.cardBytes(m.id) > 0 && renderer.surfaceBytes() > 0,
+              QStringLiteral("again %1, after another %2, after letting go %3; card bytes %4, surfaces %5")
+                  .arg(again == full).arg(third == full).arg(fresh == full).arg(renderer.cardBytes(m.id)).arg(renderer.surfaceBytes()));
+        const QImage turnedView = draw(m, flat(31, 20));
+        check(QStringLiteral("(m3m) control: one degree more of orbit gives another picture"),
+              !turnedView.isNull() && turnedView != full, QStringLiteral("differs %1").arg(turnedView != full));
+    }
+
+    // (m3n) WHAT THE RENDERER REFUSES.
+    {
+        const Model m = read(cubeGlb);
+        QString tooBig, noSize, noModel;
+        const QImage a = renderer.draw(m, flat(0, 0), QSize(renderer.largestSide() + 1, 16), &tooBig);
+        const QImage b = renderer.draw(m, flat(0, 0), QSize(0, 300), &noSize);
+        const QImage c = renderer.draw(Model(), flat(0, 0), size, &noModel);
+        check(QStringLiteral("(m3n) WHAT THE RENDERER REFUSES SAYS WHY: a picture wider than the graphics card draws, a "
+                             "picture with no width, and a model with nothing in it give no picture and a reason each"),
+              a.isNull() && b.isNull() && c.isNull() && tooBig.contains(QLatin1String("larger than this graphics card"))
+                  && noSize.contains(QLatin1String("needs a size")) && noModel.contains(QLatin1String("no surfaces")),
+              QStringLiteral("'%1' | '%2' | '%3'").arg(tooBig, noSize, noModel));
+        const QImage ok = draw(m, flat(0, 0));
+        check(QStringLiteral("(m3n) control: after the refusals the same renderer still draws the cube"),
+              closeTo(pixelAt(ok, QPointF(200, 150)), QColor(255, 0, 0), 1), hex(pixelAt(ok, QPointF(200, 150))));
+        // Models with no id of their own (0: made by hand, not by a reader) cannot be told apart by it: each
+        // must be drawn as itself, never as the copy kept of another.
+        Model handCube = read(cubeGlb), handSquare = read(squareGlb);
+        handCube.id = 0;
+        handSquare.id = 0;
+        const QColor first = pixelAt(draw(handCube, flat(0, 0)), QPointF(200, 150));
+        const QVector<QColor> second = fourOf(handSquare, flat(0, 0), quarters(handSquare, flat(0, 0)));
+        const QColor third = pixelAt(draw(handCube, flat(90, 0)), QPointF(200, 150));
+        check(QStringLiteral("(m3n) A MODEL WITH NO ID IS DRAWN AS ITSELF: the cube and the pictured square, both with "
+                             "id 0, drawn one after the other - the cube's red front, the square's four colours, the "
+                             "cube's green side - and no copy of either is kept on the graphics card"),
+              closeTo(first, QColor(255, 0, 0), 1) && sameFour(second, upright) && closeTo(third, QColor(0, 255, 0), 1)
+                  && renderer.cardBytes(0) == 0,
+              QStringLiteral("cube %1; square %2; cube turned %3; kept %4 bytes").arg(hex(first), colourList(second), hex(third))
+                  .arg(renderer.cardBytes(0)));
+    }
+
+    // (m3o) NORMALS MADE WHEN THE FILE HAS NONE; ONLY THE BASE COLOUR PICTURE IS READ, ONCE.
+    {
+        Spec bare;
+        bare.parts << quad(QVector3D(0, 0, 0), QVector3D(1, -1, 0).normalized(), QVector3D(0, 0, -1), 0, false);
+        bare.materials.append(material(QStringLiteral("bare"), QColor(120, 120, 120)));
+        const QString gltfPath = dir + QStringLiteral("/bare.gltf"), objPath = dir + QStringLiteral("/barenormals/bare.obj");
+        writeGltf(gltfPath, bare, Form::Embedded);
+        writeObj(objPath, bare.parts, {ObjMaterial{QStringLiteral("bare"), QColor(120, 120, 120), QString()}}, true);
+        QString seenA, seenB;
+        const bool a = normalsAre(read(gltfPath), QVector3D(1, 1, 0), &seenA);
+        const bool b = normalsAre(read(objPath), QVector3D(1, 1, 0), &seenB);
+        check(QStringLiteral("(m3o) A FILE WITH NO NORMALS GETS THEM: the 45-degree roof written with no normals - as a "
+                             "glTF and as an OBJ - is read with every corner's normal square to it, (1, 1, 0)"),
+              a && b, QStringLiteral("glTF %1, OBJ %2").arg(seenA, seenB));
+        // Two materials that share one base colour picture; the first has a normal picture as well.
+        Spec shared = picturedSquare();
+        shared.parts << quad(QVector3D(3, 0, 0), QVector3D(2, 0, 0), QVector3D(0, 2, 0), 1, true, true);
+        QJsonObject first = shared.materials.at(0).toObject();
+        first.insert(QStringLiteral("normalTexture"), QJsonObject{{QStringLiteral("index"), 1}});
+        shared.materials.replace(0, first);
+        shared.materials.append(material(QStringLiteral("second"), QColor(255, 255, 255), 0));
+        shared.pictures << pngOf(halfGonePicture());
+        const QString sharedPath = dir + QStringLiteral("/shared.gltf");
+        writeGltf(sharedPath, shared, Form::Embedded);
+        const Model m = read(sharedPath);
+        check(QStringLiteral("(m3o) ONLY THE BASE COLOUR PICTURE IS READ, AND ONCE: two materials that share one base "
+                             "colour picture, the first with a normal picture too - one picture is kept (64 x 64), both "
+                             "materials use it, and the model says the other pictures are not used"),
+              m.textures.size() == 1 && m.textures.value(0).size() == QSize(64, 64) && m.materials.size() == 2
+                  && m.materials.at(0).texture == 0 && m.materials.at(1).texture == 0
+                  && m.notes.join(QLatin1Char('|')).contains(QLatin1String("other pictures")),
+              QStringLiteral("%1 pictures; materials' pictures %2, %3; notes '%4'")
+                  .arg(m.textures.size()).arg(m.materials.value(0).texture).arg(m.materials.value(1).texture)
+                  .arg(m.notes.join(QLatin1Char('|'))));
+    }
+}
