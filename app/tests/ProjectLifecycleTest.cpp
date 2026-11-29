@@ -44133,9 +44133,9 @@ void runFcPass(const QString &scratch)
         undo();
         check(QStringLiteral("(fc5) control: Paste Frames Over the Playhead, pressed in the lane's menu, covers frames 9 to "
                              "14 - Seagull's frame 3 is gone, its frame 4 shows from frame 15 - and moves nothing after "
-                             "(\"Paste Frames Over\")"),
+                             "(\"Paste Frames Over\"); the bar names Seagull's own frames 3 to 4 (round PN)"),
               m.found && over == QLatin1String("0,4,8,10,12,14") && overArt && overStep == QLatin1String("Paste Frames Over")
-                  && overNote == QLatin1String("Pasted 3 frames over Seagull's frames 9 to 14: nothing after them moved")
+                  && overNote == QLatin1String("Pasted 3 frames over Seagull's frames 3 to 4: nothing after them moved")
                   && startsOf(pa, seagull) == QLatin1String("0,4,8,12"),
               QStringLiteral("menu %1; '%2' (art %3) step '%4' '%5'; undone '%6'").arg(m.found).arg(over).arg(overArt)
                   .arg(overStep, overNote, startsOf(pa, seagull)));
@@ -45575,6 +45575,465 @@ void runFbPass(const QString &scratch)
         s.remove(QStringLiteral("storyboard/floatToolbars/v2/brush"));
         q.window.markCleanForTest();
     }
+}
+
+// ---- (pn) ROUND PN (the user's word of 2026-11-29, after hand test FC-b): CTRL+V AFTER A CLICK IN THE LAYERS LIST
+// SAYS WHERE TO CLICK; PASTE OVER'S NOTE NAMES THE LAYER'S OWN FRAMES, NOT THE FILM'S ------------------------------
+namespace pn {
+const QSize kSize(960, 540);
+
+// HARBOUR panel 1 (48 frames at 24): 0 the paper, 1 Rock (one frame; animated - keys at frames 0 and 12), 2 Walk (a
+// run at 0, 2, 4, 6), 3 Bird (0, 2, ... 12), 4 Hop (0, 2, 4, 6 and 20 - frame 4 holds 14 frames); Walk selected.
+// HARBOUR panel 2 (48 frames): Crab (one frame). Every drawing a square of its own colour at its own place.
+QString writePnProject(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Pastes.sankotv");
+    auto square = [](QImage &image, const QPointF &c, int side, const QColor &colour) {
+        QPainter p(&image);
+        p.fillRect(QRectF(c - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)), colour);
+        p.end();
+    };
+    auto runLayer = [&](const QString &name, const QVector<int> &starts, const std::function<QPointF(int)> &centreOf,
+                        const std::function<QColor(int)> &colourOf) {
+        Layer layer = makeRasterLayer(name, kSize);
+        layer.runRate = 24;
+        for (int k = 0; k < starts.size(); ++k) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = starts.at(k);
+            QImage image = makeLayerImage(kSize);
+            square(image, centreOf(k), 16, colourOf(k));
+            if (k == 0)
+                layer.image = image;
+            else
+                d.px.image = image;
+            layer.drawings.append(d);
+        }
+        layer.shown = 0;
+        return layer;
+    };
+    auto rockKey = [](double at, double dx) {
+        shotcam::LayerKey k;
+        k.at = at;
+        k.pose.dx = dx;
+        k.ease = shotcam::Ease::Linear;
+        return k;
+    };
+    Layer rockLayer = makeRasterLayer(QStringLiteral("Rock"), kSize);
+    square(rockLayer.image, {820, 400}, 30, QColor(110, 110, 110));
+    rockLayer.animate = true;
+    rockLayer.pivot = QPointF(820, 400);
+    rockLayer.keys = {rockKey(0.0, 0), rockKey(0.5, -100)};
+    Scene *harbour = new Scene;
+    harbour->number = 1;
+    harbour->location = QStringLiteral("HARBOUR");
+    Panel *a = makeBlankPanel(kSize);
+    a->layers.removeLast();
+    a->layers << rockLayer
+              << runLayer(QStringLiteral("Walk"), {0, 2, 4, 6}, [](int k) { return QPointF(100 + 60 * k, 150); },
+                          [](int k) { return QColor(200, 30 + 40 * k, 40); })
+              << runLayer(QStringLiteral("Bird"), {0, 2, 4, 6, 8, 10, 12},
+                          [](int k) { return QPointF(100 + 50 * k, 300); },
+                          [](int k) { return QColor(40, 60, 100 + 20 * k); })
+              << runLayer(QStringLiteral("Hop"), {0, 2, 4, 6, 20}, [](int k) { return QPointF(500 + 50 * k, 220); },
+                          [](int k) { return QColor(30, 120 + 25 * k, 90); });
+    a->activeLayerIndex = 2;
+    a->setLength(48, 24);
+    harbour->panels.append(a);
+    Panel *b = makeBlankPanel(kSize);
+    b->layers.removeLast();
+    Layer crab = makeRasterLayer(QStringLiteral("Crab"), kSize);
+    square(crab.image, {600, 450}, 30, QColor(40, 170, 60));
+    b->layers << crab;
+    b->activeLayerIndex = 1;
+    b->setLength(48, 24);
+    harbour->panels.append(b);
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Pastes");
+    data.fps = 24;
+    data.canvasSize = kSize;
+    data.scenes = {harbour};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete harbour;
+    return path;
+}
+} // namespace pn
+
+void runPnPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (pn) round PN: Ctrl+V after a click in the Layers list says where to click; Paste Over's note names the "
+             "layer's own frames ---"
+          << Qt::endl;
+    const QString project = pn::writePnProject(scratch + QStringLiteral("/pn"));
+    auto rig = std::make_unique<Rig>(project);
+    Rig &r = *rig;
+    const QVector<Scene *> scenes = r.ok ? r.window.scenesForTest() : QVector<Scene *>();
+    QUndoStack *stack = r.ok ? r.window.undoStackForTest() : nullptr;
+    QAction *pasteAct = r.ok ? r.window.findChild<QAction *>(QStringLiteral("editPaste")) : nullptr;
+    const bool shape = scenes.size() == 1 && scenes.at(0)->panels.size() == 2
+        && scenes.at(0)->panels.at(0)->layers.size() == 5 && scenes.at(0)->panels.at(0)->layers.at(1).keys.size() == 2
+        && scenes.at(0)->panels.at(0)->layers.at(4).drawings.size() == 5;
+    if (!r.ok || !shape || !stack || !pasteAct) {
+        check(QStringLiteral("(pn) the fixture opens - HARBOUR's two panels, Rock's two keys, Walk, Bird and Hop's runs - "
+                             "with Edit > Paste"),
+              false, QStringLiteral("rig %1, shape %2, paste %3").arg(r.ok).arg(shape).arg(pasteAct != nullptr));
+        if (r.ok)
+            r.window.markCleanForTest();
+        return;
+    }
+    Scene *scene = scenes.at(0);
+    Panel *pa = scene->panels.at(0);
+    const int rock = 1, walk = 2, birdL = 3, hop = 4;
+    r.storyboard->setPointerDeviceForTest(lr::kPen);
+    auto sel = [&] { return r.storyboard->selectedFlatIndexForTest(); };
+    auto key = [&](int k, Qt::KeyboardModifiers mods = Qt::NoModifier) { return keyClaimed(&r.window, k, mods); };
+    auto place = [&](int flat, int frame) {
+        if (sel() != flat) {
+            emit r.animatic->panelSelectRequested(flat);
+            pump(250);
+        }
+        r.animatic->setPlayheadFrameInPanel(flat, frame);
+        pump(120);
+    };
+    auto startsOf = [](const Panel *panel, int layer) {
+        QStringList s;
+        for (const LayerDrawing &d : panel->layers.at(layer).drawings)
+            s << QString::number(d.start);
+        return s.join(QLatin1Char(','));
+    };
+    auto blockOf = [&](int index) {
+        for (const QVariant &v : r.timeline->drawingBlocksForTest())
+            if (v.toMap().value(QStringLiteral("index")).toInt() == index)
+                return v.toMap();
+        return QVariantMap();
+    };
+    auto blockCentre = [&](int index) {
+        const QVariantMap m = blockOf(index);
+        return QPointF((m.value(QStringLiteral("x0")).toDouble() + m.value(QStringLiteral("x1")).toDouble()) / 2.0,
+                       r.timeline->drawingsLaneForTest().center().y());
+    };
+    auto frameX = [&](int frame) { return qreal(r.timeline->frameScreenXForTest(frame)); }; // panel 1's frames: the film's
+    auto mouseAt = [&](const QPointF &at, QEvent::Type type, Qt::MouseButtons state, Qt::MouseButton button,
+                       Qt::KeyboardModifiers mods) {
+        QWindow *win = r.surface->window()->windowHandle();
+        if (!win)
+            return;
+        const QPointF global(r.surface->mapToGlobal(at.toPoint()));
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(win, local, global, state,
+                                                                                             button, type, mods);
+    };
+    auto tapAt = [&](const QPointF &at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, mods);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, mods);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton, mods);
+        pump(150);
+    };
+    auto tap = [&](int index, Qt::KeyboardModifiers mods = Qt::NoModifier) { tapAt(blockCentre(index), mods); };
+    // A press on the LAYER row (its keys' track) at a frame of panel 1.
+    auto pressRowAt = [&](int frame) { tapAt(QPointF(frameX(frame), r.timeline->layerRowForTest().center().y())); };
+    // The lane's menu at a block, `entry` pressed the pen's way (the menu closed after with no mouse replay).
+    auto menuPick = [&](const QPointF &at, const QString &entry) {
+        bool found = false, looked = false;
+        QTimer::singleShot(200, r.surface, [&found, &looked, entry] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QAction *chosen = nullptr;
+            if (menu)
+                for (QAction *a : menu->actions())
+                    if (a->objectName() == entry)
+                        chosen = a;
+            found = chosen != nullptr && chosen->isEnabled();
+            if (found) {
+                const QPointF on = menu->actionGeometry(chosen).center();
+                libbox::pointerTo(menu, on, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                QCoreApplication::processEvents();
+                libbox::pointerTo(menu, on, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+                libbox::pointerTo(menu, on, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+                QCoreApplication::processEvents();
+            }
+            if (auto *still = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                still->setAttribute(Qt::WA_NoMouseReplay);
+                still->close();
+            }
+            looked = true;
+        });
+        mouseAt(at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        mouseAt(at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton, Qt::NoModifier);
+        QElapsedTimer guard;
+        guard.start();
+        while (!looked && guard.elapsed() < 15000)
+            pump(20);
+        pump(150);
+        return found;
+    };
+    auto said = [&] { return r.storyboard->lastNoteForTest(); };
+    // The bar as a key leaves it: an earlier note's time is over first (it would hold the bar), so the kind read after
+    // is the key's own.
+    auto freshBar = [&] {
+        r.canvas->expireNoteForTest();
+        pump(120);
+    };
+    auto amberNow = [&] { return r.canvas->noteBarKind() == DrawingCanvas::NoteKind::Warning; };
+    auto undoTo = [&](int index) {
+        for (int guard = 0; stack->index() > index && guard < 50; ++guard) {
+            key(Qt::Key_Z, Qt::ControlModifier);
+            pump(150);
+        }
+    };
+    auto toLayer = [&](int layer, int frame = 0) {
+        place(0, frame);
+        r.storyboard->layerRowClickedForTest(layer);
+        pump(120);
+    };
+    // A click in the Layers list as the artist's: pressed and let go on the layer's name through the window system - a
+    // press that hands the LAYER row's edit keys back (CanvasKeyRouter). True when the layer is the active one after it
+    // and the row has handed the keys back.
+    auto clickInLayersList = [&](int layer) {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QFrame *row = nullptr;
+        for (QFrame *f : r.storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == layer && f->isVisible())
+                row = f;
+        QLabel *name = row ? row->findChild<QLabel *>(QStringLiteral("layerName")) : nullptr;
+        if (!name)
+            return false;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) { // the list scrolled to it first (its view is short)
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        libbox::pointerTo(name, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        pump(150);
+        return pa->activeLayerIndex == layer && !r.storyboard->layerRowFocusedForTest();
+    };
+    // The popover's stand-in for Make Cycle: answered with a total of frames.
+    int answer = -2;
+    r.storyboard->setCyclePopoverHookForTest([&](const QString &, const QString &, int, int) { return answer; });
+    const QString framesNote = QStringLiteral("To paste the copied frames, click the FRAMES lane or the LAYER row first, "
+                                              "then Ctrl+V");
+    const QString keyNote = QStringLiteral("To paste the copied key, click the LAYER row first, then Ctrl+V");
+    r.timeline->setZoomForTest(1600); // 16 px a frame
+    toLayer(walk);
+    pump(200);
+
+    // (pn0) control: NOTHING COPIED - Ctrl+V after a click in the Layers list is not taken (Edit > Paste is off), says
+    // nothing and changes nothing, as before this round.
+    {
+        const int steps = stack->index();
+        const bool clicked = clickInLayersList(walk);
+        const QString before = said();
+        const bool pasteOn = pasteAct->isEnabled();
+        freshBar();
+        const bool taken = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const bool amber = amberNow();
+        check(QStringLiteral("(pn0) control: with nothing copied, Ctrl+V after a click in the Layers list is not taken - "
+                             "Edit > Paste is off - and says nothing; nothing changes"),
+              clicked && !pasteOn && !taken && !amber && said() == before && stack->index() == steps
+                  && startsOf(pa, walk) == QLatin1String("0,2,4,6"),
+              QStringLiteral("clicked %1; paste on %2; taken %3; amber %4; said '%5' (before '%6'); steps %7; Walk '%8'")
+                  .arg(clicked).arg(pasteOn).arg(taken).arg(amber).arg(said(), before).arg(stack->index() - steps)
+                  .arg(startsOf(pa, walk)));
+    }
+
+    // (pn1) FRAMES COPIED, THEN A CLICK IN THE LAYERS LIST (the user's word: hand test FC-a's sixteen silent Ctrl+V):
+    // Bird's frames 2 and 3 copied on the FRAMES lane, Walk clicked in the Layers list - Ctrl+V is taken (Edit > Paste
+    // stays on) and says in amber where to click; nothing is pasted.
+    {
+        toLayer(birdL);
+        tap(1);
+        tap(2, Qt::ShiftModifier);
+        const bool copied = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->framesCopiedCountForTest() == 2;
+        const bool clicked = clickInLayersList(walk);
+        const int steps = stack->index();
+        const bool pasteOn = pasteAct->isEnabled();
+        freshBar();
+        const bool taken = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString note = said();
+        const bool amber = amberNow();
+        check(QStringLiteral("(pn1) FRAMES COPIED, THEN A CLICK IN THE LAYERS LIST: Ctrl+V is taken (Edit > Paste on) and "
+                             "the bar says in amber \"To paste the copied frames, click the FRAMES lane or the LAYER row "
+                             "first, then Ctrl+V\"; nothing is pasted"),
+              copied && clicked && pasteOn && taken && amber && note == framesNote && stack->index() == steps
+                  && startsOf(pa, walk) == QLatin1String("0,2,4,6") && startsOf(pa, birdL) == QLatin1String("0,2,4,6,8,10,12"),
+              QStringLiteral("copied %1; clicked %2; paste on %3; taken %4; amber %5; '%6'; steps %7; Walk '%8'")
+                  .arg(copied).arg(clicked).arg(pasteOn).arg(taken).arg(amber).arg(note).arg(stack->index() - steps)
+                  .arg(startsOf(pa, walk)));
+        // Control: where the note says - Walk's FRAMES lane, its frame 2 (the playhead to frame 3) - Ctrl+V pastes them.
+        tap(1);
+        const bool rowChosen = r.storyboard->layerRowFocusedForTest();
+        const bool pasted = key(Qt::Key_V, Qt::ControlModifier);
+        const QString starts = startsOf(pa, walk);
+        const QString step = stack->index() == steps + 1 ? stack->undoText() : QString();
+        const QString pastedNote = said();
+        undoTo(steps);
+        check(QStringLiteral("(pn1) control: after a click on Walk's FRAMES lane (its frame 2) the same Ctrl+V pastes the "
+                             "two frames there - one step \"Paste Frames\"; undone, as it was"),
+              rowChosen && pasted && starts == QLatin1String("0,2,4,6,8,10") && step == QLatin1String("Paste Frames")
+                  && pastedNote.startsWith(QLatin1String("Pasted 2 frames on Walk")) && startsOf(pa, walk) == QLatin1String("0,2,4,6"),
+              QStringLiteral("row %1; pasted %2; '%3' step '%4'; '%5'; undone '%6'").arg(rowChosen).arg(pasted)
+                  .arg(starts, step, pastedNote, startsOf(pa, walk)));
+    }
+
+    // (pn2) A KEY COPIED LAST: Rock's key at frame 25 pressed on the LAYER row and copied (Bird's frames are still
+    // copied); Rock clicked in the Layers list - Ctrl+V says in amber "To paste the copied key, click the LAYER row first,
+    // then Ctrl+V": the note is for what was copied last. Nothing is pasted.
+    {
+        toLayer(rock);
+        const QRect rowRect = r.timeline->layerRowForTest(), laneRect = r.timeline->drawingsLaneForTest();
+        pressRowAt(24); // a key's `at` is its place in the panel: 0.5 of 48 frames (frame 12 is the drawn ease mark)
+        const QString pressed = QStringLiteral("row %1,%2 %3x%4, lane %5x%6, active %7, playhead %8, key %9")
+                                    .arg(rowRect.x()).arg(rowRect.y()).arg(rowRect.width()).arg(rowRect.height())
+                                    .arg(laneRect.width()).arg(laneRect.height()).arg(pa->activeLayerIndex)
+                                    .arg(r.animatic->playheadFrameInPanel()).arg(r.storyboard->layerRowFocusKeyForTest());
+        const bool keyChosen = r.storyboard->layerRowFocusKeyForTest() == 1;
+        const bool copied = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->layerKeyCopiedForTest();
+        const bool clicked = clickInLayersList(rock);
+        const int steps = stack->index();
+        const bool pasteOn = pasteAct->isEnabled();
+        freshBar();
+        const bool taken = key(Qt::Key_V, Qt::ControlModifier);
+        pump(120);
+        const QString note = said();
+        const bool amber = amberNow();
+        const int keys = int(pa->layers.at(rock).keys.size());
+        check(QStringLiteral("(pn2) A KEY COPIED LAST: Rock's key copied on the LAYER row, then Rock clicked in the Layers "
+                             "list - Ctrl+V says in amber \"To paste the copied key, click the LAYER row first, then "
+                             "Ctrl+V\" (the frames copied before it wait); nothing is pasted"),
+              keyChosen && copied && clicked && pasteOn && taken && amber && note == keyNote && stack->index() == steps
+                  && keys == 2,
+              QStringLiteral("key chosen %1; copied %2; clicked %3; paste on %4; taken %5; amber %6; '%7'; steps %8; keys %9")
+                  .arg(keyChosen).arg(copied).arg(clicked).arg(pasteOn).arg(taken).arg(amber).arg(note)
+                  .arg(stack->index() - steps).arg(keys)
+                  + QStringLiteral(" [pressed: ") + pressed + QLatin1Char(']'));
+        // Control: the playhead on frame 7 and the LAYER row's empty track pressed (frame 41) - Ctrl+V pastes the key.
+        place(0, 6);
+        pressRowAt(40);
+        const bool rowChosen = r.storyboard->layerRowFocusedForTest() && r.storyboard->layerRowFocusKeyForTest() == -1;
+        const bool pasted = key(Qt::Key_V, Qt::ControlModifier);
+        const int keysWith = int(pa->layers.at(rock).keys.size());
+        const QString step = stack->index() == steps + 1 ? stack->undoText() : QString();
+        undoTo(steps);
+        check(QStringLiteral("(pn2) control: after a press on Rock's LAYER row (its empty track) the same Ctrl+V pastes the "
+                             "key at the playhead - three keys, one step \"Paste Layer Key\"; undone, as it was"),
+              rowChosen && pasted && keysWith == 3 && step == QLatin1String("Paste Layer Key")
+                  && pa->layers.at(rock).keys.size() == 2,
+              QStringLiteral("row %1; pasted %2; keys %3 step '%4'; undone %5").arg(rowChosen).arg(pasted).arg(keysWith)
+                  .arg(step).arg(pa->layers.at(rock).keys.size()));
+    }
+
+    // (pn3) PASTE OVER'S NOTE NAMES THE LAYER'S OWN FRAMES (the user's word: as the other frame notes do, not the film's):
+    // Bird's frames 1 to 3 copied (6 frames); on Hop, Paste Frames Over the Playhead at its frame 2 covers its frames 2,
+    // 3 and the start of 4 - "Pasted 3 frames over Hop's frames 2 to 4: nothing after them moved" (it said "frames 3 to
+    // 8"); at its frame 4 - inside that frame's 14 - "Pasted 3 frames over Hop's frame 4: ..." (it said "frames 7 to 12").
+    {
+        toLayer(birdL);
+        tap(0);
+        tap(2, Qt::ShiftModifier);
+        const bool copied = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->framesCopiedCountForTest() == 3;
+        toLayer(hop);
+        const int steps = stack->index();
+        tap(1);
+        const bool overA = menuPick(blockCentre(1), QStringLiteral("layerFramesPasteOver"));
+        const QString startsA = startsOf(pa, hop);
+        const QString noteA = said();
+        undoTo(steps);
+        tap(3);
+        const bool overB = menuPick(blockCentre(3), QStringLiteral("layerFramesPasteOver"));
+        const QString startsB = startsOf(pa, hop);
+        const QString noteB = said();
+        undoTo(steps);
+        check(QStringLiteral("(pn3) PASTE OVER'S NOTE NAMES HOP'S OWN FRAMES: over its frames 2 to 4 - \"Pasted 3 frames "
+                             "over Hop's frames 2 to 4: nothing after them moved\"; inside its frame 4 - \"Pasted 3 frames "
+                             "over Hop's frame 4: nothing after them moved\"; nothing after them moves; undone"),
+              copied && overA && startsA == QLatin1String("0,2,4,6,8,20")
+                  && noteA == QLatin1String("Pasted 3 frames over Hop's frames 2 to 4: nothing after them moved") && overB
+                  && startsB == QLatin1String("0,2,4,6,8,10,12,20")
+                  && noteB == QLatin1String("Pasted 3 frames over Hop's frame 4: nothing after them moved")
+                  && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
+              QStringLiteral("copied %1; over %2 '%3' '%4'; over %5 '%6' '%7'; undone '%8'").arg(copied).arg(overA)
+                  .arg(startsA, noteA).arg(overB).arg(startsB, noteB, startsOf(pa, hop)));
+        // Control: the paste that inserts keeps its note (at the playhead's frame, as before this round).
+        tap(1);
+        const bool pasted = key(Qt::Key_V, Qt::ControlModifier);
+        const QString starts = startsOf(pa, hop);
+        const QString note = said();
+        undoTo(steps);
+        check(QStringLiteral("(pn3) control: Ctrl+V at Hop's frame 2 inserts the three - \"Pasted 3 frames on Hop at frame "
+                             "3: the frames after them moved 6 frames later\", as before; undone"),
+              pasted && starts == QLatin1String("0,2,4,6,8,10,12,26")
+                  && note == QLatin1String("Pasted 3 frames on Hop at frame 3: the frames after them moved 6 frames later")
+                  && startsOf(pa, hop) == QLatin1String("0,2,4,6,20"),
+              QStringLiteral("pasted %1 '%2' '%3'; undone '%4'").arg(pasted).arg(starts, note, startsOf(pa, hop)));
+    }
+
+    // (pn4) WITH A CYCLE BEFORE THEM: Bird's frames 1 and 2 cycled three times (its frames 3 on from frame 13); Paste
+    // Frames Over at its frame 4 - "Pasted 3 frames over Bird's frames 4 to 6" - its own numbers, not the lane's blocks
+    // (8 to 10) nor the film's frames (15 to 20).
+    {
+        const int steps = stack->index();
+        toLayer(birdL);
+        tap(0);
+        tap(1, Qt::ShiftModifier);
+        answer = 12;
+        const bool made = menuPick(blockCentre(0), QStringLiteral("layerCycleMake"));
+        answer = -2;
+        const QString cycled = startsOf(pa, birdL);
+        tap(7); // the lane: 1 2 1r 2r 1r 2r 3 4 ... - Bird's frame 4, at frame 15
+        const int at = r.animatic->playheadFrameInPanel();
+        const bool over = menuPick(blockCentre(7), QStringLiteral("layerFramesPasteOver"));
+        const QString starts = startsOf(pa, birdL);
+        const QString note = said();
+        undoTo(steps);
+        check(QStringLiteral("(pn4) WITH A CYCLE BEFORE THEM: Bird's frames 1 and 2 cycled three times, Paste Frames Over at "
+                             "its frame 4 (frame 15) - \"Pasted 3 frames over Bird's frames 4 to 6: nothing after them "
+                             "moved\", Bird's own numbers; undone"),
+              made && cycled == QLatin1String("0,2,12,14,16,18,20") && at == 14 && over
+                  && starts == QLatin1String("0,2,12,14,16,18,20")
+                  && note == QLatin1String("Pasted 3 frames over Bird's frames 4 to 6: nothing after them moved")
+                  && startsOf(pa, birdL) == QLatin1String("0,2,4,6,8,10,12"),
+              QStringLiteral("made %1 '%2'; playhead %3; over %4 '%5' '%6'; undone '%7'").arg(made).arg(cycled).arg(at)
+                  .arg(over).arg(starts, note, startsOf(pa, birdL)));
+    }
+
+    // (pn5) control: A PANEL COPIED LAST pastes as before - Ctrl+C after a click in the Layers list copies the panel (no
+    // LAYER row, nothing selected on the canvas); Ctrl+V after another click there pastes the panel, and no amber note.
+    {
+        const bool clicked = clickInLayersList(walk);
+        const bool copiedPanel = key(Qt::Key_C, Qt::ControlModifier) && r.storyboard->hasPanelClipboard();
+        clickInLayersList(walk);
+        const int steps = stack->index();
+        const int panels = int(scene->panels.size());
+        freshBar();
+        const bool taken = key(Qt::Key_V, Qt::ControlModifier);
+        pump(250);
+        const int panelsAfter = int(scene->panels.size());
+        const bool amber = amberNow();
+        undoTo(steps);
+        check(QStringLiteral("(pn5) control: a panel copied last - Ctrl+V after a click in the Layers list pastes the panel, "
+                             "as before, with no amber note; undone"),
+              clicked && copiedPanel && taken && panelsAfter == panels + 1 && !amber
+                  && int(scene->panels.size()) == panels,
+              QStringLiteral("clicked %1; panel copied %2; taken %3; panels %4 -> %5; amber %6; undone %7").arg(clicked)
+                  .arg(copiedPanel).arg(taken).arg(panels).arg(panelsAfter).arg(amber).arg(scene->panels.size()));
+    }
+
+    r.storyboard->setCyclePopoverHookForTest({});
+    r.storyboard->setPointerDeviceForTest(-1);
+    r.window.markCleanForTest();
 }
 
 // ---- (ss) THE SAFE SAVE (saving step 1, 2026-11-23; approved by the user that day) -------------
@@ -48250,6 +48709,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("pn")) {
+        runPnPass(scratch); // round PN: Ctrl+V's note after a click in the Layers list; Paste Over's note
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("fc")) {
         runFcPass(scratch); // round FC-a: copying frames; Space never presses a button; the film's frame note
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -48595,6 +49062,7 @@ int main(int argc, char **argv)
     runLtPass(scratch);           // Up / Down over the Layers list; the three short tips (2026-11-28)
     runFcPass(scratch);           // round FC-a: copying frames; Space and buttons; the film's frame note (2026-11-28)
     runFbPass(scratch);           // round FC-b: cycles; the Brush Library moves itself (2026-11-28)
+    runPnPass(scratch);           // round PN: Ctrl+V's note after a Layers list click; Paste Over's note (2026-11-29)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

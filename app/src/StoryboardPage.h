@@ -639,6 +639,9 @@ public:
     // Edit > Paste works for the LAYER row now: it is the last thing pressed and a key is copied -
     // or frames (round FC-a).
     bool layerKeyPasteReady() const { return m_layerKeyFocus.row && (m_layerKeyClip.has || m_frameClip.has); }
+    // A layer key or frames are copied, wherever the last press was (round PN): Edit > Paste stays on,
+    // and with the LAYER row not the last thing pressed it says in amber where to click (editPaste).
+    bool rowClipboardHeld() const { return m_layerKeyClip.has || m_frameClip.has; }
     // Any press: on the LAYER row it changes nothing here (the row says what it chose); anywhere
     // else - but a menu - it hands the edit keys back (CanvasKeyRouter).
     void noteLayerRowPress(QObject *receiver, QEvent *event);
@@ -1119,6 +1122,9 @@ private:
     // The amber note for a frame added among a cycle's repeats (Figma FC-1 section 4): "Frame 11 is
     // a repeat of frame 2: add frames among frames 1 to 4, or Make Repeats into Frames first".
     static QString amongRepeatsNote(int filmFrame, const Layer &layer, int cycle, int drawing);
+    // The amber note for Ctrl+V while frames or a key are copied but the LAYER row was not the last
+    // thing pressed (round PN): where to click - for what was copied last.
+    QString rowPasteWhereNote() const;
     // The timeline's blocks and the bar's note brought up to the selection (after any change of
     // panel, layer or drawings): a selection that is no longer usable is dropped.
     void syncFrameSelection();

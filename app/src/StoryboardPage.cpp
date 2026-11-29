@@ -13217,6 +13217,19 @@ void StoryboardPage::editPaste()
         pasteCanvasOnNewLayer(false); // a new layer, the drawing in the view's centre
     else if (m_lastClipSource == ClipSource::PanelLevel)
         pastePanelAfterSelected();
+    else if (rowClipboardHeld())
+        sayWarning(rowPasteWhereNote()); // round PN: never a Ctrl+V that does nothing and says nothing
+}
+
+// CTRL+V WITH THE LAYER ROW NOT CHOSEN (round PN; the user's word of 2026-11-29 - hand test FC-a's
+// sixteen silent Ctrl+V after a click in the Layers list): frames and keys paste only on the timeline,
+// once its LAYER row (or the FRAMES lane in it) is the last thing pressed. With nothing else to paste, the
+// bar says in amber where to click, for what was copied last.
+QString StoryboardPage::rowPasteWhereNote() const
+{
+    const bool frames = m_frameClip.has && !(m_rowClipLast == RowClip::Key && m_layerKeyClip.has);
+    return frames ? QStringLiteral("To paste the copied frames, click the FRAMES lane or the LAYER row first, then Ctrl+V")
+                  : QStringLiteral("To paste the copied key, click the LAYER row first, then Ctrl+V");
 }
 
 void StoryboardPage::editPasteInPlace()
@@ -17467,6 +17480,7 @@ bool StoryboardPage::pasteFrames(bool over)
     // (Round FC-b: the run's order as if there were no cycle; the rest of a split frame shows what
     // was seen at the playhead - after a cycle's end, the frame it ended on.)
     const int seenAtPlayhead = probe.drawingAt(playhead);
+    int coveredFirst = -1, coveredLast = -1; // Paste Over: the layer's frames it covers (round PN)
     int joinCycle = -1, joinRepeats = 0;
     if (!over) {
         const int cur = probe.plainDrawingAt(playhead);
@@ -17508,6 +17522,11 @@ bool StoryboardPage::pasteFrames(bool over)
             }
         }
     } else {
+        // THE FRAMES IT COVERS, for the bar - by the layer's own numbers, as every other frame note names
+        // them, never the film's (round PN; the user's word of 2026-11-29): the one seen at the playhead to
+        // the one seen at the last frame they cover.
+        coveredFirst = probe.drawingAt(playhead);
+        coveredLast = probe.drawingAt(qMin(end, frames) - 1);
         // OVER: what started before the playhead stays; the pasted frames cover their length;
         // what was seen where they end shows from there; nothing later moves.
         for (int i = 0; i < count && probe.drawingStart(i) < playhead; ++i)
@@ -17635,8 +17654,11 @@ bool StoryboardPage::pasteFrames(bool over)
     const QString what = framesWord(int(lengths.size()));
     const QString name = panel->layers.at(li).name;
     if (over)
-        sayNote(QStringLiteral("Pasted %1 over %2's frames %3 to %4: nothing after them moved")
-                    .arg(what, name).arg(playhead + 1).arg(end));
+        sayNote(QStringLiteral("Pasted %1 over %2's %3: nothing after them moved")
+                    .arg(what, name,
+                         coveredFirst == coveredLast
+                             ? QStringLiteral("frame %1").arg(coveredFirst + 1)
+                             : QStringLiteral("frames %1 to %2").arg(coveredFirst + 1).arg(coveredLast + 1)));
     else if (split >= 0 && restDropped)
         sayNote(QStringLiteral("Pasted %1 on %2 at frame %3: its frame %4 holds up to them, and they to the panel's end")
                     .arg(what, name).arg(playhead + 1).arg(seenAtPlayhead + 1));

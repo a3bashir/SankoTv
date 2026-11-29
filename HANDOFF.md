@@ -1,5 +1,171 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-11-29 (afternoon): ROUND PN COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST PN - CTRL+V AFTER A CLICK IN THE LAYERS LIST SAYS WHERE TO CLICK; PASTE OVER'S NOTE NAMES THE LAYER'S OWN FRAMES. FIGMA C3-1 (770:757) APPROVED WITH 7 ANSWERS - THE PLAN OF ROUNDS 3A TO 3E BELOW. NEXT: ROUND 3A (THE 3D DRAWING ENGINE, NO UI: MEASUREMENTS AND THE LICENCE REPORT, THEN STOP), WITH THE FRAMES LANE'S WHITE 2 PX SELECTION OUTLINE AND THE FRAME NOTES IN DRAWING NUMBERS
+THE USER'S WORD (pasted 2026-11-29 about 14:35, verbatim):
+"Hand test PN done: all steps looked right. Read every Dev Recorder session made after 09:15 on 29 November, oldest
+first. Confirm from system.txt that it ran the Nov 29 2026 09:15:43 build (git 3522ab213+dirty) and that the title bar
+named "TEST COPY - small pirate, PN", then report pass, fail or "not tested" per step of handtest_PN.md. If I also tried
+steps 6, 7 or 8 of handtest_FCb.md (N on a repeat, a cycle to the panel's end, a whole cycle copied to another layer),
+report those too.
+If it ran the right build and nothing failed:
+1. Commit and push PN with its HANDOFF notes, matching its hash list, git status clean.
+2. Figma C3-1 (770:757) is approved with my answers below. Record them in HANDOFF now, update the plan of rounds 3A to
+3E to include them, and tell me which round gets each.
+   1. The 3D angle is held per panel in Phase 3; keys for it come with Phase 4's 3D camera.
+   2. Formats: glTF/GLB and OBJ (with its .mtl) in Phase 3. FBX later.
+   3. Looks: Shaded, Clay and Flat as proposed, plus an Outline look (lines only, easy to trace over). No shadows.
+   4. Version 9 for a project with a 3D layer; group animation's becomes version 10.
+   5. Round 3A first, then stop for my OK.
+   6. Make into Drawing in Phase 3. Perspective guides from the 3D view later.
+   7. Sample models: free Poly Haven models (CC0); you have my OK to download a room, a car and a figure, and a CC0 OBJ
+sample too. Record each one's source and licence.
+3. Then build round 3A, as in C3-1 section 7: the drawing engine with no UI yet, measured on this machine with the
+sample models (glTF/GLB and OBJ): import time, a full picture and a half-size one, and memory. These timings are
+measurements for me, not pass/fail checks. You may add cgltf, an OBJ reader with an MIT-style licence, and Qt's OpenGL
+module; put their notices with SankoTV's other licence notices, and list each one in the licence report.
+   Also in this round:
+   - The FRAMES lane's selection outline: white instead of purple (#a79ef9), and 2 px thick instead of 1 px, so
+selected frames are clearly visible. One outline around each run, as now. After the gate, update my Figma node "the
+selection" (757:887) in FC-1 to match.
+   - The frame notes: the inserting paste notes ("at frame 3") and End Cycle's note use the layer's drawing numbers, as
+Paste Over's note now does; Edit Cycle's note says when the frames after the cycle moved.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list for the outline and the notes. Then
+report 3A's measurements and the licence report, and stop. Don't commit until my hand test passes and I OK the 3A report.
+Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+HAND TEST PN READ: one session after 09:15, 20261129-141320 (869 s, ended by the window's close with the "Unsaved
+Changes" box). system.txt: Release, git 3522ab213+dirty, built Nov 29 2026 09:15:43 - THE RIGHT BUILD; the title bar
+"SANKO TV - TEST COPY - small pirate, PN" (and the box "Save changes to "TEST COPY - small pirate, PN" before exiting?").
+NOTHING FAILED. Per step of handtest_PN.md:
+ 0 PASS: the recorder first, the copy opened (3.6 s), Zoom to Frames (54.8 s).
+ 1 PASS for Ctrl+V: Bird's frames 1 to 3 copied ("Copied 3 frames of Bird (6 frames long)", 73.8 s), Layer 3 clicked in the
+   Layers list (116.6 s), Ctrl+V twice (119.0, 125.5 s) - the amber "To paste the copied frames, click the FRAMES lane or
+   the LAYER row first, then Ctrl+V" each time, nothing pasted. "Edit > Paste: the same note" NOT TESTED as written: Edit >
+   Paste was chosen once (175.6 s), after a press on the LAYER row, and it pasted there - as it should.
+ 2 PASS: the LAYER row pressed, Ctrl+V (135.4 s) - "Paste Frames" on Layer 3, "Pasted 3 frames on Layer 3 at frame 1: the
+   frames after them moved 6 frames later"; Ctrl+Z; again at 148.5 s, Ctrl+Z.
+ 3 PASS: Layer 6's key chosen and copied (216.1 s), Layer 6 clicked in the Layers list (239.8 s), Ctrl+V (241.6 s) - the
+   amber "To paste the copied key, click the LAYER row first, then Ctrl+V", nothing pasted; the LAYER row pressed, Ctrl+V
+   (248.7 s) - "Paste Layer Key" at frame 42, the key's own frame (three keys still); the TIMECODE row pressed (257.3 s,
+   the playhead to frame 45), Ctrl+V - a fourth key at frame 45. Not undone there: the user went on moving and pasting
+   keys (five more steps, four of them undone later). Seen, as built before: Ctrl+X with no key chosen said in amber "No
+   layer key is selected: tap a key on the LAYER row to cut it"; a pasted key says nothing in the bar.
+ 4 PASS: Bird's frame 10, Paste Frames Over the Playhead (334.6 s) - "Pasted 3 frames over Bird's frames 10 to 12: nothing
+   after them moved", the 24 starts unchanged; Ctrl+Z; twice more (347.9, 369.0 s), the same note.
+ 5 PASS: Bird's frame 24 (383.7 s) - "Pasted 3 frames over Bird's frame 24: nothing after them moved" (27 drawings); Ctrl+Z.
+ 6 PASS: panel 2 copied (426.5 s), two clicks in the Layers list, Ctrl+V (448.4 s) - P3 pasted after it, no amber note;
+   Ctrl+Z took it away.
+ handtest_FCb.md steps 6, 7 and 8 (N on a repeat, a cycle to the panel's end, a whole cycle copied to another layer): NOT
+ TRIED in this session - no cycle was made (no Make Cycle, no key but the shortcuts above). Its last presses (517.6 to
+ 519.7 s) are Bird's frames 1 to 4 chosen by Ctrl+click - "Bird - frames 1 to 4 selected" - the 1 px purple outline the
+ user now asks to be white and 2 px.
+ Crops: Documents\SankoTV-Design\batch-PN-2026-11-29\handtest_PN\.
+C3-1 APPROVED (Figma 770:757) - THE USER'S SEVEN ANSWERS AND THE ROUND EACH GOES TO:
+ 1 the 3D angle is held per panel in Phase 3, its keys come with Phase 4's 3D camera - rounds 3C (the angle) and 3E
+   (panels) as proposed: no keys for the angle anywhere in Phase 3.
+ 2 formats glTF / GLB and OBJ (with its .mtl) in Phase 3, FBX later - round 3A (the engine reads both, measured with
+   both), round 3B (Import 3D Model... takes .glb, .gltf and .obj; an OBJ's .mtl and textures are copied with it).
+ 3 looks Shaded, Clay, Flat and OUTLINE (lines only, easy to trace over), no shadows - round 3D builds the four; round
+   3A's engine keeps what the outline needs (the normals and the depth of every pixel).
+ 4 file version 9 for a project with a 3D layer; group animation's (GA-1) becomes VERSION 10 - round 3B (saving and
+   opening); GA-1's answer 5 is read as 10 from now on.
+ 5 round 3A first, then stop for the user's OK - this round.
+ 6 Make into Drawing in Phase 3 - round 3E (after the angle and the looks: the picture it makes is the one chosen);
+   Perspective guides from the 3D view - LATER, not in Phase 3 (kept on the list after Phase 3).
+ 7 sample models: free Poly Haven models (CC0) - a room, a car and a figure - and a CC0 OBJ sample; the user's OK to
+   download them; each one's source and licence recorded - round 3A (they are its measurements' models and the later
+   rounds' hand-test models).
+THE PLAN OF ROUNDS NOW:
+ 3A THE DRAWING ENGINE, NO UI: cgltf reads glTF / GLB, an MIT-style OBJ reader reads OBJ with its .mtl, Qt's OpenGL module
+    draws the model off screen into a picture. Measured on the user's machine with the sample models (glTF / GLB and OBJ):
+    import time, a full picture and a half-size one, memory - measurements, not pass / fail checks. The notices with
+    SankoTV's other licence notices; the licence report. THEN STOP for the user's OK.
+ 3B THE 3D LAYER: Import 3D Model... (.glb, .gltf, .obj), its row in the Layers panel, its picture on the canvas, the film,
+    the exports and the thumbnails; the model's files copied into the project; saving and opening (VERSION 9); a missing
+    file asked for.
+ 3C FINDING THE ANGLE: the Move tool's ring (turn, tilt, roll), the bar (Lens, Distance, Ground, Reset), the grid and
+    horizon, the half-size picture during a turn, the readout, undo. The angle is the panel's - no keys.
+ 3D THE LOOK: Shaded, Clay, Flat and Outline; the sun's dial; the model's colours and textures. No shadows.
+ 3E PANELS AND MAKE INTO DRAWING: the angle per panel, Add Panel, Duplicate Panel, a panel copied and pasted, Same Angle as
+    Previous Panel; Make into Drawing; then acceptance test 4 as the hand test (import a room, find an angle, draw a
+    character over it).
+ LATER (not Phase 3): FBX (through ufbx), Perspective guides from the 3D view, keys for the angle (Phase 4).
+ALSO IN ROUND 3A (the user's word above): the FRAMES lane's selection outline white and 2 px (Figma node 757:887 updated
+after the gate); the inserting paste notes and End Cycle's note in the layer's drawing numbers; Edit Cycle's note says
+when the frames after the cycle moved.
+
+## 2026-11-29 (morning): ROUND PN BUILT - CTRL+V AFTER A CLICK IN THE LAYERS LIST SAYS WHERE TO CLICK; PASTE OVER'S NOTE NAMES THE LAYER'S OWN FRAMES. HAND-TESTED AND COMMITTED IN THIS COMMIT (THE SECTION ABOVE). THE CAMERA PHASE 3 PROPOSAL C3-1 (770:757) MADE IN FIGMA AFTER THE GATE - APPROVED 2026-11-29 WITH 7 ANSWERS (THE SECTION ABOVE)
+THE USER'S WORD: the FC-b commit section below (pasted 2026-11-29 about 08:15) - its point 2 (this small round) and point
+3 (the Camera Phase 3 proposal).
+WHAT CHANGED (the main tree, uncommitted; 4 files, hash list app/build/_probe/split/sha_PN_gate.txt: MainWindow.cpp,
+StoryboardPage.h / .cpp, tests/ProjectLifecycleTest.cpp):
+1. CTRL+V'S NOTE: StoryboardPage::rowClipboardHeld() (a layer key or frames are copied); MainWindow::refreshPasteAction
+keeps Edit > Paste on while it holds, wherever the last press was (it was on only while the LAYER row was the last thing
+pressed, so Ctrl+V after a click in the Layers list reached nothing); editPaste: the LAYER row not chosen and no drawing
+or panel copied to paste - sayWarning(rowPasteWhereNote()): "To paste the copied frames, click the FRAMES lane or the LAYER
+row first, then Ctrl+V", or with a key copied last (m_rowClipLast) "To paste the copied key, click the LAYER row first,
+then Ctrl+V". It shows wherever Ctrl+V did nothing (the Layers list, the panel strip, the canvas). A drawing or a panel
+copied still pastes as before (m_lastClipSource, the most recent of those two). Nothing copied: Edit > Paste off, as before.
+2. PASTE OVER'S NOTE: "Pasted 3 frames over Bird's frames 10 to 12: nothing after them moved" - the layer's own frames it
+covers (drawingAt at the playhead and at the last covered frame; one alone: "Bird's frame 24"), not the film's (it said
+"frames 19 to 24"). The inserting pastes' notes ("Pasted 3 frames on Hop at frame 3: ...") are unchanged (told the user).
+CHECKS: the new slice pn (runPnPass, fixture Pastes.sankotv - HARBOUR panel 1, 48 frames: Rock (one frame, animated: keys
+at frames 0 and 24), Walk (0, 2, 4, 6), Bird (0 .. 12 on 2s), Hop (0, 2, 4, 6, 20); panel 2: Crab), 9 checks: (pn0)
+control - nothing copied: Ctrl+V after a click in the Layers list not taken, nothing said; (pn1) frames copied, a REAL
+click in the Layers list (window-system press on the row's name), Ctrl+V - the amber frames note, nothing pasted + control
+(Walk's FRAMES lane clicked: pasted, "Paste Frames"); (pn2) a key copied last - the key note + control (the LAYER row's
+empty track: "Paste Layer Key"); (pn3) Paste Over over Hop's frames 2 to 4, and inside its frame 4 ("frame 4") + control
+(the inserting paste's note as before); (pn4) with a cycle before them: "Bird's frames 4 to 6" (not the lane's 8 to 10 nor
+the film's 15 to 20); (pn5) control - a panel copied last: Ctrl+V after a Layers list click pastes the panel, no amber.
+OLDER CHECK CHANGED (batch-PN-2026-11-29\changed_checks_PN_diff.txt, verbatim, 1 hunk): (fc5) control - the Paste Over
+note "Seagull's frames 9 to 14" -> "Seagull's frames 3 to 4".
+RED RUNS (batch-PN-2026-11-29\red_runs\): R1 = A (no note) + B (the film's frames) -> (pn1), (pn2), (pn3), (pn4) and (fc5)
+control; every pn control passed. R2 = C (Edit > Paste not kept on) -> (pn1), (pn2) - not taken; the rest passed. Markers
+out, the 4 sources at sha_PN_prered.txt's hashes, pn 9 / 9 on the rebuilt exe. Slices fc 33, fb 27, i1b2 32, i1b 30, i2 36,
+i2b 23, lt 10 green.
+MY MISTAKE: (pn2)'s first run pressed Rock's key at frame 12 - a layer key's `at` is a FRACTION of its panel (0.5 of 48
+frames = frame 24); frame 12 was the drawn ease mark between the keys, whose press opens the eases. Read in the code
+(layerMarks), the check fixed, the app not changed.
+CAMERA PHASE 3 (point 3): what is planned - the user's SankoTV_Easier_2D_3D_Camera_System.pdf section 8 (Phase 3 = "GLB/glTF
+model import, textures/materials, basic lighting, object transforms, ground snapping and stage navigation"; Phase 4 = the
+3D cinematic camera; acceptance test 4 "Import a 3D room, find an angle, and draw a character over it") and the Phase 1
+spec's section 10.2 licence table (2026-10-25). Checked again 2026-11-29: Qt 3D deprecated since Qt 6.8 and no longer in
+Qt's releases; Qt Quick 3D GPLv3 or commercial only; cgltf MIT; ufbx MIT or Unlicense. SankoTV links Qt Widgets,
+Multimedia and Svg - not Qt6::OpenGL (installed, LGPLv3 as Qt GUI). The Figma script: scratchpad pn\c3_build.js - run
+only after the gate.
+QUICK CHECK (Release, nothing else running, 08:49-09:13): Camera 354 / 354, Lifecycle 2115 / 2115 (FC-b's 2106 + pn's 9);
+its one TESTWINDOW line (212.9 s) the libbox check's own witness window. Outputs: batch-PN-2026-11-29\quick\.
+THE TEST COPY: "TEST COPY - small pirate, PN" (C:\SankoTV-TestCopies; the three steps: copied, make_motion_copy.py - 79
+paths, missing 0 - MakeRunCopy 24 keys - "with something drawn 24", exit 0; 117 files, version 7, named 104 missing 0; the
+original's 94 files hashed before and after, unchanged). HAND TEST PN: Documents\SankoTV-Design\handtest_PN.md (7 steps).
+FULL GATE PN (09:13:47 to 10:20, 4029 s): every family green in BOTH builds - Release and Debug each: Lifecycle 2115,
+Camera 354, BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShape 19, PaintPixelLock 13,
+CanvasBrushLock 3; FAMILIES FAILING 0 and 0; the nine (pn) lines PASS in each. sha_PN_gate.txt (4 files) checks OK after.
+EXE STAMP: built Nov 29 2026 09:15:43, git 3522ab213+dirty (Release exe 09:16:03; hashes in batch-PN-2026-11-29\
+sha_PN_exes.txt; the gate log and family outputs there too). NOTHING OF PN COMMITTED: it waits for hand test PN.
+FIGMA C3-1 (770:757, after the gate, 10:23): "PROPOSAL 2026-11-29 C3-1 - Camera Phase 3: 3D assets in the camera (waiting
+for your approval: nothing of it built)", below GA-1 in "Claude Code please Start new design here 002" (area 571:698 grown
+to 38409). Nine sections: 1 what it adds (a glTF / GLB model as a layer of the panel; Phase 4's 3D camera and modelling
+not in it); 2 the 3D layer (Import 3D Model... beside Import Image and in the Edit menu beside Import Audio...; eye, lock,
+Opacity, Depth, Animate, folders; no painting on it - an amber note; the model file copied into the project once; a
+missing one asked for as Locate Audio File... does; its menu); 3 finding the angle (the Move tool's ring: orbit, tilt,
+Alt roll; the bar Turn / Lens 35 mm / Distance / Ground / Look / Reset; grid, horizon, half-size picture while turning, a
+readout at the pointer, one undo step); 4 the look (Shaded, Clay, Flat; one sun on a dial, no shadows); 5 with today's
+camera (unchanged; Depth gives parallax, the model a picture at that depth; I-1's layer keys move its picture; the angle
+has no keys in Phase 3); 6 each panel its own angle (Add Panel, Duplicate Panel, copied panels; Same Angle as Previous
+Panel); 7 five rounds 3A engine + measurements + licence report (stop for OK), 3B the layer (file version 9), 3C the
+angle, 3D the look, 3E panels + acceptance test 4; 8 needs (glTF 2.0; cgltf MIT; textures by QImage; Draco / meshopt /
+KTX2 not in Phase 3; OBJ / FBX later via ufbx; Qt6::OpenGL LGPLv3; Qt Quick 3D and Qt 3D ruled out; speed; memory 11.6 MB
+/ 33 MB per picture; OpenGL 3.3); 9 seven questions (angle keys now or Phase 4; OBJ too; an outline look or shadows;
+version 9 for 3D, 10 for groups; 3A first; Make into Drawing and Perspective guides from 3D; sample models - the user's or
+Poly Haven CC0, downloaded only with an OK). Before running, the script's names were read in the code: "File menu" ->
+the Edit menu (Import Audio... is there), "New Panel" -> Add Panel, "Copy / Paste Panel" -> a panel copied and pasted.
+One targeted fix after the screenshot: the section 3 "horizon" label was unreadable on the light wall (darker blue).
+Screenshot: Documents\SankoTV-Design\figma-C3\C3-1_full.png and C3-1_part1..4.png. STOPPED FOR APPROVAL: nothing of
+Camera Phase 3 built.
+
 ## 2026-11-29 (morning): ROUND FC-b COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST FC-b - CYCLES ON THE FRAMES LANE; THE BRUSH LIBRARY MOVES ITSELF, THE BRUSH TOOLBAR STAYS; FIGMA FC-1 (757:757) MARKED BUILT; FIGMA GA-1 (766:757) ANSWERED - BUILT AFTER CAMERA PHASE 3. NEXT: ROUND PN (CTRL+V'S NOTE AFTER A CLICK IN THE LAYERS LIST; PASTE OVER'S NOTE IN DRAWING NUMBERS), THEN A FIGMA PROPOSAL FOR CAMERA PHASE 3
 THE USER'S WORD (pasted 2026-11-29 about 08:15, verbatim):
 "Hand test FC-b done: all steps looked right. Read every Dev Recorder session made after 21:02 on 28 November, oldest

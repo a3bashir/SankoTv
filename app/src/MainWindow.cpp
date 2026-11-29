@@ -1742,11 +1742,14 @@ void MainWindow::openPreferencesAt(const QString &page)
 
 // Edit > Paste: a panel or a drawing is copied - or, while the LAYER row is the last thing
 // pressed, a layer key is (batch I-1b round 2). Paste in Place stays the panel's and the drawing's.
+// Round PN: a key or frames copied keep it on wherever the last press was, so a Ctrl+V after a click
+// in the Layers list reaches the page, which says in amber where to click (StoryboardPage::editPaste).
 void MainWindow::refreshPasteAction()
 {
     if (m_pastePanelAct)
         m_pastePanelAct->setEnabled(m_panelPasteAvailable
-                                    || (m_storyboard && m_storyboard->layerKeyPasteReady()));
+                                    || (m_storyboard
+                                        && (m_storyboard->layerKeyPasteReady() || m_storyboard->rowClipboardHeld())));
 }
 
 // --- Auto-save and crash recovery (2026-11-04) ----------------------------------
