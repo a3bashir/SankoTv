@@ -1,5 +1,36 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-01 (22:30): (ps1) AND (ps3) NO LONGER DEPEND ON WHERE THE POINTER RESTS (THIS COMMIT, ON ITS OWN - THE USER'S ANSWER 1 AFTER HAND TEST 3D). TEST CODE ONLY. NEXT: ROUND 3E
+THE USER'S WORD: "The two playback checks, (ps1) and (ps3): make them ignore the real pointer, so where my pen rests can
+never fail them. Its own small commit, with a control and a red run; run the playback slice with the pointer on the
+Cintiq to show they pass." (the 3D commit section below, verbatim).
+THE CAUSE, FOUND: at Play the timeline folds, the canvas grows and the bars over it move down with it (in the rig: the
+Camera bar from y 582-634 to 778-830, the Zoom / Rotate bar from 532-578 to 728-774, the others up). A pointer resting
+inside a bar that moves away makes Windows send that bar's window a Leave; Qt hands the bar a Leave event that is NOT
+marked as the window system's (QApplicationPrivate::dispatchEnterLeave sends it), so StageClear's "the pointer left a
+bar" (pointerActivity) took it and woke the clear stage the moment Play had cleared it. Every failing position on
+record lies inside a bar that moves at Play: gate 3D (1354, 607) and gate S3 (555, 586) in the Camera bar (x 214-1418,
+y 582-634); gate D1 (468, 549) in the Zoom / Rotate bar (x 62-593, y 532-578). (The bars' places were printed by a
+temporary line in the pass, removed.) setRealPointerIgnoredForTest ((ps8), 2026-11-13) only skipped what Qt marks as
+spontaneous, so it never covered this.
+THE CURE (ProjectLifecycleTest.cpp only, runStageClearPass): the whole (ps) pass lives in a RealPointerDeaf (the
+class (cx10) uses since 2026-11-23): no Enter, Leave, button-less move, hover or pen proximity of the machine's
+pointer reaches the app while it runs. (ps8)'s two window-system moves are the check's own and are let through one at
+a time (setDeaf(false) around each synchronous call), so (ps8) still measures the product's own switch. NEW (ps9):
+with the stage clear the check speaks for the resting pointer - a window-system Leave for the Brush bar's window,
+delivered synchronously, as the real one comes: unheard (1), the stage stays clear; ITS CONTROL: the same Leave heard
+wakes the stage, every bar back at 1 (the failure, shown on demand), and the idle timer clears it again. No product
+code changed. (Seen in the app too, not changed: a bar moving from under a resting pointer at Play wakes the stage
+until the idle timer clears it again a moment later.)
+RED RUN A (every setDeaf in the pass false, so the pass is not deaf): (ps9) FAILED ("unheard 0, woke 1"), its control
+passed, nothing else failed. Restored; no "RED RUN" line left.
+THE PLAYBACK SLICE (SANKO_LIFECYCLE_ONLY=playback), the pointer on the Cintiq at (921, 950) throughout: before (the
+committed 0780fc9ba) 33 / 33; after, Release 35 / 35 and Debug 35 / 35 ((ps1), (ps3), (ps9) and its control among
+them). At (921, 950) (ps1) and (ps3) passed before the cure too - no bar is there; the spots that failed are inside the
+Camera or Zoom / Rotate bar, and (ps9) stands for them without moving the user's pointer. Lifecycle grows to 2246
+checks.
+Evidence: Documents\SankoTV-Design\batch-ps-pointer-2026-12-01\ (slices\, red_runs\).
+
 ## 2026-12-01 (22:20): ROUND 3D COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3D - NO STEP FAILED; THE PARTS NOT TESTED ARE LISTED BELOW AND CARRIED INTO HAND TEST 3E. THE USER'S ANSWERS (THE (ps1) / (ps3) POINTER FIX, A LINES SWITCH IN 3E, THE EASE AND STAGE PRESETS MENUS IN THE TIDY-UP); A NEW ROADMAP; THE LEGAL REVIEW NO LONGER POSTPONED TO THE END; THREE NEW BEFORE SELLING ITEMS. NEXT: THE POINTER FIX (ITS OWN COMMIT), THEN ROUND 3E
 THE USER'S WORD (pasted 2026-12-01 about 22:00, verbatim):
 "Hand test 3D done: all steps looked right. Read every Dev Recorder session made after 19:06 on 1 December, oldest

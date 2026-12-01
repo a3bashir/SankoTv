@@ -297,6 +297,8 @@ void pump(int ms)
 // keys and everything else. A check that injects such events THROUGH the window system
 // (QWindowSystemInterface) is deaf to those too while this lives - that is how (cx10)'s control
 // and its red run speak for the machine's pointer without touching it.
+// (2026-12-01) The whole (ps) pass lives in one too ((ps1) and (ps3) had failed in three gates
+// with the pointer at rest on the test screen; (ps9) and its control).
 class RealPointerDeaf : public QWindowSystemEventHandler
 {
 public:
@@ -14873,6 +14875,16 @@ void runStageClearPass(const QString &scratch)
     using namespace workspace;
     using namespace camtool;
     out() << "--- (ps) clear the stage while the film plays ---" << Qt::endl;
+    // THE WHOLE (ps) PASS IS DEAF TO THE MACHINE'S OWN POINTER (2026-12-01, the user's answer after
+    // hand test 3D: "make them ignore the real pointer, so where my pen rests can never fail them";
+    // RealPointerDeaf above). (ps1) and (ps3) failed in gates D1, S3 and 3D - in both builds, and on
+    // the committed build each time - with the pointer at rest on the test screen, and passed with it
+    // elsewhere. setRealPointerIgnoredForTest ((ps8)) only skips what Qt marks as the window system's;
+    // the Leave Qt hands a bar when the bar moves from under a resting pointer (Play folds the
+    // timeline, the canvas grows, the bars follow it) is not marked so, and a bar's Leave wakes a
+    // clear stage ((ps9) shows it heard). Deaf, no Enter, Leave, hover or pen proximity of the real
+    // pointer reaches the app while the pass runs; (ps8) lifts it only around its own moves.
+    RealPointerDeaf deaf;
     const QString project = writeProject(scratch + QStringLiteral("/stage"),
                                          QStringLiteral("Stage"), QSize(1920, 1080), 24, 1, 4);
     Rig r(project);
@@ -14976,17 +14988,24 @@ void runStageClearPass(const QString &scratch)
     // pointer's arrives) over the preview and over the Brush bar leaves the stage clear,
     // while the moves a check sends itself ((ps2), (ps5)) still wake it.
     {
+        // The pass is deaf to the window system's pointer at rest (RealPointerDeaf, above): these two
+        // moves are the check's own, let through one at a time (each is delivered before the call
+        // returns), so what is measured is the product's own switch, as before.
         const bool clearBefore = cleared();
         bool wokeByPreview = true, wokeByBar = true;
         if (display && display->window()->windowHandle()) {
             const QPointF g(display->mapToGlobal(display->rect().center()));
+            deaf.setDeaf(false);
             wsMouse(display->window()->windowHandle(), g, QEvent::MouseMove, Qt::NoButton);
+            deaf.setDeaf(true);
             pump(60);
             wokeByPreview = !cleared();
         }
         if (brushBtn->window()->windowHandle()) {
             const QPointF g(brushBtn->mapToGlobal(brushBtn->rect().center()));
+            deaf.setDeaf(false);
             wsMouse(brushBtn->window()->windowHandle(), g, QEvent::MouseMove, Qt::NoButton);
+            deaf.setDeaf(true);
             pump(60);
             wokeByBar = !cleared();
         }
@@ -15009,6 +15028,54 @@ void runStageClearPass(const QString &scratch)
                              "timer clears it again"),
               wokeBySent && cleared() && allAt(0.0),
               QStringLiteral("woke %1, cleared again %2").arg(wokeBySent).arg(cleared()));
+    }
+
+    // --- (ps9) the machine's pointer at rest is not heard at all -----------------------
+    // What Windows says when a bar moves from under a pointer at rest (Play folds the timeline and
+    // the bars follow the canvas): a Leave for the bar's window. The check speaks for the machine's
+    // pointer through the window system, as the real Leave comes: unheard while the pass is deaf;
+    // heard (the control), it wakes the clear stage - the way (ps1) and (ps3) failed in gates D1, S3
+    // and 3D with the pointer resting on the test screen.
+    {
+        auto *bar = qobject_cast<FloatingToolWindow *>(brushBtn->window());
+        QWindow *barWindow = bar ? bar->windowHandle() : nullptr;
+        auto pointerLeavesBar = [&] {
+            QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(barWindow);
+        };
+        const bool clearBefore = cleared();
+        int unheard = -1, heard = -1;
+        bool wokeDeaf = true, wokeHeard = false;
+        if (barWindow) {
+            const int before = deaf.unheard();
+            pointerLeavesBar(); // not heard
+            unheard = deaf.unheard() - before;
+            pump(60);
+            wokeDeaf = !cleared();
+        }
+        check(QStringLiteral("(ps9) THE MACHINE'S POINTER AT REST IS NOT HEARD: with the stage clear, the "
+                             "Leave Windows sends for a bar's window when the bar moves from under a "
+                             "resting pointer (sent here through the window system, as the real one "
+                             "comes) reaches nothing - the stage stays clear, every bar at 0"),
+              clearBefore && barWindow && unheard == 1 && !wokeDeaf && cleared() && allAt(0.0),
+              QStringLiteral("clear before %1, bar window %2, unheard %3, woke %4 | %5").arg(clearBefore)
+                  .arg(barWindow != nullptr).arg(unheard).arg(wokeDeaf).arg(opacities()));
+        if (barWindow) {
+            const int before = deaf.unheard();
+            deaf.setDeaf(false);
+            pointerLeavesBar(); // heard: this time it reaches the app
+            deaf.setDeaf(true);
+            heard = deaf.unheard() - before; // 0: it went through
+            pump(60);
+            wokeHeard = !cleared() && allAt(1.0);
+        }
+        r.storyboard->fireStageIdleForTest(); // clear again, as the checks below start
+        pump(60);
+        check(QStringLiteral("(ps9) control: the same Leave HEARD (the pass not deaf) wakes the clear "
+                             "stage, every bar back at 1 - what made (ps1) and (ps3) depend on where the "
+                             "pointer rested; the idle timer clears it again"),
+              barWindow && heard == 0 && wokeHeard && cleared() && allAt(0.0),
+              QStringLiteral("unheard %1, woke %2, cleared again %3 | %4").arg(heard).arg(wokeHeard)
+                  .arg(cleared()).arg(opacities()));
     }
 
     // --- (ps7) THE USER'S RULE: a click on a faded bar presses nothing ---------
