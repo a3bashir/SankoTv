@@ -1,5 +1,274 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-01 (morning): ROUND 3B COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3B - A 3D MODEL AS A LAYER (CAMERA PHASE 3). NO STEP FAILED; STEPS 13 AND 14 (A MISSING MODEL FILE, LOCATE) WERE NOT TESTED AS WRITTEN - A RETEST COPY IS READY. THE USER'S ANSWERS 1 TO 4 BELOW. NEXT: THE THREE-RING GIZMO PROPOSAL IN FIGMA, THEN STOP FOR THE USER'S APPROVAL BEFORE ROUND 3C
+THE USER'S WORD (pasted 2026-12-01 about 07:59, verbatim):
+"Hand test 3B done: all steps looked right. Read every Dev Recorder session made after 19:32 on 29 November, oldest
+first (more than one, because of the restarts in steps 12 and 13). Confirm from system.txt that it ran the Nov 29 2026
+19:32:03 build (git d6767dfef+dirty) and that the title bar named "TEST COPY - small pirate, 3B", then report pass, fail
+or "not tested" per step of handtest_3B.md.
+My answers:
+1. In round 3C, the Move tool moves and scales a 3D layer directly, as on a drawing, with no need for its Animate
+diamond. The diamond is only for animating it, as on any layer.
+2. Add these in a later Phase 3 round, and tell me which round: Replace Model... (keeping the layer's angle and place);
+dropping a .glb, .gltf or .obj file on the window to import it; and redrawing a 3D layer's picture from its model when
+the saved picture is missing, instead of opening blank.
+3. The separate helper program for 3D drawing: not now. Add it to the BEFORE SELLING list, to decide after Phase 3 with
+the memory measurement.
+4. Turning a 3D model: a three-ring gizmo, as in Blender or Maya, instead of C3-1's single ring.
+If it ran the right build and nothing failed:
+1. Commit and push 3B with its HANDOFF notes, matching its hash list, git status clean.
+2. Then a proposal first, before building round 3C. Propose the gizmo in a Figma frame, in the area labelled "Claude
+Code please Start new design here 002", using SankoTV's existing UI:
+   - three rings around the model's centre, one per axis, in the usual 3D colours (red, green, blue), each turning the
+model around its own axis; which ring is orbit, tilt and roll;
+   - how a ring looks at rest, under the pointer and while dragged, and how wide its grab area is for the Cintiq pen;
+   - how the gizmo and the Move box share the model (a drag inside the box moves it, the handles scale it: my answer 1)
+without getting in each other's way;
+   - whether a free turn (dragging between the rings) would help, and any snapping (for example Shift for 15 degree
+steps);
+   - the readout at the pointer, the grid and horizon while turning, and the bar (Lens, Distance, Ground, Reset, numbers
+to type);
+   - your questions.
+   Screenshot it and stop for my approval before building round 3C.
+Don't use Figma or any other window while a quick check or a gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+HAND TEST 3B READ: four sessions after 19:32 on 29 November, all of 1 December: 20261201-072116 (1703.2 s, ended by the
+ window's close after Ctrl+S), 20261201-074947 (17.7 s), 20261201-075613 (80.0 s), 20261201-075812 (49.6 s). system.txt
+ of each: Release, git d6767dfef+dirty, built Nov 29 2026 19:32:03 - THE RIGHT BUILD. The title bar in every one:
+ "SANKO TV - TEST COPY - small pirate, 3B" (the copy was open already when the first recording began; OCEAN panel 1
+ selected). The window was on the Dell this time. NOTHING FAILED; TWO STEPS WERE NOT TESTED. Per step of handtest_3B.md
+ (the notes read from the status bar in the screenshots, the edits from the events):
+ 0 PASS: the right build, the copy named in the title bar, OCEAN panel 1.
+ 1 PASS: Edit > Import 3D Model... (9.7 s; the dialog to 38.5 s) - sanko_room above the selected layer (Bird), the room
+   in the middle of the canvas (the back wall with the door, the window on the left, the floor, the ceiling, the table),
+   grey "sanko_room imported as a 3D layer". THE BOTTOM BUTTON ITSELF WAS NOT PRESSED in any recording (it is there,
+   right of Import Image; all four imports went through the Edit menu): the button is NOT TESTED by hand.
+ 2 PASS: the cube and the "3D" mark in the row; the tip (99.9 s) "A 3D model: C:\SankoTV-TestCopies\TEST COPY - small
+   pirate, 3B\TEST COPY - small pirate, 3B_assets\models\sanko_room\sanko_room.glb". The row's menu (115.2 s): Rename
+   Layer, Change Layer Color, Depth..., Duplicate Layer, Duplicate to Another Panel - no New Frame (step 7's menu).
+ 3 PASS: Ctrl+Z (125.4 s) the layer and the room gone; Ctrl+Shift+Z (131.5 s) back.
+ 4 PASS: the Edit menu (147.5 s) has Import 3D Model..., then Locate 3D Model File... greyed, then Import Audio...; the
+   statue imported (152.7 s), a second 3D layer, grey "gothic_statue_4k imported as a 3D layer: 1 picture of 4096 px is
+   kept at 2K (2048 px)". (Then an Open Project... box opened by mistake and an Import box, both closed with nothing
+   chosen.)
+ 5 PASS: 3DTreeStump001_SQ-1K-JPG.obj imported (200.4 s), a third 3D layer, grey "3DTreeStump001_SQ-1K-JPG imported as a
+   3D layer" (seen from the front the stump's ground is a flat strip, as that model is). The facade was not imported.
+ 6 PASS: sanko_room selected, a Brush stroke (236.6 s) - nothing drawn, amber "sanko_room is a 3D layer: draw on a layer
+   above it"; New Layer (1449 s, "Layer 7" above it), four strokes drawn over the room, four Ctrl+Z; the Eraser on
+   sanko_room (1479 s, twice) - nothing erased, the same amber note.
+ 7 PASS: N (1497.3 s) - amber "New Frame: sanko_room is a 3D layer, which has no frames. Choose a layer to draw on."; the
+   menu without New Frame at step 2.
+ 8 PASS: the Move tool, two presses (1530.8 s) - amber "sanko_room is a 3D layer: switch its Animate diamond on to move
+   its picture"; the diamond (1537.8 s) - the Move box around the room; moved and scaled in eleven drags (to x2.67, the
+   room filling the stage), a layer key each; undone later (fourteen Ctrl+Z from 1624 s: the diamond off, the room back).
+ 9 PASS: the eye off (1606.8 s, the room gone) and on; Opacity to 29 % (the room see-through) and back; Depth... 66 %
+   (the row's badge).
+ 10 PASS: Space over the canvas pans (as built), then the film played (1659.7 s): OCEAN panel 1 shows the room, the
+   statue and the stump through the camera; the panel's thumbnail and its clip on the SHOTS row show them too.
+ 11 PASS, BY ANOTHER WAY - MY LIST WAS WRONG: it said "right-click panel 1's thumbnail > Duplicate Panel", and the
+   strip's thumbnails have no menu (two right-clicks, 1675 s, nothing came). The user used the strip's Duplicate button
+   (1678.9 s) - the new panel has the room, the statue and the stump - Ctrl+Z, then the clip's menu on the SHOTS row >
+   Duplicate Panel (1683.6 s) - the same - Ctrl+Z. So NO DUPLICATE STAYED: the saved project has the room on one panel.
+ 12 PASS: Ctrl+S (1701.5 s, "Saved 07:49", the file version 9), the window closed; the second session opened the copy
+   from Recent Projects (its picture there shows the room): the three 3D layers with their pictures, as left.
+ 13 NOT TESTED: the folder renamed was not the model's. Before the third session THE PROJECT FILE was renamed to
+   "sanko_room away" (Recent Projects names a project by its file: an entry "sanko_room away", and "TEST COPY - small
+   pirate, 3B" greyed); before the fourth the file was named back and THE COPY'S WHOLE FOLDER renamed to "sanko_room
+   away" (both entries greyed; it is so on the disk now: C:\SankoTV-TestCopies\sanko_room away\). In both the project
+   opened whole from the Open Project box, every model found beside it (..._assets\models\sanko_room is still there,
+   dated 29 November), the three "3D" marks grey, no amber note - which is right when nothing is missing.
+ 14 NOT TESTED: no model was missing, so the row's menu had no Locate 3D Model File... (the third and fourth sessions
+   show the menu opened on the sanko_room row, then on each 3D layer's row and on the canvas: the five usual entries).
+ ALSO SEEN: the copy's model folders are dated 29 November 21:06 to 22:15 (the room, the statue, the stump, the facade,
+ the covered car): the copy was used that evening with no recording; the project had no 3D layer saved from it. Today's
+ imports found the same files there and used them again (as built). The app's own memory in the recordings (working set,
+ not the private bytes of the 3B measurements): 715 MB with the pirate open; 785 to 810 MB with the three models
+ imported; 766 to 814 MB after opening the saved project with its three 3D layers; the film playing took it to 1.3 GB
+ (the film's pictures, as before 3B).
+ Evidence: Documents\SankoTV-Design\batch-3B-2026-11-29\handtest_3B\ (the four timelines, the cut-out pictures).
+THE RETEST OF STEPS 13 AND 14 (made 2026-12-01, nothing for the user to rename): "TEST COPY - small pirate, 3B missing
+ model" in C:\SankoTV-TestCopies - copied from the user's saved copy (read only: its 147 files hashed before and after,
+ the same), the paths and the name rewritten to its own (111 paths), the file version 9 as saved, and its
+ ..._assets\models\sanko_room renamed to "sanko_room away" by me: 111 files named, ONE missing, the room's model. The
+ list: Documents\SankoTV-Design\handtest_3B_retest.md (open it: the amber note and the amber mark; Locate: "sanko_room
+ shows its 3D model again"). The same exe (not rebuilt). WAITING FOR THE USER. If it fails: a fix round before 3C.
+THE USER'S ANSWERS, AND WHERE EACH GOES:
+ 1 THE MOVE TOOL MOVES AND SCALES A 3D LAYER DIRECTLY, no Animate diamond needed (the diamond only animates, as on any
+   layer): ROUND 3C. (3B's amber "switch its Animate diamond on to move its picture" goes then.)
+ 2 THREE THINGS FOR LATER ROUNDS, as I place them (told to the user):
+   - dropping a .glb, .gltf or .obj on the window imports it: ROUND 3D (the looks);
+   - a 3D layer whose saved picture is missing is drawn again from its model at opening, not blank: ROUND 3D;
+   - Replace Model... (keeping the layer's angle and place): ROUND 3E (with the angle per panel: it has to say which
+     panels' layers it replaces).
+ 3 THE SEPARATE HELPER PROGRAM FOR 3D DRAWING: NOT NOW. BEFORE SELLING item 17 opened, to decide after Phase 3 with the
+   memory measurement.
+ 4 TURNING A MODEL: A THREE-RING GIZMO, as in Blender or Maya, instead of C3-1's single ring. PROPOSED IN FIGMA FIRST
+   (the area "Claude Code please Start new design here 002"), then stop for approval before round 3C is built.
+MY MISTAKES IN THE HAND-TEST LIST: step 11 named a menu that does not exist (Duplicate Panel is the strip's button and
+ the SHOTS clip's menu); step 13 sent the user into Explorer to rename a folder three levels down among folders named
+ alike, and it went wrong twice - a missing file is to be prepared in a copy of its own from now on.
+THE COMMIT: the 35 files of app/build/_probe/split/sha_3B_gate.txt (35 / 35 OK before it, the gate's own list) and this
+ file; nothing else. The exe at the main path is still the gate's (Nov 29 2026 19:32:03).
+
+## 2026-11-29 (night): ROUND 3B BUILT - A 3D MODEL AS A LAYER (CAMERA PHASE 3): IMPORT 3D MODEL... (GLB / GLTF / OBJ), ITS ROW, ITS PICTURE ON THE CANVAS, IN THE FILM, THE EXPORTS AND THE THUMBNAILS, ITS FILES COPIED INTO THE PROJECT, FILE VERSION 9, A MISSING FILE ASKED FOR; OPENGL ONLY WHEN A 3D LAYER IS DRAWN, PICTURES CAPPED AT 2K, THE SAMPLE ROOM MADE FOR SankoTV. HAND-TESTED AND COMMITTED IN THIS COMMIT (THE SECTION ABOVE)
+THE USER'S WORD: the 3A commit section below (3A is commit d6767dfef, pushed) - its point 3 and the answers A, B and D.
+ALSO DONE ON THAT WORD, BEFORE THE QUICK CHECK (18:04): FIGMA FC-1 - the other three rectangles named "the selection"
+ (757:819, 757:978, 758:817) set to #ffffff 2 px inside, as 757:887 was, and the caption 757:898's words "(the selected
+ frame's outline today, #a79ef9)" to "(a white outline, 2 px)"; nothing else touched; pictures batch-3A-2026-11-29\figma\.
+WHAT CHANGED (the main tree, uncommitted; hash list app/build/_probe/split/sha_3B_gate.txt):
+ changed: .gitattributes, app/CMakeLists.txt, src/AnimaticPage.h, DrawingCanvas.cpp / .h, MainWindow.cpp / .h,
+ ProjectIO.cpp / .h, ProjectMedia.cpp / .h, StoryboardModel.h, StoryboardPage.cpp / .h, src/scene3d/ (Model3D.h / .cpp,
+ GltfReader.cpp, ObjReader.cpp, View3D.h, ModelRenderer.h / .cpp), tests/Model3DChecks.cpp,
+ tests/ProjectLifecycleTest.cpp, docs/licensing/ (both files); new: src/Layer3D.h / .cpp, tools/make_room_model.py,
+ tests/fixtures/models3d/ (7 files). New files LF; the changed ones keep the line ends they had.
+THE DESIGN IN ONE LINE: A 3D LAYER IS A LAYER WHOSE PIXELS ARE ITS MODEL'S PICTURE. Layer::type "model3d", Layer::model
+ (its file, and its angle: orbit, tilt, roll, lens, distance - all at their defaults in 3B: in front, fitted to the
+ frame). The picture is drawn ONCE for the panel's stage and kept as any layer's pixels are (folded at rest, saved as
+ its PNG), so the canvas, the film, the exports, the thumbnails, Depth, Opacity, a folder and the Animate diamond's keys
+ needed NO CHANGE (none of them looks at a layer's type), and a project opens with its 3D layers showing whether or not
+ the model's file is there. It is drawn again only when the picture must change: the stage's margin (the project's,
+ one panel's), the project's size, the layer copied to a panel with another stage, its file located again; from round
+ 3C the angle.
+1. src/Layer3D (namespace layer3d, Host): THE ONE PLACE a model is read for a layer and its picture drawn. Host::read
+ (with the 2K cap), draw(layer, panel) - the view worked out for the panel's FRAME, the picture the whole STAGE
+ (ModelRenderer::drawPart) - rest() (the models, their copies on the card and the drawing surfaces let go after each
+ piece of work), close() (and the renderer: OpenGL off). THE USER'S ANSWER A: nothing makes the renderer until a
+ picture has to be DRAWN - so not at start, not for a project without a 3D layer, and not for opening a project whose
+ 3D layers have their pictures saved; MainWindow::freeScenes closes it with the project.
+2. The engine (src/scene3d): ReadOptions::largestPictureSide (kImportedPictureSide 2048 - THE USER'S ANSWER B; a JPEG
+ is decoded AT the smaller size), Model::picturesMadeSmaller / largestPictureSide, Model::files (every file read, the
+ model's own first: what a project copies), partMatrix + ModelRenderer::drawPart (a rectangle of the frame's picture
+ that may reach past the frame: the stage).
+3. Import 3D Model... (StoryboardPage::importModelToPanel / importModelFile): the button "Import 3D Model..." right of
+ Import Image (objectName import3DButton), Edit > Import 3D Model... straight before Edit > Locate 3D Model File... and
+ Import Audio... (MainWindow::update3DActions as the menu opens). The model read (refused in the reader's own words, in
+ amber), its picture drawn BEFORE anything is copied (a computer with no OpenGL 3.3: "... was not imported: ..." and
+ the project's folder untouched), its files copied into the project (ProjectMedia::adoptModel) when the project has a
+ file, the layer put above the active one (in its folder when it is in one), named by the file, active, one undo step
+ "Import 3D Model". The grey note: "sanko_room imported as a 3D layer"; with a picture over 2K "...: 1 picture of 4096
+ px is kept at 2K (2048 px)" / "N pictures of up to X px are kept at 2K (2048 px)".
+4. ITS FILES IN THE PROJECT (ProjectMedia::adoptModel, modelsFolder, isInModels, storedModelName): a folder of its own,
+ "<name>_assets/models/<model>/", every file at the place it had beside the model's file; ONLY WHAT SankoTV READS (the
+ model, its .bin / .mtl, the base colour pictures - a Poly Haven statue is 4.4 MB of its 11 MB); written as
+ "<model>.part" and named when whole; a name taken by the same set is reused, by another stepped past ("room (2)");
+ a file OUTSIDE the model's own folder (".." or a whole path in an .mtl) is left where it is and the note says so
+ ("; 1 of its files lies outside its folder and stays where it is"). A project with no file yet: the layer names the
+ picked file and the first save brings it in (ProjectIO's pre-pass, before any image, as the audio; SaveData::
+ modelSets from StoryboardPage::modelSetsForSave; WriteResult::modelFiles -> modelsMovedBySave, as relocateAudio). A
+ Save As takes the models along. The recovery copy names them by whole path and copies nothing (modelsLinked). Clean
+ Up Project Folder never looks in the models folder.
+5. FILE VERSION 9 (kFileVersion3DLayers; kFileVersionNewest 9; GA-1's is 10): only a project with a 3D layer. The
+ layer says "type": "model3d", "model": {"file" (from the project file, or a whole path), "orbit", "tilt", "roll",
+ "lens", "distance"}; its "imageFile" is its picture.
+6. A MISSING FILE: the project opens whole, each such layer showing the picture it had; amber at open "sanko_room's 3D
+ model file was not found: it shows the picture it had. Right-click the layer and choose Locate 3D Model File..."
+ (several names: "N 3D layers' model files were not found: ..."); the row's 3D mark amber, its tip the same; Locate 3D
+ Model File... in the row's menu and in Edit (the active layer's), only then. Locate: the file copied in, EVERY layer
+ of the project that named the missing one names it and is drawn from it; one undo step (a macro) when anything
+ changed, none when the same model came back under the same name ("2 3D layers show their model again"). A save while
+ it is missing keeps the project's word.
+7. ITS ROW: a cube drawn in code (no icon file) where the thumbnail is, the mark "3D" (objectName layer3DBadge) after
+ the name, its tip the file and what of it is not shown; eye, Animate diamond, lock, Depth as any layer. No New Frame /
+ Duplicate Frame in its menu.
+8. NOT PAINTED ON (DrawingCanvas): editableActiveLayer() is null for a 3D layer, so every tool that asks it is refused
+ (Brush, Eraser, Fill, Shapes, the selection tools, the Move box of pixels, paste, cut, QuickShape); layerRefusal says
+ in amber "Room is a 3D layer: draw on a layer above it" (C3-1's words), the Move tool "...: switch its Animate
+ diamond on to move its picture". usableActiveLayer() is what the old gate was: the Move box of an ANIMATED layer asks
+ it, so a 3D layer's keys move its picture. A move of several layers leaves 3D ones out. N: "New Frame: X is a 3D
+ layer, which has no frames. Choose a layer to draw on."; Paste Frames, Clear Layer and Merge say theirs.
+9. THE SAMPLE ROOM, MADE FOR SankoTV (THE USER'S ANSWER D): tools/make_room_model.py writes it from its own numbers
+ (standard library only, the same bytes every time): tests/fixtures/models3d/sanko_room.glb (6 x 2.8 x 5 m; walls,
+ floor, ceiling facing INWARDS so the wall between the eye and the room is not drawn; a window opening with its frame
+ and cross, a door a little open, a table; 226 triangles, 10 materials, a 128 px floor picture), the same as
+ sanko_room_gltf/ (.gltf + .bin + .png) and its table as sanko_table_obj/ (.obj + .mtl + .png). .gitattributes keeps
+ their bytes. Recorded in C:\SankoTV-Samples3D\SOURCES.md and the licence report, section 10. FOR ROUND 3E'S HAND TEST.
+CHECKS, NONE JUDGED BY THE CLOCK:
+ Camera family, (m3): 9 more, 46 in all - (m3p) the stage around the frame (the frame's own pixels the same; what is
+ outside the frame in the margin where the maths says; a part inside it; a part with no width refused), (m3q) the
+ files a model is read from + control, the cap (from inside a .glb, from a file beside an .obj; it keeps its shape) +
+ control (at the cap, no cap, the import's cap 2048).
+ Lifecycle family, the new slice l3 (run3bPass; fixture l3::writeProject, 1280 x 720, two panels), 40 checks:
+ (l3a) where Import 3D Model... is; (l3b) the import + control (undo / redo); (l3c) its picture is the model, by the
+ engine's own maths (back wall, left wall, the table's apron in their colours under the sun; the window's pane
+ see-through) + control; (l3d) OpenGL only when a picture is drawn; (l3e) the file copied in, once for two panels;
+ (l3f) a .gltf of three files and an OBJ go in whole; (l3g) not painted on + control (Hero paints); (l3h) no frames,
+ no Clear, no Merge, the menu + control; (l3i) its row + control; (l3j) its Animate diamond gives the Move tool its
+ box; opacity, eye, keys; (l3k) the film picture, a movie frame, the exported PNG, the strip thumbnail + control;
+ (l3l) version 9 and its entry + control, opened again with OpenGL off; (l3m) Clean Up leaves the models; (l3n) a
+ missing file, a save while missing, Locate, another model located + undo; (l3o) a margin on every panel + control
+ (undo), what lies outside the frame is drawn in the margin, one panel's own stage and a layer duplicated onto it,
+ Duplicate Layer / Panel; (l3p) the 2K cap's grey note + control; (l3q) what cannot be imported says why, no OpenGL;
+ (l3r) a Save As takes the models along, the recovery copy names them where they are; (l3s) the project resized;
+ (l3t) without its 3D layers the project is the version it was, closed = OpenGL off; (l3u) the files' copy itself.
+ NO OLDER CHECK CHANGED.
+RED RUNS (batch-3B-2026-11-29\red_runs\; "// RED RUN" markers, all out; the 33 files back at sha_3B_prered.txt after
+ each): RA the canvas gate, the frames / Clear / Merge refusals, the menu, Locate's redraw off -> (l3g) (l3h) (l3n) x2
+ and, the picture having been painted on, (l3g) control (l3j) x2 (l3k) (l3l) (l3n). RB no redraw on a stage change, no
+ Move box -> (l3j) box, (l3o) margin (by its counts: fitted, the room is inside the frame), (l3o) own stage, (l3s) -
+ which showed the margin check weak, so (l3o) "what lies outside the frame" was ADDED and RB2 run: no redraw after a
+ margin + a failed copy not cleaned -> (l3o) x2 ("in the margin #00000000") (l3u). RC1 the import copies nothing ->
+ (l3e) x2 (l3f) (l3p); the save then brought the models in. RC/RD version, recovery, Save As, OpenGL on at every open
+ and never off, no cap, missing unseen, no row mark -> (l3d) (l3i) (l3l) x2 (l3n) x3 (l3p) (l3r) x2 (l3t). RF the
+ engine: no part, no cap, no file list -> (m3p) x3 (m3q) x3. RG the wrong angle + the import's note in amber -> (l3b)
+ (l3c) (l3f) (l3j) (l3k) (l3n) (l3o) x2 (l3p) (l3s). Green after: m3 46, l3 40, n3 10, pn 9, fc 33.
+MY MISTAKES: (1) four of the slice's checks failed at their first run for slips in the CHECKS (a layer index that had
+ moved after a later import; a folder an earlier step had taken away; a panel margin an earlier step had set; in (m3q)
+ a fixture whose .bin an earlier control deletes) - each read first, the code was right. (2) (l3o)'s first margin check
+ could not tell a redraw from none by its pixels (found by red run RB): the second one was added. (3) Its first probe
+ at the frame's edge landed in the window's opening. (4) Layer::Model3D's comment named a member it has not (`view`),
+ and an unused helper: corrected in the self-review. (5) A shell line that counted carriage returns was refused by a
+ safety check as a removal (it removed nothing): done with a small script instead.
+3B'S MEASUREMENTS (Documents\SankoTV-Design\camera\phase3-3B-measurements\3B-measurements-2026-11-29.md, raw\) -
+ measurements for the user, not checks; SankoTV's own window and pages built in the Lifecycle test program
+ (SANKO_LIFECYCLE_ONLY=mem3; not SankoTV.exe from the shortcut, which would open on the Dell), the pirate at a 2687 x
+ 1080 stage, private bytes: WITHOUT a 3D layer 614 MB, OpenGL off; the room IMPORTED 840 MB for a moment, 687 MB after
+ (about 72 MB more, 12 of it the picture); the statue and the facade as well 915 MB (300 more; SankoTV itself holds
+ 36 MB of pictures - the rest is the driver's); A PROJECT SAVED WITH THREE 3D LAYERS, OPENED: 653 MB, OPENGL OFF (39 MB
+ for the three pictures); after closing: 280 / 348 / 499 / 281 MB - the driver does not hand back what it took until
+ SankoTV is restarted. An option told, not built: a helper program for the drawing.
+THE .glb STEPS THAT RAN TWICE AS SLOW IN 3A - NOT THE .glb FORMAT: alone in a fresh start the facade was never slow
+ (6 .glb, 6 .gltf); in six nine-model runs at 4K it came five times, three of them on a .gltf - always the statue's 4K
+ picture or the facade's four 2K ones (86 / 95 MB on the card), after other models had been drawn and let go. The
+ graphics driver's own memory handling: about 70 ms more for that first picture, sometimes 10 ms a picture for that
+ step instead of 5.5. Nothing to repair in SankoTV; 3C measures the real turn.
+LICENSING (app/docs/licensing/camera-phase3-licensing-report-2026-11-29.md section 10; nothing legal decided): no
+ library added; the engine is now IN SankoTV.exe, so cgltf's, jsmn's and fast_obj's notices must go with every copy;
+ opengl32sw.dll IS now what draws a 3D layer on a computer with no usable OpenGL (not tested: none here); the room is
+ SankoTV's own, not shipped; the cube is drawn in code. BEFORE SELLING items 9 and 16 noted; nothing marked done.
+KNOWN, NOT IN THIS ROUND: the angle (3C), the looks (3D), an angle per panel and Make into Drawing (3E); Replace
+ Model... (C3-1's menu lists it: Locate does it only for a missing file); a file of a model that lies outside its
+ folder is not copied; a 3D layer whose saved picture file is gone opens blank (it is not drawn again at open); a
+ dropped .glb is not imported (Import Image's drop is images only); the QuickShape boxes still say "locked or hidden".
+THE FOLDER TO IMPORT FROM: C:\SankoTV-Samples3D\for-import\ (README.txt): the room, the room as .gltf, the table (OBJ),
+ the covered car, the statue, the statue with its 4K picture, the facade, the tree stump (OBJ).
+SELF-REVIEW BEFORE THE QUICK CHECK: the whole diff read again (the comment and the helper of MY MISTAKES 4; the Edit
+ menu's Locate asked the page through a test accessor - given functions of its own, canImportModel /
+ locateActiveModelFile). No panel-level Clear exists to guard (the old button's member is never made).
+QUICK CHECK (Release, every target built, nothing else running, 19:03-19:29): Camera 400 / 400 (391 + the 9 new (m3)),
+ Lifecycle 2165 / 2165 (2125 + l3's 40; 1380.8 s). TESTWINDOW: one line, 213.2 s, the libbox check's own witness
+ window as always. No older check failed - the new button in the bottom bar and the two Edit entries moved none.
+ Outputs: batch-3B-2026-11-29\quick\.
+THE TEST COPY: "TEST COPY - small pirate, 3B" (C:\SankoTV-TestCopies; the three steps: copied, make_motion_copy.py - 79
+ paths, missing 0 - MakeRunCopy 24 keys - "with something drawn 24", exit 0; 117 files, version 7, named 104 missing
+ 0; the original's 94 files hashed before - and after, below). HAND TEST 3B: Documents\SankoTV-Design\handtest_3B.md
+ (15 steps, 0 to 14: the import of the room, a 4K statue's 2K note, an OBJ; not painted on, N, the Move box by the
+ diamond; the film, Duplicate Panel, save and open; the model's folder renamed away, Locate).
+FULL GATE 3B (bash app/tools/fullgate.sh 3B; 19:29:56 to 20:39:31, 4175 s, mode normal, exit 0; nothing else run, no
+ Figma, no window opened by me; SankoTV.exe was not running before it): EVERY FAMILY GREEN IN BOTH BUILDS - Release and
+ Debug each: Lifecycle 2165 / 0 (1386 s; Debug 1828 s; l3's 40 in each), Camera 400 / 0 (109 s; Debug 479 s; the 46 (m3)
+ in each), BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShape 19, PaintPixelLock 13,
+ CanvasBrushLock 3; "FAMILIES FAILING (Release): 0", "(Debug): 0". TESTWINDOW: one line in each build's Lifecycle
+ (214.1 s; Debug 287.7 s), the libbox check's own witness window ("SankoTV check - another program's window"), as
+ always. After it: sha_3B_gate.txt 35 / 35 OK; 0 "RED RUN" markers; app/build/Release has no Qt6OpenGL.dll and no new
+ DLL (Qt6Concurrent, Core, Gui, Multimedia, MultimediaWidgets, Network, Svg, Widgets; opengl32sw.dll as before). THE EXE
+ STAMP: Nov 29 2026 19:32:03, git d6767dfef+dirty (the file 19:32:25; SHA-256 c164b14689d5...186161,
+ batch-3B-2026-11-29\sha_3B_exes.txt); written into handtest_3B.md. The gate's log and the 36 family outputs:
+ batch-3B-2026-11-29\gate\. The pirate original hashed again after everything: its 94 files are the same as before
+ (pirate_original_hashes_before / _after_3B_copy.txt). The test copy is as it was made (117 files, its project file
+ 19:00:30, before the gate).
+COMMITTED 2026-12-01 after hand test 3B (the section above). Round 3C is not started: the gizmo proposal comes first.
+
 ## 2026-11-29 (evening): ROUND 3A COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3A AND THEIR OK OF THE 3A REPORT - THE 3D DRAWING ENGINE (NO UI YET), THE WHITE 2 PX SELECTION OUTLINE, THE FRAME NOTES IN THE LAYER'S OWN FRAMES. THE USER'S ANSWERS A TO D FOR ROUND 3B BELOW. NEXT: THE OTHER THREE "THE SELECTION" RECTANGLES AND THE CAPTION IN FIGMA FC-1, THEN ROUND 3B (THE 3D LAYER)
 THE USER'S WORD (pasted 2026-11-29 about 17:58, verbatim):
 "Hand test 3A done: all steps looked right. Read every Dev Recorder session made after 16:11 on 29 November, oldest
@@ -7588,6 +7857,12 @@ may ship in a closed-source commercial product, flag it - do not decide.
    "opengl32sw.dll and a place where customers can read the notices stay
    on the BEFORE SELLING list." STAYS OPEN; nothing decided between the
    two ways.
+   (2026-11-29 night, round 3B, built, not yet committed) With the 3D
+   layer in the application this is no longer "would be": on a computer
+   whose graphics driver has no usable OpenGL, Qt loads opengl32sw.dll
+   when a 3D layer's picture is first drawn (an import; a redraw for a
+   changed stage) - never at start, never for a project without a 3D
+   layer. Not tested: no such computer was here. STAYS OPEN.
 
 10. OPEN - NOTICED, NOT EXAMINED: the repository root is an OpenToonz
     checkout (toonz/, thirdparty/, stuff/, its LICENSE.txt). The app builds
@@ -7812,6 +8087,31 @@ may ship in a closed-source commercial product, flag it - do not decide.
     (2026-11-29 evening) The user OK'd the 3A report (fast_obj and the
     licence report with it) and said the place where customers can read
     the notices STAYS ON THIS LIST. STAYS OPEN.
+    (2026-11-29 night, round 3B, built, not yet committed) THE ENGINE IS
+    NOW IN SankoTV.exe: app/CMakeLists.txt links SankoScene3D into the
+    application (the 3D layer reads models with it). So cgltf, jsmn and
+    fast_obj are compiled into the program that will be sold, and their
+    three notices must go with every copy from here on. No library was
+    added in 3B. The sample room is SankoTV's own (made by
+    app/tools/make_room_model.py; in the repository for the checks; not
+    compiled in, not shipped). Report section 10. STAYS OPEN.
+    (2026-12-01) Round 3B is committed after hand test 3B. STAYS OPEN.
+
+17. OPEN - A SEPARATE HELPER PROGRAM FOR 3D DRAWING? (opened 2026-12-01,
+    the user's words: "The separate helper program for 3D drawing: not
+    now. Add it to the BEFORE SELLING list, to decide after Phase 3 with
+    the memory measurement.") Not licensing; a product decision. WHY: the
+    graphics driver keeps the memory it takes for a 3D picture until
+    SankoTV closes (measured in round 3B on the RTX 4090: the pirate open
+    614 MB; the room imported about +72 MB; three models about +300 MB,
+    of which SankoTV holds 36 MB of pictures; after the project is closed
+    the driver hands nothing back - report: Documents\SankoTV-Design\
+    camera\phase3-3B-measurements\3B-measurements-2026-11-29.md). A
+    helper program that does the drawing and quits would give the memory
+    back; NOT BUILT. TO DO BEFORE DECIDING: measure again when Phase 3 is
+    whole (the turning of round 3C, the looks of 3D, the panels of 3E),
+    on the user's machine and, if one can be had, on a small one. The
+    decision is the user's.
 
 ALSO BEFORE SELLING, not licensing: the Developer Recorder below comes out.
 

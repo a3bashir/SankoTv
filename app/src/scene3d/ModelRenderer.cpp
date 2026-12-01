@@ -427,6 +427,12 @@ ModelRenderer::Timing ModelRenderer::lastTiming() const
 
 QImage ModelRenderer::draw(const Model &model, const View &view, const QSize &size, QString *error)
 {
+    return drawPart(model, view, size, QRect(QPoint(0, 0), size), error);
+}
+
+QImage ModelRenderer::drawPart(const Model &model, const View &view, const QSize &frame, const QRect &part,
+                               QString *error)
+{
     auto fail = [&](const QString &why) {
         if (error)
             *error = why;
@@ -435,7 +441,8 @@ QImage ModelRenderer::draw(const Model &model, const View &view, const QSize &si
     QString why;
     if (!ready(&why))
         return fail(why);
-    if (size.width() < 1 || size.height() < 1)
+    const QSize size = part.size();
+    if (size.width() < 1 || size.height() < 1 || frame.width() < 1 || frame.height() < 1)
         return fail(QStringLiteral("A picture needs a size"));
     if (size.width() > d->maxSurface || size.height() > d->maxSurface)
         return fail(QStringLiteral("%1 x %2 pixels is larger than this graphics card draws (%3)")
@@ -501,10 +508,11 @@ QImage ModelRenderer::draw(const Model &model, const View &view, const QSize &si
     // DRAWN UPSIDE DOWN ON PURPOSE: OpenGL hands a picture back bottom row first, a QImage keeps its top
     // row first. Flipping the picture's y here makes the rows come back in the QImage's order with no
     // second pass over them; the flip turns every triangle's winding over, so "front" is clockwise.
-    const QMatrix4x4 eye = eyeMatrix(model, view, size);
+    // (The view is the FRAME's; the part drawn is cut from it, or reaches past it - partMatrix.)
+    const QMatrix4x4 eye = eyeMatrix(model, view, frame);
     QMatrix4x4 flip;
     flip.scale(1.0f, -1.0f, 1.0f);
-    const QMatrix4x4 picture = flip * lensMatrix(model, view, size) * eye;
+    const QMatrix4x4 picture = flip * partMatrix(frame, part) * lensMatrix(model, view, frame) * eye;
     const QVector3D eyeAt = eye.inverted().map(QVector3D(0.0f, 0.0f, 0.0f));
     const QVector3D sun = view.sun.normalized();
     f->glUseProgram(d->program);

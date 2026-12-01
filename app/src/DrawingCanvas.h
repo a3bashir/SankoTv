@@ -1045,6 +1045,9 @@ private:
     void resetView();                   // 100%, recentred
     int penWidth() const;               // brush size mapped into canvas space
     Layer *editableActiveLayer() const; // active layer if it accepts strokes, else nullptr
+    // The active layer if it may be worked on at all (not locked, hidden or a folder): a 3D layer
+    // too, which takes no strokes but whose keys the Move box moves (round 3B).
+    Layer *usableActiveLayer() const;
     // App-wide undo: snapshot the active layer before a mutating operation,
     // then diff and push ONE region-limited DrawingCommand when it finishes.
     void beginLayerEdit();

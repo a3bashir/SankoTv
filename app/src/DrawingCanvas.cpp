@@ -2523,7 +2523,7 @@ const Layer *DrawingCanvas::poseLayer() const
 {
     if (m_tool != Move || m_stageMode || !m_panel)
         return nullptr;
-    const Layer *layer = editableActiveLayer();
+    const Layer *layer = usableActiveLayer(); // a 3D layer too: its keys move its picture (round 3B)
     if (!layer || !layer->animate || isGroupLayer(*layer) || layer->type == QLatin1String("background")
         || layer->image.isNull())
         return nullptr;
@@ -2840,6 +2840,18 @@ QString DrawingCanvas::shotCameraChipForTest() const
 // (the stroke would be invisible), and a panel with no layers draws nowhere.
 Layer *DrawingCanvas::editableActiveLayer() const
 {
+    // A 3D LAYER'S PIXELS ARE ITS MODEL'S PICTURE (Camera Phase 3, round 3B): never painted on,
+    // erased, filled, cut or moved as pixels. Every tool that asks here is refused, and
+    // layerRefusal says why.
+    Layer *layer = usableActiveLayer();
+    return layer && !layer->is3D() ? layer : nullptr;
+}
+
+// The active layer when it may be worked on at all - what editableActiveLayer was before a layer
+// could be a 3D model: the Move box of an animated layer asks here, since a 3D layer's keys move its
+// picture as they move a drawing (Figma C3-1 section 5).
+Layer *DrawingCanvas::usableActiveLayer() const
+{
     if (!m_panel)
         return nullptr;
     Layer *layer = m_panel->activeLayer();
@@ -3137,6 +3149,15 @@ QString DrawingCanvas::layerRefusal() const
         return name + QStringLiteral(" is hidden");
     if (!m_panel->layerEffectivelyVisible(*layer))
         return name + QStringLiteral(" is in a hidden folder");
+    // A 3D LAYER (round 3B; Figma C3-1 section 2: "It cannot be painted on: the Brush on it says in
+    // amber 'Room is a 3D layer: draw on a layer above it'"). The Move tool is told what does move
+    // it; with its Animate diamond on, the Move box is its keys' and nothing is refused.
+    if (layer->is3D()) {
+        if (m_tool == Move)
+            return poseLayer() ? QString()
+                               : name + QStringLiteral(" is a 3D layer: switch its Animate diamond on to move its picture");
+        return name + QStringLiteral(" is a 3D layer: draw on a layer above it");
+    }
     return QString();
 }
 
@@ -6160,6 +6181,7 @@ void DrawingCanvas::beginLayersTransform(const QStringList &candidateIds)
         if (!candidateIds.contains(member.id) || member.locked
             || isGroupLayer(member)
             || member.type == QLatin1String("background")
+            || member.is3D() // its picture is never moved as pixels (round 3B)
             || !m_panel->layerEffectivelyVisible(member))
             continue;
         const QRect art = layerArtBounds(member); // kept art included (batch B1)

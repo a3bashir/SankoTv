@@ -64,6 +64,14 @@ struct Model
     QVector3D boundsMin, boundsMax;
     QStringList notes; // what of the file is not shown, in plain words
     quint64 id = 0;    // its own number, new for every model read (the drawing side keeps its copies by it)
+    // EVERY FILE THAT WAS READ FOR IT (round 3B), absolute, the model file first: a .gltf's .bin and the
+    // base colour pictures it names, an .obj's .mtl and its map_Kd pictures. What a project copies in.
+    // A file the model names but SankoTV does not read (a normal map) or could not find is not in it.
+    QStringList files;
+    // PICTURES MADE SMALLER AS THEY WERE READ (round 3B, the user's answer B: imported pictures are capped
+    // at 2K): how many, and the longest side any picture of the file had before that (0: no picture).
+    int picturesMadeSmaller = 0;
+    int largestPictureSide = 0;
 
     int triangleCount() const { return int(indices.size() / 3); }
     QVector3D centre() const { return (boundsMin + boundsMax) * 0.5f; }
@@ -90,11 +98,23 @@ struct ReadTiming
     qint64 fileBytes = 0;  // the model file and every file it names that was read
 };
 
+// How a model is read (round 3B). `largestPictureSide`: a picture whose longer side is more than this
+// many pixels is made that size as it is decoded, its shape kept (0: every picture as the file has it).
+struct ReadOptions
+{
+    int largestPictureSide = 0;
+};
+// The cap SankoTV imports with (the user's answer B, 2026-11-29): 2K.
+constexpr int kImportedPictureSide = 2048;
+
 // Reads `path` by its ending (.glb, .gltf, .obj - any case). False with `*error` in plain words when it
 // cannot be read or holds something refused; `*out` is untouched then.
-bool readModel(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr);
-bool readGltf(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr);
-bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr);
+bool readModel(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr,
+               const ReadOptions &options = ReadOptions());
+bool readGltf(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr,
+              const ReadOptions &options = ReadOptions());
+bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing = nullptr,
+             const ReadOptions &options = ReadOptions());
 
 // The file endings readModel takes, lower case, without the dot.
 QStringList modelFileEndings();
@@ -106,6 +126,10 @@ quint64 nextModelId();
 // Null when it is not a picture QImage reads.
 QImage readPicture(const QString &path, qint64 *bytesRead = nullptr);
 QImage readPicture(const QByteArray &bytes);
+// The same for a model being read (round 3B): the picture no larger than the options' cap, and the
+// model's count of pictures made smaller and its largest side as the file had it kept up to date.
+QImage readPictureFor(Model &model, const ReadOptions &options, const QString &path, qint64 *bytesRead = nullptr);
+QImage readPictureFor(Model &model, const ReadOptions &options, const QByteArray &bytes);
 // Corners with no normal (0, 0, 0) get one: the average of their triangles' faces, weighted by area.
 void fillMissingNormals(QVector<Vertex> &vertices, const QVector<quint32> &indices);
 // The box around every corner; false when there is none.

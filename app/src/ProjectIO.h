@@ -94,6 +94,11 @@ QByteArray flattenContent(const Panel &panel);
 // that could not be one are left out, and their number returned.
 QJsonObject layerMotionJson(const Layer &layer);
 int layerMotionFromJson(const QJsonObject &motion, Layer *layer);
+// A 3D layer's model (round 3B) in the file's form (version 9, below) - `storedFile` as the save
+// names its file - and back: a relative name comes back whole under `folder` (the project file's),
+// and the numbers that could not be an angle are left at their defaults, their count returned.
+QJsonObject layerModelJson(const Layer &layer, const QString &storedFile);
+int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *layer);
 
 // THE RECOVERY COPY'S IMAGES, OFF THE UI THREAD (2026-11-05). With a plan in
 // SaveData, projectToJson composites and encodes nothing: each image that
@@ -231,8 +236,19 @@ inline constexpr int kFileVersionLayerDrawings = 7;
 // a cycle is written so - an older build refuses it rather than drop the cycle silently - and
 // one without stays the version it was. Reads 1 to 8.
 inline constexpr int kFileVersionCycles = 8;
+//
+// VERSION 9 (Camera Phase 3, round 3B, 2026-11-29; Figma C3-1 770:757, the user's answer 4: "Version 9
+// for a project with a 3D layer; group animation's becomes version 10"): a layer of "type": "model3d"
+// says "model": {"file", "orbit", "tilt", "roll", "lens", "distance"} - the model's own file, named
+// RELATIVE to the project file ("<name>_assets/models/<model>/<file>": the project's own copy,
+// ProjectMedia::adoptModel) or by its whole path (the recovery copy's reference, never copied), and
+// the angle it is seen from. Its "imageFile" is its PICTURE, written and read as any layer's pixels
+// are - so a project opens with its 3D layers showing whether or not the model can be found. Only a
+// project with such a layer is written so - an older build refuses it rather than open a 3D layer as
+// a drawing - and one without stays the version it was. Reads 1 to 9.
+inline constexpr int kFileVersion3DLayers = 9;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionCycles;
+inline constexpr int kFileVersionNewest = kFileVersion3DLayers;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);
@@ -277,6 +293,14 @@ struct SaveData
     // the safe save's names, nothing written over - and runSavePlan writes it.
     // Needs the ledger. False with a plan: the recovery copy's, as before.
     bool planIsSave = false;
+    // 3D LAYERS' MODELS (round 3B; version 9). A model whose file is not in this project's
+    // models folder yet - imported before the project had a file, or a Save As - is copied in
+    // by the save, first, as the audio track is. `modelSets`: for such a model (by the file its
+    // layers name, Layer::model.file), every file it is read from (sanko3d::Model::files);
+    // without an entry its own file is copied alone. `modelsLinked`: the recovery copy's -
+    // every model named by its whole path where it is, nothing copied.
+    QHash<QString, QStringList> modelSets;
+    bool modelsLinked = false;
 };
 
 // The outcome of a save's IMAGE pass.
@@ -320,6 +344,13 @@ struct [[nodiscard]] WriteResult
     // (absolute; empty for no track or a linked one). After a Save As it is
     // the NEW project's copy, which the caller should now play.
     QString audioFile;
+    // 3D LAYERS' MODELS this save brought into the project (round 3B): the file a layer
+    // named (Layer::model.file) -> the project's own copy (absolute). The caller points its
+    // layers there once the save is on disk. Empty for an ordinary save.
+    QHash<QString, QString> modelFiles;
+    // Files of those models that lie outside their model's folder and were left where they
+    // are (ProjectMedia::adoptModel), in native form.
+    QStringList modelFilesLeftOutside;
 };
 
 // Build the project's JSON root AND write its images (panel flattens +
@@ -417,6 +448,9 @@ struct LoadedProject
     // A layer's motion keys (batch I-1) that could not be one - a number not finite, a
     // place outside the panel, a size at or below 0: left out, counted here.
     int motionKeysDropped = 0;
+    // A 3D layer's angle (round 3B) whose numbers could not be one: left at the default,
+    // counted here.
+    int modelNumbersRepaired = 0;
     // Panels the file gave no usable "id" (every project before 2026-11-04):
     // each got a fresh one, saved on the next save.
     int panelIdsMinted = 0;

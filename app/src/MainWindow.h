@@ -363,6 +363,7 @@ private:
     void updateChromeFor(const QWidget *page);
     void updateSaveActions();
     void updateAudioActions(); // Edit > Import Audio / Remove Audio
+    void update3DActions();    // Edit > Import 3D Model... / Locate 3D Model File... (round 3B)
     void updateSceneLockActions(); // Edit > Lock All / Unlock All Scene Lengths (batch F2)
     void updateExportActions(); // File > Export: needs at least one panel
     void updateTitle();
@@ -729,6 +730,8 @@ private:
     QAction *m_importAudioAct = nullptr;
     QAction *m_removeAudioAct = nullptr;
     QAction *m_locateAudioAct = nullptr; // only while the track is missing
+    QAction *m_import3DAct = nullptr;    // Edit > Import 3D Model... (Camera Phase 3, round 3B)
+    QAction *m_locate3DAct = nullptr;    // only while the active 3D layer's model file is missing
     QAction *m_copyAudioAct = nullptr;   // only for a linked track that is there
     QAction *m_lockAllScenesAct = nullptr;   // batch F2: enabled while a scene is unlocked
     QAction *m_unlockAllScenesAct = nullptr; // ...and while one is locked

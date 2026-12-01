@@ -46,6 +46,12 @@ public:
 
     // The model seen from `view`, `size` pixels. A null image, with `*error`, when it cannot be drawn.
     QImage draw(const Model &model, const View &view, const QSize &size, QString *error = nullptr);
+    // THE SAME FOR A STAGE (round 3B): the view is for a picture of `frame` pixels (the panel's frame),
+    // and what comes back is `part` of it - a rectangle in the frame's pixels that may reach past the
+    // frame on any side (the stage: the frame and its margin) - `part.size()` pixels. The frame's own
+    // pixels in it are the ones draw(model, view, frame) gives.
+    QImage drawPart(const Model &model, const View &view, const QSize &frame, const QRect &part,
+                    QString *error = nullptr);
 
     // How smooth the model's edges are drawn: the samples taken per pixel - 4 (as made), 2, or 0 for
     // none. Fewer cost less of the graphics card's memory (the drawing surfaces are that many times the

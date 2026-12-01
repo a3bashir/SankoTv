@@ -169,3 +169,38 @@ model, that would be a new question for this list.
   computer builds with Qt 6.11.1, and the three classes' headers were found in its QtGui folder).
 - That nothing new is linked: `app/CMakeLists.txt` - the library `SankoScene3D` links `Qt6::Gui` alone; the
   `find_package(Qt6 ...)` line is as it was; `Qt6OpenGL.dll` is not in `app/build/Release`.
+
+## 10. Round 3B (2026-11-29, the same day) - what changed, and what did not
+
+The user OK'd this report with round 3A ("The 3A report is OK: the measurements, the licence report,
+fast_obj, and the decisions you made. opengl32sw.dll and a place where customers can read the notices stay
+on the BEFORE SELLING list."). Round 3B then built the 3D layer:
+
+- **No library was added.** Round 3B uses the engine of round 3A as it is; `app/third_party/` is unchanged.
+- **The engine is now in SankoTV.exe.** `app/CMakeLists.txt` links `SankoScene3D` into the application (and
+  into the Lifecycle test family, which builds the application's own sources). So cgltf, jsmn and fast_obj
+  are now COMPILED INTO the program that will be sold: from here on their three notices
+  (`THIRD-PARTY-NOTICES.md`) have to go with every copy. Still no new Qt module, and no new file beside the
+  exe: nothing is added to the folder that ships.
+- **`opengl32sw.dll` (section 4) is no longer "would be used": on a computer with no usable OpenGL driver a
+  3D layer's picture IS drawn through it, when it is there.** SankoTV asks for OpenGL only when a 3D
+  layer's picture has to be drawn (an import; a redraw for a changed stage), never at start and never for a
+  project without one - on such a computer that is when Qt loads it. Nothing was decided between the two
+  ways of section 4; the flag stays on the BEFORE SELLING list by the user's word. Not tested: no such
+  computer was here (the check (l3q) only pretends OpenGL is missing, and sees the import refused in
+  words).
+- **The sample room is SankoTV's own.** The user's answer D: "build a simple one yourself as a glTF ...
+  Record it as made for SankoTV." `app/tools/make_room_model.py` writes it - the shapes, the colours and the
+  two small pictures - from the numbers in the script, with Python's standard library and nothing else; no
+  model, picture or code of anyone else's is in it. Its files are in the repository
+  (`app/tests/fixtures/models3d/`: the room as a .glb and as a .gltf with its data and picture beside it,
+  its table as an OBJ), where the Lifecycle family's (l3) checks import them; each says in itself that it
+  was made for SankoTV. They are NOT compiled into SankoTV and NOT shipped; if a sample model is ever to
+  ship, that is a new entry for the BEFORE SELLING list.
+- **The 3D layer's cube** in the Layers panel is drawn in code (`StoryboardPage.cpp`, `layer3DThumb`): no
+  icon file, no icon set.
+- **A model the artist imports is copied into the project's folder** (`<name>_assets/models/<model>/`) -
+  the artist's own file, as their audio file is; SankoTV copies only the files it reads from. Whose
+  licence a model is under is the artist's matter, as it is for a picture or a sound they import.
+- BEFORE SELLING: item 16 and the note under item 9 were updated with the user's word; nothing is marked
+  done.

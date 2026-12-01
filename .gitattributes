@@ -7,3 +7,8 @@
 # Shell scripts must stay LF (bash fails on CR); the gate is one
 # (app/tools/fullgate.sh, 2026-10-31)
 *.sh text eol=lf
+
+# The sample room made for SankoTV (app/tools/make_room_model.py, 2026-11-29):
+# its files are the script's own bytes in every checkout - the .gltf, .obj and
+# .mtl are text, and no line ending of theirs is to be changed.
+app/tests/fixtures/models3d/** -text

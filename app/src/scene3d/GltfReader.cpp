@@ -36,6 +36,7 @@ namespace {
 struct FileTally
 {
     qint64 bytes = 0;
+    QStringList files; // every file the library opened through readWholeFile (a .gltf's .bin), absolute
 };
 
 cgltf_result readWholeFile(const cgltf_memory_options *, const cgltf_file_options *options, const char *path,
@@ -52,8 +53,13 @@ cgltf_result readWholeFile(const cgltf_memory_options *, const cgltf_file_option
         std::free(bytes);
         return cgltf_result_io_error;
     }
-    if (options && options->user_data)
-        static_cast<FileTally *>(options->user_data)->bytes += length;
+    if (options && options->user_data) {
+        FileTally *tally = static_cast<FileTally *>(options->user_data);
+        tally->bytes += length;
+        const QString absolute = QFileInfo(file).absoluteFilePath();
+        if (!tally->files.contains(absolute))
+            tally->files.append(absolute);
+    }
     if (size)
         *size = cgltf_size(length);
     *data = bytes;
@@ -101,6 +107,7 @@ struct Reading
     detail::PartBuilder parts;
     QHash<const cgltf_image *, int> pictureOf;
     FileTally *tally = nullptr;
+    ReadOptions options;
     double texturesMs = 0;
     int defaultMaterial = -1;
     int skippedPrimitives = 0, unreadPictures = 0, secondUvSets = 0, uvTransforms = 0, blended = 0;
@@ -125,16 +132,17 @@ int pictureFor(Reading &r, const cgltf_texture *texture)
         const cgltf_buffer_view *view = image->buffer_view;
         const char *bytes = view->data ? static_cast<const char *>(view->data)
                                        : static_cast<const char *>(view->buffer->data) + view->offset;
-        picture = detail::readPicture(QByteArray::fromRawData(bytes, qsizetype(view->size)));
+        picture = detail::readPictureFor(r.model, r.options, QByteArray::fromRawData(bytes, qsizetype(view->size)));
     } else if (image->uri) {
         const QByteArray uri(image->uri);
         if (uri.startsWith("data:")) {
             const qsizetype comma = uri.indexOf(',');
             if (comma > 0)
-                picture = detail::readPicture(QByteArray::fromBase64(uri.mid(comma + 1)));
+                picture = detail::readPictureFor(r.model, r.options, QByteArray::fromBase64(uri.mid(comma + 1)));
         } else {
             const QString name = QUrl::fromPercentEncoding(uri);
-            picture = detail::readPicture(QDir(r.folder).filePath(name), r.tally ? &r.tally->bytes : nullptr);
+            picture = detail::readPictureFor(r.model, r.options, QDir(r.folder).filePath(name),
+                                             r.tally ? &r.tally->bytes : nullptr);
         }
     }
     r.texturesMs += t.nsecsElapsed() / 1e6;
@@ -355,7 +363,7 @@ bool readNode(Reading &r, const cgltf_node *node, int depth)
 
 } // namespace
 
-bool readGltf(const QString &path, Model *out, QString *error, ReadTiming *timing)
+bool readGltf(const QString &path, Model *out, QString *error, ReadTiming *timing, const ReadOptions &readOptions)
 {
     const QString fileName = QFileInfo(path).fileName();
     auto fail = [&](const QString &why) {
@@ -412,6 +420,13 @@ bool readGltf(const QString &path, Model *out, QString *error, ReadTiming *timin
     r.data = data;
     r.folder = QFileInfo(path).absolutePath();
     r.tally = &tally;
+    r.options = readOptions;
+    // The files read so far: the model's own, then what it keeps its data in (a .gltf's .bin). Its
+    // pictures join the list as they are decoded (readPictureFor).
+    r.model.files << QFileInfo(path).absoluteFilePath();
+    for (const QString &beside : std::as_const(tally.files))
+        if (!r.model.files.contains(beside))
+            r.model.files << beside;
     r.model.name = QFileInfo(path).completeBaseName();
     r.model.format = data->file_type == cgltf_file_type_glb ? QStringLiteral("GLB") : QStringLiteral("glTF");
     readMaterials(r);

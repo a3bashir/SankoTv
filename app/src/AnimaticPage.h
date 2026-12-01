@@ -205,6 +205,9 @@ public:
     // imported file is copied to, and where the Locate dialog starts when
     // the stored path's own folder is gone.
     void setProjectFile(const QString &path) { m_projectFile = path; }
+    // The project's file as it was last given (empty: none yet) - what a 3D model's import
+    // copies into as well (round 3B).
+    QString projectFile() const { return m_projectFile; }
     // After a save: the project's own copy of the track is HERE now (a Save
     // As made a new one). Not an edit; nothing happens if it already is.
     void relocateAudio(const QString &path);

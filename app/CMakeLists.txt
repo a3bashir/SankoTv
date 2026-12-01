@@ -112,6 +112,10 @@ qt_add_executable(SankoTV
     # Batch 6b-V: the panels at rest (folded on workers, unfolded in parallel)
     src/LayerFolder.cpp
     src/LayerFolder.h
+    # Camera Phase 3, round 3B: a 3D model as a layer - the one place a model is
+    # read and its picture drawn for a layer (it links SankoScene3D, below).
+    src/Layer3D.cpp
+    src/Layer3D.h
     # Phase 2B: the Layers panel's Depth popover (Figma 2B-2).
     src/LayerDepthPopover.cpp
     src/LayerDepthPopover.h
@@ -477,6 +481,21 @@ target_include_directories(SankoScene3D
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fast_obj)
 target_link_libraries(SankoScene3D PUBLIC Qt6::Gui)
 target_link_libraries(SankoCameraTest PRIVATE SankoScene3D)
+# ROUND 3B (2026-11-29): THE 3D LAYER. The application links the engine now -
+# src/Layer3D.cpp reads a model and draws a layer's picture with it - and so
+# does the lifecycle family, which builds the application's own sources. Still
+# no new Qt module, and no new file beside the exe: the engine is compiled in.
+# Its two libraries' notices (cgltf with jsmn inside it, fast_obj: MIT) must go
+# with SankoTV from here on - HANDOFF "BEFORE SELLING" item 16.
+target_link_libraries(SankoTV PRIVATE SankoScene3D)
+target_link_libraries(SankoProjectLifecycle PRIVATE SankoScene3D)
+# THE SAMPLE ROOM, MADE FOR SankoTV (the user's answer D): tools/make_room_model.py
+# writes it, tests/fixtures/models3d/ holds it (a .glb, the same room as a .gltf
+# with its files beside it, its table as an OBJ), and the lifecycle family's (l3)
+# checks import it from there. Not a resource of the application: nothing of it
+# is compiled in or shipped.
+target_compile_definitions(SankoProjectLifecycle PRIVATE
+    SANKO_MODELS3D_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/models3d")
 # The engine's checks, (m3): models made by the checks themselves, read back
 # and drawn (tests/Model3DChecks.cpp) - the Camera family's last section.
 target_sources(SankoCameraTest PRIVATE

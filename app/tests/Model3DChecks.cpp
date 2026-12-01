@@ -1086,4 +1086,152 @@ void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
                   .arg(m.textures.size()).arg(m.materials.value(0).texture).arg(m.materials.value(1).texture)
                   .arg(m.notes.join(QLatin1Char('|'))));
     }
+
+    // ---- round 3B (2026-11-29): what the 3D layer needs of the engine ---------------------------------
+
+    // (m3p) THE STAGE AROUND THE FRAME: the view is the frame's; drawPart gives a rectangle of it that may
+    // reach past it (a stage with a margin), or lie inside it.
+    {
+        const Model cubeModel = read(cubeGlb);
+        const View turned = flat(30, 20);
+        const QSize frame(400, 300);
+        const QImage whole = draw(cubeModel, turned, frame);
+        // How many pixels of `part` (the frame's rectangle `where` in it) are not the whole picture's.
+        auto unlike = [&](const QImage &part, const QPoint &where, const QRect &ofWhole) {
+            int n = 0;
+            for (int y = 0; y < ofWhole.height(); ++y)
+                for (int x = 0; x < ofWhole.width(); ++x) {
+                    const QRgb a = part.pixel(where.x() + x, where.y() + y);
+                    const QRgb b = whole.pixel(ofWhole.x() + x, ofWhole.y() + y);
+                    if (qAbs(qRed(a) - qRed(b)) > 2 || qAbs(qGreen(a) - qGreen(b)) > 2 || qAbs(qBlue(a) - qBlue(b)) > 2
+                        || qAbs(qAlpha(a) - qAlpha(b)) > 2)
+                        ++n;
+                }
+            return n;
+        };
+        const QRect stage(-100, -50, 600, 400); // the frame with 100 px of margin left and right, 50 above and below
+        const QImage staged = renderer.drawPart(cubeModel, turned, frame, stage);
+        const int stagedUnlike = staged.size() == stage.size() ? unlike(staged, QPoint(100, 50), QRect(QPoint(0, 0), frame)) : -1;
+        const Covered wholeCover = coveredOf(whole), stagedCover = coveredOf(staged);
+        check(QStringLiteral("(m3p) THE STAGE AROUND THE FRAME: the turned cube drawn for a 400 x 300 frame, and again as "
+                             "a stage 100 px wider on each side and 50 px taller above and below - the stage's picture is "
+                             "600 x 400, the frame's own pixels in it are the frame's picture (no pixel more than 2 "
+                             "levels off), and the cube covers as many pixels in both"),
+              staged.size() == QSize(600, 400) && staged.format() == QImage::Format_RGBA8888_Premultiplied
+                  && stagedUnlike >= 0 && stagedUnlike <= 8 && wholeCover.count > 1000
+                  && qAbs(wholeCover.count - stagedCover.count) <= 8,
+              QStringLiteral("stage %1 x %2; %3 pixels unlike; solid pixels: frame %4, stage %5")
+                  .arg(staged.width()).arg(staged.height()).arg(stagedUnlike).arg(wholeCover.count).arg(stagedCover.count));
+        // Nearer than fitted: the cube's red front is wider than the frame. Its left edge, by the engine's
+        // own maths, is left of the frame - in the stage's margin.
+        View close = flat(0, 0);
+        close.distance = 1.2f;
+        const QPointF leftEdge = sanko3d::pictureOf(cubeModel, close, frame, QVector3D(-0.5f, 0.0f, 0.5f));
+        const QImage closeFrame = draw(cubeModel, close, frame);
+        const QImage closeStage = renderer.drawPart(cubeModel, close, frame, stage);
+        const QColor inMargin = pixelAt(closeStage, QPointF(leftEdge.x() + 100 + 4, 200));
+        const QColor pastIt = pixelAt(closeStage, QPointF(leftEdge.x() + 100 - 4, 200));
+        const QColor frameLeft = pixelAt(closeFrame, QPointF(1, 150));
+        check(QStringLiteral("(m3p) WHAT IS OUTSIDE THE FRAME IS IN THE MARGIN: nearer than fitted, the cube's red front "
+                             "is wider than the frame (the frame's left edge is red); in the stage's picture its left "
+                             "edge is where the maths says, in the margin - red 4 px inside it, nothing 4 px outside"),
+              leftEdge.x() < -20 && leftEdge.x() > -96 && closeTo(frameLeft, QColor(255, 0, 0), 1)
+                  && closeTo(inMargin, QColor(255, 0, 0), 1) && pastIt.alpha() == 0,
+              QStringLiteral("left edge at frame x %1; frame's edge %2; margin inside %3, outside %4 (alpha %5)")
+                  .arg(leftEdge.x(), 0, 'f', 1).arg(hex(frameLeft), hex(inMargin), hex(pastIt)).arg(pastIt.alpha()));
+        const QRect inside(100, 75, 200, 150);
+        const QImage cut = renderer.drawPart(cubeModel, turned, frame, inside);
+        const int cutUnlike = cut.size() == inside.size() ? unlike(cut, QPoint(0, 0), inside) : -1;
+        check(QStringLiteral("(m3p) control: a part inside the frame (200 x 150 from its middle) is that part of the "
+                             "frame's picture, and the frame asked for as its own whole part is the frame's picture "
+                             "byte for byte"),
+              cutUnlike >= 0 && cutUnlike <= 8 && renderer.drawPart(cubeModel, turned, frame, QRect(QPoint(0, 0), frame)) == whole,
+              QStringLiteral("%1 pixels unlike").arg(cutUnlike));
+        QString whyNot;
+        const QImage none = renderer.drawPart(cubeModel, turned, frame, QRect(0, 0, 0, 10), &whyNot);
+        check(QStringLiteral("(m3p) control: a part with no width is refused in words, and nothing is drawn"),
+              none.isNull() && !whyNot.isEmpty(), whyNot);
+    }
+
+    // (m3q) THE FILES A MODEL IS READ FROM, AND THE CAP ON ITS PICTURES (the user's answer B: 2K).
+    {
+        auto names = [](const Model &m) {
+            QStringList n;
+            for (const QString &f : m.files)
+                n << QFileInfo(f).fileName();
+            return n.join(QLatin1Char(','));
+        };
+        bool absolute = true;
+        // (Its own .gltf with a .bin: (m3a)'s control took the first one's .bin away.)
+        const QString besideBin = dir + QStringLiteral("/files/cube.gltf");
+        writeGltf(besideBin, cube, Form::WithBin);
+        const Model glb = read(cubeGlb), withBin = read(besideBin), obj = read(cubeObj), sq = read(squareObj),
+                    bareObj = read(dir + QStringLiteral("/bare/cube.obj"));
+        for (const Model *m : {&glb, &withBin, &obj, &sq})
+            for (const QString &f : m->files)
+                absolute = absolute && QFileInfo(f).isAbsolute() && QFileInfo::exists(f);
+        check(QStringLiteral("(m3q) A MODEL SAYS WHICH FILES IT WAS READ FROM, its own first: a .glb is one file; a .gltf "
+                             "with its data beside it is two (the .gltf, the .bin); an OBJ with its .mtl is two, and "
+                             "with a picture three (the .obj, the .mtl, the picture) - each a whole path to a file that "
+                             "is there"),
+              names(glb) == QLatin1String("cube.glb") && names(withBin) == QLatin1String("cube.gltf,cube.bin")
+                  && names(obj) == QLatin1String("cube.obj,cube.mtl") && names(sq) == QLatin1String("square.obj,square.mtl,four.png")
+                  && absolute,
+              QStringLiteral("glb '%1'; gltf '%2'; obj '%3'; pictured obj '%4'; whole paths %5")
+                  .arg(names(glb), names(withBin), names(obj), names(sq)).arg(absolute));
+        check(QStringLiteral("(m3q) control: an OBJ whose .mtl is not there is read from one file, the .obj alone"),
+              names(bareObj) == QLatin1String("cube.obj"), names(bareObj));
+
+        auto readCapped = [](const QString &path, int side) {
+            Model m;
+            QString why;
+            sanko3d::ReadOptions options;
+            options.largestPictureSide = side;
+            if (!sanko3d::readModel(path, &m, &why, nullptr, options))
+                m = Model();
+            return m;
+        };
+        const View v = flat(0, 0);
+        // The 64 x 64 four-coloured picture, capped at 32: inside the .glb (bytes) and beside the .obj (a file).
+        const Model glbCapped = readCapped(squareGlb, 32), objCapped = readCapped(squareObj, 32);
+        const QVector<QColor> glbSeen = fourOf(glbCapped, v, quarters(glbCapped, v));
+        const QVector<QColor> objSeen = fourOf(objCapped, v, quarters(objCapped, v));
+        check(QStringLiteral("(m3q) A PICTURE LARGER THAN THE CAP IS MADE THE CAP'S SIZE AS IT IS READ: the 64 x 64 "
+                             "four-coloured picture read with a cap of 32 - from inside a .glb and from a file beside "
+                             "an .obj - is kept 32 x 32, the model counts one picture made smaller and remembers the "
+                             "64, and the square still shows its four colours the right way up"),
+              glbCapped.textures.size() == 1 && glbCapped.textures.value(0).size() == QSize(32, 32)
+                  && glbCapped.picturesMadeSmaller == 1 && glbCapped.largestPictureSide == 64
+                  && objCapped.textures.value(0).size() == QSize(32, 32) && objCapped.picturesMadeSmaller == 1
+                  && objCapped.largestPictureSide == 64 && sameFour(glbSeen, upright) && sameFour(objSeen, upright),
+              QStringLiteral("glb %1 x %2, made smaller %3, largest %4, shows %5; obj %6 x %7, made smaller %8, largest %9, "
+                             "shows %10")
+                  .arg(glbCapped.textures.value(0).width()).arg(glbCapped.textures.value(0).height())
+                  .arg(glbCapped.picturesMadeSmaller).arg(glbCapped.largestPictureSide).arg(colourList(glbSeen))
+                  .arg(objCapped.textures.value(0).width()).arg(objCapped.textures.value(0).height())
+                  .arg(objCapped.picturesMadeSmaller).arg(objCapped.largestPictureSide).arg(colourList(objSeen)));
+        // A picture that is not square keeps its shape: 64 wide, 16 high, capped at 32 -> 32 x 8.
+        QImage wide(64, 16, QImage::Format_RGBA8888);
+        wide.fill(QColor(200, 120, 40));
+        const Spec wideSquare = picturedSquare(QColor(255, 255, 255), wide);
+        const QString widePath = dir + QStringLiteral("/wide.gltf");
+        writeGltf(widePath, wideSquare, Form::Embedded);
+        const Model wideCapped = readCapped(widePath, 32);
+        const Model atCap = readCapped(squareGlb, 64), noCap = read(squareGlb);
+        check(QStringLiteral("(m3q) ...and keeps its shape: a 64 x 16 picture capped at 32 is 32 x 8"),
+              wideCapped.textures.value(0).size() == QSize(32, 8) && wideCapped.picturesMadeSmaller == 1
+                  && wideCapped.largestPictureSide == 64,
+              QStringLiteral("%1 x %2").arg(wideCapped.textures.value(0).width()).arg(wideCapped.textures.value(0).height()));
+        check(QStringLiteral("(m3q) control: a picture AT the cap, or read with no cap, is kept as the file has it - 64 x "
+                             "64, none made smaller, the largest side still told (64); and the cap SankoTV imports with "
+                             "is 2048 px (2K)"),
+              atCap.textures.value(0).size() == QSize(64, 64) && atCap.picturesMadeSmaller == 0 && atCap.largestPictureSide == 64
+                  && noCap.textures.value(0).size() == QSize(64, 64) && noCap.picturesMadeSmaller == 0
+                  && noCap.largestPictureSide == 64 && read(cubeGlb).largestPictureSide == 0
+                  && sanko3d::kImportedPictureSide == 2048,
+              QStringLiteral("at the cap %1 x %2 (%3 smaller); no cap %4 x %5 (%6 smaller); a model with no picture says %7")
+                  .arg(atCap.textures.value(0).width()).arg(atCap.textures.value(0).height()).arg(atCap.picturesMadeSmaller)
+                  .arg(noCap.textures.value(0).width()).arg(noCap.textures.value(0).height()).arg(noCap.picturesMadeSmaller)
+                  .arg(read(cubeGlb).largestPictureSide));
+    }
 }

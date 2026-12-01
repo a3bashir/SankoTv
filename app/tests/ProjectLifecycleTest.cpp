@@ -49,6 +49,8 @@
 #include <QScreen>
 #include "PerspectiveTool.h"
 #include "LayerFolder.h"
+#include "Layer3D.h"       // the 3D layers' host (round 3B, the (l3) checks)
+#include "ModelRenderer.h" // the engine's own maths: where a model's point is, how bright
 #include "MainWindow.h"
 #include "StoryboardPage.h"
 #include "AudioPeaks.h"
@@ -191,6 +193,7 @@ struct ZoomSetter
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <psapi.h> // the (mem3) measurement: the process's memory as Windows counts it
 #include <dwmapi.h> // DwmFlush: the screen as composed, before it is read ((rn6), 2026-11-24)
 #pragma comment(lib, "dwmapi.lib")
 #endif
@@ -46471,6 +46474,1340 @@ void runN3Pass(const QString &scratch)
     r.window.markCleanForTest();
 }
 
+// ---- (l3) CAMERA PHASE 3, ROUND 3B (2026-11-29): A 3D MODEL AS A LAYER ---------------------------
+// Figma C3-1 (770:757) section 2 and the user's answers A, B and D of that day: Import 3D Model...
+// puts a .glb, .gltf or .obj file on the panel as a layer whose pixels are the model's picture; the
+// canvas, the film, the exports and the thumbnails show it as they show a drawing; its files are
+// copied into the project once; a project with one is file version 9; a missing file is asked for;
+// OpenGL is on only when a 3D layer's picture has to be drawn; a picture over 2K is kept at 2K.
+// The models are THE SAMPLE ROOM, MADE FOR SankoTV (tools/make_room_model.py; the source tree's
+// tests/fixtures/models3d): the room as a .glb and as a .gltf with its files beside it, its table
+// as an OBJ. Where a point of the room must be in a picture, and how bright, is asked of the
+// engine's own maths (sanko3d::pictureOf, lightOn) - pinned by the Camera family's (m3) checks.
+namespace l3 {
+const QSize kFrame(1280, 720);
+
+QString modelsDir()
+{
+    return QString::fromUtf8(SANKO_MODELS3D_DIR);
+}
+
+// ROOMS panel 1 (24 frames): the paper, Hero - a red square 40 px wide at (200, 150). Panel 2: the
+// paper, Layer 1 - a green one at (900, 500). No 3D layer: the file is the version a plain project is.
+QString writeProject(const QString &dir, const QString &name)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QLatin1Char('/') + name + QStringLiteral(".sankotv");
+    auto squared = [](const QString &layerName, const QPointF &c, const QColor &colour) {
+        Layer layer = makeRasterLayer(layerName, kFrame);
+        QPainter p(&layer.image);
+        p.fillRect(QRectF(c - QPointF(20, 20), QSizeF(40, 40)), colour);
+        p.end();
+        return layer;
+    };
+    Scene *rooms = new Scene;
+    rooms->number = 1;
+    rooms->location = QStringLiteral("ROOMS");
+    Panel *a = makeBlankPanel(kFrame);
+    a->layers.removeLast();
+    a->layers << squared(QStringLiteral("Hero"), {200, 150}, QColor(200, 30, 40));
+    a->activeLayerIndex = 1;
+    a->setLength(24, 24);
+    Panel *b = makeBlankPanel(kFrame);
+    b->layers.removeLast();
+    b->layers << squared(QStringLiteral("Layer 1"), {900, 500}, QColor(40, 170, 60));
+    b->activeLayerIndex = 1;
+    b->setLength(24, 24);
+    rooms->panels << a << b;
+    ProjectIO::SaveData data;
+    data.projectName = name;
+    data.fps = 24;
+    data.canvasSize = kFrame;
+    data.scenes = {rooms};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete rooms;
+    return path;
+}
+
+bool writeBytes(const QString &path, const QByteArray &bytes)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(bytes) == bytes.size();
+}
+
+QByteArray bytesOf(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<cannot be read>");
+}
+
+// A SQUARE TWO UNITS WIDE, FACING THE FRONT, WITH A PICTURE ON IT: a .gltf whose data is inside it
+// and whose picture is the file `pictureUri` beside it. `required`: what it says it cannot be shown
+// without ("KHR_draco_mesh_compression": refused).
+bool writeQuadGltf(const QString &path, const QString &pictureUri, const QStringList &required = {})
+{
+    QByteArray bin;
+    auto f32 = [&](float v) { bin.append(reinterpret_cast<const char *>(&v), 4); };
+    const float pos[12] = {-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0};
+    for (float v : pos)
+        f32(v);
+    for (int i = 0; i < 4; ++i) {
+        f32(0);
+        f32(0);
+        f32(1);
+    }
+    const float uv[8] = {0, 1, 1, 1, 1, 0, 0, 0};
+    for (float v : uv)
+        f32(v);
+    const quint16 idx[6] = {0, 1, 2, 0, 2, 3};
+    bin.append(reinterpret_cast<const char *>(idx), 12);
+    auto view = [](int offset, int length) {
+        return QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), offset},
+                           {QStringLiteral("byteLength"), length}};
+    };
+    auto accessor = [](int bufferView, int componentType, int count, const QString &type) {
+        return QJsonObject{{QStringLiteral("bufferView"), bufferView}, {QStringLiteral("componentType"), componentType},
+                           {QStringLiteral("count"), count}, {QStringLiteral("type"), type}};
+    };
+    QJsonObject positions = accessor(0, 5126, 4, QStringLiteral("VEC3"));
+    positions.insert(QStringLiteral("min"), QJsonArray{-1, -1, 0});
+    positions.insert(QStringLiteral("max"), QJsonArray{1, 1, 0});
+    QJsonObject doc;
+    doc.insert(QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")}});
+    doc.insert(QStringLiteral("scene"), 0);
+    doc.insert(QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}});
+    doc.insert(QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}});
+    doc.insert(QStringLiteral("meshes"),
+               QJsonArray{QJsonObject{
+                   {QStringLiteral("primitives"),
+                    QJsonArray{QJsonObject{{QStringLiteral("attributes"),
+                                            QJsonObject{{QStringLiteral("POSITION"), 0}, {QStringLiteral("NORMAL"), 1},
+                                                        {QStringLiteral("TEXCOORD_0"), 2}}},
+                                           {QStringLiteral("indices"), 3},
+                                           {QStringLiteral("material"), 0}}}}}});
+    doc.insert(QStringLiteral("materials"),
+               QJsonArray{QJsonObject{
+                   {QStringLiteral("pbrMetallicRoughness"),
+                    QJsonObject{{QStringLiteral("baseColorTexture"), QJsonObject{{QStringLiteral("index"), 0}}},
+                                {QStringLiteral("metallicFactor"), 0.0}}}}});
+    doc.insert(QStringLiteral("textures"), QJsonArray{QJsonObject{{QStringLiteral("source"), 0}}});
+    doc.insert(QStringLiteral("images"), QJsonArray{QJsonObject{{QStringLiteral("uri"), pictureUri}}});
+    doc.insert(QStringLiteral("accessors"),
+               QJsonArray{positions, accessor(1, 5126, 4, QStringLiteral("VEC3")), accessor(2, 5126, 4, QStringLiteral("VEC2")),
+                          accessor(3, 5123, 6, QStringLiteral("SCALAR"))});
+    doc.insert(QStringLiteral("bufferViews"), QJsonArray{view(0, 48), view(48, 48), view(96, 32), view(128, 12)});
+    doc.insert(QStringLiteral("buffers"),
+               QJsonArray{QJsonObject{{QStringLiteral("byteLength"), int(bin.size())},
+                                      {QStringLiteral("uri"), QStringLiteral("data:application/octet-stream;base64,")
+                                                                  + QString::fromLatin1(bin.toBase64())}}});
+    if (!required.isEmpty()) {
+        doc.insert(QStringLiteral("extensionsRequired"), QJsonArray::fromStringList(required));
+        doc.insert(QStringLiteral("extensionsUsed"), QJsonArray::fromStringList(required));
+    }
+    return writeBytes(path, QJsonDocument(doc).toJson(QJsonDocument::Compact));
+}
+
+QJsonObject readJson(const QString &path)
+{
+    return QJsonDocument::fromJson(bytesOf(path)).object();
+}
+
+// The project file's entry for the layer named `name` on panel `panel` of its first scene (the last
+// of that name, the one on top); empty when there is none.
+QJsonObject layerEntry(const QString &projectFile, int panel, const QString &name)
+{
+    QJsonObject found;
+    const QJsonArray layers = readJson(projectFile)
+                                  .value(QStringLiteral("scenes")).toArray().at(0).toObject()
+                                  .value(QStringLiteral("panels")).toArray().at(panel).toObject()
+                                  .value(QStringLiteral("layers")).toArray();
+    for (const QJsonValue &v : layers)
+        if (v.toObject().value(QStringLiteral("name")).toString() == name)
+            found = v.toObject();
+    return found;
+}
+
+// Every file under `folder`, by its place in it, sorted: "room/room.glb, table/table.mtl, ...".
+QString filesUnder(const QString &folder)
+{
+    QStringList list;
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext())
+        list << QDir(folder).relativeFilePath(it.next());
+    list.sort();
+    return list.join(QStringLiteral(", "));
+}
+
+// How many pixels of `part` (a rectangle of `a`) are not the pixels of `b` from `inB` on - more than
+// `tolerance` levels off in a colour or in how solid. -1 when a rectangle does not fit.
+int unlike(const QImage &a, const QRect &part, const QImage &b, const QPoint &inB, int tolerance = 2)
+{
+    if (a.isNull() || b.isNull() || !a.rect().contains(part) || !b.rect().contains(QRect(inB, part.size())))
+        return -1;
+    int n = 0;
+    for (int y = 0; y < part.height(); ++y)
+        for (int x = 0; x < part.width(); ++x) {
+            const QRgb p = a.pixel(part.x() + x, part.y() + y), q = b.pixel(inB.x() + x, inB.y() + y);
+            if (qAbs(qRed(p) - qRed(q)) > tolerance || qAbs(qGreen(p) - qGreen(q)) > tolerance
+                || qAbs(qBlue(p) - qBlue(q)) > tolerance || qAbs(qAlpha(p) - qAlpha(q)) > tolerance)
+                ++n;
+        }
+    return n;
+}
+
+QColor at(const QImage &image, const QPointF &p)
+{
+    if (image.isNull())
+        return QColor(1, 2, 3, 4); // no colour a check asks for
+    return image.pixelColor(qBound(0, int(std::floor(p.x())), image.width() - 1),
+                            qBound(0, int(std::floor(p.y())), image.height() - 1));
+}
+
+bool alike(const QColor &a, const QColor &b, int tolerance = 3)
+{
+    return qAbs(a.red() - b.red()) <= tolerance && qAbs(a.green() - b.green()) <= tolerance
+        && qAbs(a.blue() - b.blue()) <= tolerance && qAbs(a.alpha() - b.alpha()) <= tolerance;
+}
+
+QString hex(const QColor &c)
+{
+    return c.name(QColor::HexArgb);
+}
+
+bool sameFile(const QString &a, const QString &b)
+{
+    return !a.isEmpty() && QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
+}
+} // namespace l3
+
+void run3bPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (l3) Camera Phase 3, round 3B: a 3D model as a layer - Import 3D Model..., its picture, its files in "
+             "the project, version 9, a missing file, the stage, OpenGL only when needed, pictures capped at 2K ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l3");
+    const QString project = l3::writeProject(dir, QStringLiteral("Room"));
+    const QString assets = dir + QStringLiteral("/Room_assets"), models = assets + QStringLiteral("/models");
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    const QString roomGltf = l3::modelsDir() + QStringLiteral("/sanko_room_gltf/sanko_room.gltf");
+    const QString tableObj = l3::modelsDir() + QStringLiteral("/sanko_table_obj/sanko_table.obj");
+    const int plainVersion = l3::readJson(project).value(QStringLiteral("version")).toInt();
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close(); // whatever an earlier pass left on
+    host.setNoOpenGlForTest(false);
+    const int renderers0 = host.renderersMadeForTest(), drawn0 = host.picturesDrawnForTest();
+    // The engine's own maths for where the room's points are and how bright (the (m3) checks pin it).
+    sanko3d::Model room, table;
+    QString roomWhy;
+    const bool modelsRead = sanko3d::readModel(roomGlb, &room, &roomWhy) && sanko3d::readModel(tableObj, &table, &roomWhy);
+    const sanko3d::View plain; // the angle every 3D layer has in round 3B: in front, fitted
+    auto lit = [&](const QColor &base, const QVector3D &normal) {
+        const float l = sanko3d::lightOn(plain, normal);
+        return QColor(qRound(base.red() * l), qRound(base.green() * l), qRound(base.blue() * l));
+    };
+    const QColor wallColour = QColor::fromRgbF(0.86f, 0.83f, 0.76f), apronColour = QColor::fromRgbF(0.50f, 0.34f, 0.20f);
+    const QVector3D front(0, 0, 1), fromLeft(1, 0, 0);
+    const QVector3D backWallAt(-1.5f, 2.0f, -2.5f), leftWallAt(-3.0f, 0.5f, 0.0f), apronAt(0.6f, 0.66f, 0.70f),
+        paneAt(-3.0f, 1.9f, -0.6f);
+    const QColor wantBack = lit(wallColour, front), wantLeft = lit(wallColour, fromLeft), wantApron = lit(apronColour, front);
+
+    auto rig = std::make_unique<Rig>(project);
+    Rig &r = *rig;
+    QUndoStack *stack = r.ok ? r.window.undoStackForTest() : nullptr;
+    auto panelAt = [&](int i) -> Panel * {
+        const QVector<Scene *> &scenes = r.window.scenesForTest();
+        return scenes.size() == 1 && i >= 0 && i < scenes.at(0)->panels.size() ? scenes.at(0)->panels.at(i) : nullptr;
+    };
+    const bool shape = modelsRead && r.ok && panelAt(0) && panelAt(1) && panelAt(0)->layers.size() == 2
+        && QFileInfo::exists(roomGltf) && plainVersion >= 1 && plainVersion < ProjectIO::kFileVersion3DLayers;
+    if (!shape || !stack) {
+        check(QStringLiteral("(l3) the fixture opens - ROOMS' two panels, Hero - and the sample room is read"), false,
+              QStringLiteral("rig %1, models %2 (%3), version %4").arg(r.ok).arg(modelsRead).arg(roomWhy).arg(plainVersion));
+        if (r.ok)
+            r.window.markCleanForTest();
+        return;
+    }
+    r.storyboard->setPointerDeviceForTest(lr::kPen);
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        int found = -1;
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                found = i; // the one on top
+        return found;
+    };
+    // Where a point of a model is on a panel's stage, in the stage's pixels.
+    auto onStage = [&](const Panel *panel, const sanko3d::Model &model, const QVector3D &point) {
+        return sanko3d::pictureOf(model, plain, panel->stage().frame, point) + QPointF(panel->frameAt());
+    };
+    auto goToPanel = [&](int flat) {
+        if (r.storyboard->selectedFlatIndexForTest() != flat) {
+            emit r.animatic->panelSelectRequested(flat);
+            pump(300);
+        }
+    };
+    auto importButton = [&] { return qobject_cast<QPushButton *>(r.storyboard->import3DButtonForTest()); };
+    // Import 3D Model..., as its button does it, with `path` the file its dialog would have given.
+    auto importFile = [&](const QString &path) {
+        r.storyboard->setModelPickerForTest([path] { return path; });
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        if (QPushButton *b = importButton())
+            b->click();
+        pump(250);
+        r.storyboard->setModelPickerForTest({});
+    };
+    auto rowWidget = [&](int index, const char *name) -> QWidget * {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        for (QWidget *w : r.storyboard->findChildren<QWidget *>(QLatin1String(name)))
+            if (w->parentWidget() && w->parentWidget()->objectName() == QLatin1String("layerRow")
+                && w->parentWidget()->property("layerIndex").toInt() == index)
+                return w;
+        return nullptr;
+    };
+    auto menuOf = [&](int index) {
+        QStringList names;
+        r.storyboard->setClipMenuHookForTest([&](QMenu *m) {
+            for (QAction *a : m->actions())
+                if (!a->isSeparator())
+                    names << (a->objectName().isEmpty() ? a->text() : a->objectName());
+        });
+        r.storyboard->layerContextMenuForTest(index);
+        r.storyboard->setClipMenuHookForTest({});
+        return names;
+    };
+    QAction *editImport = r.window.findChild<QAction *>(QStringLiteral("editImport3DModel"));
+    QAction *editLocate = r.window.findChild<QAction *>(QStringLiteral("editLocate3DModel"));
+    QMenu *editMenu = editImport ? qobject_cast<QMenu *>(editImport->parent()) : nullptr;
+    auto editMenuShown = [&] {
+        if (editMenu)
+            emit editMenu->aboutToShow();
+    };
+
+    // (l3a) WHERE IMPORT 3D MODEL... IS.
+    {
+        QPushButton *importImage = qobject_cast<QPushButton *>(r.storyboard->importButtonForTest());
+        QPushButton *import3D = importButton();
+        int iImport = -1, iLocate = -1, iAudio = -1;
+        const QList<QAction *> entries = editMenu ? editMenu->actions() : QList<QAction *>();
+        for (int i = 0; i < entries.size(); ++i) {
+            if (entries.at(i) == editImport)
+                iImport = i;
+            if (entries.at(i) == editLocate)
+                iLocate = i;
+            if (entries.at(i)->text() == QLatin1String("Import Audio..."))
+                iAudio = i;
+        }
+        editMenuShown();
+        const int gap = import3D && importImage ? import3D->x() - (importImage->x() + importImage->width()) : -999;
+        check(QStringLiteral("(l3a) IMPORT 3D MODEL... IS BESIDE IMPORT IMAGE AND BESIDE IMPORT AUDIO...: a button of that "
+                             "name right of Import Image in the bottom bar, in its look, enabled with a panel open; "
+                             "Edit > Import 3D Model... straight before Import Audio..., enabled; and Edit > Locate 3D "
+                             "Model File... between them, greyed while no model is missing"),
+              import3D && importImage && import3D->text() == QLatin1String("Import 3D Model...") && import3D->isVisible()
+                  && import3D->isEnabled() && import3D->parentWidget() == importImage->parentWidget() && gap >= 0 && gap <= 24
+                  && import3D->styleSheet() == importImage->styleSheet() && editImport && editLocate
+                  && editImport->text() == QLatin1String("Import 3D Model...") && editImport->isEnabled()
+                  && iImport >= 0 && iLocate == iImport + 1 && iAudio == iLocate + 1 && !editLocate->isEnabled(),
+              QStringLiteral("button %1, gap %2 px; Edit entries at %3, %4, Import Audio at %5; Locate enabled %6")
+                  .arg(import3D != nullptr).arg(gap).arg(iImport).arg(iLocate).arg(iAudio)
+                  .arg(editLocate && editLocate->isEnabled()));
+    }
+
+    // (l3b) THE IMPORT: a layer above the active one, its picture the model.
+    Panel *pa = panelAt(0);
+    goToPanel(0);
+    r.storyboard->layerRowClickedForTest(1); // Hero
+    const int layers0 = int(pa->layers.size()), steps0 = stack->index();
+    const QImage paperBefore = pa->flattenedImage();
+    const QPixmap stripBefore = r.storyboard->stripThumbForTest(pa, 1.0);
+    const bool glOffBefore = !host.openGlOn() && host.renderersMadeForTest() == renderers0
+        && host.picturesDrawnForTest() == drawn0;
+    importFile(roomGlb);
+    const int roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+    const Layer imported = roomAt >= 0 ? pa->layers.at(roomAt) : Layer();
+    const QImage picture = imported.pixels();
+    const QString importNote = r.storyboard->lastNoteForTest();
+    const bool noteGrey = barNote(r) == importNote && !barWarns(r);
+    check(QStringLiteral("(l3b) IMPORT 3D MODEL... PUTS THE MODEL ON THE PANEL AS A LAYER: with Hero active, the sample "
+                         "room's .glb becomes a new layer above Hero, named by its file (\"sanko_room\"), a 3D layer, "
+                         "active and the only row selected; one undo step, \"Import 3D Model\"; the note says, in "
+                         "grey, \"sanko_room imported as a 3D layer\""),
+          roomAt == 2 && pa->layers.size() == layers0 + 1 && imported.is3D() && imported.type == layer3d::typeName()
+              && pa->activeLayerIndex == roomAt && r.storyboard->layerSelectionForTest() == QList<int>{roomAt}
+              && stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Import 3D Model")
+              && importNote == QLatin1String("sanko_room imported as a 3D layer") && noteGrey,
+          QStringLiteral("at %1 of %2, type '%3', active %4, steps %5 -> %6 '%7', note '%8' grey %9")
+              .arg(roomAt).arg(pa->layers.size()).arg(imported.type).arg(pa->activeLayerIndex).arg(steps0)
+              .arg(stack->index()).arg(stack->undoText(), importNote).arg(noteGrey));
+    if (roomAt < 0) {
+        r.storyboard->setPointerDeviceForTest(-1);
+        r.window.markCleanForTest();
+        return; // nothing below can be asked
+    }
+    const QPointF backPx = onStage(pa, room, backWallAt), leftPx = onStage(pa, room, leftWallAt),
+                  apronPx = onStage(pa, room, apronAt), panePx = onStage(pa, room, paneAt);
+    {
+        const QColor seenBack = l3::at(picture, backPx), seenLeft = l3::at(picture, leftPx), seenApron = l3::at(picture, apronPx),
+                     seenPane = l3::at(picture, panePx), corner = l3::at(picture, QPointF(4, 4));
+        const QImage flat = pa->flattenedImage();
+        const QColor flatPane = l3::at(flat, panePx), flatHero = l3::at(flat, QPointF(200, 150));
+        check(QStringLiteral("(l3c) ITS PICTURE IS THE MODEL, DRAWN FOR THE PANEL'S STAGE: the layer's pixels are the "
+                             "stage's size (1280 x 720), in the layers' own form; the room's back wall, its left wall "
+                             "and the table's apron are where the engine's maths puts them, each in its colour under "
+                             "the one sun; the window's pane is see-through and so is the picture's corner; on the "
+                             "panel the paper shows through the pane and Hero's square is still there"),
+              picture.size() == l3::kFrame && picture.format() == QImage::Format_ARGB32_Premultiplied
+                  && l3::alike(seenBack, wantBack) && l3::alike(seenLeft, wantLeft) && l3::alike(seenApron, wantApron)
+                  && seenPane.alpha() == 0 && corner.alpha() == 0 && l3::alike(flatPane, QColor(255, 255, 255), 1)
+                  && l3::alike(flatHero, QColor(200, 30, 40), 1),
+              QStringLiteral("%1 x %2; back wall %3 (want %4), left wall %5 (%6), apron %7 (%8); pane alpha %9, corner "
+                             "alpha %10; on the panel: pane %11, Hero %12")
+                  .arg(picture.width()).arg(picture.height()).arg(l3::hex(seenBack), l3::hex(wantBack), l3::hex(seenLeft),
+                                                                   l3::hex(wantLeft), l3::hex(seenApron), l3::hex(wantApron))
+                  .arg(seenPane.alpha()).arg(corner.alpha()).arg(l3::hex(flatPane), l3::hex(flatHero)));
+        check(QStringLiteral("(l3c) control: before the import the same three places were the paper, white"),
+              l3::alike(l3::at(paperBefore, backPx), QColor(255, 255, 255), 0)
+                  && l3::alike(l3::at(paperBefore, leftPx), QColor(255, 255, 255), 0)
+                  && l3::alike(l3::at(paperBefore, apronPx), QColor(255, 255, 255), 0),
+              l3::hex(l3::at(paperBefore, backPx)));
+    }
+
+    // (l3d) OPENGL ONLY WHEN A 3D LAYER'S PICTURE IS DRAWN (the user's answer A).
+    const int drawnAfterImport = host.picturesDrawnForTest();
+    check(QStringLiteral("(l3d) OPENGL IS SWITCHED ON ONLY WHEN A PROJECT HAS A 3D LAYER TO DRAW: the project open with "
+                         "no 3D layer - OpenGL not on, no renderer made, nothing drawn; after the import - on, by one "
+                         "renderer, one picture drawn, and it says what draws"),
+          glOffBefore && host.openGlOn() && host.renderersMadeForTest() == renderers0 + 1
+              && drawnAfterImport == drawn0 + 1 && !host.driver().isEmpty(),
+          QStringLiteral("before: off %1; after: on %2, renderers +%3, pictures +%4, '%5'")
+              .arg(glOffBefore).arg(host.openGlOn()).arg(host.renderersMadeForTest() - renderers0)
+              .arg(drawnAfterImport - drawn0).arg(host.driver()));
+
+    // (l3b) control: one undo step, and back.
+    {
+        stack->undo();
+        pump(200);
+        const bool gone = pa->layers.size() == layers0 && layerNamed(pa, QStringLiteral("sanko_room")) < 0
+            && pa->flattenedImage() == paperBefore;
+        stack->redo();
+        pump(200);
+        const int again = layerNamed(pa, QStringLiteral("sanko_room"));
+        const bool back = again == roomAt && pa->layers.at(again).is3D() && pa->layers.at(again).pixels() == picture
+            && host.picturesDrawnForTest() == drawnAfterImport;
+        check(QStringLiteral("(l3b) control: Undo takes the layer away - the panel as it was before, pixel for pixel - "
+                             "and Redo brings it back with its picture, nothing drawn again"),
+              gone && back, QStringLiteral("gone %1, back %2 (pictures drawn %3)").arg(gone).arg(back)
+                                .arg(host.picturesDrawnForTest() - drawn0));
+    }
+
+    // (l3e) ITS FILES IN THE PROJECT.
+    const QString roomCopy = models + QStringLiteral("/sanko_room/sanko_room.glb");
+    check(QStringLiteral("(l3e) THE MODEL'S FILE IS COPIED INTO THE PROJECT'S FOLDER: Room_assets/models/sanko_room/"
+                         "sanko_room.glb, the picked file byte for byte, and nothing else there; the layer names that "
+                         "copy, not the file picked"),
+          QFileInfo::exists(roomCopy) && l3::bytesOf(roomCopy) == l3::bytesOf(roomGlb)
+              && l3::filesUnder(models) == QLatin1String("sanko_room/sanko_room.glb")
+              && l3::sameFile(pa->layers.at(roomAt).model.file, roomCopy),
+          QStringLiteral("in models: '%1'; the layer names '%2'").arg(l3::filesUnder(models), pa->layers.at(roomAt).model.file));
+    Panel *pb = panelAt(1);
+    goToPanel(1);
+    r.storyboard->layerRowClickedForTest(1);
+    const int readsBefore = host.modelsReadForTest();
+    importFile(roomGlb);
+    const int roomOnB = layerNamed(pb, QStringLiteral("sanko_room"));
+    check(QStringLiteral("(l3e) ONCE, HOWEVER MANY PANELS USE IT: the same .glb imported on panel 2 - a second 3D layer, "
+                         "its own picture - makes no second copy; both layers name the one file"),
+          roomOnB == 2 && pb->layers.at(roomOnB).is3D() && l3::filesUnder(models) == QLatin1String("sanko_room/sanko_room.glb")
+              && l3::sameFile(pb->layers.at(roomOnB).model.file, roomCopy) && pb->layers.at(roomOnB).pixels() == picture,
+          QStringLiteral("at %1; in models: '%2'").arg(roomOnB).arg(l3::filesUnder(models)));
+    Q_UNUSED(readsBefore);
+    importFile(roomGltf);
+    const Layer gltfLayer = pb->activeLayer() ? *pb->activeLayer() : Layer();
+    importFile(tableObj);
+    const Layer objLayer = pb->activeLayer() ? *pb->activeLayer() : Layer();
+    const QString allModels = QStringLiteral("sanko_room (2)/sanko_room.bin, sanko_room (2)/sanko_room.gltf, sanko_room (2)/"
+                                             "sanko_room_floor.png, sanko_room/sanko_room.glb, sanko_table/sanko_table.mtl, "
+                                             "sanko_table/sanko_table.obj, sanko_table/sanko_table_top.png");
+    {
+        const QColor gltfBack = l3::at(gltfLayer.pixels(), onStage(pb, room, backWallAt));
+        const QColor objApron = l3::at(objLayer.pixels(), onStage(pb, table, apronAt));
+        check(QStringLiteral("(l3f) A MODEL OF SEVERAL FILES GOES IN WHOLE, EACH FILE AT ITS PLACE - AND AN OBJ TOO: the "
+                             "room as a .gltf with its .bin and its picture beside it lands in a folder of its own "
+                             "(\"sanko_room (2)\": the first name is the .glb's), the table as an .obj with its .mtl "
+                             "and its picture in \"sanko_table\"; each is a 3D layer named by its file and shows its "
+                             "model - the .gltf room's back wall in its colour, the table's apron in its own"),
+              gltfLayer.is3D() && gltfLayer.name == QLatin1String("sanko_room") && objLayer.is3D()
+                  && objLayer.name == QLatin1String("sanko_table") && l3::filesUnder(models) == allModels
+                  && l3::sameFile(gltfLayer.model.file, models + QStringLiteral("/sanko_room (2)/sanko_room.gltf"))
+                  && l3::sameFile(objLayer.model.file, models + QStringLiteral("/sanko_table/sanko_table.obj"))
+                  && l3::bytesOf(models + QStringLiteral("/sanko_room (2)/sanko_room.bin"))
+                      == l3::bytesOf(l3::modelsDir() + QStringLiteral("/sanko_room_gltf/sanko_room.bin"))
+                  && l3::alike(gltfBack, wantBack) && l3::alike(objApron, wantApron),
+              QStringLiteral("in models: '%1'; .gltf back wall %2 (want %3), OBJ apron %4 (want %5)")
+                  .arg(l3::filesUnder(models), l3::hex(gltfBack), l3::hex(wantBack), l3::hex(objApron), l3::hex(wantApron)));
+    }
+
+    // (l3g) IT CANNOT BE PAINTED ON.
+    goToPanel(0);
+    r.storyboard->layerRowClickedForTest(roomAt);
+    {
+        r.canvas->setTool(DrawingCanvas::Brush);
+        pump(80);
+        const QString brushWhy = r.canvas->layerRefusalForTest();
+        const QImage before = pa->layers.at(roomAt).pixels();
+        const int steps = stack->index();
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        stroke(r.canvas, 3);
+        pump(300);
+        const QString brushNote = barNote(r);
+        const bool brushAmber = barWarns(r);
+        r.canvas->setTool(DrawingCanvas::Eraser);
+        pump(60);
+        const QString eraserWhy = r.canvas->layerRefusalForTest();
+        stroke(r.canvas, 3);
+        pump(300);
+        r.canvas->setTool(DrawingCanvas::Fill);
+        pump(60);
+        const QString fillWhy = r.canvas->layerRefusalForTest();
+        stroke(r.canvas, 3);
+        pump(300);
+        r.canvas->setTool(DrawingCanvas::Move);
+        pump(60);
+        const QString moveWhy = r.canvas->layerRefusalForTest();
+        r.canvas->expireNoteForTest();
+        stroke(r.canvas, 3);
+        pump(300);
+        const QString moveNote = barNote(r);
+        const bool untouched = pa->layers.at(roomAt).pixels() == before && stack->index() == steps;
+        const QString words = QStringLiteral("sanko_room is a 3D layer: draw on a layer above it");
+        check(QStringLiteral("(l3g) IT CANNOT BE PAINTED ON: on the 3D layer a Brush stroke changes nothing and the "
+                             "status bar says in amber \"sanko_room is a 3D layer: draw on a layer above it\"; the "
+                             "Eraser and Fill are refused in the same words; the Move tool is told what does move it: "
+                             "\"sanko_room is a 3D layer: switch its Animate diamond on to move its picture\"; after "
+                             "all four its picture and the history are as they were"),
+              brushWhy == words && brushNote == words && brushAmber && eraserWhy == words && fillWhy == words
+                  && moveWhy == QLatin1String("sanko_room is a 3D layer: switch its Animate diamond on to move its picture")
+                  && moveNote == moveWhy && untouched,
+              QStringLiteral("Brush '%1' / bar '%2' amber %3; Eraser '%4'; Fill '%5'; Move '%6' / bar '%7'; untouched %8")
+                  .arg(brushWhy, brushNote).arg(brushAmber).arg(eraserWhy, fillWhy, moveWhy, moveNote).arg(untouched));
+        // Control: Hero takes the same stroke.
+        r.storyboard->layerRowClickedForTest(1);
+        r.canvas->setTool(DrawingCanvas::Brush);
+        pump(80);
+        const QImage heroBefore = pa->layers.at(1).pixels();
+        r.canvas->expireNoteForTest();
+        stroke(r.canvas, 3);
+        pump(500);
+        const bool painted = pa->layers.at(1).pixels() != heroBefore && stack->index() == steps + 1
+            && r.canvas->layerRefusalForTest().isEmpty() && !barWarns(r);
+        check(QStringLiteral("(l3g) control: on Hero the same Brush stroke paints - one step - and nothing is refused"),
+              painted, QStringLiteral("steps %1 -> %2, refusal '%3'").arg(steps).arg(stack->index())
+                           .arg(r.canvas->layerRefusalForTest()));
+        if (stack->index() == steps + 1) {
+            stack->undo();
+            pump(200);
+        }
+    }
+
+    // (l3h) NO FRAMES, NO CLEAR, NO MERGE - a layer's menu without New Frame.
+    {
+        r.storyboard->layerRowClickedForTest(roomAt);
+        const QVector<Layer> before = pa->layers;
+        const int steps = stack->index();
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        keyClaimed(&r.window, Qt::Key_N);
+        const QString frameNote = r.storyboard->lastNoteForTest();
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        r.storyboard->layerClearSelectedForTest();
+        pump(100);
+        const QString clearNote = r.storyboard->lastNoteForTest();
+        r.storyboard->layerRowClickedForTest(1);
+        r.storyboard->layerRowClickedForTest(roomAt, Qt::ControlModifier);
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        r.storyboard->layerMergeSelectedForTest();
+        pump(100);
+        const QString mergeNote = r.storyboard->lastNoteForTest();
+        const bool amber = barWarns(r);
+        const bool unchanged = pa->layers.size() == before.size() && stack->index() == steps
+            && pa->layers.at(roomAt).pixels() == before.at(roomAt).pixels() && pa->layers.at(roomAt).drawingCount() == 1
+            && pa->layers.at(1).pixels() == before.at(1).pixels();
+        const QStringList roomMenu = menuOf(roomAt), heroMenu = menuOf(1);
+        check(QStringLiteral("(l3h) NO FRAMES, NO CLEAR, NO MERGE: on the 3D layer N says in amber \"New Frame: sanko_room "
+                             "is a 3D layer, which has no frames. Choose a layer to draw on.\"; Clear Layer says its "
+                             "picture is its model's and to delete the layer instead; Merge with Hero says a merge "
+                             "would leave only a flat picture of it - and nothing changed, the layers, the picture, "
+                             "the history; its row's menu has no New Frame or Duplicate Frame"),
+              frameNote == QLatin1String("New Frame: sanko_room is a 3D layer, which has no frames. Choose a layer to draw on.")
+                  && clearNote == QLatin1String("Clear Layer: sanko_room is a 3D layer, whose picture is its model's. Delete "
+                                                "the layer to take it away.")
+                  && mergeNote.startsWith(QString::fromUtf8("Merge Layers: \xE2\x80\x9Csanko_room\xE2\x80\x9D is a 3D layer"))
+                  && amber && unchanged && !roomMenu.contains(QLatin1String("layerMenuNewDrawing"))
+                  && !roomMenu.contains(QLatin1String("layerMenuNewDrawingFrom")) && roomMenu.contains(QLatin1String("Duplicate Layer"))
+                  && !roomMenu.contains(QLatin1String("layerMenuLocateModel")),
+              QStringLiteral("N '%1'; Clear '%2'; Merge '%3' amber %4; unchanged %5; menu [%6]")
+                  .arg(frameNote, clearNote, mergeNote).arg(amber).arg(unchanged).arg(roomMenu.join(QStringLiteral(" | "))));
+        check(QStringLiteral("(l3h) control: Hero's menu has New Frame and Duplicate Frame"),
+              heroMenu.contains(QLatin1String("layerMenuNewDrawing")) && heroMenu.contains(QLatin1String("layerMenuNewDrawingFrom")),
+              heroMenu.join(QStringLiteral(" | ")));
+    }
+
+    // (l3i) ITS ROW.
+    {
+        r.storyboard->layerRowClickedForTest(roomAt);
+        pump(100);
+        QLabel *badge = qobject_cast<QLabel *>(rowWidget(roomAt, "layer3DBadge"));
+        QLabel *thumb = qobject_cast<QLabel *>(rowWidget(roomAt, "layerThumb"));
+        QLabel *heroThumb = qobject_cast<QLabel *>(rowWidget(1, "layerThumb"));
+        const QImage cube = thumb ? thumb->pixmap().toImage().convertToFormat(QImage::Format_ARGB32) : QImage();
+        const QImage heroPic = heroThumb ? heroThumb->pixmap().toImage().convertToFormat(QImage::Format_ARGB32) : QImage();
+        int cubeLines = 0;
+        for (int y = 0; y < cube.height(); ++y)
+            for (int x = 0; x < cube.width(); ++x)
+                if (qGray(cube.pixel(x, y)) > 120)
+                    ++cubeLines;
+        const QColor cubeGround = l3::at(cube, QPointF(1, 1)), heroGround = l3::at(heroPic, QPointF(1, 1));
+        const bool controls = rowWidget(roomAt, "layerEye") && rowWidget(roomAt, "layerAnimate") && rowWidget(roomAt, "layerLock")
+            && rowWidget(roomAt, "layerName");
+        check(QStringLiteral("(l3i) ITS ROW IN THE LAYERS PANEL: a cube where a drawing's picture would be - on the "
+                             "thumbnail's plain ground, not the model's picture over a chequer - and the mark \"3D\" "
+                             "after its name, whose tip names the model's file; its eye, its Animate diamond and its "
+                             "lock are there as on any layer"),
+              badge && badge->text() == QLatin1String("3D") && !badge->property("modelMissing").toBool()
+                  && badge->toolTip().contains(QLatin1String("sanko_room.glb")) && thumb && cube.size() == QSize(40, 22)
+                  && l3::alike(cubeGround, QColor(0x1a, 0x1a, 0x1a), 2) && cubeLines >= 30 && cubeLines <= 400 && controls,
+              QStringLiteral("badge '%1' tip '%2'; thumbnail %3 x %4, ground %5, %6 light pixels; controls %7")
+                  .arg(badge ? badge->text() : QStringLiteral("none"), badge ? badge->toolTip().simplified() : QString())
+                  .arg(cube.width()).arg(cube.height()).arg(l3::hex(cubeGround)).arg(cubeLines).arg(controls));
+        check(QStringLiteral("(l3i) control: Hero's row has no \"3D\" mark and its thumbnail is its picture over the "
+                             "chequer"),
+              !rowWidget(1, "layer3DBadge") && heroThumb
+                  && (l3::alike(heroGround, QColor(0x3a, 0x3a, 0x3a), 2) || l3::alike(heroGround, QColor(0x2a, 0x2a, 0x2a), 2)),
+              l3::hex(heroGround));
+    }
+
+    // (l3j) A LAYER LIKE THE OTHERS: its opacity, its eye, its keys.
+    {
+        // Its Animate diamond, and the Move tool's box that then moves its picture by keys.
+        r.storyboard->layerRowClickedForTest(roomAt);
+        r.canvas->setTool(DrawingCanvas::Move);
+        pump(100);
+        const bool boxBefore = r.canvas->poseModeForTest();
+        const int stepsBefore = stack->index();
+        if (QAbstractButton *diamond = r.storyboard->layerAnimateButtonForTest(roomAt))
+            diamond->click();
+        pump(250);
+        const bool animated = pa->layers.at(roomAt).animate;
+        const bool boxNow = r.canvas->poseModeForTest() && !r.canvas->poseBoxForTest().isEmpty();
+        const QString whyNow = r.canvas->layerRefusalForTest();
+        const QImage pictureNow = pa->layers.at(roomAt).pixels();
+        if (stack->index() == stepsBefore + 1) {
+            stack->undo();
+            pump(250);
+        }
+        const bool boxAfter = r.canvas->poseModeForTest();
+        check(QStringLiteral("(l3j) ITS ANIMATE DIAMOND GIVES THE MOVE TOOL ITS BOX: with the diamond off the Move tool "
+                             "has no box on the 3D layer; switched on (one step), the Move tool's box is around its "
+                             "picture - the box whose drags write layer keys - and nothing is refused; the picture "
+                             "itself is untouched; Undo switches the diamond off and the box goes"),
+              !boxBefore && animated && boxNow && whyNow.isEmpty() && pictureNow == picture && !boxAfter
+                  && !pa->layers.at(roomAt).animate,
+              QStringLiteral("box before %1; animated %2, box %3, refusal '%4', picture same %5; box after undo %6")
+                  .arg(boxBefore).arg(animated).arg(boxNow).arg(whyNow).arg(pictureNow == picture).arg(boxAfter));
+        r.canvas->setTool(DrawingCanvas::Brush);
+        pump(60);
+        const Layer kept = pa->layers.at(roomAt);
+        pa->layers[roomAt].opacity = 0.5;
+        const QColor half = l3::at(pa->flattenedImage(), backPx);
+        const QColor wantHalf((wantBack.red() + 255) / 2, (wantBack.green() + 255) / 2, (wantBack.blue() + 255) / 2);
+        pa->layers[roomAt].opacity = 1.0;
+        pa->layers[roomAt].visible = false;
+        const QColor hidden = l3::at(pa->flattenedImage(), backPx);
+        pa->layers[roomAt].visible = true;
+        shotcam::LayerKey k0, k1;
+        k0.at = 0.0;
+        k1.at = 1.0;
+        k1.pose.dx = 120;
+        k0.ease = k1.ease = shotcam::Ease::Linear;
+        pa->layers[roomAt].animate = true;
+        pa->layers[roomAt].pivot = QPointF(640, 360);
+        pa->layers[roomAt].keys = {k0, k1};
+        const bool moves = pa->layers.at(roomAt).moves();
+        const QColor atStart = l3::at(pa->flattenedImage(0.0), backPx);
+        const QColor movedTo = l3::at(pa->flattenedImage(1.0), backPx + QPointF(120, 0));
+        pa->layers[roomAt] = kept;
+        check(QStringLiteral("(l3j) IT IS A LAYER LIKE THE OTHERS: at Opacity 50 % its back wall is half way to the "
+                             "paper; with its eye off the paper shows; with Animate on and two keys 120 px apart its "
+                             "picture is at its place at the panel's start and 120 px to the right at its end"),
+              l3::alike(half, wantHalf, 4) && l3::alike(hidden, QColor(255, 255, 255), 0) && moves
+                  && l3::alike(atStart, wantBack) && l3::alike(movedTo, wantBack),
+              QStringLiteral("half %1 (want %2); hidden %3; moves %4: start %5, end %6 (want %7)")
+                  .arg(l3::hex(half), l3::hex(wantHalf), l3::hex(hidden)).arg(moves)
+                  .arg(l3::hex(atStart), l3::hex(movedTo), l3::hex(wantBack)));
+    }
+
+    // (l3k) THE FILM, THE EXPORTS AND THE THUMBNAILS SHOW IT.
+    {
+        const QImage film = pa->flattenedPixmap().toImage();
+        const QImage movie = sankoexport::renderMovieFrame(pa, l3::kFrame);
+        const QString pngDir = dir + QStringLiteral("/png");
+        QDir().mkpath(pngDir);
+        const sankoexport::FilesResult png = r.window.exportPngForTest(pngDir);
+        const QImage still = png.written.isEmpty() ? QImage() : QImage(png.written.first());
+        auto wallPixels = [&](const QImage &image) {
+            int n = 0;
+            const QImage rgb = image.convertToFormat(QImage::Format_ARGB32);
+            for (int y = 0; y < rgb.height(); ++y)
+                for (int x = 0; x < rgb.width(); ++x)
+                    if (l3::alike(QColor(rgb.pixel(x, y)), wantBack, 10))
+                        ++n;
+            return n;
+        };
+        const QImage strip = r.storyboard->stripThumbForTest(pa, 1.0).toImage();
+        const int stripWalls = wallPixels(strip), stripWallsBefore = wallPixels(stripBefore.toImage());
+        check(QStringLiteral("(l3k) THE FILM, THE EXPORTS AND THE THUMBNAILS SHOW IT: the panel's film picture, a movie "
+                             "frame and the exported PNG all have the room's back wall and the table's apron in their "
+                             "colours where the layer's picture has them; the panel's strip thumbnail has the wall's "
+                             "colour in it"),
+              l3::alike(l3::at(film, backPx), wantBack) && l3::alike(l3::at(film, apronPx), wantApron)
+                  && movie.size() == l3::kFrame && l3::alike(l3::at(movie, backPx), wantBack)
+                  && l3::alike(l3::at(movie, apronPx), wantApron) && png.ok && still.size() == l3::kFrame
+                  && l3::alike(l3::at(still, backPx), wantBack) && l3::alike(l3::at(still, apronPx), wantApron)
+                  && stripWalls >= 20,
+              QStringLiteral("film %1 / %2; movie %3 / %4; PNG ok %5 %6 / %7; strip %8 wall pixels")
+                  .arg(l3::hex(l3::at(film, backPx)), l3::hex(l3::at(film, apronPx)), l3::hex(l3::at(movie, backPx)),
+                       l3::hex(l3::at(movie, apronPx)))
+                  .arg(png.ok).arg(l3::hex(l3::at(still, backPx)), l3::hex(l3::at(still, apronPx))).arg(stripWalls));
+        check(QStringLiteral("(l3k) control: the strip thumbnail taken before the import had none of the wall's colour"),
+              stripWallsBefore == 0, QString::number(stripWallsBefore));
+    }
+
+    // (l3l) SAVING AND OPENING: version 9 only with a 3D layer; the picture comes back with no OpenGL.
+    const bool saved = r.window.saveProjectForTest(project);
+    pump(300);
+    const int drawnAtSave = host.picturesDrawnForTest();
+    {
+        const QJsonObject root = l3::readJson(project);
+        const QJsonObject entry = l3::layerEntry(project, 0, QStringLiteral("sanko_room"));
+        const QJsonObject model = entry.value(QStringLiteral("model")).toObject();
+        const QString imageFile = entry.value(QStringLiteral("imageFile")).toString();
+        check(QStringLiteral("(l3l) A PROJECT WITH A 3D LAYER IS FILE VERSION 9: saved, the project file says version 9; "
+                             "the layer is \"type\": \"model3d\" with \"model\": its file named from the project file "
+                             "(\"Room_assets/models/sanko_room/sanko_room.glb\") and its angle (orbit 0, tilt 0, roll 0, "
+                             "lens 35, distance 0); its picture is a file like any layer's"),
+              saved && root.value(QStringLiteral("version")).toInt() == 9 && ProjectIO::kFileVersion3DLayers == 9
+                  && ProjectIO::kFileVersionNewest == 9 && ProjectIO::kFileVersionCycles == 8
+                  && entry.value(QStringLiteral("type")).toString() == QLatin1String("model3d")
+                  && model.value(QStringLiteral("file")).toString() == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
+                  && model.value(QStringLiteral("orbit")).toDouble(-1) == 0.0 && model.value(QStringLiteral("tilt")).toDouble(-1) == 0.0
+                  && model.value(QStringLiteral("roll")).toDouble(-1) == 0.0 && model.value(QStringLiteral("lens")).toDouble() == 35.0
+                  && model.value(QStringLiteral("distance")).toDouble(-1) == 0.0 && !imageFile.isEmpty()
+                  && QFileInfo::exists(dir + QLatin1Char('/') + imageFile),
+              QStringLiteral("saved %1, version %2, type '%3', file '%4', lens %5, picture '%6'")
+                  .arg(saved).arg(root.value(QStringLiteral("version")).toInt()).arg(entry.value(QStringLiteral("type")).toString(),
+                                                                                   model.value(QStringLiteral("file")).toString())
+                  .arg(model.value(QStringLiteral("lens")).toDouble()).arg(imageFile));
+        check(QStringLiteral("(l3l) control: the same project before it had a 3D layer was an older version, as every "
+                             "project without one stays"),
+              plainVersion < 9, QString::number(plainVersion));
+    }
+    const bool reopened = r.window.loadProjectForTest(project);
+    pump(700);
+    pa = panelAt(0);
+    pb = panelAt(1);
+    {
+        const int again = layerNamed(pa, QStringLiteral("sanko_room"));
+        const Layer loaded = again >= 0 ? pa->layers.at(again) : Layer();
+        check(QStringLiteral("(l3l) OPENED AGAIN, THE 3D LAYER SHOWS ITS PICTURE WITH OPENGL OFF: the layer is a 3D "
+                             "layer at its place, naming the project's copy of the model, its picture the one saved, "
+                             "pixel for pixel; closing the project switched OpenGL off, and opening it drew nothing - "
+                             "it is still off; no model is said to be missing"),
+              reopened && pa && again == roomAt && loaded.is3D() && l3::sameFile(loaded.model.file, roomCopy)
+                  && loaded.pixels() == picture && !host.openGlOn() && host.picturesDrawnForTest() == drawnAtSave
+                  && r.storyboard->missingModelLayers().isEmpty() && pb && pb->layers.size() == 5,
+              QStringLiteral("reopened %1, at %2, 3D %3, file '%4', same picture %5, OpenGL on %6, drawn +%7, missing %8")
+                  .arg(reopened).arg(again).arg(loaded.is3D()).arg(loaded.model.file).arg(loaded.pixels() == picture)
+                  .arg(host.openGlOn()).arg(host.picturesDrawnForTest() - drawnAtSave)
+                  .arg(r.storyboard->missingModelLayers().join(QLatin1Char(','))));
+    }
+    if (!reopened || !pa || !pb || layerNamed(pa, QStringLiteral("sanko_room")) != roomAt) {
+        r.storyboard->setPointerDeviceForTest(-1);
+        r.window.markCleanForTest();
+        return;
+    }
+    stack = r.window.undoStackForTest();
+
+    // (l3m) CLEAN UP PROJECT FOLDER leaves the models.
+    {
+        const QString before = l3::filesUnder(models);
+        const int removed = r.window.cleanUpProjectFolderForTest(true);
+        check(QStringLiteral("(l3m) CLEAN UP PROJECT FOLDER LEAVES THE MODELS: run on the saved project it removes no "
+                             "file of the models folder"),
+              removed >= 0 && l3::filesUnder(models) == before && before == allModels,
+              QStringLiteral("removed %1; models '%2'").arg(removed).arg(l3::filesUnder(models)));
+    }
+
+    // (l3n) A MISSING FILE IS ASKED FOR.
+    {
+        const bool away = QDir(models).rename(QStringLiteral("sanko_room"), QStringLiteral("sanko_room.away"));
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        const bool opened = r.window.loadProjectForTest(project);
+        pump(700);
+        pa = panelAt(0);
+        pb = panelAt(1);
+        stack = r.window.undoStackForTest();
+        const QString openNote = r.storyboard->lastNoteForTest();
+        const bool openAmber = barWarns(r) && barNote(r) == openNote;
+        goToPanel(0);
+        r.storyboard->layerRowClickedForTest(roomAt);
+        pump(100);
+        QLabel *badge = qobject_cast<QLabel *>(rowWidget(roomAt, "layer3DBadge"));
+        const bool badgeAmber = badge && badge->property("modelMissing").toBool()
+            && badge->toolTip().contains(QLatin1String("was not found")) && badge->toolTip().contains(QLatin1String("Locate 3D Model File..."));
+        const QStringList menu = menuOf(roomAt);
+        editMenuShown();
+        const bool editOn = editLocate && editLocate->isEnabled();
+        const bool stillShown = pa && pa->layers.at(roomAt).is3D() && pa->layers.at(roomAt).pixels() == picture;
+        const QStringList missing = r.storyboard->missingModelLayers();
+        check(QStringLiteral("(l3n) A MISSING MODEL FILE: with the project's copy of the room taken away, the project "
+                             "opens whole - the layer still shows the picture it had - and says in amber \"sanko_room's "
+                             "3D model file was not found: it shows the picture it had. Right-click the layer and "
+                             "choose Locate 3D Model File...\"; the row's \"3D\" mark is amber and its tip says the "
+                             "same; the row's menu has Locate 3D Model File... and Edit > Locate 3D Model File... is "
+                             "enabled; the two layers that named the file are the ones said missing"),
+              away && opened && stillShown && openAmber
+                  && openNote == QLatin1String("sanko_room's 3D model file was not found: it shows the picture it had. "
+                                               "Right-click the layer and choose Locate 3D Model File...")
+                  && badgeAmber && menu.contains(QLatin1String("layerMenuLocateModel")) && editOn
+                  && missing == QStringList({QStringLiteral("sanko_room"), QStringLiteral("sanko_room")}),
+              QStringLiteral("away %1, opened %2, picture kept %3; note '%4' amber %5; badge amber %6; menu [%7]; Edit "
+                             "enabled %8; missing [%9]")
+                  .arg(away).arg(opened).arg(stillShown).arg(openNote).arg(openAmber).arg(badgeAmber)
+                  .arg(menu.join(QStringLiteral(" | "))).arg(editOn).arg(missing.join(QLatin1Char(','))));
+        // A save while it is missing keeps what the project says of it.
+        r.storyboard->layerRowClickedForTest(1);
+        stroke(r.canvas, 4); // something to save
+        pump(500);
+        const bool savedMissing = r.window.saveProjectForTest(project);
+        pump(300);
+        const QString keptName = l3::layerEntry(project, 0, QStringLiteral("sanko_room"))
+                                     .value(QStringLiteral("model")).toObject().value(QStringLiteral("file")).toString();
+        check(QStringLiteral("(l3n) A SAVE WHILE IT IS MISSING KEEPS THE PROJECT'S WORD: the project file still names "
+                             "\"Room_assets/models/sanko_room/sanko_room.glb\" and is still version 9"),
+              savedMissing && keptName == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
+                  && l3::readJson(project).value(QStringLiteral("version")).toInt() == 9,
+              QStringLiteral("saved %1, names '%2'").arg(savedMissing).arg(keptName));
+        // Located: the same model, picked where it came from.
+        const int steps = stack->index(), drawnBefore = host.picturesDrawnForTest();
+        r.storyboard->setModelPickerForTest([roomGlb] { return roomGlb; });
+        r.canvas->expireNoteForTest();
+        r.storyboard->clearNoteForTest();
+        r.storyboard->locateModelFile(roomAt);
+        pump(300);
+        r.storyboard->setModelPickerForTest({});
+        const QString foundNote = r.storyboard->lastNoteForTest();
+        QLabel *badgeAfter = qobject_cast<QLabel *>(rowWidget(roomAt, "layer3DBadge"));
+        const QStringList menuAfter = menuOf(roomAt);
+        editMenuShown();
+        check(QStringLiteral("(l3n) LOCATE 3D MODEL FILE... BRINGS IT BACK: given the room's .glb again it is copied "
+                             "into the project under the name the project says, both layers that named it show their "
+                             "model again - drawn from it, the same picture - and the note says \"2 3D layers show "
+                             "their model again\" in grey; nothing in the document changed, so no undo step; the mark "
+                             "is no longer amber, the menu has no Locate, Edit > Locate is greyed again"),
+              QFileInfo::exists(roomCopy) && r.storyboard->missingModelLayers().isEmpty()
+                  && foundNote == QLatin1String("2 3D layers show their model again") && !barWarns(r)
+                  && pa->layers.at(roomAt).pixels() == picture && l3::sameFile(pa->layers.at(roomAt).model.file, roomCopy)
+                  && stack->index() == steps && host.picturesDrawnForTest() == drawnBefore + 2 && badgeAfter
+                  && !badgeAfter->property("modelMissing").toBool() && !menuAfter.contains(QLatin1String("layerMenuLocateModel"))
+                  && editLocate && !editLocate->isEnabled(),
+              QStringLiteral("copy back %1; note '%2'; same picture %3; steps %4 -> %5; drawn +%6; menu [%7]")
+                  .arg(QFileInfo::exists(roomCopy)).arg(foundNote).arg(pa->layers.at(roomAt).pixels() == picture).arg(steps)
+                  .arg(stack->index()).arg(host.picturesDrawnForTest() - drawnBefore).arg(menuAfter.join(QStringLiteral(" | "))));
+        // Another model given for it: the layers show that one - one undo step, and back.
+        const QVector<Layer> beforeOther = pa->layers;
+        r.storyboard->locateModelFileAt(roomAt, tableObj);
+        pump(300);
+        const Layer other = pa->layers.at(roomAt);
+        const bool otherShown = l3::sameFile(other.model.file, models + QStringLiteral("/sanko_table/sanko_table.obj"))
+            && l3::alike(l3::at(other.pixels(), onStage(pa, table, apronAt)), wantApron) && other.pixels() != picture
+            && stack->index() == steps + 1 && stack->undoText() == QLatin1String("Locate 3D Model File");
+        stack->undo();
+        pump(300);
+        const bool backAgain = pa->layers.at(roomAt).pixels() == picture
+            && l3::sameFile(pa->layers.at(roomAt).model.file, roomCopy) && stack->index() == steps
+            && pb->layers.at(layerNamed(pb, QStringLiteral("sanko_room")) >= 0 ? 2 : 0).is3D();
+        check(QStringLiteral("(l3n) control: given ANOTHER model (the table's .obj) the layer names that one and shows "
+                             "it - the table's apron in its colour - as one undo step, \"Locate 3D Model File\"; Undo "
+                             "gives back the room, its file and its picture"),
+              otherShown && backAgain, QStringLiteral("other shown %1 ('%2'), back %3").arg(otherShown).arg(other.model.file).arg(backAgain));
+        Q_UNUSED(beforeOther);
+    }
+
+    // (l3o) THE STAGE CHANGES UNDER IT: its picture is drawn again for the stage it has.
+    {
+        const int drawnBefore = host.picturesDrawnForTest(), readBefore = host.modelsReadForTest();
+        const int steps = stack->index();
+        r.window.chooseStageMarginForTest(QSize(160, 90), true);
+        pump(500);
+        pa = panelAt(0);
+        pb = panelAt(1);
+        const QImage staged = pa->layers.at(roomAt).pixels();
+        const QPointF backStaged = onStage(pa, room, backWallAt);
+        const int framePart = l3::unlike(picture, QRect(QPoint(0, 0), l3::kFrame), staged, QPoint(160, 90));
+        check(QStringLiteral("(l3o) A STAGE MARGIN: with a margin of 160 x 90 put on every panel the 3D layer's picture "
+                             "is drawn again for the stage - 1600 x 900 - the back wall where the maths puts it now "
+                             "(160 px right, 90 px down), and the frame's own part of it is the picture it had; the "
+                             "four 3D layers of the project are each drawn once, from three models read once each"),
+              pa->canvasSize() == QSize(1600, 900) && pa->frameAt() == QPoint(160, 90) && staged.size() == QSize(1600, 900)
+                  && QLineF(backStaged, backPx + QPointF(160, 90)).length() < 0.01 && l3::alike(l3::at(staged, backStaged), wantBack)
+                  && framePart >= 0 && framePart <= 8 && host.picturesDrawnForTest() == drawnBefore + 4
+                  && host.modelsReadForTest() == readBefore + 3 && stack->index() == steps + 1,
+              QStringLiteral("stage %1 x %2, picture %3 x %4, back wall %5, %6 pixels of the frame unlike; drawn +%7, read +%8")
+                  .arg(pa->canvasSize().width()).arg(pa->canvasSize().height()).arg(staged.width()).arg(staged.height())
+                  .arg(l3::hex(l3::at(staged, backStaged))).arg(framePart).arg(host.picturesDrawnForTest() - drawnBefore)
+                  .arg(host.modelsReadForTest() - readBefore));
+        stack->undo();
+        pump(500);
+        pa = panelAt(0);
+        pb = panelAt(1);
+        check(QStringLiteral("(l3o) control: Undo of the margin gives the stage back - 1280 x 720 - and the picture it "
+                             "had, pixel for pixel"),
+              pa->canvasSize() == l3::kFrame && pa->layers.at(roomAt).pixels() == picture,
+              QStringLiteral("%1 x %2, same %3").arg(pa->canvasSize().width()).arg(pa->canvasSize().height())
+                  .arg(pa->layers.at(roomAt).pixels() == picture));
+        // WHAT LIES OUTSIDE THE FRAME IS DRAWN IN THE MARGIN. Fitted, a model is inside the frame and a
+        // margin shows no more of it; so the layer is given a nearer eye here (as round 3C's Distance
+        // will give it) - 6 units from the room's middle, its left wall running out of the frame.
+        {
+            const Layer keptRoom = pa->layers.at(roomAt);
+            sanko3d::View nearer = plain;
+            nearer.distance = 6.0f;
+            const QVector3D onLeftWall(-3.0f, 1.4f, 1.0f);
+            pa->layers[roomAt].model.distance = 6.0;
+            const int failedNear = r.storyboard->redraw3DLayers(pa);
+            const QImage nearPicture = pa->layers.at(roomAt).pixels();
+            const QPointF inFrame = sanko3d::pictureOf(room, nearer, l3::kFrame, onLeftWall);
+            // (The wall just inside the frame's left edge, under the window: at the eye's own height the
+            // edge crosses the window's opening, which is see-through.)
+            const QPointF atEdge = sanko3d::pictureOf(room, nearer, l3::kFrame, QVector3D(-3.0f, 0.5f, 0.0f));
+            const QColor frameEdge = l3::at(nearPicture, atEdge);
+            r.window.chooseStageMarginForTest(QSize(160, 90), true);
+            pump(500);
+            pa = panelAt(0);
+            pb = panelAt(1);
+            const QImage nearStaged = pa->layers.at(roomAt).pixels();
+            const QPointF inMargin = inFrame + QPointF(pa->frameAt());
+            const QColor marginSeen = l3::at(nearStaged, inMargin);
+            stack->undo();
+            pump(500);
+            pa = panelAt(0);
+            pb = panelAt(1);
+            const bool backNear = pa->layers.at(roomAt).pixels() == nearPicture;
+            pa->layers[roomAt] = keptRoom; // fitted again, with the picture it had
+            r.storyboard->rebuildLayerPanelForTest();
+            check(QStringLiteral("(l3o) WHAT LIES OUTSIDE THE FRAME IS DRAWN IN THE MARGIN: with the eye 6 units from the "
+                                 "room's middle its left wall runs out of the frame (just inside the frame's left edge "
+                                 "is the wall); "
+                                 "a margin of 160 px then shows more of that wall - a point of it the maths puts left "
+                                 "of the frame, in the margin, is there in the wall's colour - and Undo of the margin "
+                                 "gives the nearer picture back as it was"),
+                  failedNear == 0 && inFrame.x() < -10 && inFrame.x() > -150 && atEdge.x() > 0 && atEdge.x() < 40
+                      && l3::alike(frameEdge, wantLeft)
+                      && nearStaged.size() == QSize(1600, 900) && inMargin.x() < 160 && l3::alike(marginSeen, wantLeft)
+                      && backNear,
+                  QStringLiteral("the point at frame x %1 (stage x %2); frame edge %3, in the margin %4 (want %5); back %6")
+                      .arg(inFrame.x(), 0, 'f', 1).arg(inMargin.x(), 0, 'f', 1)
+                      .arg(l3::hex(frameEdge), l3::hex(marginSeen), l3::hex(wantLeft)).arg(backNear));
+        }
+        // One panel's own margin.
+        r.storyboard->applyPanelMargin(pb, QMargins(0, 0, 320, 0));
+        pump(300);
+        const int tableOnB = layerNamed(pb, QStringLiteral("sanko_table"));
+        const QImage wide = tableOnB >= 0 ? pb->layers.at(tableOnB).pixels() : QImage();
+        const bool ownOk = pb->canvasSize() == QSize(1600, 720) && wide.size() == QSize(1600, 720)
+            && l3::alike(l3::at(wide, onStage(pb, table, apronAt)), wantApron);
+        // The room's layer of panel 1 duplicated onto that panel: drawn for ITS stage.
+        goToPanel(0);
+        const int layersOnB = int(pb->layers.size());
+        const bool sent = r.storyboard->duplicateLayerToPanelForTest(roomAt, pb);
+        pump(300);
+        const Layer sentCopy = pb->layers.size() == layersOnB + 1 ? pb->layers.last() : Layer();
+        check(QStringLiteral("(l3o) ONE PANEL'S OWN STAGE: panel 2 given 320 px more on its right, its 3D layers are "
+                             "drawn for 1600 x 720 (the table's apron in its colour where the maths puts it); and the "
+                             "room's layer duplicated from panel 1 onto it is a 3D layer drawn for that stage, not "
+                             "panel 1's picture"),
+              ownOk && sent && sentCopy.is3D() && sentCopy.pixels().size() == QSize(1600, 720)
+                  && l3::alike(l3::at(sentCopy.pixels(), onStage(pb, room, backWallAt)), wantBack)
+                  && l3::sameFile(sentCopy.model.file, roomCopy),
+              QStringLiteral("own stage ok %1 (%2 x %3); copy 3D %4, %5 x %6")
+                  .arg(ownOk).arg(wide.width()).arg(wide.height()).arg(sentCopy.is3D()).arg(sentCopy.pixels().width())
+                  .arg(sentCopy.pixels().height()));
+        // Duplicate Layer and Duplicate Panel: copies of the layer, its model and its picture.
+        r.storyboard->layerRowClickedForTest(roomAt);
+        const int drawnMid = host.picturesDrawnForTest();
+        const QString modelsMid = l3::filesUnder(models); // (with the folder (l3n) took away, and its new one)
+        r.storyboard->layerDuplicateSelectedForTest();
+        pump(200);
+        const int copyAt = layerNamed(pa, QStringLiteral("sanko_room copy"));
+        const bool layerCopy = copyAt >= 0 && pa->layers.at(copyAt).is3D() && pa->layers.at(copyAt).pixels() == picture
+            && l3::sameFile(pa->layers.at(copyAt).model.file, roomCopy);
+        r.storyboard->duplicateSelectedPanelForTest();
+        pump(400);
+        Panel *dup = r.window.scenesForTest().at(0)->panels.size() == 3 ? r.window.scenesForTest().at(0)->panels.at(1) : nullptr;
+        const bool panelCopy = dup && dup->layers.size() == pa->layers.size() && dup->layers.at(roomAt).is3D()
+            && dup->layers.at(roomAt).pixels() == picture && l3::sameFile(dup->layers.at(roomAt).model.file, roomCopy);
+        check(QStringLiteral("(l3o) DUPLICATE LAYER AND DUPLICATE PANEL COPY IT AS IT IS: \"sanko_room copy\" is a 3D "
+                             "layer with the same model and picture, and so is the layer on the duplicated panel - "
+                             "nothing drawn again, no file copied"),
+              layerCopy && panelCopy && host.picturesDrawnForTest() == drawnMid && l3::filesUnder(models) == modelsMid,
+              QStringLiteral("layer copy %1, panel copy %2, drawn +%3").arg(layerCopy).arg(panelCopy)
+                  .arg(host.picturesDrawnForTest() - drawnMid));
+    }
+
+    // (l3p) PICTURES ARE CAPPED AT 2K, WITH A GREY NOTE (the user's answer B).
+    {
+        const QString bigDir = dir + QStringLiteral("/big");
+        QDir().mkpath(bigDir);
+        QImage big(4096, 2048, QImage::Format_RGB32);
+        big.fill(QColor(30, 120, 200));
+        const bool wrote = big.save(bigDir + QStringLiteral("/sky.png"))
+            && l3::writeQuadGltf(bigDir + QStringLiteral("/poster.gltf"), QStringLiteral("sky.png"));
+        goToPanel(0);
+        r.storyboard->layerRowClickedForTest(1);
+        importFile(bigDir + QStringLiteral("/poster.gltf"));
+        const QString note = r.storyboard->lastNoteForTest();
+        const bool grey = barNote(r) == note && !barWarns(r);
+        pa = panelAt(0);
+        const int posterAt = layerNamed(pa, QStringLiteral("poster"));
+        const Layer poster = posterAt >= 0 ? pa->layers.at(posterAt) : Layer();
+        const layer3d::ModelFacts facts = host.known(poster.model.file);
+        const QColor seen = l3::at(poster.pixels(), QPointF(640, 360));
+        const QColor want = lit(QColor(30, 120, 200), front);
+        check(QStringLiteral("(l3p) IMPORTED PICTURES ARE CAPPED AT 2K, AND A GREY NOTE SAYS SO: a model whose picture "
+                             "is 4096 x 2048 is imported - \"poster imported as a 3D layer: 1 picture of 4096 px is kept "
+                             "at 2K (2048 px)\", in grey - the model was read with one picture made smaller, it shows "
+                             "the picture's blue, and the file copied into the project is the picture as it was, byte "
+                             "for byte (the cap is on what is kept in memory)"),
+              wrote && poster.is3D()
+                  && note == QLatin1String("poster imported as a 3D layer: 1 picture of 4096 px is kept at 2K (2048 px)")
+                  && grey && facts.ok && facts.picturesMadeSmaller == 1 && facts.largestPictureSide == 4096
+                  && l3::alike(seen, want)
+                  && l3::bytesOf(models + QStringLiteral("/poster/sky.png")) == l3::bytesOf(bigDir + QStringLiteral("/sky.png")),
+              QStringLiteral("note '%1' grey %2; made smaller %3, largest %4; shows %5 (want %6)")
+                  .arg(note).arg(grey).arg(facts.picturesMadeSmaller).arg(facts.largestPictureSide).arg(l3::hex(seen), l3::hex(want)));
+        check(QStringLiteral("(l3p) control: the room, whose picture is 128 px, was imported with no such words"),
+              importNote == QLatin1String("sanko_room imported as a 3D layer"), importNote);
+    }
+
+    // (l3q) WHAT CANNOT BE IMPORTED SAYS WHY, AND NOTHING CHANGES.
+    {
+        const QString bad = dir + QStringLiteral("/bad");
+        l3::writeBytes(bad + QStringLiteral("/notamodel.glb"), QByteArray("this is not a model"));
+        l3::writeBytes(bad + QStringLiteral("/readme.txt"), QByteArray("nor is this"));
+        l3::writeQuadGltf(bad + QStringLiteral("/squeezed.gltf"), QStringLiteral("none.png"),
+                          {QStringLiteral("KHR_draco_mesh_compression")});
+        QFile::copy(roomGlb, bad + QStringLiteral("/room_again.glb"));
+        const QString modelsBefore = l3::filesUnder(models);
+        const int layersBefore = int(pa->layers.size()), steps = stack->index();
+        importFile(bad + QStringLiteral("/notamodel.glb"));
+        const QString n1 = r.storyboard->lastNoteForTest();
+        const bool a1 = barWarns(r);
+        importFile(bad + QStringLiteral("/readme.txt"));
+        const QString n2 = r.storyboard->lastNoteForTest();
+        importFile(bad + QStringLiteral("/squeezed.gltf"));
+        const QString n3 = r.storyboard->lastNoteForTest();
+        // A computer with no OpenGL 3.3: the model is read, cannot be drawn - and is not copied.
+        host.close();
+        host.setNoOpenGlForTest(true);
+        importFile(bad + QStringLiteral("/room_again.glb"));
+        const QString n4 = r.storyboard->lastNoteForTest();
+        const bool a4 = barWarns(r);
+        const bool noRenderer = !host.openGlOn();
+        host.setNoOpenGlForTest(false);
+        const bool unchanged = pa->layers.size() == layersBefore && stack->index() == steps && l3::filesUnder(models) == modelsBefore;
+        check(QStringLiteral("(l3q) WHAT CANNOT BE IMPORTED SAYS WHY IN AMBER, AND NOTHING CHANGES: a .glb that is not "
+                             "glTF, a .txt, a glTF compressed with Draco - each refused in the reader's words; and on "
+                             "a computer with no OpenGL 3.3 the room itself is \"not imported\" with the reason - no "
+                             "layer added, no undo step, nothing copied into the project's models"),
+              n1.contains(QLatin1String("notamodel.glb is not a glTF file SankoTV can read")) && a1
+                  && n2 == QLatin1String("readme.txt is not a model SankoTV reads: it takes glTF (.glb, .gltf) and OBJ (.obj) files")
+                  && n3.contains(QLatin1String("its meshes are compressed with Draco"))
+                  && n4.startsWith(QLatin1String("room_again.glb was not imported: This computer's graphics driver has no OpenGL 3.3"))
+                  && a4 && noRenderer && unchanged,
+              QStringLiteral("'%1' | '%2' | '%3' | '%4'; unchanged %5 (models '%6')").arg(n1, n2, n3, n4).arg(unchanged)
+                  .arg(l3::filesUnder(models)));
+    }
+
+    // (l3r) A SAVE AS takes the models along; the recovery copy names them where they are.
+    {
+        goToPanel(0);
+        const QString elsewhere = dir + QStringLiteral("/elsewhere");
+        QDir().mkpath(elsewhere);
+        const QString copyProject = elsewhere + QStringLiteral("/Copy.sankotv");
+        const QString copyModels = elsewhere + QStringLiteral("/Copy_assets/models");
+        const QString roomModelsBefore = l3::filesUnder(models);
+        const bool savedAs = r.window.saveProjectForTest(copyProject);
+        pump(400);
+        pa = panelAt(0);
+        // (The room's layer by its name: (l3p)'s poster went in under it.)
+        const int roomNow = layerNamed(pa, QStringLiteral("sanko_room"));
+        const QString nowNames = roomNow >= 0 ? pa->layers.at(roomNow).model.file : QString();
+        const QString said = l3::layerEntry(copyProject, 0, QStringLiteral("sanko_room"))
+                                 .value(QStringLiteral("model")).toObject().value(QStringLiteral("file")).toString();
+        check(QStringLiteral("(l3r) A SAVE AS TAKES THE MODELS ALONG: saved under another name in another folder, the "
+                             "new project has its own copy of every model its layers use, each whole at its place; "
+                             "its file names its own (\"Copy_assets/models/sanko_room/sanko_room.glb\"); the layers in "
+                             "the window name the new project's copies from then on; the first project's models are "
+                             "as they were"),
+              savedAs && l3::filesUnder(copyModels).contains(QLatin1String("sanko_room/sanko_room.glb"))
+                  && l3::filesUnder(copyModels).contains(QLatin1String("sanko_room (2)/sanko_room_floor.png"))
+                  && l3::filesUnder(copyModels).contains(QLatin1String("sanko_table/sanko_table.mtl"))
+                  && l3::filesUnder(copyModels).contains(QLatin1String("poster/sky.png"))
+                  && said == QLatin1String("Copy_assets/models/sanko_room/sanko_room.glb")
+                  && l3::sameFile(nowNames, copyModels + QStringLiteral("/sanko_room/sanko_room.glb"))
+                  && l3::filesUnder(models) == roomModelsBefore,
+              QStringLiteral("saved %1; new models '%2'; file says '%3'; layer names '%4'")
+                  .arg(savedAs).arg(l3::filesUnder(copyModels), said, nowNames));
+        // The recovery copy: a reference, nothing copied.
+        r.storyboard->layerRowClickedForTest(1);
+        r.canvas->setTool(DrawingCanvas::Brush);
+        pump(60);
+        stroke(r.canvas, 5);
+        pump(500);
+        settleForRecovery(r.window, r.storyboard);
+        const bool wrote = r.window.fireRecoveryTickForTest();
+        r.window.waitForRecoveryCopyForTest(30000);
+        const QString recovery = ProjectRecovery::copyPathFor(copyProject);
+        const QString recoverySays = l3::layerEntry(recovery, 0, QStringLiteral("sanko_room"))
+                                         .value(QStringLiteral("model")).toObject().value(QStringLiteral("file")).toString();
+        const QString recoveryFolder = QFileInfo(recovery).absolutePath();
+        bool modelCopied = false;
+        {
+            QDirIterator it(recoveryFolder, {QStringLiteral("*.glb"), QStringLiteral("*.gltf"), QStringLiteral("*.obj")},
+                            QDir::Files, QDirIterator::Subdirectories);
+            modelCopied = it.hasNext();
+        }
+        check(QStringLiteral("(l3r) THE RECOVERY COPY NAMES THE MODEL WHERE IT IS AND COPIES NOTHING: its project file "
+                             "says the model's whole path - the project's own copy - is version 9, and no model file "
+                             "lies in the recovery folder"),
+              wrote && QDir::isAbsolutePath(recoverySays)
+                  && l3::sameFile(recoverySays, copyModels + QStringLiteral("/sanko_room/sanko_room.glb"))
+                  && l3::readJson(recovery).value(QStringLiteral("version")).toInt() == 9 && !modelCopied,
+              QStringLiteral("wrote %1; says '%2'; a model in the folder %3").arg(wrote).arg(recoverySays).arg(modelCopied));
+    }
+
+    // (l3s) THE PROJECT'S SIZE CHANGES: fitted again to the new frame.
+    {
+        r.window.resizeProjectForTest(QSize(1920, 1080));
+        pump(600);
+        pa = panelAt(0);
+        const int roomNow = layerNamed(pa, QStringLiteral("sanko_room")); // (by its name, as above)
+        const QImage larger = pa && roomNow >= 0 ? pa->layers.at(roomNow).pixels() : QImage();
+        const QPointF backLarge = pa ? onStage(pa, room, backWallAt) : QPointF();
+        const QPointF apronLarge = pa ? onStage(pa, room, apronAt) : QPointF();
+        const QColor heroNow = pa ? l3::at(pa->layers.at(1).pixels(), QPointF(200 + 320, 150 + 180)) : QColor();
+        check(QStringLiteral("(l3s) THE PROJECT RESIZED: at 1920 x 1080 the 3D layer's picture is the model drawn again, "
+                             "fitted to the new frame - the back wall and the apron where the maths puts them for "
+                             "1920 x 1080, one and a half times as far from the middle - not the old picture with more "
+                             "paper around it (as Hero's square is: it keeps its size, 320 px right and 180 px down)"),
+              pa && pa->canvasSize() == QSize(1920, 1080) && larger.size() == QSize(1920, 1080)
+                  && QLineF(backLarge, QPointF(960, 540) + (backPx - QPointF(640, 360)) * 1.5).length() < 0.05
+                  && l3::alike(l3::at(larger, backLarge), wantBack) && l3::alike(l3::at(larger, apronLarge), wantApron)
+                  && l3::alike(heroNow, QColor(200, 30, 40), 1),
+              QStringLiteral("%1 x %2; back wall at (%3, %4) %5; apron %6; Hero %7")
+                  .arg(larger.width()).arg(larger.height()).arg(backLarge.x(), 0, 'f', 1).arg(backLarge.y(), 0, 'f', 1)
+                  .arg(l3::hex(l3::at(larger, backLarge)), l3::hex(l3::at(larger, apronLarge)), l3::hex(heroNow)));
+    }
+
+    // (l3t) WITHOUT ITS 3D LAYERS THE PROJECT IS THE VERSION IT WAS; the project closed, OpenGL is off.
+    {
+        stack = r.window.undoStackForTest();
+        for (int p = 0; p < r.window.scenesForTest().at(0)->panels.size(); ++p) {
+            goToPanel(p);
+            Panel *panel = panelAt(p);
+            // ((l3o) gave one panel a margin of its own, which is a version of its own - 4: taken back,
+            // so that what is left to tell this project from the first is its 3D layers alone.)
+            if (panel->ownMargin) {
+                r.storyboard->applyPanelMargin(panel, QMargins());
+                pump(200);
+            }
+            for (int i = int(panel->layers.size()) - 1; i >= 0; --i)
+                if (panel->layers.at(i).is3D()) {
+                    r.storyboard->layerRowClickedForTest(i);
+                    r.storyboard->layerDeleteSelectedForTest();
+                    pump(120);
+                }
+        }
+        int left3D = 0;
+        for (Panel *panel : r.window.scenesForTest().at(0)->panels)
+            for (const Layer &layer : panel->layers)
+                left3D += layer.is3D() ? 1 : 0;
+        const QString plainAgain = dir + QStringLiteral("/elsewhere/Plain.sankotv");
+        const bool savedPlain = r.window.saveProjectForTest(plainAgain);
+        pump(300);
+        const int versionPlain = l3::readJson(plainAgain).value(QStringLiteral("version")).toInt();
+        const bool onBeforeClose = host.openGlOn();
+        r.window.markCleanForTest();
+        r.window.closeProjectForTest();
+        pump(400);
+        check(QStringLiteral("(l3t) VERSION 9 ONLY FOR A PROJECT WITH A 3D LAYER: with every 3D layer deleted the same "
+                             "project saves as the version it was before it had one, and no models folder is made for "
+                             "it; and with the project closed OpenGL is off again"),
+              left3D == 0 && savedPlain && versionPlain == plainVersion && versionPlain < 9
+                  && !QFileInfo::exists(dir + QStringLiteral("/elsewhere/Plain_assets/models")) && !host.openGlOn(),
+              QStringLiteral("3D layers left %1; saved %2 as version %3 (it was %4); OpenGL on before the close %5, after %6")
+                  .arg(left3D).arg(savedPlain).arg(versionPlain).arg(plainVersion).arg(onBeforeClose).arg(host.openGlOn()));
+    }
+
+    // (l3u) THE FILES' COPY ITSELF (ProjectMedia::adoptModel): what lies outside, and a copy cut short.
+    {
+        const QString src = dir + QStringLiteral("/set");
+        QDir().mkpath(src + QStringLiteral("/model/tex"));
+        QDir().mkpath(src + QStringLiteral("/far"));
+        l3::writeBytes(src + QStringLiteral("/model/thing.gltf"), QByteArray(4000, 'g'));
+        l3::writeBytes(src + QStringLiteral("/model/thing.bin"), QByteArray(9000, 'b'));
+        l3::writeBytes(src + QStringLiteral("/model/tex/skin.png"), QByteArray(5000, 'p'));
+        l3::writeBytes(src + QStringLiteral("/far/shared.png"), QByteArray(700, 's'));
+        const QString target = dir + QStringLiteral("/set/Proj.sankotv");
+        const QString targetModels = dir + QStringLiteral("/set/Proj_assets/models");
+        const QStringList files{src + QStringLiteral("/model/thing.gltf"), src + QStringLiteral("/model/thing.bin"),
+                                src + QStringLiteral("/model/tex/skin.png"), src + QStringLiteral("/far/shared.png")};
+        // Cut short: the disk "fills" after 6000 bytes.
+        ProjectMedia::setWriteLimitForTest(6000);
+        const ProjectMedia::Adoption cut = ProjectMedia::adoptModel(files.first(), files, target);
+        ProjectMedia::setWriteLimitForTest(-1);
+        const QString afterCut = l3::filesUnder(targetModels);
+        const bool nothingLeft = afterCut.isEmpty() && QDir(targetModels).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
+        QStringList outside;
+        const ProjectMedia::Adoption whole = ProjectMedia::adoptModel(files.first(), files, target, {}, &outside);
+        const QString afterWhole = l3::filesUnder(targetModels);
+        const ProjectMedia::Adoption again = ProjectMedia::adoptModel(files.first(), files, target);
+        const ProjectMedia::Adoption inPlace = ProjectMedia::adoptModel(whole.file, {}, target);
+        l3::writeBytes(src + QStringLiteral("/model/thing.bin"), QByteArray(9000, 'c')); // the same name, other bytes
+        const ProjectMedia::Adoption changed = ProjectMedia::adoptModel(files.first(), files, target);
+        QFile::remove(src + QStringLiteral("/model/tex/skin.png"));
+        const ProjectMedia::Adoption broken = ProjectMedia::adoptModel(files.first(), files, target);
+        check(QStringLiteral("(l3u) THE COPY OF A MODEL'S FILES: a copy cut short (the disk full after 6000 bytes) fails "
+                             "in words and leaves nothing in the models folder, not a part; the whole copy puts the "
+                             "three files of the model's own folder at their places and leaves the one that lies "
+                             "outside it where it is, saying which; the same set again is reused, not copied; the "
+                             "project's own copy is taken in place; the same names with other bytes go into a folder "
+                             "of their own (\"thing (2)\"); and a file of the set that is gone fails the copy"),
+              cut.outcome == ProjectMedia::Adoption::Failed && !cut.reason.isEmpty() && nothingLeft
+                  && whole.outcome == ProjectMedia::Adoption::Copied
+                  && afterWhole == QLatin1String("thing/tex/skin.png, thing/thing.bin, thing/thing.gltf")
+                  && outside.size() == 1 && outside.first().endsWith(QLatin1String("shared.png"))
+                  && l3::sameFile(whole.file, targetModels + QStringLiteral("/thing/thing.gltf"))
+                  && ProjectMedia::isInModels(whole.file, target)
+                  && ProjectMedia::storedModelName(whole.file, target) == QLatin1String("Proj_assets/models/thing/thing.gltf")
+                  && again.outcome == ProjectMedia::Adoption::Reused && l3::sameFile(again.file, whole.file)
+                  && inPlace.outcome == ProjectMedia::Adoption::InPlace && changed.outcome == ProjectMedia::Adoption::Copied
+                  && l3::sameFile(changed.file, targetModels + QStringLiteral("/thing (2)/thing.gltf"))
+                  && l3::bytesOf(targetModels + QStringLiteral("/thing/thing.bin")) == QByteArray(9000, 'b')
+                  && broken.outcome == ProjectMedia::Adoption::Failed,
+              QStringLiteral("cut: %1 '%2', left '%3'; whole: %4 '%5', outside %6; again %7; in place %8; changed %9 '%10'; "
+                             "broken %11 '%12'")
+                  .arg(int(cut.outcome)).arg(cut.reason, afterCut).arg(int(whole.outcome)).arg(afterWhole).arg(outside.size())
+                  .arg(int(again.outcome)).arg(int(inPlace.outcome)).arg(int(changed.outcome)).arg(changed.file)
+                  .arg(int(broken.outcome)).arg(broken.reason));
+    }
+
+    r.storyboard->setPointerDeviceForTest(-1);
+    r.window.markCleanForTest();
+}
+
+// ---- (mem3) A MEASUREMENT, NOT A CHECK (round 3B; the user's answer A: "In 3B, measure SankoTV itself
+// with and without a 3D layer; these are measurements for me, not pass/fail checks") ----------------
+// SankoTV's own window and pages, built in this program as every (l3) check builds them, open a
+// project; the process's memory as Windows counts it is read at each step and printed. It judges
+// nothing, counts no check, and runs only when asked for by name:
+//   SANKO_LIFECYCLE_ONLY=mem3
+//   SANKO_MEM3_PROJECT=<a project file>          the project to open
+//   SANKO_MEM3_MODELS=<file>;<file>...           models to import on its first panel, in turn (none:
+//                                                the project is only opened - "without a 3D layer",
+//                                                or, for a project saved with one, "opened with one")
+//   SANKO_MEM3_SAVE=<a project file>             where to save it after the imports (optional)
+//   SANKO_MEM3_LABEL=<words>                     what this run is, for its lines
+void runMem3Measurement()
+{
+    using namespace workspace;
+    const QString project = qEnvironmentVariable("SANKO_MEM3_PROJECT");
+    const QStringList models = qEnvironmentVariable("SANKO_MEM3_MODELS").split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    const QString saveAs = qEnvironmentVariable("SANKO_MEM3_SAVE");
+    const QString label = qEnvironmentVariable("SANKO_MEM3_LABEL");
+    layer3d::Host &host = layer3d::Host::instance();
+    auto say = [&](const QString &what) {
+        PROCESS_MEMORY_COUNTERS_EX counters;
+        ZeroMemory(&counters, sizeof(counters));
+        counters.cb = sizeof(counters);
+        double privateMb = 0, workingMb = 0;
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                                    sizeof(counters))) {
+            privateMb = double(counters.PrivateUsage) / (1024.0 * 1024.0);
+            workingMb = double(counters.WorkingSetSize) / (1024.0 * 1024.0);
+        }
+        out() << QStringLiteral("MEM3 | %1 | %2 | private %3 MB | working set %4 MB | OpenGL %5")
+                     .arg(label, what)
+                     .arg(privateMb, 0, 'f', 1)
+                     .arg(workingMb, 0, 'f', 1)
+                     .arg(host.openGlOn() ? QStringLiteral("on (") + host.driver() + QLatin1Char(')') : QStringLiteral("off"))
+              << Qt::endl;
+    };
+    out() << "--- (mem3) a measurement, not a check: SankoTV's memory with and without a 3D layer ---" << Qt::endl;
+    host.close();
+    say(QStringLiteral("the program started, no window yet"));
+    {
+        Rig r(project);
+        if (!r.ok) {
+            out() << "MEM3 | the project could not be opened: " << project << Qt::endl;
+            return;
+        }
+        pump(3000);
+        Panel *panel = r.storyboard->currentPanelForTest();
+        int layers3D = 0;
+        for (const Scene *scene : r.window.scenesForTest())
+            for (const Panel *p : scene->panels)
+                for (const Layer &layer : p->layers)
+                    layers3D += layer.is3D() ? 1 : 0;
+        say(QStringLiteral("SankoTV's window made and the project open (%1 x %2 stage, %3 3D layers), 3 s on")
+                .arg(panel ? panel->canvasSize().width() : 0)
+                .arg(panel ? panel->canvasSize().height() : 0)
+                .arg(layers3D));
+        for (const QString &model : models) {
+            const bool imported = r.storyboard->importModelFile(model);
+            pump(1500);
+            say(QStringLiteral("%1 %2 as a 3D layer").arg(imported ? QStringLiteral("imported") : QStringLiteral("COULD NOT IMPORT"),
+                                                          QFileInfo(model).fileName()));
+        }
+        pump(3000);
+        say(QStringLiteral("3 s later, nothing done"));
+        if (!saveAs.isEmpty()) {
+            QDir().mkpath(QFileInfo(saveAs).absolutePath());
+            const bool saved = r.window.saveProjectForTest(saveAs);
+            pump(1500);
+            say(QStringLiteral("%1 as %2").arg(saved ? QStringLiteral("saved") : QStringLiteral("NOT SAVED"),
+                                              QFileInfo(saveAs).fileName()));
+        }
+        r.window.markCleanForTest();
+        r.window.closeProjectForTest();
+        pump(2500);
+        say(QStringLiteral("the project closed, the start window shown"));
+    }
+    pump(1000);
+    say(QStringLiteral("SankoTV's window gone"));
+}
+
 // ---- (ss) THE SAFE SAVE (saving step 1, 2026-11-23; approved by the user that day) -------------
 // Until this step a save wrote each changed picture OVER its own file and then replaced the
 // project file. Cut short between the two - a crash, the app ended, the power gone - it left the
@@ -49152,6 +50489,20 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("mem3")) {
+        runMem3Measurement(); // round 3B: a measurement for the user, not a check - it judges nothing
+        out() << QStringLiteral("MEM3 done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3")) {
+        run3bPass(scratch); // round 3B: a 3D model as a layer (Camera Phase 3)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("n3")) {
         runN3Pass(scratch); // round 3A: the selected frames' outline white and 2 px; the frame notes in the layer's frames
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -49507,6 +50858,7 @@ int main(int argc, char **argv)
     runFbPass(scratch);           // round FC-b: cycles; the Brush Library moves itself (2026-11-28)
     runPnPass(scratch);           // round PN: Ctrl+V's note after a Layers list click; Paste Over's note (2026-11-29)
     runN3Pass(scratch);           // round 3A: the selection outline white and 2 px; the frame notes (2026-11-29)
+    run3bPass(scratch);           // round 3B: a 3D model as a layer - Camera Phase 3 (2026-11-29)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

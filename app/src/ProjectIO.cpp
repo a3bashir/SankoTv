@@ -348,6 +348,51 @@ int layerMotionFromJson(const QJsonObject &motion, Layer *layer)
     return dropped;
 }
 
+// A 3D layer's model in the file's form (version 9, ProjectIO.h): `storedFile` is how this save
+// names its file - relative to the project file, or a whole path.
+QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
+{
+    QJsonObject model;
+    model[QStringLiteral("file")] = storedFile;
+    model[QStringLiteral("orbit")] = layer.model.orbit;
+    model[QStringLiteral("tilt")] = layer.model.tilt;
+    model[QStringLiteral("roll")] = layer.model.roll;
+    model[QStringLiteral("lens")] = layer.model.lens;
+    model[QStringLiteral("distance")] = layer.model.distance;
+    return model;
+}
+
+// And back. `folder`: the project file's - a relative name is the project's own copy and comes back
+// whole, under it; a whole path comes back as it is stored. By string work only: the disk is not
+// asked whether the file is there. A number that cannot be one - not finite, a lens or a distance
+// below nothing - is left at its default and counted.
+int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *layer)
+{
+    int repaired = 0;
+    const QString stored = model.value(QStringLiteral("file")).toString();
+    layer->model.file = stored.isEmpty() || QDir::isAbsolutePath(stored)
+        ? stored
+        : QDir::cleanPath(folder + QStringLiteral("/") + stored);
+    const Layer::Model3D plain;
+    auto number = [&](const char *key, double fallback, double least, double most) {
+        const QJsonValue v = model.value(QLatin1String(key));
+        if (v.isUndefined())
+            return fallback;
+        const double d = v.toDouble(std::nan(""));
+        if (!v.isDouble() || !std::isfinite(d) || d < least || d > most) {
+            ++repaired;
+            return fallback;
+        }
+        return d;
+    };
+    layer->model.orbit = number("orbit", plain.orbit, -1.0e6, 1.0e6);
+    layer->model.tilt = number("tilt", plain.tilt, -1.0e6, 1.0e6);
+    layer->model.roll = number("roll", plain.roll, -1.0e6, 1.0e6);
+    layer->model.lens = number("lens", plain.lens, 1.0, 5000.0);
+    layer->model.distance = number("distance", plain.distance, 0.0, 1.0e12);
+    return repaired;
+}
+
 namespace {
 // The older file form, for the checks' fixtures (ProjectIO.h).
 std::atomic<bool> g_writeVersion2ForTest{false};
@@ -1404,6 +1449,47 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
         }
     }
 
+    // 3D LAYERS' MODELS (round 3B; version 9), BEFORE ANY IMAGE, as the audio is: what the project
+    // file will call each model. One already in this project's models folder is named as it is -
+    // the ordinary save: nothing read, nothing copied. One that is elsewhere (imported before the
+    // project had a file; a Save As) is copied in first, its whole set, and a copy that cannot be
+    // made fails the save as an image that cannot be written does. One whose file is not there to
+    // copy is carried under a folder nothing else has, so the copy's model is honestly missing.
+    // The recovery copy names every model by its whole path where it is (modelsLinked).
+    QHash<QString, QString> storedModels;
+    for (const Scene *scene : data.scenes) {
+        for (const Panel *panel : scene ? scene->panels : QVector<Panel *>()) {
+            for (const Layer &layer : panel ? panel->layers : QVector<Layer>()) {
+                const QString file = layer.model.file;
+                if (!layer.is3D() || file.isEmpty() || storedModels.contains(file))
+                    continue;
+                if (data.modelsLinked) {
+                    storedModels.insert(file, QDir::cleanPath(file));
+                } else if (ProjectMedia::isInModels(file, projectFilePath)) {
+                    storedModels.insert(file, ProjectMedia::storedModelName(file, projectFilePath));
+                } else if (!QFileInfo::exists(file)) {
+                    const QFileInfo info(file);
+                    storedModels.insert(file, rel + QStringLiteral("models/")
+                                                  + ProjectMedia::freeModelFolder(projectFilePath, info.completeBaseName())
+                                                  + QStringLiteral("/") + info.fileName());
+                } else {
+                    const ProjectMedia::Adoption copy = ProjectMedia::adoptModel(
+                        file, data.modelSets.value(file), projectFilePath, {}, &res.modelFilesLeftOutside);
+                    if (!copy.ok()) {
+                        res.ok = false;
+                        res.cancelled = copy.outcome == ProjectMedia::Adoption::Cancelled;
+                        res.failedFile = copy.failedFile;
+                        res.reason = QStringLiteral("A 3D model's files could not be copied into the project. ")
+                            + copy.reason;
+                        return res;
+                    }
+                    res.modelFiles.insert(file, copy.file);
+                    storedModels.insert(file, ProjectMedia::storedModelName(copy.file, projectFilePath));
+                }
+            }
+        }
+    }
+
     // THE IMAGE NAMES (2026-11-04): by the panels' stable ids, never their
     // positions, so an insert, move or delete rewrites no file; the same
     // list Clean Up Project Folder reads.
@@ -1434,6 +1520,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyMotion = false; // a layer with motion kept (batch I-1): version 6
     bool anyRun = false;    // a layer with a run of drawings (batch I-2): version 7
     bool anyCycle = false;  // a run with a cycle (round FC-b): version 8
+    bool any3D = false;     // a 3D layer (round 3B): version 9
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1500,6 +1587,13 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     && layer.type != QLatin1String("background")) {
                     layerObj[QStringLiteral("motion")] = layerMotionJson(layer);
                     anyMotion = true;
+                }
+                // A 3D LAYER (round 3B): its model's file as worked out above, and its angle. Its
+                // picture is its "imageFile" below, as any layer's pixels; with one, the file is
+                // version 9.
+                if (layer.is3D()) {
+                    layerObj[QStringLiteral("model")] = layerModelJson(layer, storedModels.value(layer.model.file));
+                    any3D = true;
                 }
 
                 if (layer.type != QLatin1String("group") && layer.hasRun()) {
@@ -1649,6 +1743,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : any3D ? kFileVersion3DLayers
         : anyCycle ? kFileVersionCycles
         : (anyRun ? kFileVersionLayerDrawings
                   : (anyMotion ? kFileVersionLayerMotion
@@ -2414,6 +2509,11 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                     if (layerObj.contains(QStringLiteral("motion")))
                         out.motionKeysDropped +=
                             layerMotionFromJson(layerObj.value(QStringLiteral("motion")).toObject(), &layer);
+                    // A 3D layer's model (round 3B; version 9): its file and its angle. Its picture
+                    // is read below as any layer's pixels are.
+                    if (layer.is3D())
+                        out.modelNumbersRepaired +=
+                            layerModelFromJson(layerObj.value(QStringLiteral("model")).toObject(), folder, &layer);
 
                     // A RUN OF DRAWINGS (version 7; batch I-2): "drawings", two or more. Each
                     // drawing's pixels are read exactly as a layer's are - by the code below, run

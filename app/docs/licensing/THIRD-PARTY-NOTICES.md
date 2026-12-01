@@ -5,6 +5,10 @@ complete list of what SankoTV ships**: Qt, FFmpeg, the Windows encoder, the brus
 are HANDOFF.md's "BEFORE SELLING" items 1 to 11, still open; item 9 ("a full third-party notice list is its
 own task") is where the rest of this file comes from. Nothing here is legal advice.
 
+**Since round 3B (2026-11-29) the three entries below are compiled into SankoTV.exe** (the 3D layer reads
+models with them), so from here on their notices have to go with every copy of SankoTV. The user's word of
+that day: a place where customers can read the notices stays on the BEFORE SELLING list (item 16).
+
 Each entry: what it is, where it came from (the exact release and the file's SHA-256), what SankoTV uses it
 for, and its copyright notice and licence text as its author wrote them. MIT asks that "the above copyright
 notice and this permission notice shall be included in all copies or substantial portions of the Software":
@@ -22,7 +26,7 @@ beside the exe - is not built yet; noted in BEFORE SELLING).
   its `LICENSE` SHA-256 `f619925f80ef862497aaf8e8155ef218fa6a2190055129523ca3df9119a9ba95`. Unchanged.
 - Used for: reading `.gltf` and `.glb` model files (`app/src/scene3d/GltfReader.cpp`).
 - Linked into: the engine library `SankoScene3D` - in round 3A the Camera test family and the measuring
-  tool only; SankoTV.exe from round 3B.
+  tool only; SankoTV.exe since round 3B (2026-11-29).
 - Licence: MIT.
 
 ```

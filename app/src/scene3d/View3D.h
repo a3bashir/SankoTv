@@ -20,6 +20,7 @@
 
 #include <QMatrix4x4>
 #include <QPointF>
+#include <QRect>
 #include <QSize>
 #include <QVector3D>
 #include <QtMath>
@@ -91,6 +92,24 @@ inline QMatrix4x4 lensMatrix(const Model &model, const View &view, const QSize &
     const float aspect = picture.height() > 0 ? float(picture.width()) / float(picture.height()) : 1.0f;
     QMatrix4x4 m;
     m.perspective(float(qRadiansToDegrees(up * 2.0f)), aspect, nearPlane, farPlane);
+    return m;
+}
+
+// A PART OF THE PICTURE, OR MORE THAN THE PICTURE (round 3B): the view is always worked out for the whole
+// picture - in SankoTV the panel's FRAME, so a model is fitted to the frame whatever the stage's margin -
+// and `part` is the rectangle of it that is drawn, in the picture's pixels from its top left. It may
+// reach past the picture on any side: a stage with a margin is the frame and more around it. This turns
+// the whole picture's space into the part's (applied after lensMatrix).
+inline QMatrix4x4 partMatrix(const QSize &picture, const QRect &part)
+{
+    QMatrix4x4 m;
+    if (picture.isEmpty() || part.isEmpty())
+        return m;
+    const float sx = float(picture.width()) / float(part.width());
+    const float sy = float(picture.height()) / float(part.height());
+    m.translate(sx - 2.0f * float(part.x()) / float(part.width()) - 1.0f,
+                1.0f - sy + 2.0f * float(part.y()) / float(part.height()), 0.0f);
+    m.scale(sx, sy, 1.0f);
     return m;
 }
 

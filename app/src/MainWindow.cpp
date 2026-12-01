@@ -44,6 +44,7 @@ this fence."
 #include "MediaCopyProgress.h"
 #include "NewProjectDialog.h"
 #include "LayerFolder.h"
+#include "Layer3D.h" // the 3D layers' host: closed with the project (Camera Phase 3, round 3B)
 #include "ProjectResize.h"
 #include "ProjectSettingsDialog.h"
 #include "ResizeProjectDialog.h"
@@ -880,6 +881,26 @@ void MainWindow::setupMenuBar()
     // later survives the hidden menu bar without anyone remembering to
     // attach it. Disabled until a project is open (updateAudioActions).
     editMenu->addSeparator();
+    // A 3D MODEL AS A LAYER (Camera Phase 3, round 3B; Figma C3-1 section 2: "in the Edit menu beside
+    // Import Audio..."). The same function the bottom bar's Import 3D Model... button calls; and,
+    // only while the active layer is a 3D layer whose model's file is not where the project says,
+    // the way to point to it again, as Locate Audio File... is for the track. Enabled as the menu
+    // opens (update3DActions).
+    m_import3DAct = editMenu->addAction(QStringLiteral("Import 3D Model..."));
+    m_import3DAct->setObjectName(QStringLiteral("editImport3DModel"));
+    connect(m_import3DAct, &QAction::triggered, this, [this] {
+        if (m_stack && m_stack->currentWidget() == m_storyboard && m_storyboard)
+            m_storyboard->importModelToPanel();
+    });
+    m_locate3DAct = editMenu->addAction(QStringLiteral("Locate 3D Model File..."));
+    m_locate3DAct->setObjectName(QStringLiteral("editLocate3DModel"));
+    connect(m_locate3DAct, &QAction::triggered, this, [this] {
+        if (m_stack && m_stack->currentWidget() == m_storyboard && m_storyboard)
+            m_storyboard->locateActiveModelFile();
+    });
+    m_import3DAct->setEnabled(false);
+    m_locate3DAct->setEnabled(false);
+    connect(editMenu, &QMenu::aboutToShow, this, &MainWindow::update3DActions);
     m_importAudioAct = editMenu->addAction(QStringLiteral("Import Audio..."));
     connect(m_importAudioAct, &QAction::triggered, this, [this] {
         if (m_stack && m_stack->currentWidget() == m_storyboard && m_animatic)
@@ -1879,6 +1900,7 @@ bool MainWindow::startRecoveryCopy()
     data.consistency = m_consistencyEntries;
     data.audioPath = m_animatic->audioPath();
     data.audioLinked = true; // a reference, written back as given: never copied
+    data.modelsLinked = true; // 3D layers' models (round 3B) the same: named where they are
     data.tracks = m_animatic->tracks();
     data.perspective = m_storyboard->perspectiveToJson();
     data.symmetry = m_storyboard->symmetryToJson(); // the switch and the axis (batch H)
@@ -2445,6 +2467,19 @@ void MainWindow::updateAudioActions()
     apply(m_copyAudioAct, inWorkspace && m_animatic && m_animatic->audioLinked()
                               && !m_animatic->audioMissing()
                               && !m_currentProjectPath.isEmpty());
+    update3DActions(); // the same moments: a project opened or closed, the workspace shown or left
+}
+
+// Edit > Import 3D Model... needs the workspace on screen and a panel to put the layer on; Locate
+// 3D Model File..., in addition, an active 3D layer whose model's file is missing (round 3B).
+void MainWindow::update3DActions()
+{
+    const bool inWorkspace = m_stack && m_storyboard && m_stack->currentWidget() == m_storyboard
+        && !m_scenes.isEmpty() && m_storyboard->canImportModel();
+    if (m_import3DAct)
+        m_import3DAct->setEnabled(inWorkspace);
+    if (m_locate3DAct)
+        m_locate3DAct->setEnabled(inWorkspace && m_storyboard->activeLayerModelMissing());
 }
 
 void MainWindow::updateSceneLockActions()
@@ -3207,6 +3242,7 @@ void MainWindow::setMarginRect(const QSize &newMargin, const QVector<shotcam::Sc
     const QMargins margin = projectMargin();
     const QSize frame = newStage.frame;
     bool panelsMoved = false;
+    QVector<Panel *> moved;
     int index = 0;
     for (Scene *scene : std::as_const(m_scenes)) {
         if (!scene)
@@ -3223,6 +3259,7 @@ void MainWindow::setMarginRect(const QSize &newMargin, const QVector<shotcam::Sc
                 panel->marginTo(target, QSize(frame.width() + target.left() + target.right(),
                                               frame.height() + target.top() + target.bottom()));
                 panelsMoved = true;
+                moved.append(panel);
             }
             panel->margin = target;
             panel->settleMargin(m_stageMargin);
@@ -3230,6 +3267,10 @@ void MainWindow::setMarginRect(const QSize &newMargin, const QVector<shotcam::Sc
     }
     pushStageMargin();
     if (m_storyboard) {
+        // A 3D LAYER'S PICTURE IS ITS MODEL DRAWN FOR A STAGE (Camera Phase 3, round 3B): on the
+        // panels whose stage this changed it is drawn again, for the stage they have now.
+        if (panelsMoved)
+            m_storyboard->redraw3DLayers(moved);
         if (panelsMoved) {
             m_storyboard->reopenCurrentPanel(); // its full images, at the new stage
             m_storyboard->applyProjectResize(newSize, offset);
@@ -3363,6 +3404,10 @@ ProjectResize::Outcome MainWindow::applyStageResizeInternal(const QSize &newSize
                     }
     }
     pushStageMargin();
+    // A 3D layer's picture (round 3B) is its model drawn for the stage: at the project's new size
+    // it is drawn again, fitted to the new frame - never the old picture cut or padded.
+    if (m_storyboard && outcome.ok)
+        m_storyboard->redrawAll3DLayers();
     if (m_storyboard)
         m_storyboard->applyProjectResize(newSize, offset);
     if (m_undoStack)
@@ -3658,6 +3703,10 @@ void MainWindow::freeScenes()
     for (Scene *scene : m_scenes)
         delete scene; // Scene destructor deletes its panels
     m_scenes.clear();
+    // OPENGL IS ON ONLY WHILE A PROJECT WITH A 3D LAYER NEEDS IT (Camera Phase 3, round 3B; the user's
+    // answer A): the project is gone, so whatever was read and drawn with for its 3D layers goes,
+    // and the renderer with its OpenGL context. A project without a 3D layer never made one.
+    layer3d::Host::instance().close();
 }
 
 // The Script Editor's parse, arriving as scenes. A re-parse replaces every
@@ -4405,6 +4454,9 @@ bool MainWindow::beginSave(const QString &path, bool saveAs, const QString &prev
     data.consistency = m_consistencyEntries;
     data.audioPath = m_animatic->audioPath(); // where the track's file is
     data.audioLinked = m_animatic->audioLinked();
+    // 3D layers' models that are not in this project's folder yet (round 3B), each with the files
+    // it is read from: the save copies them in first, as it does the audio.
+    data.modelSets = m_storyboard->modelSetsForSave(path);
     data.tracks = m_animatic->tracks(); // lock / visibility / mute (Part B)
     data.perspective = m_storyboard->perspectiveToJson();
     data.symmetry = m_storyboard->symmetryToJson(); // the switch and the axis (batch H)
@@ -4669,6 +4721,11 @@ bool MainWindow::finishSaveRun(quint64 serial, bool tellNow)
     // the old project's is left to the old project. Not an edit.
     if (m_animatic && !written.audioFile.isEmpty())
         m_animatic->relocateAudio(written.audioFile);
+    // The same for a 3D layer's model (round 3B): one the save copied into this project's folder
+    // - imported before the project had a file, or a Save As - is the copy its layers name from
+    // now on. Not an edit.
+    if (m_storyboard && !written.modelFiles.isEmpty())
+        m_storyboard->modelsMovedBySave(written.modelFiles);
     const bool waitedFor = tellNow || m_finishingBox;
     if (m_finishingBox)
         m_finishingBox->done(0); // what waited for the save goes on
@@ -4904,5 +4961,11 @@ bool MainWindow::loadFromPath(const QString &path, bool asRecoveryCopy, const QS
     updateSavedIndicator();
     updateTitle();
     armRecoveryTimer();
+    // A 3D LAYER WHOSE MODEL'S FILE IS NOT WHERE THE PROJECT SAYS (Camera Phase 3, round 3B; Figma
+    // C3-1 section 2: "A missing file is asked for when the project opens, as the audio's Locate
+    // Audio File... does"): the project opens whole - each such layer shows the picture it had -
+    // and says so in amber, with the way to point to the file. A note: nothing in the document
+    // changes, so the project stays as clean as it opened.
+    m_storyboard->sayMissingModels();
     return true;
 }

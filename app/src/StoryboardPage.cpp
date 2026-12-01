@@ -30,6 +30,9 @@
 #include "SceneColors.h" // the scenes' colours: their menu and cards (batch E)
 #include "LayerDepthPopover.h"
 #include "LayerFolder.h"
+#include "Layer3D.h"           // a 3D model as a layer (Camera Phase 3, round 3B)
+#include "MediaCopyProgress.h" // its files copied into the project
+#include "ProjectMedia.h"
 #include "camera/ShotCamera.h"
 #include "ProjectResize.h"
 #include "StageMarginDialog.h"
@@ -6531,6 +6534,8 @@ void StoryboardPage::applyPanelMargin(Panel *panel, const QMargins &margin)
     panel->marginTo(margin, QSize(frame.width() + margin.left() + margin.right(),
                                   frame.height() + margin.top() + margin.bottom()));
     panel->settleMargin(m_stageMargin);
+    // Its 3D layers' pictures are their models drawn FOR A STAGE (round 3B): drawn again for this one.
+    redraw3DLayers(panel);
     if (onCanvas) {
         reopenCurrentPanel(); // its full images, at the new stage
         if (m_canvas)
@@ -11595,6 +11600,11 @@ QWidget *StoryboardPage::importButtonForTest() const
     return m_importButton;
 }
 
+QWidget *StoryboardPage::import3DButtonForTest() const
+{
+    return m_import3DButton;
+}
+
 // --- Bottom bar -----------------------------------------------------------
 
 QWidget *StoryboardPage::createBottomBar()
@@ -11635,6 +11645,17 @@ QWidget *StoryboardPage::createBottomBar()
         "QPushButton:disabled { color: #555555; border-color: #1f1f1f; }"));
     connect(m_importButton, &QPushButton::clicked, this, &StoryboardPage::importImageToPanel);
     layout->addWidget(m_importButton);
+
+    // IMPORT 3D MODEL... (Camera Phase 3, round 3B; Figma C3-1 section 2: "a button beside Import
+    // Image at the bottom of the window, and in the Edit menu beside Import Audio..."). Its
+    // neighbour's look.
+    m_import3DButton = new QPushButton(QStringLiteral("Import 3D Model..."));
+    m_import3DButton->setObjectName(QStringLiteral("import3DButton"));
+    m_import3DButton->setCursor(Qt::PointingHandCursor);
+    m_import3DButton->setToolTip(QStringLiteral("Import a 3D model onto this panel as a layer (.glb, .gltf, .obj)"));
+    m_import3DButton->setStyleSheet(m_importButton->styleSheet());
+    connect(m_import3DButton, &QPushButton::clicked, this, &StoryboardPage::importModelToPanel);
+    layout->addWidget(m_import3DButton);
 
     // THE NOTE (batch I-1b round 1): every note SankoTV says, in the space up to the
     // recovery copy's word - the canvas works out what it says (DrawingCanvas::noteBarText).
@@ -13719,6 +13740,8 @@ void StoryboardPage::updateDuplicateButton()
         m_deletePanelButton->setEnabled(hasPanel && unlocked && scene && scene->panels.size() > 1);
     if (m_importButton)
         m_importButton->setEnabled(hasPanel);
+    if (m_import3DButton)
+        m_import3DButton->setEnabled(hasPanel); // as Import Image: a layer, not the SHOTS track's
 }
 
 // --- Layer panel ------------------------------------------------------------
@@ -13761,8 +13784,48 @@ QString layerRowStyle(const Layer &layer, bool selected)
 // 40x22 layer thumbnail over a Photoshop-style transparency checkerboard:
 // transparent areas show the checker, painted pixels (pure black included)
 // draw clearly on top, an empty layer shows only the checker.
+// A 3D LAYER'S MARK (Camera Phase 3, round 3B; Figma C3-1 section 2: "with a cube where a drawing's
+// picture would be"): a cube seen from above its corner, drawn here - no icon file - in the row's
+// text grey, or in amber when the model's file is not where the project says.
+QPixmap layer3DThumb(bool missing)
+{
+    constexpr int kW = 40, kH = 22, kScale = 4; // drawn four times the size, then made small: smooth lines
+    QImage big(kW * kScale, kH * kScale, QImage::Format_ARGB32_Premultiplied);
+    big.fill(QColor(0x1a, 0x1a, 0x1a));
+    {
+        QPainter painter(&big);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.scale(kScale, kScale);
+        const QColor line = missing ? QColor(0xf5, 0xa6, 0x23) : QColor(0xcc, 0xcc, 0xcc); // the notes' amber
+        // The cube's six outer corners and its near corner, around the thumbnail's middle (20, 11).
+        const QPointF top(20, 2.5), upRight(27.4, 6.75), downRight(27.4, 15.25), bottom(20, 19.5),
+            downLeft(12.6, 15.25), upLeft(12.6, 6.75), nearCorner(20, 11);
+        QPainterPath topFace;
+        topFace.addPolygon(QPolygonF({top, upRight, nearCorner, upLeft}));
+        topFace.closeSubpath();
+        QColor fill = line;
+        fill.setAlpha(60);
+        painter.fillPath(topFace, fill); // its top a little lighter: it reads as a solid, not a hexagon
+        painter.setPen(QPen(line, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolygon(QPolygonF({top, upRight, downRight, bottom, downLeft, upLeft}));
+        painter.drawLine(nearCorner, upRight);
+        painter.drawLine(nearCorner, upLeft);
+        painter.drawLine(nearCorner, bottom);
+    }
+    return QPixmap::fromImage(big.scaled(kW, kH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+}
+
+// Whether a 3D layer's model file is where the project says (the disk is asked).
+bool layerModelFileMissing(const Layer &layer)
+{
+    return layer.is3D() && (layer.model.file.isEmpty() || !QFileInfo::exists(layer.model.file));
+}
+
 QPixmap layerThumb(const Layer &layer)
 {
+    if (layer.is3D())
+        return layer3DThumb(layerModelFileMissing(layer));
     constexpr int kW = 40, kH = 22, kCell = 4; // subtle small squares
     QImage out(kW, kH, QImage::Format_ARGB32_Premultiplied);
     const QColor light(0x3a, 0x3a, 0x3a), dark(0x2a, 0x2a, 0x2a);
@@ -13778,7 +13841,397 @@ QPixmap layerThumb(const Layer &layer)
     return QPixmap::fromImage(out);
 }
 
+// The files Import 3D Model... and Locate 3D Model File... offer.
+QString modelFileFilter()
+{
+    return QStringLiteral("3D models (*.glb *.gltf *.obj)");
+}
+
+// Two spellings of one file (Windows compares names without case).
+bool sameModelFile(const QString &a, const QString &b)
+{
+    return !a.isEmpty() && QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
+}
+
 } // namespace
+
+// ---- A 3D MODEL AS A LAYER (Camera Phase 3, round 3B, 2026-11-29; Figma C3-1 section 2) ----------
+// The layer is a Layer of type "model3d" whose pixels are its model's picture (StoryboardModel.h,
+// Layer::model); layer3d::Host reads the model and draws the picture (Layer3D.h). Here: the import,
+// the missing file asked for, and the picture drawn again when the stage under it changes.
+
+void StoryboardPage::importModelToPanel()
+{
+    if (!currentPanel() || !m_canvas)
+        return;
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->leavePreview(); // a dialog is about to open over the film: it stops
+    const QString path = m_modelPickerForTest
+        ? m_modelPickerForTest()
+        : QFileDialog::getOpenFileName(this, QStringLiteral("Import 3D Model"), QString(), modelFileFilter());
+    if (path.isEmpty())
+        return; // cancelled: nothing changes, nothing joins the history
+    importModelFile(path);
+}
+
+bool StoryboardPage::importModelFile(const QString &path)
+{
+    Panel *panel = currentPanel();
+    if (!panel || !m_canvas || !m_undoStack)
+        return false;
+    layer3d::Host &host = layer3d::Host::instance();
+    // CAN IT BE READ AT ALL? Asked before anything is copied or changed; the reader's own words say
+    // why not ("... its meshes are compressed with Draco, which SankoTV does not read ...").
+    const layer3d::ModelFacts facts = host.read(path);
+    if (!facts.ok) {
+        sayWarning(facts.error.isEmpty()
+                       ? QStringLiteral("%1 could not be read as a 3D model: nothing was imported").arg(QFileInfo(path).fileName())
+                       : facts.error);
+        host.rest();
+        return false;
+    }
+    if (m_animatic)
+        m_animatic->leavePreview(); // the new layer is the workspace's, not the film's
+    m_canvas->commitQuickShape();
+    // THE LAYER, named by its file, and ITS PICTURE: the model drawn once for this panel's stage,
+    // fitted to the frame (round 3C turns it). Drawn BEFORE anything is copied: a computer that
+    // cannot draw it (no OpenGL 3.3) says so and the project's folder is left as it was.
+    Layer layer = makeRasterLayer(facts.name.isEmpty() ? QStringLiteral("3D model") : facts.name, panel->canvasSize());
+    layer.type = layer3d::typeName();
+    layer.model.file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    QString why;
+    if (!host.draw(&layer, *panel, &why)) {
+        sayWarning(QStringLiteral("%1 was not imported: %2").arg(QFileInfo(path).fileName(), why));
+        host.rest();
+        return false;
+    }
+    // INTO THE PROJECT, as Import Audio does: what the layer will name is the project's own copy, so
+    // the file picked can be moved, renamed or unplugged a moment later. (A project with no file yet
+    // has nowhere to copy to: the layer names the file where it is, and the first save brings it in.)
+    QStringList leftOutside;
+    const QString projectFile = m_animatic ? m_animatic->projectFile() : QString();
+    if (!projectFile.isEmpty()) {
+        ProjectMedia::Adoption copy;
+        {
+            MediaCopyProgress progress(
+                this, QStringLiteral("Copying %1 into the project...").arg(QFileInfo(path).fileName()));
+            copy = ProjectMedia::adoptModel(layer.model.file, facts.files, projectFile, progress.callback(), &leftOutside);
+        }
+        if (!copy.ok()) {
+            if (copy.outcome == ProjectMedia::Adoption::Failed)
+                QMessageBox::warning(this, QStringLiteral("Import 3D Model"),
+                                     QStringLiteral("The 3D model was NOT copied into the project, and nothing has "
+                                                    "been imported.\n\n%1\n\n%2")
+                                         .arg(copy.failedFile, copy.reason));
+            host.rest();
+            return false; // failed (and said so) or cancelled: nothing changes
+        }
+        host.knownAlsoAt(layer.model.file, copy.file);
+        layer.model.file = copy.file;
+    }
+    // A new layer above the active one - in its folder, when it is in one (as Add Layer) - made the
+    // active layer and the only row selected. One undo step.
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    const int insertAt = qBound(0, panel->activeLayerIndex + 1, panel->layers.size());
+    if (panel->activeLayerIndex >= 0 && panel->activeLayerIndex < panel->layers.size()) {
+        const Layer &active = panel->layers.at(panel->activeLayerIndex);
+        if (!active.groupId.isEmpty())
+            layer.groupId = active.groupId;
+    }
+    panel->layers.insert(insertAt, layer);
+    panel->activeLayerIndex = insertAt;
+    m_layerSelection.clear();
+    m_layerSelection.insert(insertAt);
+    m_layerAnchor = insertAt;
+    pushLayerCommand(panel, before, beforeActive, QStringLiteral("Import 3D Model"));
+    refreshLayerCanvas();
+    rebuildLayerPanel();
+    refreshLayerMotionUi();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    host.rest(); // the model and the drawing surfaces are let go: the layer keeps its picture
+    // The grey note: what was imported, and - the user's answer B - when a picture was larger than
+    // 2K and is kept at 2K.
+    QString note = layer3d::importedNote(layer.name, facts);
+    if (leftOutside.size() == 1)
+        note += QStringLiteral("; 1 of its files lies outside its folder and stays where it is");
+    else if (leftOutside.size() > 1)
+        note += QStringLiteral("; %1 of its files lie outside its folder and stay where they are").arg(leftOutside.size());
+    sayNote(note);
+    return true;
+}
+
+bool StoryboardPage::layerModelMissing(int index) const
+{
+    const Panel *panel = currentPanel();
+    return panel && index >= 0 && index < panel->layers.size() && layerModelFileMissing(panel->layers.at(index));
+}
+
+bool StoryboardPage::activeLayerModelMissing() const
+{
+    const Panel *panel = currentPanel();
+    return panel && layerModelMissing(panel->activeLayerIndex);
+}
+
+bool StoryboardPage::canImportModel() const
+{
+    return currentPanel() != nullptr;
+}
+
+void StoryboardPage::locateActiveModelFile()
+{
+    if (const Panel *panel = currentPanel())
+        locateModelFile(panel->activeLayerIndex);
+}
+
+QStringList StoryboardPage::missingModelLayers() const
+{
+    QStringList names;
+    for (const Scene *scene : m_scenes)
+        for (const Panel *panel : scene ? scene->panels : QVector<Panel *>())
+            for (const Layer &layer : panel ? panel->layers : QVector<Layer>())
+                if (layerModelFileMissing(layer))
+                    names << layer.name;
+    return names;
+}
+
+void StoryboardPage::sayMissingModels()
+{
+    const QStringList names = missingModelLayers();
+    if (names.isEmpty())
+        return;
+    const QStringList distinct = QSet<QString>(names.begin(), names.end()).values();
+    sayWarning(distinct.size() == 1
+                   ? QStringLiteral("%1's 3D model file was not found: it shows the picture it had. Right-click the "
+                                    "layer and choose Locate 3D Model File...")
+                         .arg(distinct.first())
+                   : QStringLiteral("%1 3D layers' model files were not found: they show the pictures they had. "
+                                    "Right-click each and choose Locate 3D Model File...")
+                         .arg(names.size()));
+}
+
+void StoryboardPage::locateModelFile(int index)
+{
+    Panel *panel = currentPanel();
+    if (!panel || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
+        return;
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->leavePreview();
+    // Where it was, when that folder is still there; else beside the project.
+    const QFileInfo stored(panel->layers.at(index).model.file);
+    const QString projectFile = m_animatic ? m_animatic->projectFile() : QString();
+    const QString folder = QDir(stored.absolutePath()).exists() ? stored.absolutePath()
+                                                                : QFileInfo(projectFile).absolutePath();
+    const QString suggestion = folder.isEmpty() ? stored.fileName() : folder + QLatin1Char('/') + stored.fileName();
+    const QString path = m_modelPickerForTest
+        ? m_modelPickerForTest()
+        : QFileDialog::getOpenFileName(this, QStringLiteral("Locate 3D Model File"), suggestion, modelFileFilter());
+    if (path.isEmpty())
+        return;
+    locateModelFileAt(index, path);
+}
+
+bool StoryboardPage::locateModelFileAt(int index, const QString &path)
+{
+    Panel *current = currentPanel();
+    if (!current || !m_canvas || !m_undoStack || index < 0 || index >= current->layers.size()
+        || !current->layers.at(index).is3D())
+        return false;
+    layer3d::Host &host = layer3d::Host::instance();
+    const QString layerName = current->layers.at(index).name;
+    const QString was = current->layers.at(index).model.file;
+    const layer3d::ModelFacts facts = host.read(path);
+    if (!facts.ok) {
+        sayWarning(facts.error.isEmpty()
+                       ? QStringLiteral("%1 could not be read as a 3D model: nothing was changed").arg(QFileInfo(path).fileName())
+                       : facts.error);
+        host.rest();
+        return false;
+    }
+    // INTO THE PROJECT, like an import. For the project's own model the copy usually lands under the
+    // very name the project already says - the folder was missing, so its name is free.
+    QString file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    const QString projectFile = m_animatic ? m_animatic->projectFile() : QString();
+    if (!projectFile.isEmpty()) {
+        ProjectMedia::Adoption copy;
+        {
+            MediaCopyProgress progress(
+                this, QStringLiteral("Copying %1 into the project...").arg(QFileInfo(path).fileName()));
+            copy = ProjectMedia::adoptModel(file, facts.files, projectFile, progress.callback());
+        }
+        if (!copy.ok()) {
+            if (copy.outcome == ProjectMedia::Adoption::Failed)
+                QMessageBox::warning(this, QStringLiteral("Locate 3D Model File"),
+                                     QStringLiteral("The 3D model was NOT copied into the project, and the layer "
+                                                    "has not been changed.\n\n%1\n\n%2")
+                                         .arg(copy.failedFile, copy.reason));
+            host.rest();
+            return false;
+        }
+        host.knownAlsoAt(file, copy.file);
+        file = copy.file;
+    }
+    if (m_animatic)
+        m_animatic->leavePreview();
+    m_canvas->commitQuickShape();
+    // EVERY LAYER OF THE PROJECT THAT NAMED THE MISSING FILE names the one found, and its picture is
+    // drawn from it at its own angle, for its own panel's stage. One undo step for them all - and
+    // none when nothing changed (the same model, put back where the project says).
+    struct Changed
+    {
+        Panel *panel;
+        QVector<Layer> before;
+        int beforeActive;
+    };
+    QVector<Changed> changed;
+    int layers = 0, notDrawn = 0;
+    QString whyNot;
+    for (Scene *scene : std::as_const(m_scenes)) {
+        for (Panel *panel : scene ? scene->panels : QVector<Panel *>()) {
+            if (!panel)
+                continue;
+            const QVector<Layer> before = panel->layers;
+            bool touched = false;
+            for (Layer &layer : panel->layers) {
+                if (!layer.is3D() || !sameModelFile(layer.model.file, was))
+                    continue;
+                ++layers;
+                Layer drawn = layer;
+                drawn.model.file = file;
+                QString why;
+                if (!host.draw(&drawn, *panel, &why)) {
+                    ++notDrawn;
+                    whyNot = why;
+                    drawn = layer;
+                    drawn.model.file = file; // it names the file found all the same
+                }
+                const bool same = sameModelFile(layer.model.file, drawn.model.file) && layer.pixels() == drawn.pixels();
+                if (!same) {
+                    if (sameModelFile(layer.model.file, drawn.model.file))
+                        drawn.model.file = layer.model.file; // (its spelling kept)
+                    layer = drawn;
+                    touched = true;
+                }
+            }
+            if (touched)
+                changed.append(Changed{panel, before, panel->activeLayerIndex});
+        }
+    }
+    if (!changed.isEmpty()) {
+        m_undoStack->beginMacro(QStringLiteral("Locate 3D Model File"));
+        for (const Changed &c : std::as_const(changed))
+            pushLayerCommand(c.panel, c.before, c.beforeActive, QStringLiteral("Locate 3D Model File"));
+        m_undoStack->endMacro();
+    }
+    host.rest();
+    refreshLayerCanvas();
+    rebuildLayerPanel();
+    if (m_layerFolder)
+        m_layerFolder->sweep(); // the other panels' pictures fold at rest
+    regenerateStripThumbs();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    if (notDrawn > 0)
+        sayWarning(QStringLiteral("%1's model file is found, but its picture could not be drawn again: %2")
+                       .arg(layerName, whyNot));
+    else
+        sayNote(layers == 1 ? QStringLiteral("%1 shows its 3D model again").arg(layerName)
+                            : QStringLiteral("%1 3D layers show their model again").arg(layers));
+    return true;
+}
+
+int StoryboardPage::redraw3DLayers(const QVector<Panel *> &panels)
+{
+    layer3d::Host &host = layer3d::Host::instance();
+    int drawn = 0, failed = 0;
+    bool atRest = false;
+    QString whyNot, name;
+    for (Panel *panel : panels) {
+        if (!panel)
+            continue;
+        for (Layer &layer : panel->layers) {
+            if (!layer.is3D())
+                continue;
+            QString why;
+            if (host.draw(&layer, *panel, &why)) {
+                ++drawn;
+                atRest = atRest || panel != currentPanel();
+            } else {
+                ++failed;
+                whyNot = why;
+                name = layer.name;
+            }
+        }
+    }
+    if (drawn + failed == 0)
+        return 0; // no 3D layer among them: nothing was read, OpenGL was not asked for
+    host.rest(); // one model read once for however many panels show it, then let go
+    if (atRest && m_layerFolder)
+        m_layerFolder->sweep(); // a panel at rest: its new picture folds
+    if (failed > 0)
+        sayWarning(failed == 1
+                       ? QStringLiteral("%1's picture could not be drawn again for the new stage: %2").arg(name, whyNot)
+                       : QStringLiteral("%1 3D layers' pictures could not be drawn again for the new stage: %2")
+                             .arg(failed)
+                             .arg(whyNot));
+    return failed;
+}
+
+int StoryboardPage::redraw3DLayers(Panel *panel)
+{
+    return redraw3DLayers(QVector<Panel *>{panel});
+}
+
+int StoryboardPage::redrawAll3DLayers()
+{
+    QVector<Panel *> all;
+    for (Scene *scene : std::as_const(m_scenes))
+        for (Panel *panel : scene ? scene->panels : QVector<Panel *>())
+            all.append(panel);
+    return redraw3DLayers(all);
+}
+
+QHash<QString, QStringList> StoryboardPage::modelSetsForSave(const QString &projectFile) const
+{
+    QHash<QString, QStringList> sets;
+    for (const Scene *scene : m_scenes)
+        for (const Panel *panel : scene ? scene->panels : QVector<Panel *>())
+            for (const Layer &layer : panel ? panel->layers : QVector<Layer>()) {
+                const QString file = layer.model.file;
+                if (!layer.is3D() || file.isEmpty() || sets.contains(file)
+                    || ProjectMedia::isInModels(file, projectFile) || !QFileInfo::exists(file))
+                    continue;
+                sets.insert(file, layer3d::Host::instance().filesOf(file));
+            }
+    if (!sets.isEmpty())
+        layer3d::Host::instance().rest(); // (a model read only to list its files is let go again)
+    return sets;
+}
+
+void StoryboardPage::modelsMovedBySave(const QHash<QString, QString> &moved)
+{
+    if (moved.isEmpty())
+        return;
+    auto rename = [&](Panel *panel) {
+        if (!panel)
+            return;
+        for (Layer &layer : panel->layers) {
+            if (!layer.is3D())
+                continue;
+            const auto to = moved.constFind(layer.model.file);
+            if (to != moved.constEnd()) {
+                layer3d::Host::instance().knownAlsoAt(layer.model.file, to.value());
+                layer.model.file = to.value();
+            }
+        }
+    };
+    for (Scene *scene : std::as_const(m_scenes))
+        for (Panel *panel : scene ? scene->panels : QVector<Panel *>())
+            rename(panel);
+    rename(m_panelClipboard);
+    rebuildLayerPanel(); // a row's tip names the file
+}
 
 QWidget *StoryboardPage::createLayerPanel()
 {
@@ -14223,6 +14676,44 @@ void StoryboardPage::rebuildLayerPanel()
             rowLayout->addWidget(mark, 0, Qt::AlignVCenter);
         }
 
+        // THE 3D MARK (Camera Phase 3, round 3B; Figma C3-1 section 2): a 3D layer says "3D" after
+        // its name. Its tip names the model's file and what of it SankoTV does not show. WHEN THE
+        // FILE IS NOT WHERE THE PROJECT SAYS the mark is amber and says so, with what to do - the
+        // layer goes on showing the picture it had.
+        if (layer.is3D()) {
+            const bool missing = layerModelFileMissing(layer);
+            auto *mark = new QLabel(QStringLiteral("3D"));
+            mark->setObjectName(QStringLiteral("layer3DBadge"));
+            mark->setProperty("modelMissing", missing);
+            mark->setAlignment(Qt::AlignCenter);
+            mark->setFixedHeight(16);
+            QFont mf(QStringLiteral("Inter"));
+            mf.setPixelSize(9);
+            mf.setWeight(QFont::DemiBold);
+            mark->setFont(mf);
+            mark->setFixedWidth(QFontMetrics(mf).horizontalAdvance(mark->text()) + 12);
+            mark->setStyleSheet(missing
+                                    ? QStringLiteral("QLabel { background: #3a2a10; border: 1px solid #f5a623;"
+                                                     " border-radius: 8px; color: #f5a623; padding: 0; }")
+                                    : QStringLiteral("QLabel { background: #20202a; border: 1px solid #44445a;"
+                                                     " border-radius: 8px; color: #b8b8cc; padding: 0; }"));
+            const QString native = QDir::toNativeSeparators(layer.model.file);
+            QString tip;
+            if (missing) {
+                tip = QStringLiteral("This 3D layer's model file was not found at:\n%1\n\nIt still shows the picture "
+                                     "it had. Right-click the layer, or use Edit > Locate 3D Model File..., to "
+                                     "point to the file.")
+                          .arg(native);
+            } else {
+                tip = QStringLiteral("A 3D model:\n%1").arg(native);
+                const layer3d::ModelFacts facts = layer3d::Host::instance().known(layer.model.file);
+                if (facts.ok && !facts.notes.isEmpty())
+                    tip += QStringLiteral("\n\n") + facts.notes.join(QStringLiteral(".\n")) + QStringLiteral(".");
+            }
+            mark->setToolTip(tip);
+            rowLayout->addWidget(mark, 0, Qt::AlignVCenter);
+        }
+
         // THE DEPTH BADGE (Phase 2B, Figma 2B-1, Q1): before the lock, only
         // on a layer off the picture plane. A folder's member shows its
         // folder's value dimmed and cannot change it alone (Q6); the paper
@@ -14574,7 +15065,9 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
     // NEW DRAWING, here too (batch I-2): the LAYER row and its + are there only once a layer
     // has motion or a run, so a project's first run can be started with the pointer as well as
     // with N. On this row's layer, at the playhead.
-    if (!isGroupLayer(panel->layers.at(index)) && panel->layers.at(index).type != QLatin1String("background")) {
+    // (Not on a 3D layer, round 3B: its one picture is its model's - it has no frames to add.)
+    if (!isGroupLayer(panel->layers.at(index)) && panel->layers.at(index).type != QLatin1String("background")
+        && !panel->layers.at(index).is3D()) {
         auto onThisLayer = [this, index](bool fromThisOne) {
             Panel *p = currentPanel();
             if (!p || index < 0 || index >= p->layers.size())
@@ -14609,6 +15102,17 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
         QAction *ungroup = menu.addAction(QStringLiteral("Ungroup"));
         connect(ungroup, &QAction::triggered, this,
                 [this, index] { layerUngroup(index); });
+    }
+
+    // A 3D LAYER WHOSE MODEL'S FILE IS MISSING (round 3B): the way to point to it again, here as
+    // the audio track's menu has Locate Audio File... - and only then.
+    if (layerModelMissing(index)) {
+        menu.addSeparator();
+        QAction *locate = menu.addAction(QStringLiteral("Locate 3D Model File..."));
+        locate->setObjectName(QStringLiteral("layerMenuLocateModel"));
+        // After the menu's own click has finished: a file dialog opens next.
+        connect(locate, &QAction::triggered, this,
+                [this, index] { QTimer::singleShot(0, this, [this, index] { locateModelFile(index); }); });
     }
 
     if (m_clipMenuHookForTest) { // the gate reads it, and its Custom... (COLOUR-1)
@@ -15029,6 +15533,17 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
 
     const QVector<Layer> before = target->layers;
     const int beforeActive = target->activeLayerIndex;
+    // A 3D LAYER ON ANOTHER STAGE (round 3B): its picture is its model drawn for a stage, so on a
+    // panel whose stage is another size or lies otherwise it is drawn again for that one. (When it
+    // cannot be - the model's file missing - the copy keeps the picture it had, as a drawing would.)
+    const bool otherStage = target->canvasSize() != panel->canvasSize() || target->frameAt() != panel->frameAt();
+    bool drew3D = false;
+    auto fit3D = [&](Layer &copy) {
+        if (copy.is3D() && otherStage) {
+            layer3d::Host::instance().draw(&copy, *target);
+            drew3D = true;
+        }
+    };
     if (isGroupLayer(source)) {
         // Whole folder: every member copied (fresh ids, independent pixels)
         // in relative order, remapped under a fresh folder id; the folder row
@@ -15042,6 +15557,7 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
             copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             copy.groupId = folder.id;
             copy.image = copy.image.copy(); // REAL copy, independent pixels
+            fit3D(copy);
             target->layers.append(copy);
         }
         target->layers.append(folder);
@@ -15052,10 +15568,13 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
         copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         copy.groupId.clear();
         copy.image = copy.image.copy(); // REAL copy, independent pixels
+        fit3D(copy);
         target->layers.append(copy);    // frontmost in the target panel
         pushLayerCommand(target, before, beforeActive,
                          QStringLiteral("Duplicate Layer to Panel"));
     }
+    if (drew3D)
+        layer3d::Host::instance().rest();
     if (Scene *scene = currentScene()) {
         const int idx = scene->panels.indexOf(target);
         if (idx >= 0 && idx < m_panelThumbImages.size())
@@ -15088,6 +15607,18 @@ void StoryboardPage::mergeLayerIndices(const QVector<int> &rawIndices,
         if (layer.hasMotionData() && layer.type != QLatin1String("background")) {
             sayWarning(QStringLiteral("Merge Layers: “%1” has motion, which a merge would lose. "
                                    "Delete its keys and switch its Animate off first, or keep the layers apart.")
+                        .arg(layer.name));
+            return;
+        }
+    }
+    // A 3D LAYER (round 3B): a merge would paint drawings into its model's picture, or leave a
+    // drawing where the model was - so a 3D layer is not merged; the note says which. Nothing
+    // changes.
+    for (int idx : indices) {
+        const Layer &layer = panel->layers.at(idx);
+        if (layer.is3D()) {
+            sayWarning(QStringLiteral("Merge Layers: “%1” is a 3D layer, and a merge would leave only a flat "
+                                   "picture of it. Keep the layers apart.")
                         .arg(layer.name));
             return;
         }
@@ -15252,10 +15783,15 @@ void StoryboardPage::layerClearSelected()
     const QVector<Layer> before = panel->layers;
     const int beforeActive = panel->activeLayerIndex;
     bool cleared = false;
+    QString kept3D;
     for (int idx : sel) {
         Layer &layer = panel->layers[idx];
         if (layer.locked || isGroupLayer(layer))
             continue; // locked layers keep their pixels; folders have none
+        if (layer.is3D()) { // round 3B: its pixels are its model's picture - Delete removes the layer
+            kept3D = layer.name;
+            continue;
+        }
         // Fresh transparent buffer AT THE PANEL'S SIZE. This used to be the
         // hard-960x540 replacement invisible to a grep for the literal: a
         // Clear in any other-sized project would have swapped the layer for
@@ -15263,6 +15799,10 @@ void StoryboardPage::layerClearSelected()
         layer.image = makeLayerImage(panel->canvasSize());
         cleared = true;
     }
+    if (!kept3D.isEmpty())
+        sayWarning(QStringLiteral("Clear Layer: %1 is a 3D layer, whose picture is its model's. Delete the layer "
+                                  "to take it away.")
+                       .arg(kept3D));
     if (!cleared)
         return;
     pushLayerCommand(panel, before, beforeActive,
@@ -16566,6 +17106,11 @@ bool StoryboardPage::newDrawing(bool fromThisOne)
             sayWarning(what + QStringLiteral(": the Background has one frame. Choose a layer."));
             return false;
         }
+        if (target.is3D()) { // round 3B: its one picture is its model's
+            sayWarning(what + QStringLiteral(": %1 is a 3D layer, which has no frames. Choose a layer to draw on.")
+                                  .arg(target.name));
+            return false;
+        }
         if (target.locked) {
             sayEditRefused(QStringLiteral("%1 is locked").arg(target.name), QCursor::pos());
             return false;
@@ -17385,6 +17930,10 @@ bool StoryboardPage::pasteFrames(bool over)
             sayWarning(isGroupLayer(target)
                            ? QStringLiteral("A folder has no frames: choose a layer in the Layers panel to paste the frames on.")
                            : QStringLiteral("The paper has no frames: choose a layer in the Layers panel to paste the frames on."));
+            return false;
+        }
+        if (target.is3D()) { // round 3B
+            sayWarning(QStringLiteral("A 3D layer has no frames: choose a layer in the Layers panel to paste the frames on."));
             return false;
         }
         if (target.locked) {

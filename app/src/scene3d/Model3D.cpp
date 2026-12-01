@@ -15,13 +15,13 @@ QStringList modelFileEndings()
     return {QStringLiteral("glb"), QStringLiteral("gltf"), QStringLiteral("obj")};
 }
 
-bool readModel(const QString &path, Model *out, QString *error, ReadTiming *timing)
+bool readModel(const QString &path, Model *out, QString *error, ReadTiming *timing, const ReadOptions &options)
 {
     const QString ending = QFileInfo(path).suffix().toLower();
     if (ending == QLatin1String("glb") || ending == QLatin1String("gltf"))
-        return readGltf(path, out, error, timing);
+        return readGltf(path, out, error, timing, options);
     if (ending == QLatin1String("obj"))
-        return readObj(path, out, error, timing);
+        return readObj(path, out, error, timing, options);
     if (error)
         *error = QStringLiteral("%1 is not a model SankoTV reads: it takes glTF (.glb, .gltf) and OBJ (.obj) files")
                      .arg(QFileInfo(path).fileName());
@@ -37,15 +37,78 @@ quint64 nextModelId()
 }
 
 namespace {
-QImage decoded(QImageReader &reader)
+// `largestSide` > 0: a picture whose longer side is more is decoded AT that size where the format can
+// (a JPEG is - it costs less time and memory than decoding it whole first), and made that size after
+// decoding where it cannot. `*sideInFile`: its longer side as the file has it; `*madeSmaller`: it was.
+QImage decoded(QImageReader &reader, int largestSide = 0, int *sideInFile = nullptr, bool *madeSmaller = nullptr)
 {
     reader.setAutoTransform(true);
+    const QSize inFile = reader.size(); // known before decoding for PNG and JPEG; invalid when it is not
+    bool asked = false;
+    if (largestSide > 0 && inFile.isValid() && qMax(inFile.width(), inFile.height()) > largestSide) {
+        reader.setScaledSize(inFile.scaled(largestSide, largestSide, Qt::KeepAspectRatio));
+        asked = true;
+    }
     QImage image = reader.read();
     if (image.isNull())
         return image;
+    int side = inFile.isValid() ? qMax(inFile.width(), inFile.height()) : qMax(image.width(), image.height());
+    if (largestSide > 0 && qMax(image.width(), image.height()) > largestSide) {
+        // (The size was not known beforehand, or the format's reader did not scale.)
+        side = qMax(side, qMax(image.width(), image.height()));
+        image = image.scaled(largestSide, largestSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        asked = true;
+    }
+    if (sideInFile)
+        *sideInFile = side;
+    if (madeSmaller)
+        *madeSmaller = asked;
     return image.convertToFormat(QImage::Format_RGBA8888);
 }
+
+void tally(Model &model, const QImage &picture, int sideInFile, bool madeSmaller)
+{
+    if (picture.isNull())
+        return;
+    model.largestPictureSide = qMax(model.largestPictureSide, sideInFile);
+    if (madeSmaller)
+        ++model.picturesMadeSmaller;
+}
 } // namespace
+
+QImage readPictureFor(Model &model, const ReadOptions &options, const QString &path, qint64 *bytesRead)
+{
+    QFile file(path); // QFile, not the C library: a path may hold any Unicode
+    if (!file.open(QIODevice::ReadOnly))
+        return QImage();
+    if (bytesRead)
+        *bytesRead += file.size();
+    QImageReader reader(&file);
+    int side = 0;
+    bool smaller = false;
+    const QImage picture = decoded(reader, options.largestPictureSide, &side, &smaller);
+    tally(model, picture, side, smaller);
+    if (!picture.isNull()) {
+        const QString absolute = QFileInfo(path).absoluteFilePath();
+        if (!model.files.contains(absolute))
+            model.files.append(absolute);
+    }
+    return picture;
+}
+
+QImage readPictureFor(Model &model, const ReadOptions &options, const QByteArray &bytes)
+{
+    QBuffer buffer;
+    buffer.setData(bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return QImage();
+    QImageReader reader(&buffer);
+    int side = 0;
+    bool smaller = false;
+    const QImage picture = decoded(reader, options.largestPictureSide, &side, &smaller);
+    tally(model, picture, side, smaller);
+    return picture;
+}
 
 QImage readPicture(const QString &path, qint64 *bytesRead)
 {

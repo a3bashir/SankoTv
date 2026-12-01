@@ -40,14 +40,21 @@ namespace {
 struct ObjFiles
 {
     qint64 bytes = 0;
+    QStringList files; // every file the library opened (the .obj, its .mtl), absolute, in that order
 };
 
-void *openFile(const char *path, void *)
+void *openFile(const char *path, void *user)
 {
     QFile *file = new QFile(QString::fromUtf8(path));
     if (!file->open(QIODevice::ReadOnly)) {
         delete file;
         return nullptr;
+    }
+    if (user) {
+        ObjFiles *files = static_cast<ObjFiles *>(user);
+        const QString absolute = QFileInfo(*file).absoluteFilePath();
+        if (!files->files.contains(absolute))
+            files->files.append(absolute);
     }
     return file;
 }
@@ -93,7 +100,7 @@ size_t qHash(const CornerKey &k, size_t seed = 0)
 
 } // namespace
 
-bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing)
+bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing, const ReadOptions &options)
 {
     const QString fileName = QFileInfo(path).fileName();
     auto fail = [&](const QString &why) {
@@ -123,6 +130,11 @@ bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing
     Model model;
     model.name = QFileInfo(path).completeBaseName();
     model.format = QStringLiteral("OBJ");
+    // The files read so far: the .obj first, then its .mtl; its pictures join as they are decoded.
+    model.files << QFileInfo(path).absoluteFilePath();
+    for (const QString &opened : std::as_const(files.files))
+        if (!model.files.contains(opened))
+            model.files << opened;
     double texturesMs = 0;
     int unreadPictures = 0, fallbacks = 0, seeThrough = 0;
     QHash<unsigned int, int> pictureOf;
@@ -150,7 +162,8 @@ bool readObj(const QString &path, Model *out, QString *error, ReadTiming *timing
                 QElapsedTimer t;
                 t.start();
                 const fastObjTexture &map = mesh->textures[m.map_Kd];
-                const QImage picture = map.path ? detail::readPicture(QString::fromUtf8(map.path), &files.bytes)
+                const QImage picture = map.path ? detail::readPictureFor(model, options, QString::fromUtf8(map.path),
+                                                                         &files.bytes)
                                                 : QImage();
                 texturesMs += t.nsecsElapsed() / 1e6;
                 int index = -1;

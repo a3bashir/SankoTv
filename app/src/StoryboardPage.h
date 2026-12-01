@@ -340,6 +340,12 @@ public:
     void layerRowClickedForTest(int index, Qt::KeyboardModifiers mods) { layerRowClicked(index, mods); }
     QList<int> layerSelectionForTest() const;
     void layerMergeSelectedForTest() { layerMergeSelected(); }
+    // (Round 3B's checks: the Layers footer's Clear, Duplicate and Delete as its buttons call them,
+    // and a layer duplicated to another panel.)
+    void layerClearSelectedForTest() { layerClearSelected(); }
+    void layerDuplicateSelectedForTest() { layerDuplicateSelected(); }
+    void layerDeleteSelectedForTest() { layerDeleteSelected(); }
+    bool duplicateLayerToPanelForTest(int index, Panel *target) { return duplicateLayerToPanelCore(index, target); }
     QVariantMap stageBarStateForTest() const;
     // The project's margin (for new panels) moved, and no panel with it.
     void projectMarginMoved(const QSize &newSize, const QPoint &offset);
@@ -436,6 +442,45 @@ public:
     StatusNoteBar *noteBarForTest() const { return m_noteBar; }
     QWidget *recoveryStatusLabelForTest() const;
     QWidget *importButtonForTest() const;
+
+    // A 3D MODEL AS A LAYER (Camera Phase 3, round 3B, 2026-11-29; Figma C3-1 770:757 section 2, the
+    // user's answers A, B and D of that day). Import 3D Model... - the button beside Import Image and
+    // Edit > Import 3D Model... - asks for a .glb, .gltf or .obj file and puts it on the current panel
+    // as a new layer above the active one, named by its file: the model read once (its pictures capped
+    // at 2K, a grey note saying so), its picture drawn for the panel's stage, its files copied into
+    // the project's folder when the project has one. One undo step. importModelFile is the import
+    // itself, for a file already chosen; false when nothing was imported (said in amber).
+    void importModelToPanel();
+    bool importModelFile(const QString &path);
+    // A 3D LAYER WHOSE MODEL'S FILE IS NOT WHERE THE PROJECT SAYS shows it in its row and keeps the
+    // picture it had. Locate 3D Model File... (its row's menu; Edit, for the active layer) asks for
+    // the file again, as Locate Audio File... does for the track: it is copied into the project, every
+    // layer of the project that named the missing file shows it again, and each one's picture is
+    // drawn from it. One undo step when anything changed.
+    bool layerModelMissing(int index) const;
+    bool activeLayerModelMissing() const;
+    bool canImportModel() const;     // a panel is open to put the layer on
+    void locateActiveModelFile();    // Edit > Locate 3D Model File...: the active layer's
+    void locateModelFile(int index);
+    bool locateModelFileAt(int index, const QString &path);
+    // The names of the project's 3D layers whose model's file is missing, each once per panel - and
+    // the amber note a project says about them when it opens.
+    QStringList missingModelLayers() const;
+    void sayMissingModels();
+    // THE STAGE CHANGED UNDER A 3D LAYER (a margin, the project's size): its picture is drawn again
+    // for the stage it has now - `panel`'s, or every panel's. Returns how many could not be drawn
+    // (the model's file missing; no OpenGL), which keep the picture they had; says so in amber.
+    int redraw3DLayers(Panel *panel);
+    int redraw3DLayers(const QVector<Panel *> &panels); // one model read once for them all
+    int redrawAll3DLayers();
+    // For a Save: every model a 3D layer names that is not in `projectFile`'s own models folder yet,
+    // with the files it is read from (ProjectIO::SaveData::modelSets). And after it: the layers that
+    // named a model the save copied in name the project's copy from now on - not an edit.
+    QHash<QString, QStringList> modelSetsForSave(const QString &projectFile) const;
+    void modelsMovedBySave(const QHash<QString, QString> &moved);
+    // For the checks: the file Import 3D Model... and Locate 3D Model File... would have asked for.
+    void setModelPickerForTest(std::function<QString()> picker) { m_modelPickerForTest = std::move(picker); }
+    QWidget *import3DButtonForTest() const;
     // DEPTH (Phase 2B): the Depth popover for layer `index` of the current
     // panel, as its badge or Depth... opens it (the paper and a folder's
     // member open nothing); the popover open now, or null.
@@ -1360,6 +1405,8 @@ private:
     void refreshBrushDirtyState();       // white dot + Reset chip on the row
     QScrollArea *m_panelScroll = nullptr;
     QPushButton *m_importButton = nullptr;
+    QPushButton *m_import3DButton = nullptr; // Import 3D Model... (round 3B), beside it
+    std::function<QString()> m_modelPickerForTest;
     QLabel *m_recoveryStatus = nullptr; // the recovery copy's word (2026-11-04)
     StatusNoteBar *m_noteBar = nullptr; // the note, between Import Image and it (batch I-1b round 1)
     QString m_recoveryStatusWords;      // what it says, without the dot's markup

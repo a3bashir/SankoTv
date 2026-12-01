@@ -166,7 +166,8 @@ struct Layer : LayerPixels
 {
     QString id;             // UUID
     QString name;           // "Layer 1", "Reference", ...
-    QString type;           // "raster" (drawn) or "image" (imported)
+    QString type;           // "raster" (drawn), "image" (imported), "background", "group" (a folder),
+                            // "model3d" (a 3D model: `model` below)
     bool visible = true;
     double opacity = 1.0;   // 0.0 - 1.0
     bool locked = false;
@@ -203,6 +204,31 @@ struct Layer : LayerPixels
     }
     // What the file and the version follow: a layer with motion of any kind kept.
     bool hasMotionData() const { return animate || !keys.isEmpty(); }
+
+    // A 3D MODEL AS A LAYER (Camera Phase 3, round 3B, 2026-11-29; Figma C3-1 770:757 section 2, the
+    // user's answers). A layer of type "model3d" shows a model file - glTF / GLB or OBJ. ITS PIXELS ARE
+    // THE MODEL'S PICTURE: the model drawn once for this panel's stage, seen from the angle `model`
+    // holds, and kept as any layer's pixels are - so the canvas, the film, the exports, the thumbnails, Depth,
+    // Opacity, the Animate diamond's keys and a folder treat it as the picture it is, and a project
+    // opens with its 3D layers showing whether or not the model's file can be found. It is drawn
+    // again only when the picture must change (the stage's size or margin; from round 3C the angle),
+    // never painted on (DrawingCanvas::layerRefusal).
+    //   `file`  where the model's own file is NOW, absolute: inside the project's folder once the
+    //           project has one ("<name>_assets/models/<model>/...", copied in once however many
+    //           panels use it - ProjectMedia::adoptModel), the place it was imported from until then.
+    //   `orbit` .. `distance`  the angle it is seen from (sanko3d::View's numbers; each panel's layer
+    //           holds its own - the user's answer 1: no keys for it in Phase 3). Round 3B draws every
+    //           model at these defaults, in front and fitted to the frame; round 3C turns it.
+    // Copied with the layer: a duplicated panel or layer shows the same model at the same angle.
+    struct Model3D
+    {
+        QString file;
+        double orbit = 0.0, tilt = 0.0, roll = 0.0; // degrees
+        double lens = 35.0;                         // mm on a frame 36 mm wide
+        double distance = 0.0;                      // the model's units; 0 = fitted to the frame
+    };
+    Model3D model;
+    bool is3D() const { return type == QLatin1String("model3d"); }
 
     // A RUN OF DRAWINGS (batch I-2, 2026-11-26; Figma I-2 727:757, approved). Empty: the
     // layer has one drawing, its own pixels, as every layer before I-2 (and no project
