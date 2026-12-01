@@ -106,6 +106,9 @@ this fence."
 #include <QThread>
 #include <QThreadPool>
 #include <QUrl>
+#include <QDragEnterEvent> // 3D model files dropped on the window (round 3D)
+#include <QDropEvent>
+#include <QMimeData>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <atomic>
@@ -222,6 +225,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), m_imageLedger(std::make_unique<ProjectIO::ImageLedger>())
 {
     setObjectName(QStringLiteral("SankoTVMainWindow")); // stable saveState key
+    setAcceptDrops(true); // 3D model files dropped on the window (round 3D): dragEnterEvent, dropEvent
     // THE WINDOW'S MINIMUM WIDTH IS ITS CONTENT'S (Part B, 2026-10-18: the
     // user's rule that the timeline section can never be made narrower
     // than its header's floor - the docks or the window give way instead).
@@ -4967,5 +4971,55 @@ bool MainWindow::loadFromPath(const QString &path, bool asRecoveryCopy, const QS
     // and says so in amber, with the way to point to the file. A note: nothing in the document
     // changes, so the project stays as clean as it opened.
     m_storyboard->sayMissingModels();
+    // ROUND 3D (the user's word, 2026-12-01: "a 3D layer whose saved picture is missing is drawn again
+    // from its model instead of opening blank"): the loader named each such layer; the page draws it,
+    // and says so. The document then holds a picture its files do not, so - unlike the note above - it
+    // is not as clean as it opened: a Save keeps the picture. (The same call gives each 3D layer its
+    // keys make larger its sharp picture, which is never saved and changes nothing to save.)
+    if (m_storyboard->redrawModelPicturesAtOpen(loaded.modelPicturesMissing)) {
+        markDirty();
+        updateSaveActions();
+        updateSavedIndicator();
+        updateTitle();
+    }
     return true;
+}
+
+namespace {
+// The local files of a drop that are 3D models by their names' endings.
+QStringList droppedModels(const QMimeData *mime)
+{
+    QStringList models;
+    if (!mime || !mime->hasUrls())
+        return models;
+    const QList<QUrl> urls = mime->urls();
+    for (const QUrl &url : urls)
+        if (url.isLocalFile() && layer3d::isModelFileName(url.toLocalFile()))
+            models << url.toLocalFile();
+    return models;
+}
+} // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    // Only on the workspace, with a project's panel to put it on (not the start screen, not while a
+    // box is open - a blocked window gets no drop).
+    if (m_stack && m_stack->currentWidget() == m_storyboard && m_storyboard->canImportModel()
+        && !droppedModels(event->mimeData()).isEmpty())
+        event->acceptProposedAction();
+    else
+        QMainWindow::dragEnterEvent(event);
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    const QStringList models = droppedModels(event->mimeData());
+    if (!m_stack || m_stack->currentWidget() != m_storyboard || models.isEmpty()) {
+        QMainWindow::dropEvent(event);
+        return;
+    }
+    event->acceptProposedAction();
+    // Once the drop itself is over: the import may show its copy's progress or a box, and the program
+    // the file was dragged from waits for this drop to return.
+    QMetaObject::invokeMethod(this, [this, models] { m_storyboard->importDroppedModels(models); }, Qt::QueuedConnection);
 }

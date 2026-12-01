@@ -238,16 +238,51 @@ struct Layer : LayerPixels
         // own units - where the grid lies while the model is turned. 0 is the model file's own
         // ground; Ground puts it at the model's lowest point.
         double ground = 0.0;
+        // ITS LOOK AND ITS LIGHT (round 3D, 2026-12-01; the user's word of that day; sanko3d::Look and
+        // sunFrom, View3D.h). `look`: 0 Shaded, 1 Clay, 2 Flat, 3 Outline. `sun`: where the sun comes
+        // from, 0 up to 360 degrees round the model (0 its front, 90 its +X side) - below 0: THE PLAIN
+        // SUN, the one every model had before round 3D (from 318.4 degrees: the 3D bar shows 318).
+        // `line`: how wide an Outline's lines are, in the stage's pixels.
+        int look = 0;
+        double sun = -1.0;
+        double line = 2.0;
 
         friend bool operator==(const Model3D &a, const Model3D &b)
         {
             return a.file == b.file && a.orbit == b.orbit && a.tilt == b.tilt && a.roll == b.roll && a.lens == b.lens
-                && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground;
+                && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground
+                && a.look == b.look && a.sun == b.sun && a.line == b.line;
         }
         friend bool operator!=(const Model3D &a, const Model3D &b) { return !(a == b); }
     };
     Model3D model;
     bool is3D() const { return type == QLatin1String("model3d"); }
+    // THE MODEL'S PICTURE FOR A LAYER ITS KEYS MAKE LARGER (round 3D; the user's word: "with the
+    // Animate diamond on, a size key draws the model again sharp, as the corners do without the
+    // diamond, instead of enlarging the pixels"). A layer key's size works on the layer's pixels,
+    // whatever the layer is. So that a 3D layer is sharp at a size above 1, its model is ALSO drawn
+    // `modelSharpBy` times as large each way - the same stage, that many times the pixels - and
+    // whoever poses the layer larger than its own pixels (shotcam::paintLayers: the canvas, the film,
+    // the exports; Panel::flattenedImage: the thumbnails) draws from this picture instead. Null while
+    // no key in use makes the layer larger. NEVER SAVED: it is drawn from the model
+    // (layer3d::Host::refreshSharp) - with the layer's picture, when its keys change, when a project
+    // opens. Copied with the layer (the pixels are shared, not doubled).
+    QImage modelSharp;
+    double modelSharpBy = 1.0;
+    // The largest size its keys in use ask for (1 when it does not move), and whether a pose this many
+    // times the layer's own pixels is to be drawn from the sharp picture.
+    double largestKeySize() const
+    {
+        double most = 1.0;
+        if (moves())
+            for (const shotcam::LayerKey &key : keys)
+                most = qMax(most, key.pose.scale);
+        return most;
+    }
+    bool sharpAt(double pixelsPerPixel) const
+    {
+        return is3D() && !modelSharp.isNull() && modelSharpBy > 1.0 && pixelsPerPixel > 1.0;
+    }
 
     // A RUN OF DRAWINGS (batch I-2, 2026-11-26; Figma I-2 727:757, approved). Empty: the
     // layer has one drawing, its own pixels, as every layer before I-2 (and no project
@@ -1132,8 +1167,17 @@ struct Panel
                     continue;
                 painter.save();
                 painter.setOpacity(posed);
-                painter.setTransform(motionAt(layer, at));
-                painter.drawImage(0, 0, layer.pixels());
+                const QTransform motion = motionAt(layer, at);
+                painter.setTransform(motion);
+                // A 3D layer posed larger than its pixels (round 3D): from the picture its model was
+                // drawn larger for, so it is sharp - not its stage-size pixels enlarged.
+                if (layer.sharpAt(std::sqrt(qAbs(motion.determinant())))) {
+                    painter.scale(double(size.width()) / layer.modelSharp.width(),
+                                  double(size.height()) / layer.modelSharp.height());
+                    painter.drawImage(0, 0, layer.modelSharp);
+                } else {
+                    painter.drawImage(0, 0, layer.pixels());
+                }
                 painter.restore();
                 continue;
             }
@@ -1202,6 +1246,10 @@ struct Panel
                       | (quint64(isGroupLayer(layer)) << 1)
                       | (quint64(qHash(layer.groupId)) << 2));
             appendMotion(fp, layer); // batch I-1: a key moved is another picture
+            // Round 3D: the picture a 3D layer is drawn from when its keys make it larger (nothing for
+            // any layer without one, so theirs read as before).
+            if (!layer.modelSharp.isNull())
+                fp.append(quint64(layer.modelSharp.cacheKey()));
         }
         // The stage they are read at (batch 6c): a margin moves no pixel, and the
         // flatten is another picture.

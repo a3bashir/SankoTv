@@ -1294,4 +1294,269 @@ void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
                   .arg(noCap.textures.value(0).width()).arg(noCap.textures.value(0).height()).arg(noCap.picturesMadeSmaller)
                   .arg(read(cubeGlb).largestPictureSide));
     }
+
+    // (m3s) THE LOOKS AND THE SUN'S DIRECTION (round 3D, 2026-12-01; the user's word: "Shaded, Clay, Flat and
+    // Outline. Outline is black lines on white: the model's outer edges and its sharp edges ... with a
+    // line-thickness setting"; "the sun's direction ... 0 to 359 degrees ... no shadows").
+    {
+        const Model m = read(cubeGlb);
+        View v;
+        v.orbitDeg = 45.0f; // the front (+Z) on the left, the right side (+X) on the right
+        const QVector3D frontMiddle(0, 0, 0.5f), rightMiddle(0.5f, 0, 0);
+        auto two = [&](const View &w) {
+            const QImage image = draw(m, w);
+            return QVector<QColor>{pixelAt(image, sanko3d::pictureOf(m, w, size, frontMiddle)),
+                                   pixelAt(image, sanko3d::pictureOf(m, w, size, rightMiddle))};
+        };
+        auto wantLit = [&](const View &w) {
+            return QVector<QColor>{lit(kFaces[0].colour, sanko3d::lightOn(w, kFaces[0].n)),
+                                   lit(kFaces[2].colour, sanko3d::lightOn(w, kFaces[2].n))};
+        };
+        auto grey = [](float light) {
+            const int g = qRound(255.0f * sanko3d::kClayGrey * light);
+            return QColor(g, g, g);
+        };
+        auto isGrey = [](const QColor &c) { return c.red() == c.green() && c.green() == c.blue(); };
+        View clay = v, flatLook = v, flatElsewhere = v;
+        clay.look = sanko3d::Look::Clay;
+        flatLook.look = sanko3d::Look::Flat;
+        flatElsewhere.look = sanko3d::Look::Flat;
+        flatElsewhere.sun = QVector3D(0, -1, 0); // from below: Shaded, both faces would have the even light alone
+        const QVector<QColor> shaded = two(v), clayed = two(clay), flatted = two(flatLook), flatted2 = two(flatElsewhere);
+        const QVector<QColor> clayWant{grey(sanko3d::lightOn(v, kFaces[0].n)), grey(sanko3d::lightOn(v, kFaces[2].n))};
+        check(QStringLiteral("(m3s) CLAY IS ONE GREY UNDER THE SAME LIGHT: the cube's red front and green side are both "
+                             "grey - no colour left - each the clay's grey (78 %) times the light the engine's lightOn() "
+                             "gives that face, to 2 levels; the front, which the sun reaches, is the brighter"),
+              sameFour(clayed, clayWant) && isGrey(clayed.at(0)) && isGrey(clayed.at(1)) && clayed.at(0).red() > clayed.at(1).red() + 30,
+              QStringLiteral("clay %1 (want %2)").arg(colourList(clayed), colourList(clayWant)));
+        check(QStringLiteral("(m3s) FLAT IS THE MODEL'S OWN COLOURS WITH NO LIGHT: the front is its full red and the side "
+                             "its full green - and the same with the sun put under the cube"),
+              closeTo(flatted.at(0), QColor(255, 0, 0), 1) && closeTo(flatted.at(1), QColor(0, 255, 0), 1) && flatted2 == flatted,
+              QStringLiteral("flat %1; sun below %2").arg(colourList(flatted), colourList(flatted2)));
+        check(QStringLiteral("(m3s) control: Shaded, the same view is lit as before - the front brighter than the side, "
+                             "each lightOn()'s sum - so the three looks are three pictures"),
+              sameFour(shaded, wantLit(v)) && shaded != clayed && shaded != flatted && clayed != flatted,
+              QStringLiteral("shaded %1 (want %2)").arg(colourList(shaded), colourList(wantLit(v))));
+
+        // THE SUN'S DIRECTION AS ONE NUMBER: 0 from the model's front, 90 from its +X side, as orbit counts.
+        auto sunny = [&](float degrees) {
+            View w = v;
+            w.sun = sanko3d::sunFrom(degrees);
+            return w;
+        };
+        const QVector<QColor> s0 = two(sunny(0)), s90 = two(sunny(90)), s180 = two(sunny(180)), s45 = two(sunny(45));
+        const QColor evenRed = lit(kFaces[0].colour, 0.35f), evenGreen = lit(kFaces[2].colour, 0.35f);
+        bool sameHeight = true;
+        for (int d = 0; d < 360; d += 15)
+            sameHeight = sameHeight && qAbs(sanko3d::sunFrom(float(d)).y() - sanko3d::plainSun().y()) < 1e-6f
+                && qAbs(sanko3d::sunFrom(float(d)).length() - sanko3d::plainSun().length()) < 1e-5f;
+        check(QStringLiteral("(m3s) THE SUN COMES FROM THE DIRECTION ASKED: from 0 degrees (the model's front) the front "
+                             "is lit and the right side has the even light alone; from 90 (its +X side) the other way "
+                             "round; from 180 both have the even light alone; from 45 the two are lit alike - each face "
+                             "lightOn()'s sum, to 2 levels - and the sun keeps its height all the way round"),
+              sameFour(s0, wantLit(sunny(0))) && sameFour(s90, wantLit(sunny(90))) && sameFour(s180, wantLit(sunny(180)))
+                  && sameFour(s45, wantLit(sunny(45))) && s0.at(0).red() > evenRed.red() + 60 && closeTo(s0.at(1), evenGreen)
+                  && closeTo(s90.at(0), evenRed) && s90.at(1).green() > evenGreen.green() + 60 && closeTo(s180.at(0), evenRed)
+                  && closeTo(s180.at(1), evenGreen) && qAbs(s45.at(0).red() - s45.at(1).green()) <= 2 && sameHeight,
+              QStringLiteral("0: %1; 90: %2; 180: %3; 45: %4; same height %5")
+                  .arg(colourList(s0), colourList(s90), colourList(s180), colourList(s45)).arg(sameHeight));
+        const float plainDegrees = sanko3d::sunDegreesOf(sanko3d::plainSun());
+        check(QStringLiteral("(m3s) control: the plain sun is the one every picture had before round 3D - a view nobody "
+                             "has touched still has (-0.40, 0.80, 0.45) - and it comes from 318.4 degrees: a sun put at "
+                             "that number is the plain one again"),
+              View().sun == QVector3D(-0.40f, 0.80f, 0.45f) && View().look == sanko3d::Look::Shaded
+                  && qAbs(plainDegrees - 318.37f) < 0.01f
+                  && (sanko3d::sunFrom(plainDegrees) - sanko3d::plainSun()).length() < 1e-4f,
+              QStringLiteral("plain sun %1, from %2 degrees; put back %3").arg(text(View().sun)).arg(plainDegrees, 0, 'f', 2)
+                  .arg(text(sanko3d::sunFrom(plainDegrees))));
+
+        // OUTLINE: black lines on white.
+        View o;
+        o.orbitDeg = 30.0f; // the front, the right side and (tilt) the top: three faces, three sharp edges
+        o.tiltDeg = 20.0f;
+        o.look = sanko3d::Look::Outline;
+        // How much ink lies along the row through `at`, `reach` pixels each way: 1 for a black pixel.
+        auto inkAlong = [](const QImage &image, const QPointF &at, int reach) {
+            double ink = 0.0;
+            const int y = qBound(0, int(std::floor(at.y())), image.height() - 1);
+            const uchar *row = image.constScanLine(y); // the picture's own bytes: red, green, blue, alpha
+            for (int x = int(std::floor(at.x())) - reach; x <= int(std::floor(at.x())) + reach; ++x) {
+                if (x < 0 || x >= image.width())
+                    continue;
+                ink += (row[x * 4 + 3] - row[x * 4]) / 255.0; // premultiplied: its alpha with no white in it
+            }
+            return ink;
+        };
+        auto isWhite = [](const QColor &c) {
+            return c.red() == 255 && c.green() == 255 && c.blue() == 255 && c.alpha() == 255;
+        };
+        auto outlineOf = [&](float width, const QSize &pictureSize) {
+            View w = o;
+            w.lineWidth = width;
+            return draw(m, w, pictureSize);
+        };
+        const QImage line2 = outlineOf(2.0f, size), line6 = outlineOf(6.0f, size), line1 = outlineOf(1.0f, size);
+        const QPointF crease = sanko3d::pictureOf(m, o, size, QVector3D(0.5f, 0.0f, 0.5f));  // front meets right side
+        const QPointF outer = sanko3d::pictureOf(m, o, size, QVector3D(-0.5f, 0.0f, 0.5f)); // the front's left edge
+        const QPointF frontAt = sanko3d::pictureOf(m, o, size, frontMiddle), sideAt = sanko3d::pictureOf(m, o, size, rightMiddle);
+        const QPointF topAt = sanko3d::pictureOf(m, o, size, QVector3D(0, 0.5f, 0));
+        int coloured = 0, solid = 0;
+        for (int y = 0; y < line2.height(); ++y) {
+            const uchar *row = line2.constScanLine(y);
+            for (int x = 0; x < line2.width(); ++x) {
+                const uchar *p = row + x * 4;
+                if (p[0] != p[1] || p[1] != p[2] || p[0] > p[3])
+                    ++coloured;
+                if (p[3] == 255)
+                    ++solid;
+            }
+        }
+        const QColor atCrease = pixelAt(line2, crease), atOuter = pixelAt(line2, outer);
+        const QColor outside = pixelAt(line2, outer - QPointF(4, 0)), inside = pixelAt(line2, outer + QPointF(4, 0));
+        check(QStringLiteral("(m3s) OUTLINE IS BLACK LINES ON WHITE: the cube's three faces are white, the sharp edge where "
+                             "its front meets its side is black, its outer edge is black with nothing 4 px outside it and "
+                             "white 4 px inside it, the picture's corners are see-through - and no pixel has a colour"),
+              line2.size() == size && line2.format() == QImage::Format_RGBA8888_Premultiplied
+                  && isWhite(pixelAt(line2, frontAt)) && isWhite(pixelAt(line2, sideAt)) && isWhite(pixelAt(line2, topAt))
+                  && atCrease.alpha() == 255 && atCrease.red() < 40 && atOuter.alpha() == 255 && atOuter.red() < 40
+                  && outside.alpha() == 0 && isWhite(inside) && pixelAt(line2, QPointF(0, 0)).alpha() == 0
+                  && pixelAt(line2, QPointF(399, 299)).alpha() == 0 && coloured == 0 && solid > 20000,
+              QStringLiteral("faces %1 %2 %3; sharp edge %4; outer edge %5, 4 px outside alpha %6, 4 px inside %7; %8 "
+                             "pixels with a colour; %9 solid")
+                  .arg(hex(pixelAt(line2, frontAt)), hex(pixelAt(line2, sideAt)), hex(pixelAt(line2, topAt)), hex(atCrease),
+                       hex(atOuter)).arg(outside.alpha()).arg(hex(inside)).arg(coloured).arg(solid));
+        const double ink1 = inkAlong(line1, crease, 14), ink2 = inkAlong(line2, crease, 14), ink6 = inkAlong(line6, crease, 14);
+        const double outer2 = inkAlong(line2, outer, 14);
+        check(QStringLiteral("(m3s) A LINE IS AS WIDE AS ASKED: across the sharp edge the ink is 1 px wide at a width of 1, "
+                             "2 px at 2 and 6 px at 6 (each within a third of a pixel and the edge's slant), and the outer "
+                             "edge's line at 2 is 2 px - half of it over the cube, half outside it"),
+              ink1 > 0.7 && ink1 < 1.45 && ink2 > 1.65 && ink2 < 2.5 && ink6 > 5.5 && ink6 < 6.8 && outer2 > 1.65 && outer2 < 2.5,
+              QStringLiteral("ink across the sharp edge: %1 / %2 / %3 px; across the outer edge at 2: %4 px")
+                  .arg(ink1, 0, 'f', 2).arg(ink2, 0, 'f', 2).arg(ink6, 0, 'f', 2).arg(outer2, 0, 'f', 2));
+        // The same picture in half the pixels with half the width: the quick picture of a slow computer.
+        const QImage halfLine = outlineOf(1.0f, size / 2);
+        const double halfInk = inkAlong(halfLine, crease / 2.0, 8);
+        check(QStringLiteral("(m3s) THE WIDTH IS IN THE PICTURE'S OWN PIXELS: the outline drawn 200 x 150 with a width of 1 "
+                             "has 1 px of ink across the same edge - the same share of the picture as 2 px at 400 x 300"),
+              halfLine.size() == size / 2 && halfInk > 0.7 && halfInk < 1.45,
+              QStringLiteral("%1 px").arg(halfInk, 0, 'f', 2));
+
+        // NO LINE WHERE A SURFACE MERELY GOES ON: a flat square is two triangles; the seam between them is no edge.
+        const Model flatSquare = read(squareGlb);
+        View sq = o;
+        sq.orbitDeg = 40.0f;
+        sq.tiltDeg = 0.0f;
+        sq.lineWidth = 2.0f;
+        const QImage squareLines = draw(flatSquare, sq);
+        int seamWhite = 0, seamSeen = 0;
+        for (int i = -12; i <= 12; ++i) {
+            const float t = i * 0.05f; // along the seam, corner to corner, well inside the outer edge
+            ++seamSeen;
+            if (isWhite(pixelAt(squareLines, sanko3d::pictureOf(flatSquare, sq, size, QVector3D(t, t, 0)))))
+                ++seamWhite;
+        }
+        const QPointF squareEdge = sanko3d::pictureOf(flatSquare, sq, size, QVector3D(1.0f, 0, 0));
+        check(QStringLiteral("(m3s) NO LINE WHERE A SURFACE MERELY GOES ON: a flat square seen at a slant - two triangles "
+                             "- is white all along the seam between them, and has its line at its outer edge"),
+              seamWhite == seamSeen && inkAlong(squareLines, squareEdge, 10) > 1.3,
+              QStringLiteral("%1 of %2 places on the seam white; ink across its right edge %3 px")
+                  .arg(seamWhite).arg(seamSeen).arg(inkAlong(squareLines, squareEdge, 10), 0, 'f', 2));
+
+        // ONE THING IN FRONT OF ANOTHER: a small square half a unit in front of a large one, both facing the
+        // eye - the same normal, no sharp edge, the model everywhere - still shows the small one's edge.
+        Spec twoSquares;
+        twoSquares.parts << quad(QVector3D(0, 0, 0), QVector3D(2, 0, 0), QVector3D(0, 2, 0), 0)
+                         << quad(QVector3D(0, 0, 0.5f), QVector3D(0.6f, 0, 0), QVector3D(0, 0.6f, 0), 1);
+        twoSquares.materials.append(material(QStringLiteral("large"), QColor(200, 200, 200)));
+        twoSquares.materials.append(material(QStringLiteral("small"), QColor(90, 90, 90)));
+        Spec oneSquare;
+        oneSquare.parts << twoSquares.parts.first();
+        oneSquare.materials.append(material(QStringLiteral("large"), QColor(200, 200, 200)));
+        const QString twoPath = dir + QStringLiteral("/lines/two.glb"), onePath = dir + QStringLiteral("/lines/one.glb");
+        const bool wroteTwo = writeGltf(twoPath, twoSquares, Form::Glb) && writeGltf(onePath, oneSquare, Form::Glb);
+        const Model two3 = read(twoPath), one3 = read(onePath);
+        View ahead;
+        ahead.look = sanko3d::Look::Outline;
+        ahead.lineWidth = 2.0f;
+        const QImage twoLines = draw(two3, ahead), oneLines = draw(one3, ahead);
+        const QPointF smallEdge = sanko3d::pictureOf(two3, ahead, size, QVector3D(0.3f, 0, 0.5f));
+        const QPointF smallMiddle = sanko3d::pictureOf(two3, ahead, size, QVector3D(0, 0, 0.5f));
+        const QPointF between = sanko3d::pictureOf(two3, ahead, size, QVector3D(0.7f, 0, 0));
+        const double jumpInk = inkAlong(twoLines, smallEdge, 10);
+        const double noneInk = inkAlong(oneLines, sanko3d::pictureOf(one3, ahead, size, QVector3D(0.33f, 0, 0)), 10);
+        check(QStringLiteral("(m3s) ONE THING IN FRONT OF ANOTHER SHOWS ITS EDGE: a small square in front of a large one, "
+                             "both facing the eye, has a 2 px line at its edge; the small one's middle and the large one "
+                             "beside it are white"),
+              wroteTwo && jumpInk > 1.65 && jumpInk < 2.5 && isWhite(pixelAt(twoLines, smallMiddle))
+                  && isWhite(pixelAt(twoLines, between)),
+              QStringLiteral("ink across the small square's edge %1 px; its middle %2; beside it %3")
+                  .arg(jumpInk, 0, 'f', 2).arg(hex(pixelAt(twoLines, smallMiddle)), hex(pixelAt(twoLines, between))));
+        check(QStringLiteral("(m3s) control: the large square alone has no ink there"), noneInk < 0.01,
+              QStringLiteral("%1 px").arg(noneInk, 0, 'f', 3));
+
+        // ...EVEN WHEN IT STANDS ONLY A LITTLE IN FRONT: the sample room's door frame is 3 cm in front of its
+        // wall, seen from some 18 units - 0.16 % of the distance - and round 3D's first outline drew no line
+        // there. Here a small square stands 0.2 % of the eye's distance in front of a large one.
+        Spec flush = twoSquares;
+        const float eyeAt = sanko3d::distanceOf(two3, ahead, size);
+        const float gap = eyeAt * 0.002f;
+        flush.parts[1] = quad(QVector3D(0, 0, gap), QVector3D(0.6f, 0, 0), QVector3D(0, 0.6f, 0), 1);
+        const QString flushPath = dir + QStringLiteral("/lines/flush.glb");
+        const bool wroteFlush = writeGltf(flushPath, flush, Form::Glb);
+        const Model flush3 = read(flushPath);
+        const QImage flushLines = draw(flush3, ahead);
+        const QPointF flushEdge = sanko3d::pictureOf(flush3, ahead, size, QVector3D(0.3f, 0, gap));
+        const double flushInk = inkAlong(flushLines, flushEdge, 10);
+        // A large square seen at a steep slant - 86 degrees from square on - is one flat surface: no line of
+        // its own across it, however finely it is sampled.
+        View steep = ahead;
+        steep.tiltDeg = 86.0f;
+        const QImage steepLines = draw(one3, steep);
+        int steepInside = 0, steepInk = 0;
+        for (int i = -8; i <= 8; ++i) {
+            const QPointF p = sanko3d::pictureOf(one3, steep, size, QVector3D(i * 0.1f, i * 0.08f, 0));
+            ++steepInside;
+            if (!isWhite(pixelAt(steepLines, p)))
+                ++steepInk;
+        }
+        check(QStringLiteral("(m3s) ...EVEN A LITTLE IN FRONT: a small square only 0.2 % of the eye's distance in front of "
+                             "a large one (the room's door frame stands 0.16 % in front of its wall) still has its 2 px "
+                             "line; and a flat square seen 86 degrees from square on has no line across it"),
+              wroteFlush && flushInk > 1.65 && flushInk < 2.5 && steepInk == 0,
+              QStringLiteral("gap %1 units at %2: ink across its edge %3 px; the steep square: %4 of %5 places inside it "
+                             "not white").arg(gap, 0, 'f', 4).arg(eyeAt, 0, 'f', 2).arg(flushInk, 0, 'f', 2).arg(steepInk)
+                  .arg(steepInside));
+
+        // For looking at (never a check): SANKO_3D_PICTURES names a folder the cube's looks are saved into.
+        const QString keep = qEnvironmentVariable("SANKO_3D_PICTURES");
+        if (!keep.isEmpty() && QDir().mkpath(keep)) {
+            View big = o;
+            big.lineWidth = 2.0f;
+            renderer.draw(m, big, QSize(800, 600)).save(keep + QStringLiteral("/cube_outline_2px.png"));
+            big.lineWidth = 6.0f;
+            renderer.draw(m, big, QSize(800, 600)).save(keep + QStringLiteral("/cube_outline_6px.png"));
+            for (const auto &[look, name] : {std::pair{sanko3d::Look::Shaded, "shaded"}, {sanko3d::Look::Clay, "clay"},
+                                             {sanko3d::Look::Flat, "flat"}}) {
+                View w = o;
+                w.look = look;
+                renderer.draw(m, w, QSize(800, 600)).save(keep + QStringLiteral("/cube_%1.png").arg(QLatin1String(name)));
+            }
+            twoLines.save(keep + QStringLiteral("/two_squares_outline.png"));
+        }
+
+        // The outline's own drawing surfaces are counted, and let go with the others.
+        draw(m, o); // (an outline at the checks' size: the pictures above may have changed the surfaces')
+        const qint64 held = renderer.surfaceBytes();
+        renderer.rest();
+        const qint64 afterRest = renderer.surfaceBytes();
+        draw(m, v);
+        const qint64 shadedOnly = renderer.surfaceBytes();
+        check(QStringLiteral("(m3s) THE OUTLINE'S DRAWING SURFACES ARE COUNTED AND LET GO: after an outline the renderer "
+                             "holds more than a Shaded picture's surfaces, rest() lets all of them go, and a Shaded "
+                             "picture drawn next makes none of the outline's again"),
+              held > shadedOnly && afterRest == 0 && shadedOnly > 0,
+              QStringLiteral("after an outline %1 bytes; after rest() %2; after a Shaded picture %3").arg(held).arg(afterRest)
+                  .arg(shadedOnly));
+        renderer.rest();
+    }
 }

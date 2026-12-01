@@ -172,6 +172,8 @@ qt_add_executable(SankoTV
     # The standard Sanko slider: the Zoom Toolbar's, as a widget (2026-11-27).
     src/SankoStandardSlider.cpp
     src/SankoStandardSlider.h
+    # Where a popover opened from a bar goes (round 3D, 2026-12-01; header only).
+    src/SankoPopoverPlace.h
     src/ZoomToolbar.cpp
     src/ZoomToolbar.h
     src/ColorPanel.cpp

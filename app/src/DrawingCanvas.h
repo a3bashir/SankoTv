@@ -36,6 +36,7 @@ struct Layer;
 struct Panel;
 class QContextMenuEvent;
 class QDragEnterEvent;
+class QMimeData;
 class QMenu;
 class QUndoStack;
 class QDropEvent;
@@ -981,6 +982,9 @@ signals:
     void modelDragBegan(int layerIndex, int part);
     void modelDragged(int layerIndex, const Layer::Model3D &live);
     void modelDragEnded(int layerIndex, const Layer::Model3D &start, const Layer::Model3D &made, int part, bool cancelled);
+    // 3D model files (.glb, .gltf, .obj) were dropped on the canvas (round 3D): the page imports them.
+    // Sent once the drop itself is over.
+    void modelFilesDropped(const QStringList &paths);
     // The words the status bar's note says changed (batch I-1b round 1): noteBarText,
     // noteBarKind, noteBarTip.
     void noteBarChanged();
@@ -1065,6 +1069,7 @@ protected:
     void focusOutEvent(QFocusEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    static QStringList droppedModelFiles(const QMimeData *mime); // a drop's 3D model files (round 3D)
     void contextMenuEvent(QContextMenuEvent *event) override; // grid menu
 
 private:

@@ -350,6 +350,12 @@ protected:
     // menu with silent data loss from the X button would be worse than no
     // prompt at all.
     void closeEvent(QCloseEvent *event) override;
+    // 3D MODEL FILES DROPPED ANYWHERE ON THE WINDOW (round 3D, 2026-12-01; the user's word: "dropping a
+    // .glb, .gltf or .obj file on the window imports it, as Import 3D Model... does"). The canvas takes
+    // a drop on itself; whatever lands on the rest of the window - a panel, the timeline - and is not
+    // taken there comes up to here.
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     void setupMenuBar();

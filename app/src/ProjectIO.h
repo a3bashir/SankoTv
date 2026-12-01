@@ -451,6 +451,10 @@ struct LoadedProject
     // A 3D layer's angle (round 3B) whose numbers could not be one: left at the default,
     // counted here.
     int modelNumbersRepaired = 0;
+    // 3D LAYERS WHOSE SAVED PICTURE WAS NOT THERE OR COULD NOT BE READ (round 3D): each opened
+    // blank, as any layer whose picture is missing; here are their panels and their ids, for the
+    // caller to draw them again from their models.
+    QVector<QPair<Panel *, QString>> modelPicturesMissing;
     // Panels the file gave no usable "id" (every project before 2026-11-04):
     // each got a fresh one, saved on the next save.
     int panelIdsMinted = 0;

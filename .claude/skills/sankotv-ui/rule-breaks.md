@@ -32,9 +32,9 @@ widgets (the gate's `uirules` checks), then marked from the user's eight answers
 | Popovers | The box's ground was `#1e1e1e` (the Depth popover's), not `#161616` | `Model3DSlideBox` |
 | Checks | The typed numbers were checked through a hook, never by a click and keys | `ProjectLifecycleTest.cpp`, (l3c-l) |
 
-Left for round 3D (seen in the retest of 2026-12-01): the boxes open under the bar, over the
-timeline's playback controls (the popover rule added that day); a field used before shows its
-number selected after another field is pressed.
+Seen in the retest of 2026-12-01 and fixed in round 3D: the boxes opened under the bar, over the
+timeline's playback controls (now above it, `sankopop::fromBar`); a field used before showed its
+number selected after another field was pressed.
 
 ## 1. Sliders that are not `SankoStandardSlider`
 
@@ -151,6 +151,7 @@ handles are purple too; they are not a selection outline.)
 | Depth popover | ground `#1e1e1e` (the rule: `#161616`) | `LayerDepthPopover.cpp:264` | **CONFIRM** (no question asked it; the round touches this popover anyway) |
 | Flyouts (Select shapes, Shapes) | ground `#212121`, radius 4, their own Figma (128:374) | `StoryboardPage.cpp:527` `RoundedPopupFrame` | **CONFIRM**: the user's own design - does "8 px for every popover" reach them? |
 | Brush Studio drop-down list | the Studio's own design | `brushlib/StudioControls.cpp:1518` | **STAYS** (the Studio's own, as its slider) |
+| Camera bar: the Ease menu; Stage bar: the presets menu | each opens UNDER its button (the rule since 2026-12-01: above the bar, never over the timeline) | `StoryboardPage.cpp`, `createCameraBar` and `createStagePanel` (`menu->exec(... height() + 4)`) | **TIDY-UP** (the user's answer 3, 2026-12-01: "The Ease and Stage presets menus open above their buttons, never over the timeline: add them to the UI tidy-up round's list." Found in round 3D, whose 3D bar's Look menu copies the Ease menu's look and opens above with `sankopop::fromBar`) |
 
 The Windows colour picker: not used anywhere (`QColorDialog` is not in the sources). Windows'
 own boxes still used for other things (not a rule today, listed for the user): `QInputDialog`

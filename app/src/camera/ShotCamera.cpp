@@ -804,9 +804,15 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         // Off the picture plane, with its kept art (batch B2); on it, the stage's
         // image as always (its kept art lies outside the frame).
         // A layer that moves may bring its kept art into the frame too (batch I-1).
+        // A 3D LAYER SHOWN LARGER THAN ITS PIXELS (round 3D, 2026-12-01; the user's word: "a size key
+        // draws the model again sharp ... instead of enlarging the pixels"): the picture its model was
+        // drawn larger for (Layer::modelSharp - the same stage, more pixels), reduced to this size,
+        // instead of its stage-size pixels enlarged. Every other layer, and a 3D layer at or under its
+        // own size, as before.
         QRect extent(QPoint(0, 0), layer.pixelSize());
-        const QImage mip = a != 1.0 || !motion.isIdentity() ? layerKeptMip(layer, scale, &extent)
-                                                            : layerMip(layer, scale);
+        const QImage mip = layer.sharpAt(scale) ? layer.modelSharp
+            : a != 1.0 || !motion.isIdentity() ? layerKeptMip(layer, scale, &extent)
+                                               : layerMip(layer, scale);
         if (mip.isNull())
             continue;
         const QTransform mipToTarget =

@@ -21,6 +21,7 @@
 #include "StageClear.h"
 #include "SankoSlider.h"
 #include "SankoStandardSlider.h" // the 3D bar's Lens and Distance boxes (the standard slider)
+#include "SankoPopoverPlace.h"   // where a box or a menu opened from a bar goes (round 3D)
 #include "ZoomToolbar.h"
 #include "brushlib/BrushLibraryModel.h"
 #include "brushlib/BrushLibraryPanel.h"
@@ -14233,6 +14234,121 @@ int StoryboardPage::redrawAll3DLayers()
     return redraw3DLayers(all);
 }
 
+// --- ROUND 3D (2026-12-01): the sharp picture of a layer its keys make larger, what a project's 3D
+// layers need when it opens, and model files dropped on the window ---------------------------------
+
+bool StoryboardPage::refreshModelSharp(Panel *panel)
+{
+    if (!panel)
+        return false;
+    layer3d::Host &host = layer3d::Host::instance();
+    const int drawnBefore = host.sharpPicturesDrawnForTest();
+    bool changed = false;
+    for (Layer &layer : panel->layers)
+        if (layer.is3D())
+            changed = host.refreshSharp(&layer, *panel) || changed;
+    if (host.sharpPicturesDrawnForTest() != drawnBefore && !m_modelLiveOpen)
+        host.rest(); // a model was read and drawn for it: let go again (a drag in hand lets go itself)
+    return changed;
+}
+
+bool StoryboardPage::redrawModelPicturesAtOpen(const QVector<QPair<Panel *, QString>> &missing)
+{
+    layer3d::Host &host = layer3d::Host::instance();
+    int drawn = 0, blank = 0;
+    QString drawnName, blankName, whyNot;
+    bool blankNoModel = false;
+    for (const auto &entry : missing) {
+        Panel *panel = entry.first;
+        if (!panel)
+            continue;
+        for (Layer &layer : panel->layers) {
+            if (layer.id != entry.second || !layer.is3D())
+                continue;
+            QString why;
+            if (host.draw(&layer, *panel, &why)) {
+                ++drawn;
+                drawnName = layer.name;
+            } else {
+                ++blank;
+                blankName = layer.name;
+                whyNot = why;
+                blankNoModel = layerModelFileMissing(layer);
+            }
+        }
+    }
+    // The sharp pictures - never saved - of the layers whose keys make them larger.
+    const int sharpBefore = host.sharpPicturesDrawnForTest();
+    for (Scene *scene : std::as_const(m_scenes)) {
+        for (Panel *panel : scene ? scene->panels : QVector<Panel *>()) {
+            if (!panel)
+                continue;
+            for (Layer &layer : panel->layers)
+                if (layer.is3D())
+                    host.refreshSharp(&layer, *panel);
+        }
+    }
+    const bool sharpDrawn = host.sharpPicturesDrawnForTest() != sharpBefore;
+    if (drawn + blank > 0 || sharpDrawn) {
+        host.rest(); // each model read once for however many layers show it, then let go
+        refreshLayerCanvas();
+        if (m_layerFolder)
+            m_layerFolder->sweep(); // the panels at rest: their new pictures fold
+        regenerateStripThumbs();
+        if (m_animatic)
+            m_animatic->refreshThumbnails();
+    }
+    if (blank > 0) {
+        // Still blank: its model's file is missing too, or the model could not be drawn. Amber.
+        if (blank == 1 && blankNoModel)
+            sayWarning(QStringLiteral("%1's saved picture and its 3D model file were both not found: it opens blank. "
+                                      "Right-click the layer and choose Locate 3D Model File...").arg(blankName));
+        else if (blank == 1)
+            sayWarning(QStringLiteral("%1's saved picture was not found, and it could not be drawn again from its 3D "
+                                      "model: %2").arg(blankName, whyNot));
+        else
+            sayWarning(QStringLiteral("%1 3D layers' saved pictures were not found and could not be drawn again from "
+                                      "their models: they open blank. Right-click each and choose Locate 3D Model "
+                                      "File...").arg(blank));
+    } else if (drawn > 0 && missingModelLayers().isEmpty()) {
+        // (With another layer's model file missing, that amber note stays: it asks for something.)
+        sayNote(drawn == 1
+                    ? QStringLiteral("%1's saved picture was not found: it has been drawn again from its 3D model. "
+                                     "Save the project to keep it").arg(drawnName)
+                    : QStringLiteral("%1 3D layers' saved pictures were not found: they have been drawn again from "
+                                     "their 3D models. Save the project to keep them").arg(drawn));
+    }
+    return drawn > 0;
+}
+
+bool StoryboardPage::isModelFile(const QString &path)
+{
+    return layer3d::isModelFileName(path);
+}
+
+int StoryboardPage::importDroppedModels(const QStringList &paths)
+{
+    QStringList models;
+    for (const QString &path : paths)
+        if (isModelFile(path) && QFileInfo(path).isFile())
+            models << path;
+    if (models.isEmpty())
+        return 0;
+    if (!currentPanel() || !m_canvas) {
+        sayWarning(QStringLiteral("A 3D model is imported onto the panel on the canvas: open a panel, then drop it again"));
+        return 0;
+    }
+    // Each as Import 3D Model... imports it: its own layer, its own undo step, its own note (grey when
+    // it is in, amber with the reason when it is not - the last one said stays).
+    int imported = 0;
+    for (const QString &path : std::as_const(models))
+        if (importModelFile(path))
+            ++imported;
+    if (models.size() > 1 && imported == models.size())
+        sayNote(QStringLiteral("%1 3D models imported, each as a 3D layer").arg(imported));
+    return imported;
+}
+
 // --- A 3D LAYER'S VIEW: ITS DRAGS, ITS NUMBERS, THE 3D BAR (Camera Phase 3, round 3C, 2026-12-01;
 // Figma C3-2 784:757 with the user's seven answers) ---------------------------------------------
 // See setModelNumber in the header. The canvas works a drag out and says where it has taken the
@@ -14254,7 +14370,7 @@ QString model3DDegrees(double degrees)
 bool model3DNumberOf(const QString &typed, double *value)
 {
     QString t = typed.trimmed();
-    for (const QString &unit : {QString(QChar(0x00B0)), QStringLiteral("mm"), QStringLiteral("%")})
+    for (const QString &unit : {QString(QChar(0x00B0)), QStringLiteral("mm"), QStringLiteral("%"), QStringLiteral("px")})
         if (t.endsWith(unit, Qt::CaseInsensitive))
             t.chop(unit.size());
     t = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).replace(QChar(0x2212), QLatin1Char('-'));
@@ -14456,14 +14572,22 @@ void StoryboardPage::reportModelEdit(const QString &what)
     if (!panel || !layer)
         return;
     const Layer::Model3D &m = layer->model;
+    QString numbers = QStringLiteral("orbit %1 tilt %2 roll %3 lens %4 distance %5 x %6 y %7 scale %8 ground %9")
+                          .arg(m.orbit).arg(m.tilt).arg(m.roll).arg(m.lens).arg(m.distance)
+                          .arg(m.x, 0, 'f', 1).arg(m.y, 0, 'f', 1).arg(m.scale, 0, 'f', 3).arg(m.ground);
+    // Round 3D: its look, its sun and its line - each only when it is not the plain one, so a Shaded
+    // layer under the plain sun is reported as round 3C reported it.
+    if (m.look != 0)
+        numbers += QStringLiteral(" look ") + layer3d::lookName(m.look);
+    if (m.sun >= 0.0)
+        numbers += QStringLiteral(" sun ") + QString::number(m.sun);
+    if (m.look == 3)
+        numbers += QStringLiteral(" line ") + QString::number(m.line);
     emit layerMotionEdited({{QStringLiteral("what"), what},
                             {QStringLiteral("layer"), layer->name},
                             {QStringLiteral("panel"), m_currentPanel},
                             {QStringLiteral("animate"), layer->animate},
-                            {QStringLiteral("model"),
-                             QStringLiteral("orbit %1 tilt %2 roll %3 lens %4 distance %5 x %6 y %7 scale %8 ground %9")
-                                 .arg(m.orbit).arg(m.tilt).arg(m.roll).arg(m.lens).arg(m.distance)
-                                 .arg(m.x, 0, 'f', 1).arg(m.y, 0, 'f', 1).arg(m.scale, 0, 'f', 3).arg(m.ground)},
+                            {QStringLiteral("model"), numbers},
                             {QStringLiteral("gizmo"), m_canvas ? m_canvas->gizmoSize() : 0}});
 }
 
@@ -14646,6 +14770,21 @@ Layer::Model3D StoryboardPage::modelWith(Layer::Model3D model, ModelNumber which
         model.distance = qAbs(percent - 100.0) < 0.5 || fitted <= 0.0 ? 0.0 : fitted * percent / 100.0;
         break;
     }
+    case ModelNumber::Sun: {
+        // Whole degrees round the model, 0 up to 359 (360 is 0 again; -90 is 270).
+        double degrees = std::fmod(std::round(value), 360.0);
+        if (degrees < 0.0)
+            degrees += 360.0;
+        // The plain sun stays the plain sun when the number entered is the one it is shown as (318):
+        // looking into the box and pressing Enter changes nothing.
+        if (model.sun < 0.0 && degrees == layer3d::sunShown(model))
+            break;
+        model.sun = degrees == 0.0 ? 0.0 : degrees; // never "-0"
+        break;
+    }
+    case ModelNumber::Line:
+        model.line = qBound(layer3d::kLineLeast, tenth(value), layer3d::kLineMost);
+        break;
     }
     return model;
 }
@@ -14666,20 +14805,58 @@ double StoryboardPage::modelNumber(ModelNumber which) const
         return layer->model.lens;
     case ModelNumber::Distance:
         return modelDistancePercent(layer->model);
+    case ModelNumber::Sun:
+        return layer3d::sunShown(layer->model);
+    case ModelNumber::Line:
+        return layer->model.line;
     }
     return 0.0;
 }
+
+namespace {
+// The undo step a 3D number's change is.
+QString model3DStepText(StoryboardPage::ModelNumber which)
+{
+    static const char *const texts[] = {"Turn 3D Model", "Turn 3D Model", "Turn 3D Model", "3D Model Lens",
+                                        "3D Model Distance", "3D Model Sun", "3D Model Line"};
+    return QLatin1String(texts[qBound(0, int(which), 6)]);
+}
+} // namespace
 
 bool StoryboardPage::setModelNumber(ModelNumber which, double value)
 {
     const Layer *layer = activeModelLayer();
     if (!layer || !std::isfinite(value))
         return false;
-    static const char *const texts[] = {"Turn 3D Model", "Turn 3D Model", "Turn 3D Model", "3D Model Lens",
-                                        "3D Model Distance"};
-    const bool done = applyModel(modelWith(layer->model, which, value), QLatin1String(texts[int(which)]));
+    const bool done = applyModel(modelWith(layer->model, which, value), model3DStepText(which));
     layer3d::Host::instance().rest(); // the fitted distance may have read the model
     return done;
+}
+
+int StoryboardPage::modelLook() const
+{
+    const Layer *layer = activeModelLayer();
+    return layer ? qBound(0, layer->model.look, layer3d::kLooks - 1) : 0;
+}
+
+bool StoryboardPage::setModelLook(int look)
+{
+    const Layer *layer = activeModelLayer();
+    if (!layer || look < 0 || look >= layer3d::kLooks)
+        return false;
+    const QString name = layer->name;
+    if (layer->model.look == look) {
+        sayNote(QStringLiteral("%1 is in the %2 look already").arg(name, layer3d::lookName(look)));
+        return false;
+    }
+    Layer::Model3D model = layer->model;
+    model.look = look;
+    if (!applyModel(model, QStringLiteral("3D Model Look")))
+        return false;
+    static const char *const what[] = {
+        "its colours, lit by the sun", "all grey, lit by the sun", "its colours with no light", "black lines on white"};
+    sayNote(QStringLiteral("%1 is in the %2 look: %3").arg(name, layer3d::lookName(look), QLatin1String(what[look])));
+    return true;
 }
 
 bool StoryboardPage::groundModel()
@@ -14718,6 +14895,9 @@ bool StoryboardPage::resetModelView()
     Layer::Model3D model; // the view, the place and the size it was imported with
     model.file = layer->model.file;
     model.ground = layer->model.ground; // its ground is not its view
+    model.look = layer->model.look;     // nor are its look, its sun and its line (round 3D)
+    model.sun = layer->model.sun;
+    model.line = layer->model.line;
     if (model == layer->model) {
         sayNote(QStringLiteral("%1 is as it was imported: seen from the front, fitted, 35 mm").arg(name));
         return false;
@@ -14836,7 +15016,16 @@ void StoryboardPage::createModel3DBar()
         row->addWidget(field, 0, Qt::AlignVCenter);
         fields->insert(int(a.which), field);
         const ModelNumber which = a.which;
-        field->onFocus = [field] { QTimer::singleShot(0, field, &QLineEdit::selectAll); };
+        // Its number selected once it has the keyboard - and ONLY while it still has it: the bar's window,
+        // made active by a press on ANOTHER field, first gives the keyboard to the field that had it
+        // last; a select-all queued for that one ran after the press had moved the keyboard on, and its
+        // number stayed lit for good (seen in the retest of hand test 3C, 2026-12-01: fixed in round 3D).
+        field->onFocus = [field] {
+            QTimer::singleShot(0, field, [field] {
+                if (field->hasFocus())
+                    field->selectAll();
+            });
+        };
         field->selectsOnPress = true; // the first press on the bar too: see StageField
         // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while a number is typed: what was typed is dropped, the
         // keyboard goes back, and the page undoes or redoes - as everywhere else.
@@ -14894,6 +15083,15 @@ void StoryboardPage::createModel3DBar()
     QToolButton *lens = button(QStringLiteral("Lens 35 mm"), "model3DLens", QStringLiteral("Lens"), 96);
     QToolButton *distance = button(QStringLiteral("Distance fitted"), "model3DDistance", QStringLiteral("Distance"), 122);
     divider();
+    // ITS LOOK AND ITS LIGHT (round 3D, 2026-12-01; the user's word: "the looks, chosen in the 3D bar:
+    // Shaded, Clay, Flat and Outline ... with a line-thickness setting on a standard slider. The sun's
+    // direction on a standard slider (0 to 359 degrees), not a new dial"). LOOK opens a menu of the four,
+    // above the bar. The button beside it is SUN while the look has light - its box as Lens's, the
+    // standard slider and a number to type; greyed in Flat, which has none - and LINE in Outline, the
+    // same box for the lines' width. Nothing here is a control SankoTV did not have.
+    QToolButton *lookButton = button(QStringLiteral("Look Shaded"), "model3DLook", QStringLiteral("Look"), 104);
+    QToolButton *light = button(QStringLiteral("Sun 318") + QChar(0x00B0), "model3DLight", QStringLiteral("Sun"), 88);
+    divider();
     QToolButton *ground = button(QStringLiteral("Ground"), "model3DGround", QStringLiteral("Ground"), 0);
     QToolButton *reset = button(QStringLiteral("Reset"), "model3DReset", QStringLiteral("Reset"), 0);
     connect(ground, &QToolButton::clicked, this, [this, backToCanvas] {
@@ -14908,6 +15106,16 @@ void StoryboardPage::createModel3DBar()
     // The words of a button and of a slide box's field.
     auto wordsOf = [this](ModelNumber which, bool withName) {
         const Layer *layer = activeModelLayer();
+        if (which == ModelNumber::Sun) {
+            const QString n = QString::number(qRound(layer ? layer3d::sunShown(layer->model) : 318.0)) + QChar(0x00B0);
+            return withName ? QStringLiteral("Sun ") + n : n;
+        }
+        if (which == ModelNumber::Line) {
+            const double px = layer ? layer->model.line : 2.0;
+            const QString n = (px == std::round(px) ? QString::number(qRound(px)) : QString::number(px, 'f', 1))
+                + QStringLiteral(" px");
+            return withName ? QStringLiteral("Line ") + n : n;
+        }
         if (which == ModelNumber::Lens) {
             const double mm = layer ? layer->model.lens : 35.0;
             const QString n = (mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1))
@@ -14931,14 +15139,26 @@ void StoryboardPage::createModel3DBar()
         if (!m_modelLiveOpen || !layer)
             return;
         const Layer::Model3D made = layer->model;
-        endModelLive(*slideStart, made, *boxWhich == ModelNumber::Lens ? QStringLiteral("3D Model Lens")
-                                                                       : QStringLiteral("3D Model Distance"),
-                     false);
+        endModelLive(*slideStart, made, model3DStepText(*boxWhich), false);
     };
     auto valueOf = [this](ModelNumber which) {
-        return qRound(modelNumber(which)); // mm, or per cent of fitted
+        return qRound(modelNumber(which)); // mm, per cent of fitted, degrees, or px
     };
-    auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance](ModelNumber which) {
+    // Where a box or a menu of `size` opened from `anchor`, one of the bar's buttons, goes: above the bar,
+    // clear of the timeline and its playback controls (the animatic's pane under the canvas).
+    auto placeOver = [this, bar](QWidget *anchor, const QSize &size) {
+        const QRect barRect(bar->mapToGlobal(QPoint(0, 0)), bar->size());
+        const QPoint anchorAt = anchor->mapToGlobal(QPoint(0, 0));
+        const QScreen *screen = QGuiApplication::screenAt(anchor->mapToGlobal(anchor->rect().center()));
+        if (!screen)
+            screen = QGuiApplication::primaryScreen();
+        const QRect area = screen ? screen->availableGeometry() : barRect.adjusted(-4000, -4000, 4000, 4000);
+        const QRect timeline = m_animatic && m_animatic->isVisible()
+            ? QRect(m_animatic->mapToGlobal(QPoint(0, 0)), m_animatic->size())
+            : QRect();
+        return sankopop::fromBar(barRect, anchorAt.x(), size, area, timeline);
+    };
+    auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance, light, placeOver](ModelNumber which) {
         const Layer *layer = activeModelLayer();
         if (!layer)
             return;
@@ -14948,7 +15168,11 @@ void StoryboardPage::createModel3DBar()
         auto *b = which == ModelNumber::Lens
             ? new Model3DSlideBox(QStringLiteral("Lens"), int(layer3d::kLensLeast), int(layer3d::kLensMost),
                                   QStringLiteral(" mm"), this)
-            : new Model3DSlideBox(QStringLiteral("Distance"), 20, 400, QStringLiteral("%"), this);
+            : which == ModelNumber::Sun
+                ? new Model3DSlideBox(QStringLiteral("Sun"), 0, 359, QString(QChar(0x00B0)), this)
+                : which == ModelNumber::Line
+                    ? new Model3DSlideBox(QStringLiteral("Line"), 1, 10, QStringLiteral(" px"), this)
+                    : new Model3DSlideBox(QStringLiteral("Distance"), 20, 400, QStringLiteral("%"), this);
         b->setAttribute(Qt::WA_DeleteOnClose, true);
         *box = b;
         b->showValue(valueOf(which), wordsOf(which, false));
@@ -14964,7 +15188,10 @@ void StoryboardPage::createModel3DBar()
             if (!l)
                 return;
             begin();
-            showModelLive(modelWith(l->model, which, v), true, true);
+            // (The ground's grid and the horizon show while the eye moves: Lens and Distance. The sun
+            // and an outline's lines move nothing.)
+            const bool eyeMoves = which == ModelNumber::Lens || which == ModelNumber::Distance;
+            showModelLive(modelWith(l->model, which, v), eyeMoves, eyeMoves);
         };
         b->onLetGo = letGo;
         b->onTyped = [this, b, which, letGo, wordsOf, valueOf](const QString &typed) {
@@ -14985,16 +15212,12 @@ void StoryboardPage::createModel3DBar()
             else
                 editUndo();
         };
-        // Under its button; above it when there is no room under it on this screen.
-        QToolButton *anchor = which == ModelNumber::Lens ? lens : distance;
-        QPoint at = anchor->mapToGlobal(QPoint(0, anchor->height() + 6));
-        if (const QScreen *screen = QGuiApplication::screenAt(anchor->mapToGlobal(anchor->rect().center()))) {
-            const QRect area = screen->availableGeometry();
-            if (at.y() + b->height() > area.bottom())
-                at.setY(anchor->mapToGlobal(QPoint(0, 0)).y() - b->height() - 6);
-            at.setX(qBound(area.left() + 4, at.x(), area.right() - b->width() - 4));
-        }
-        b->move(at);
+        // ABOVE THE BAR, its left edge at its button's (the user's rule of 2026-12-01: "a popover opened
+        // from a bar opens above the bar - below it only when there is no room above - and never covers
+        // the timeline or its playback controls"; SankoPopoverPlace.h). Until round 3D it opened under
+        // its button, over the timeline's playback buttons.
+        QToolButton *anchor = which == ModelNumber::Lens ? lens : which == ModelNumber::Distance ? distance : light;
+        b->move(placeOver(anchor, b->size()).at);
         b->show();
         b->takeKeyboard(); // typing starts at once: "100", Enter
     };
@@ -15009,8 +15232,59 @@ void StoryboardPage::createModel3DBar()
     connect(distance, &QToolButton::clicked, this, [this, openBox] {
         afterKeyboardBack([openBox] { openBox(ModelNumber::Distance); });
     });
+    // SUN, or LINE in the Outline look: the same box.
+    connect(light, &QToolButton::clicked, this, [this, openBox] {
+        afterKeyboardBack([this, openBox] { openBox(modelLook() == 3 ? ModelNumber::Line : ModelNumber::Sun); });
+    });
+    // LOOK: a menu of the four, the one the layer has ticked, standing above the bar. Not exec(): the
+    // menu is left to itself, and a pick is one undo step (setModelLook).
+    connect(lookButton, &QToolButton::clicked, this, [this, lookButton, placeOver] {
+        afterKeyboardBack([this, lookButton, placeOver] {
+            if (!activeModelLayer())
+                return;
+            // THE CAMERA BAR'S EASE MENU'S LOOK, to the number (createCameraBar: its ground, its edge, its
+            // corners, its font, and the entry in use ticked in the accent - a drawn tick as its icon).
+            auto *menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("model3DLookMenu"));
+            menu->setAttribute(Qt::WA_DeleteOnClose, true);
+            menu->setStyleSheet(QStringLiteral(
+                "QMenu{background:#212121;border:1px solid #2a2a2a;border-radius:6px;"
+                "padding:4px;color:#dddddd;}"
+                "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
+                "QMenu::item:selected{background:#333333;}"
+                "QMenu::indicator{width:12px;height:12px;left:8px;}"
+                "QMenu::indicator:checked{image:none;background:transparent;}"));
+            menu->setFont(cameraBarFont());
+            auto *group = new QActionGroup(menu);
+            group->setExclusive(true);
+            const int now = modelLook();
+            for (int look = 0; look < layer3d::kLooks; ++look) {
+                QAction *entry = menu->addAction(layer3d::lookName(look));
+                entry->setCheckable(true);
+                entry->setChecked(look == now);
+                entry->setData(look);
+                group->addAction(entry);
+                QPixmap tick(12, 12);
+                tick.fill(Qt::transparent);
+                if (look == now) {
+                    QPainter p(&tick);
+                    p.setRenderHint(QPainter::Antialiasing, true);
+                    QPen pen(SankoTheme::kPurple, 1.6);
+                    pen.setCapStyle(Qt::RoundCap);
+                    p.setPen(pen);
+                    p.drawPolyline(QPolygonF({QPointF(2, 6.5), QPointF(5, 9.5), QPointF(10, 3)}));
+                }
+                entry->setIcon(QIcon(tick));
+            }
+            connect(menu, &QMenu::triggered, this, [this](QAction *picked) {
+                if (picked)
+                    setModelLook(picked->data().toInt());
+            });
+            menu->popup(placeOver(lookButton, menu->sizeHint()).at);
+        });
+    });
 
-    m_syncModel3DBar = [this, fields, lens, distance, ground, reset, wordsOf, valueOf, box, boxWhich] {
+    m_syncModel3DBar = [this, fields, lens, distance, lookButton, light, ground, reset, wordsOf, valueOf, box, boxWhich] {
         const Layer *layer = activeModelLayer();
         for (auto it = fields->constBegin(); it != fields->constEnd(); ++it) {
             StageField *field = it.value();
@@ -15027,20 +15301,30 @@ void StoryboardPage::createModel3DBar()
         }
         lens->setText(wordsOf(ModelNumber::Lens, true));
         distance->setText(wordsOf(ModelNumber::Distance, true));
-        for (QToolButton *b : {lens, distance, ground, reset})
+        // Its look's name on the Look button; beside it Sun - greyed where the look has no light - or,
+        // in Outline, Line. The tip is the name alone, as every tip.
+        const int look = layer ? qBound(0, layer->model.look, layer3d::kLooks - 1) : 0;
+        lookButton->setText(QStringLiteral("Look ") + layer3d::lookName(look));
+        const bool lines = look == 3;
+        light->setText(wordsOf(lines ? ModelNumber::Line : ModelNumber::Sun, true));
+        light->setToolTip(lines ? QStringLiteral("Line") : QStringLiteral("Sun"));
+        for (QToolButton *b : {lens, distance, lookButton, ground, reset})
             b->setEnabled(layer != nullptr);
+        light->setEnabled(layer != nullptr && (lines || layer3d::lookIsLit(look)));
         if (*box && layer)
             (*box)->showValue(valueOf(*boxWhich), wordsOf(*boxWhich, false));
     };
-    m_model3DText = [fields, lens, distance](ModelNumber which) {
+    m_model3DText = [fields, lens, distance, light](ModelNumber which) {
         if (which == ModelNumber::Lens)
             return lens->text();
         if (which == ModelNumber::Distance)
             return distance->text();
+        if (which == ModelNumber::Sun || which == ModelNumber::Line)
+            return light->text(); // (the one button: Sun, or Line in the Outline look)
         return fields->value(int(which)) ? fields->value(int(which))->text() : QString();
     };
     m_typeModelNumber = [this, fields, openBox, box](ModelNumber which, const QString &text) {
-        if (which == ModelNumber::Lens || which == ModelNumber::Distance) {
+        if (int(which) >= int(ModelNumber::Lens)) { // a button's number: Lens, Distance, Sun, Line
             openBox(which);
             if (!*box)
                 return false;
@@ -15084,6 +15368,10 @@ void StoryboardPage::createModel3DBar()
         return QPoint(qMax(6, (m_canvas->width() - bar->width()) / 2), qMax(6, statusTop - bar->height() - 10));
     });
 
+    // Model files dropped on the canvas (round 3D): imported as Import 3D Model... imports them.
+    connect(m_canvas, &DrawingCanvas::modelFilesDropped, this, [this](const QStringList &paths) {
+        importDroppedModels(paths);
+    });
     // The canvas's drags of a 3D layer: its box's and its rings'.
     connect(m_canvas, &DrawingCanvas::modelDragBegan, this, [this](int, int part) {
         m_modelDragPart = part;
@@ -16936,6 +17224,12 @@ void StoryboardPage::pushLayerCommand(Panel *panel,
 {
     if (!panel || !m_undoStack)
         return;
+    // A 3D LAYER'S SHARP PICTURE FOLLOWS ITS KEYS (round 3D): whatever this edit did to a 3D layer's
+    // keys - a size key set, changed, deleted, its Animate switched - the picture its model is drawn
+    // larger for is brought up to date HERE, before the step is kept, so the step holds it and undo
+    // and redo put it back with the keys. Nothing is read or drawn for a panel with no 3D layer, nor
+    // for one whose 3D layers already have the picture their keys ask for.
+    refreshModelSharp(panel);
     m_undoStack->push(new LayerStackCommand(this, panel, before, beforeActive,
                                             panel->layers,
                                             panel->activeLayerIndex, text));

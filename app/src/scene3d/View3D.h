@@ -15,6 +15,17 @@
 //                    model in the picture, with a little air).
 //   sun              where the one light comes FROM, in the model's space (it stays with the set when the
 //                    eye goes around); the rest of the light is even (`ambient`, 0..1).
+//
+// THE LOOK (round 3D, 2026-12-01; Figma C3-1 section 4 with the user's answer 3 and their word of that
+// day): SHADED - the model's colours and pictures, lit by the sun and the even light; CLAY - all one grey,
+// lit the same way, for drawing over with no colours in the way; FLAT - its colours and pictures with no
+// light at all; OUTLINE - black lines on white: the model's outer edges and its sharp edges, easy to trace
+// over, `lineWidth` pixels of the picture wide. No shadows in any of them.
+//
+// THE SUN'S DIRECTION AS ONE NUMBER (the user's word: "on a standard slider, 0 to 359 degrees, not a new
+// dial"): where the light comes from, going round the model as orbit counts - 0 from its front (+Z), 90 from
+// its +X side - always from the height the plain sun has (sunFrom). The plain sun, what every model had
+// before round 3D, comes from 318.4 degrees: the front left.
 
 #include "Model3D.h"
 
@@ -30,6 +41,8 @@
 
 namespace sanko3d {
 
+enum class Look { Shaded = 0, Clay = 1, Flat = 2, Outline = 3 };
+
 struct View
 {
     float orbitDeg = 0.0f;
@@ -39,7 +52,40 @@ struct View
     float distance = 0.0f;
     QVector3D sun{-0.40f, 0.80f, 0.45f};
     float ambient = 0.35f;
+    Look look = Look::Shaded;
+    float lineWidth = 2.0f; // Outline: how wide a line is, in the pixels of the picture drawn
 };
+
+// The grey a Clay model is, before the light.
+constexpr float kClayGrey = 0.78f;
+// An Outline's lines: an edge is "sharp" when its two surfaces turn from one another by more than this many
+// degrees; a surface standing in front of another shows an edge when the far one lies this much further
+// from the eye than the near one's own plane would be there (a share of the distance). 0.1 %: the sample
+// room's door frame stands 3 cm in front of its wall seen from some 18 units - 0.16 % - and had no line at
+// 1.5 % (round 3D's first outline). The test is exact for a flat surface; the normals it uses are kept as
+// 16-bit floats, so that a surface seen at a slant gives no line of its own (ModelRenderer.cpp).
+constexpr float kCreaseDegrees = 40.0f;
+constexpr float kDepthJump = 0.001f;
+constexpr float kLineLeast = 0.5f, kLineMost = 20.0f;
+
+// The plain sun, and the sun coming from `degrees` round the model (0 its front, 90 its +X side) at the
+// plain sun's own height; and back: the degrees a sun comes from, 0 up to 360.
+inline QVector3D plainSun()
+{
+    return QVector3D(-0.40f, 0.80f, 0.45f);
+}
+inline QVector3D sunFrom(float degrees)
+{
+    const QVector3D plain = plainSun();
+    const float level = std::sqrt(plain.x() * plain.x() + plain.z() * plain.z());
+    const float a = qDegreesToRadians(degrees);
+    return QVector3D(level * std::sin(a), plain.y(), level * std::cos(a));
+}
+inline float sunDegreesOf(const QVector3D &sun)
+{
+    const float a = qRadiansToDegrees(std::atan2(sun.x(), sun.z()));
+    return a < 0.0f ? a + 360.0f : a;
+}
 
 constexpr float kFrameWidthMm = 36.0f;
 constexpr float kFitAir = 1.06f; // a fitted model fills the picture but for this much air

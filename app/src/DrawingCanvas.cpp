@@ -3226,6 +3226,9 @@ QString DrawingCanvas::modelRestNoteText() const
               .arg(qRound(m.lens));
     if (qAbs(m.scale - 1.0) > 0.005)
         text += QStringLiteral(", size %1 %").arg(qRound(m.scale * 100.0));
+    // Its look when it is not the plain one (round 3D): "... lens 35 mm  ·  Outline look".
+    if (m.look != 0)
+        text += dot + layer3d::lookName(m.look) + QStringLiteral(" look");
     return text;
 }
 
@@ -12179,14 +12182,37 @@ void DrawingCanvas::tabletEvent(QTabletEvent *event)
     event->accept();
 }
 
+// The local files of a drop that are 3D models by their names' endings (.glb, .gltf, .obj) - round 3D.
+QStringList DrawingCanvas::droppedModelFiles(const QMimeData *mime)
+{
+    QStringList models;
+    if (!mime || !mime->hasUrls())
+        return models;
+    const QList<QUrl> urls = mime->urls();
+    for (const QUrl &url : urls)
+        if (url.isLocalFile() && layer3d::isModelFileName(url.toLocalFile()))
+            models << url.toLocalFile();
+    return models;
+}
+
 void DrawingCanvas::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (m_panel && firstImageUrl(event->mimeData(), nullptr))
+    if (m_panel && (firstImageUrl(event->mimeData(), nullptr) || !droppedModelFiles(event->mimeData()).isEmpty()))
         event->acceptProposedAction();
 }
 
 void DrawingCanvas::dropEvent(QDropEvent *event)
 {
+    // A 3D MODEL DROPPED (round 3D, the user's word: "dropping a .glb, .gltf or .obj file on the window
+    // imports it, as Import 3D Model... does"): the page imports it. Said once the drop is over - the
+    // import may show its copy's progress or a box, and the program the file was dragged from waits for
+    // this drop to return.
+    const QStringList models = droppedModelFiles(event->mimeData());
+    if (m_panel && !models.isEmpty()) {
+        event->acceptProposedAction();
+        QMetaObject::invokeMethod(this, [this, models] { emit modelFilesDropped(models); }, Qt::QueuedConnection);
+        return;
+    }
     QString path;
     if (m_panel && firstImageUrl(event->mimeData(), &path) && importImage(path))
         event->acceptProposedAction();

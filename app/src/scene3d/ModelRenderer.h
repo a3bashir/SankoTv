@@ -14,6 +14,11 @@
 // THE PICTURE: Format_RGBA8888_Premultiplied, the size asked; alpha 0 where the model is not. The model is
 // drawn only when asked - the canvas, the Brush and playback will use the picture kept.
 //
+// THE LOOKS (round 3D; View3D.h, Look): Shaded, Clay and Flat are the one drawing with another colour and
+// light; OUTLINE is black lines on white, found on the graphics card from what each pixel's surface faces
+// and how far it is (ModelRenderer.cpp). Its surfaces are made the first time an outline is drawn and let
+// go with the others (rest()).
+//
 // ONE RENDERER, ONE THREAD: make it and call it on the GUI thread. It keeps each model's copy on the
 // graphics card (by Model::id) until forget() or its own end.
 

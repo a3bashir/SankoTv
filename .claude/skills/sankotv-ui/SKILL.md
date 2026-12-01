@@ -176,6 +176,8 @@ and do not copy them into new work.
 | Greyed menu entry with its reason | `sankoGreyWithReason` | `src/SankoNoteStyle.h` |
 | Floating bar over the canvas | `SelModBar`; with fields: `setTakesKeyboardForFields(true)` (as `Model3DBar`) | `StoryboardPage.cpp`, `src/FloatingToolWindow.h` |
 | Popover | as `EasePopover` / `QuickPopover`; with a slider and a field: `Model3DSlideBox` | `StoryboardPage.cpp` |
+| Where a popover or a menu opened from a bar goes | `sankopop::fromBar` (above the bar, clear of the timeline) | `src/SankoPopoverPlace.h` |
+| A menu of choices from a bar's button, the one in use ticked | the Camera bar's Ease menu (its style sheet and drawn tick; the 3D bar's Look menu copies it) | `StoryboardPage.cpp` |
 | Field | `StageField`; in dialogs `StudioTextField` | `StoryboardPage.cpp`, `src/brushlib/StudioControls.h` |
 | Small on/off switch (26 x 14) | `CamSwitch` | `StoryboardPage.cpp` |
 | Tools-bar icon | `figIconPixmap`; strip: `stripIconPixmap` | `StoryboardPage.cpp` |

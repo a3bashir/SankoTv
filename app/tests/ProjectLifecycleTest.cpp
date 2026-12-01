@@ -101,6 +101,9 @@
 #include <QWindow>
 #include <qpa/qwindowsysteminterface.h>
 #include <qpa/qwindowsysteminterface_p.h> // RealPointerDeaf: the window system's own event hook
+#include <qpa/qplatformdrag.h>            // what a window says to a drag and a drop (round 3D)
+#include <QMimeData>                      // the files of a drop (round 3D)
+#include "SankoPopoverPlace.h"            // where a popover opened from a bar goes (round 3D)
 #include <QPointingDevice>
 #include <QTabletEvent>
 #include <QToolTip>
@@ -49580,6 +49583,1013 @@ void run3kPass(const QString &scratch)
 }
 
 // --- THE UI RULES THE GATE CHECKS BY ITSELF (2026-12-01; .claude/skills/sankotv-ui) ----------------------
+// ---- ROUND 3D (2026-12-01): the looks, the sun, the boxes above the bar, a model dropped on the window, a
+// missing picture drawn again, a size key drawn sharp - the Lifecycle slice "l3d" ---------------------------
+namespace l3d {
+// The pixels of `image` that carry a colour (not a grey), and those darker than `dark` among its solid ones.
+int coloured(const QImage &image)
+{
+    const QImage p = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int n = 0;
+    for (int y = 0; y < p.height(); ++y) {
+        const QRgb *s = reinterpret_cast<const QRgb *>(p.constScanLine(y));
+        for (int x = 0; x < p.width(); ++x)
+            if (qAbs(qRed(s[x]) - qGreen(s[x])) > 1 || qAbs(qGreen(s[x]) - qBlue(s[x])) > 1)
+                ++n;
+    }
+    return n;
+}
+
+double ink(const QImage &image) // how many pixels' worth of black lie on its solid part
+{
+    const QImage p = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    double sum = 0.0;
+    for (int y = 0; y < p.height(); ++y) {
+        const QRgb *s = reinterpret_cast<const QRgb *>(p.constScanLine(y));
+        for (int x = 0; x < p.width(); ++x)
+            sum += (qAlpha(s[x]) - qRed(s[x])) / 255.0;
+    }
+    return sum;
+}
+
+// A drag of files over `over` at `at`, then their drop, as the window system delivers them. `*took`: the
+// window said yes to the drag.
+bool dropFiles(QWidget *over, const QPointF &at, const QStringList &files, bool *took = nullptr)
+{
+    QWindow *win = over->window()->windowHandle();
+    if (!win)
+        return false;
+    QMimeData mime;
+    QList<QUrl> urls;
+    for (const QString &file : files)
+        urls << QUrl::fromLocalFile(file);
+    mime.setUrls(urls);
+    const QPoint local = (QPointF(over->mapToGlobal(at.toPoint())) - QPointF(win->mapToGlobal(QPoint(0, 0)))).toPoint();
+    const Qt::DropActions actions = Qt::CopyAction | Qt::MoveAction | Qt::LinkAction;
+    const QPlatformDragQtResponse entered =
+        QWindowSystemInterface::handleDrag(win, &mime, local, actions, Qt::LeftButton, Qt::NoModifier);
+    if (took)
+        *took = entered.isAccepted();
+    const QPlatformDropQtResponse dropped =
+        QWindowSystemInterface::handleDrop(win, &mime, local, actions, Qt::NoButton, Qt::NoModifier);
+    QWindowSystemInterface::handleDrag(win, nullptr, QPoint(), Qt::IgnoreAction, Qt::NoButton, Qt::NoModifier); // it is over
+    return dropped.isAccepted();
+}
+
+// A PRESS THAT LANDS RIGHT AFTER THE ACTIVATION IT CAUSES, as Windows delivers them: the window is asked
+// WM_MOUSEACTIVATE; on a yes it is made active and Qt is told at once (the window system's events alone,
+// nothing queued in the app runs), and the press follows before anything queued does. The retest of hand
+// test 3C recorded exactly that order (124.89 s: the bar active, the field that had the keyboard last given
+// it, the press's field - all in one millisecond). l3k::penClick waits for the activation instead, running
+// what it queued: a check that needs the real order uses this. `*first`: the widget that had the keyboard
+// between the activation and the press.
+void pressRightAfterActivation(QWidget *w, const QPointF &at, QString *first = nullptr)
+{
+    libbox::pointerTo(w, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+    QWindow *handle = w->window()->windowHandle();
+    if (handle && QGuiApplication::focusWindow() != handle) {
+        const QPoint global = w->mapToGlobal(at.toPoint());
+        FloatingToolWindow::setPressPointForTest(&global);
+        const HWND hwnd = reinterpret_cast<HWND>(w->window()->winId());
+        const LRESULT answer = SendMessageW(hwnd, WM_MOUSEACTIVATE, WPARAM(hwnd), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
+        FloatingToolWindow::setPressPointForTest(nullptr);
+        if (answer != MA_NOACTIVATE && answer != MA_NOACTIVATEANDEAT) {
+            handle->requestActivate();
+            QWindowSystemInterface::flushWindowSystemEvents();
+        }
+    }
+    if (first)
+        *first = l3k::keysAt();
+    libbox::pointerTo(w, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+    libbox::pointerTo(w, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+}
+} // namespace l3d
+
+void run3dPass(const QString &scratch)
+{
+    using namespace workspace;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (l3d) round 3D: the Lens and Distance boxes above the 3D bar, the four looks from the bar's Look "
+             "menu, the sun's direction and an outline's line width on the standard slider, a model dropped on the "
+             "window, a missing picture drawn again from its model, a size key drawn sharp ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l3d");
+    QString project = l3::writeProject(dir, QStringLiteral("Looks"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    const QString tableObj = l3::modelsDir() + QStringLiteral("/sanko_table_obj/sanko_table.obj");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    const QString sizeKey = QStringLiteral("canvas/gizmo3D/size");
+    const QVariant sizeWas = sankoSettings().value(sizeKey);
+    sankoSettings().remove(sizeKey);
+    auto finish = [&] {
+        host.setLiveSlowForTest(-1);
+        if (sizeWas.isValid())
+            sankoSettings().setValue(sizeKey, sizeWas);
+        else
+            sankoSettings().remove(sizeKey);
+    };
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = nullptr;
+    auto panelNow = [&]() -> Panel * {
+        if (!rp->ok)
+            return nullptr;
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        return scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    };
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                return i;
+        return -1;
+    };
+    pa = panelNow();
+    bool imported = false;
+    if (pa && stack) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+    }
+    int roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+    QWidget *bar = rp->ok ? rp->storyboard->model3DBarForTest() : nullptr;
+    auto field = [&](const char *name) { return bar ? bar->findChild<QLineEdit *>(QLatin1String(name)) : nullptr; };
+    auto button = [&](const char *name) { return bar ? bar->findChild<QToolButton *>(QLatin1String(name)) : nullptr; };
+    QLineEdit *orbit = field("model3DOrbit"), *tilt = field("model3DTilt");
+    QToolButton *lens = button("model3DLens"), *distance = button("model3DDistance"), *lookButton = button("model3DLook"),
+                *light = button("model3DLight"), *reset = button("model3DReset");
+    if (!imported || roomAt < 0 || !orbit || !tilt || !lens || !distance || !lookButton || !light || !reset) {
+        check(QStringLiteral("(l3d) the fixture opens, the sample room is a 3D layer and the 3D bar has Look and Sun"),
+              false, QStringLiteral("rig %1, imported %2, layer %3, bar %4, Look %5, Sun %6").arg(rp->ok).arg(imported)
+                  .arg(roomAt).arg(bar != nullptr).arg(lookButton != nullptr).arg(light != nullptr));
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        finish();
+        return;
+    }
+    const QString deg = QString(QChar(0x00B0));
+    auto roomThere = [&] { return pa && roomAt >= 0 && roomAt < pa->layers.size() && pa->layers.at(roomAt).name == QLatin1String("sanko_room"); };
+    auto model = [&] { return roomThere() ? pa->layers.at(roomAt).model : Layer::Model3D(); };
+    auto pixels = [&] { return roomThere() ? pa->layers.at(roomAt).pixels() : QImage(); };
+    auto fresh = [&](const Layer::Model3D &m, double times = 1.0) {
+        const QImage image = host.picture(m, pa->stage().frame, QRect(-pa->frameAt(), pa->canvasSize()), nullptr, 1, times);
+        host.rest();
+        return image;
+    };
+    auto isPictureOf = [&](const Layer::Model3D &m) { return roomThere() && l3c::unlike(pixels(), fresh(m), 2) == 0; };
+    auto tool = [&](int k) { keyClaimed(&rp->window, k); };
+    auto select = [&] {
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        tool(Qt::Key_V);
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+    };
+    QWindow *mainHandle = rp->window.windowHandle();
+    auto canvasHasKeys = [&] { return QGuiApplication::focusWindow() == mainHandle && QApplication::focusWidget() == rp->canvas; };
+    auto toCanvas = [&] {
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        return l3k::until(canvasHasKeys);
+    };
+    auto barHasKeys = [&](QWidget *f) {
+        return QGuiApplication::focusWindow() == bar->windowHandle() && QApplication::focusWidget() == f;
+    };
+    auto boxUp = [&]() -> QWidget * {
+        QWidget *p = QApplication::activePopupWidget();
+        return p && p->objectName() == QLatin1String("model3DSlideBox") ? p : nullptr;
+    };
+    auto boxOpens = [&](QToolButton *b) {
+        l3k::penClick(b, QPointF(b->rect().center()));
+        l3k::until([&] { return boxUp() != nullptr; }, 60);
+        return QPointer<QWidget>(boxUp());
+    };
+    auto popupGone = [&] { return l3k::until([] { return QApplication::activePopupWidget() == nullptr; }, 60); };
+    auto menuUp = [&]() -> QMenu * {
+        auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        return m && m->objectName() == QLatin1String("model3DLookMenu") ? m : nullptr;
+    };
+    auto globalOf = [](const QWidget *w) { return QRect(w->mapToGlobal(QPoint(0, 0)), w->size()); };
+    auto timeline = [&] { return globalOf(rp->animatic); };
+    // The Look menu opened by a press on its button, and an entry picked the pen's way: the pointer onto it,
+    // a press and a release through the window system. `*seen`: the entries' names, the ticked one in [ ].
+    auto lookMenu = [&]() -> QPointer<QMenu> {
+        l3k::penClick(lookButton, QPointF(lookButton->rect().center()));
+        l3k::until([&] { return menuUp() != nullptr; }, 60);
+        return QPointer<QMenu>(menuUp());
+    };
+    auto entriesOf = [](QMenu *menu) {
+        QStringList names;
+        for (QAction *a : menu ? menu->actions() : QList<QAction *>())
+            names << (a->isChecked() ? QStringLiteral("[%1]").arg(a->text()) : a->text());
+        return names.join(QLatin1Char(' '));
+    };
+    auto pickLook = [&](const QString &name) {
+        QPointer<QMenu> menu = lookMenu();
+        if (!menu)
+            return false;
+        QAction *entry = nullptr;
+        for (QAction *a : menu->actions())
+            if (a->text() == name)
+                entry = a;
+        if (!entry) {
+            menu->close();
+            return false;
+        }
+        const QPointF at = QPointF(menu->actionGeometry(entry).center());
+        libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        pump(40);
+        libbox::pointerTo(menu, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        libbox::pointerTo(menu, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        popupGone();
+        pump(200);
+        return true;
+    };
+    auto noteText = [&] { return rp->storyboard->lastNoteForTest(); };
+    const QString keep = qEnvironmentVariable("SANKO_3D_PICTURES"); // for looking at: the room in each look
+    auto keepPicture = [&](const QString &name) {
+        if (!keep.isEmpty() && QDir().mkpath(keep))
+            pa->flattenedImage().save(keep + QLatin1Char('/') + name);
+    };
+
+    select();
+    const int steps0 = stack->index();
+    const Layer::Model3D m0 = model();
+    const QImage shadedPicture = pixels();
+
+    // (l3d-a) THE BOXES OPEN ABOVE THE BAR, CLEAR OF THE TIMELINE.
+    {
+        toCanvas();
+        const QRect barRect = globalOf(bar), tl = timeline();
+        struct Seen
+        {
+            QRect box;
+            int left = 0;
+            bool up = false;
+        };
+        auto see = [&](QToolButton *b) {
+            Seen s;
+            QPointer<QWidget> box = boxOpens(b);
+            s.up = box != nullptr;
+            if (box)
+                s.box = globalOf(box);
+            s.left = b->mapToGlobal(QPoint(0, 0)).x();
+            l3k::key(Qt::Key_Escape);
+            popupGone();
+            return s;
+        };
+        const Seen forLens = see(lens), forDistance = see(distance), forSun = see(light);
+        auto above = [&](const Seen &s) {
+            return s.up && s.box.bottom() < barRect.top() && barRect.top() - s.box.bottom() - 1 == 6 && s.box.left() == s.left
+                && !s.box.intersects(tl) && !s.box.intersects(barRect);
+        };
+        check(QStringLiteral("(l3d-a) THE BOXES OPEN ABOVE THE 3D BAR (the user's word: \"above the 3D bar instead of below "
+                             "it, and never cover the timeline or its playback controls\"): a press on Lens, on Distance "
+                             "and on Sun each opens its box 6 px above the bar's top, its left edge at its button's - "
+                             "over the canvas, touching neither the bar nor the timeline's pane under it"),
+              above(forLens) && above(forDistance) && above(forSun) && tl.top() >= barRect.bottom(),
+              QStringLiteral("bar top %1, bottom %2; timeline from %3; Lens box %4..%5 at x %6 (button %7); Distance box "
+                             "%8..%9; Sun box %10..%11")
+                  .arg(barRect.top()).arg(barRect.bottom()).arg(tl.top()).arg(forLens.box.top()).arg(forLens.box.bottom())
+                  .arg(forLens.box.left()).arg(forLens.left).arg(forDistance.box.top()).arg(forDistance.box.bottom())
+                  .arg(forSun.box.top()).arg(forSun.box.bottom()));
+        // The rule's other cases, asked of the rule itself (the window always has room above its bar).
+        const QRect area(0, 0, 1920, 1040), lowBar(400, 900, 700, 52), highBar(400, 20, 700, 52);
+        const QSize box(330, 44);
+        const sankopop::Place over = sankopop::fromBar(lowBar, 560, box, area, QRect(0, 960, 1920, 80));
+        const sankopop::Place under = sankopop::fromBar(highBar, 560, box, area, QRect(0, 960, 1920, 80));
+        const sankopop::Place squeezed = sankopop::fromBar(highBar, 560, box, area, QRect(0, 80, 1920, 300));
+        const sankopop::Place atEdge = sankopop::fromBar(lowBar, 1800, box, area);
+        check(QStringLiteral("(l3d-a) control: the rule's other cases - with room above, above (6 px clear); with no room "
+                             "above (a bar at the screen's top), below it; with no room above AND the timeline right "
+                             "under the bar, above all the same, over the bar rather than over the timeline; and at the "
+                             "screen's right edge it is kept inside the screen"),
+              over.side == sankopop::Side::Above && over.at == QPoint(560, 900 - 6 - 44)
+                  && under.side == sankopop::Side::Below && under.at == QPoint(560, 72 + 6)
+                  && squeezed.side == sankopop::Side::AboveOverBar && squeezed.at.y() == 4
+                  && !QRect(squeezed.at, box).intersects(QRect(0, 80, 1920, 300))
+                  && atEdge.at.x() + box.width() <= 1920 - 4 && atEdge.side == sankopop::Side::Above,
+              QStringLiteral("above at (%1, %2); below at (%3, %4); squeezed at (%5, %6); at the edge x %7")
+                  .arg(over.at.x()).arg(over.at.y()).arg(under.at.x()).arg(under.at.y()).arg(squeezed.at.x())
+                  .arg(squeezed.at.y()).arg(atEdge.at.x()));
+    }
+
+    // (l3d-b) THE LOOK IS CHOSEN FROM THE BAR'S LOOK MENU.
+    {
+        toCanvas();
+        rp->storyboard->clearNoteForTest();
+        const QString wordsBefore = lookButton->text();
+        QPointer<QMenu> menu = lookMenu();
+        const QString entries = entriesOf(menu);
+        const QRect menuRect = menu ? globalOf(menu) : QRect();
+        const QRect barRect = globalOf(bar);
+        if (menu)
+            menu->close();
+        popupGone();
+        const bool picked = pickLook(QStringLiteral("Clay"));
+        const Layer::Model3D clay = model();
+        const QString words = lookButton->text(), note = noteText();
+        const bool grey = rp->storyboard->noteBarForTest() && !rp->storyboard->noteBarForTest()->warning();
+        const bool keysBack = canvasHasKeys();
+        const bool oneStep = stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("3D Model Look");
+        const bool clayPicture = isPictureOf(clay);
+        const int colourLeft = l3d::coloured(pixels()), colourWas = l3d::coloured(shadedPicture);
+        keepPicture(QStringLiteral("room_2_clay.png"));
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        pump(200);
+        const bool undone = model() == m0 && l3c::unlike(pixels(), shadedPicture, 1) == 0 && lookButton->text() == wordsBefore;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        pump(200);
+        const bool redone = model() == clay && isPictureOf(clay);
+        check(QStringLiteral("(l3d-b) THE LOOK IS CHOSEN IN THE 3D BAR (the user's word): a press on Look opens a menu of "
+                             "the four - Shaded, ticked, Clay, Flat, Outline - standing above the bar; a press on Clay "
+                             "makes the room all grey - the Clay picture of the same view, no colour left in it - the "
+                             "button says \"Look Clay\", a grey note says so, it is one undo step (\"3D Model Look\") "
+                             "and the keyboard is still the canvas's; Ctrl+Z gives Shaded back, Ctrl+Shift+Z Clay"),
+              wordsBefore == QLatin1String("Look Shaded") && entries == QLatin1String("[Shaded] Clay Flat Outline")
+                  && menuRect.isValid() && menuRect.bottom() < barRect.top() && !menuRect.intersects(timeline()) && picked
+                  && clay.look == 1 && words == QLatin1String("Look Clay") && grey
+                  && note == QLatin1String("sanko_room is in the Clay look: all grey, lit by the sun") && keysBack && oneStep
+                  && clayPicture && colourLeft == 0 && colourWas > 1000 && undone && redone,
+              QStringLiteral("button '%1'; menu '%2' at %3..%4 (bar top %5); picked %6: look %7, '%8', note '%9' grey %10, "
+                             "keys at the canvas %11, one step %12, the Clay picture %13, coloured pixels %14 (Shaded "
+                             "%15); undone %16, redone %17")
+                  .arg(wordsBefore, entries).arg(menuRect.top()).arg(menuRect.bottom()).arg(barRect.top()).arg(picked)
+                  .arg(clay.look).arg(words, note).arg(grey).arg(keysBack).arg(oneStep).arg(clayPicture).arg(colourLeft)
+                  .arg(colourWas).arg(undone).arg(redone));
+    }
+
+    // (l3d-c) FLAT AND OUTLINE; WHAT THE BUTTON BESIDE LOOK IS IN EACH.
+    {
+        keepPicture(QStringLiteral("room_2_clay.png"));
+        const QString claySun = light->text();
+        const bool claySunOn = light->isEnabled() && light->toolTip() == QLatin1String("Sun");
+        const bool flatPicked = pickLook(QStringLiteral("Flat"));
+        const Layer::Model3D flatModel = model();
+        const bool flatPicture = isPictureOf(flatModel);
+        const QString flatSun = light->text();
+        const bool flatSunOff = !light->isEnabled() && light->toolTip() == QLatin1String("Sun");
+        keepPicture(QStringLiteral("room_3_flat.png"));
+        const bool outlinePicked = pickLook(QStringLiteral("Outline"));
+        const Layer::Model3D lineModel = model();
+        const QImage lines = pixels();
+        const bool linePicture = isPictureOf(lineModel);
+        const QString lineWords = light->text();
+        const bool lineOn = light->isEnabled() && light->toolTip() == QLatin1String("Line");
+        keepPicture(QStringLiteral("room_4_outline.png"));
+        QPointer<QMenu> menu = lookMenu();
+        const QString entries = entriesOf(menu);
+        if (menu)
+            menu->close();
+        popupGone();
+        check(QStringLiteral("(l3d-c) FLAT, OUTLINE, AND THE BUTTON BESIDE LOOK: in Clay it is Sun and can be pressed; "
+                             "Flat - the room's own colours with no light, its Flat picture - has it greyed (no light to "
+                             "turn); Outline - black lines on white: not one pixel with a colour, thousands of pixels of "
+                             "ink - makes it Line (\"Line 2 px\", its tip \"Line\"); the menu then ticks Outline"),
+              claySun == QStringLiteral("Sun 318") + deg && claySunOn && flatPicked && flatModel.look == 2 && flatPicture
+                  && flatSun == claySun && flatSunOff && outlinePicked && lineModel.look == 3 && linePicture
+                  && l3d::coloured(lines) == 0 && l3d::ink(lines) > 2000.0 && lineWords == QLatin1String("Line 2 px") && lineOn
+                  && entries == QLatin1String("Shaded Clay Flat [Outline]") && lookButton->text() == QLatin1String("Look Outline"),
+              QStringLiteral("Clay: '%1' on %2; Flat: picked %3, its picture %4, '%5' greyed %6; Outline: picked %7, its "
+                             "picture %8, coloured pixels %9, ink %10 px, '%11' on %12; menu '%13'")
+                  .arg(claySun).arg(claySunOn).arg(flatPicked).arg(flatPicture).arg(flatSun).arg(flatSunOff).arg(outlinePicked)
+                  .arg(linePicture).arg(l3d::coloured(lines)).arg(l3d::ink(lines), 0, 'f', 0).arg(lineWords).arg(lineOn)
+                  .arg(entries));
+    }
+
+    // (l3d-d) AN OUTLINE'S LINE WIDTH: THE SAME BOX, THE STANDARD SLIDER, A NUMBER TO TYPE.
+    {
+        toCanvas();
+        const int stepsBefore = stack->index();
+        const double inkAt2 = l3d::ink(pixels());
+        QPointer<QWidget> box = boxOpens(light);
+        const bool boxWasUp = box != nullptr; // (asked now: once closed, the box is gone)
+        auto *slider = box ? box->findChild<SankoStandardSlider *>() : nullptr;
+        auto *boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
+        const bool standard = slider && slider->objectName() == QLatin1String("model3DSlider") && box->findChildren<QAbstractSlider *>().isEmpty();
+        const QString shown = boxField ? boxField->text() : QString();
+        const bool ready = boxField && QApplication::focusWidget() == boxField && boxField->selectedText() == boxField->text();
+        l3k::type(QStringLiteral("5"));
+        l3k::key(Qt::Key_Return);
+        pump(250);
+        const Layer::Model3D five = model();
+        const QString words5 = light->text();
+        const bool picture5 = isPictureOf(five);
+        const double inkAt5 = l3d::ink(pixels());
+        const bool oneStep = stack->index() == stepsBefore + 1 && stack->undoText() == QLatin1String("3D Model Line");
+        keepPicture(QStringLiteral("room_4_outline_5px.png"));
+        l3k::key(Qt::Key_Z, Qt::ControlModifier); // with the box open: it closes, and the step is undone
+        const bool closed = popupGone();
+        pump(200);
+        const bool back = model() == [&] { Layer::Model3D m = five; m.line = 2.0; return m; }() && stack->index() == stepsBefore;
+        check(QStringLiteral("(l3d-d) AN OUTLINE'S LINES ARE AS WIDE AS SET, ON THE STANDARD SLIDER: a press on Line opens "
+                             "the box - the standard Sanko slider and \"2 px\" selected, the keyboard in its field; \"5\" "
+                             "and Enter make the lines 5 px (\"Line 5 px\", the picture drawn again, some two and a half "
+                             "times the ink), one undo step (\"3D Model Line\"); Ctrl+Z with the box open closes it and "
+                             "gives 2 px back"),
+              boxWasUp && standard && shown == QLatin1String("2 px") && ready && five.line == 5.0 && words5 == QLatin1String("Line 5 px")
+                  && picture5 && inkAt5 > inkAt2 * 2.0 && inkAt5 < inkAt2 * 3.0 && oneStep && closed && back,
+              QStringLiteral("box %1, standard slider %2, field '%3' ready %4; line %5, '%6', picture %7, ink %8 -> %9 px "
+                             "(x%10), one step %11; closed by Ctrl+Z %12, back to 2 px %13")
+                  .arg(boxWasUp).arg(standard).arg(shown).arg(ready).arg(five.line).arg(words5).arg(picture5)
+                  .arg(inkAt2, 0, 'f', 0).arg(inkAt5, 0, 'f', 0).arg(inkAt2 > 0 ? inkAt5 / inkAt2 : 0.0, 0, 'f', 2).arg(oneStep)
+                  .arg(closed).arg(back));
+    }
+
+    // (l3d-e) THE SUN'S DIRECTION.
+    {
+        const bool shadedPicked = pickLook(QStringLiteral("Shaded"));
+        toCanvas();
+        const int stepsBefore = stack->index();
+        const Layer::Model3D plain = model();
+        const QImage plainPicture = pixels();
+        keepPicture(QStringLiteral("room_1_shaded.png"));
+        // Looked into and entered as it stands: the plain sun stays the plain sun.
+        QPointer<QWidget> box = boxOpens(light);
+        const bool boxWasUp = box != nullptr; // (asked now: once closed, the box is gone)
+        auto *boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
+        auto *slider = box ? box->findChild<SankoStandardSlider *>() : nullptr;
+        const QString shown = boxField ? boxField->text() : QString();
+        const int sliderAt = slider ? slider->value() : -1;
+        const bool range = slider && slider->minimum() == 0 && slider->maximum() == 359;
+        l3k::key(Qt::Key_Return);
+        pump(150);
+        const bool untouched = model() == plain && stack->index() == stepsBefore && plain.sun < 0.0;
+        // 90: from the room's +X side.
+        l3k::type(QStringLiteral("90"));
+        l3k::key(Qt::Key_Return);
+        pump(250);
+        const Layer::Model3D from90 = model();
+        const bool picture90 = isPictureOf(from90);
+        const int changed = l3c::unlike(pixels(), plainPicture, 4);
+        const QString words90 = light->text();
+        const bool oneStep = stack->index() == stepsBefore + 1 && stack->undoText() == QLatin1String("3D Model Sun");
+        keepPicture(QStringLiteral("room_1_shaded_sun_90.png"));
+        // 360 is 0 again, -90 is 270.
+        l3k::type(QStringLiteral("360"));
+        l3k::key(Qt::Key_Return);
+        pump(200);
+        const double sun360 = model().sun;
+        l3k::type(QStringLiteral("-90"));
+        l3k::key(Qt::Key_Return);
+        pump(200);
+        const double sunMinus = model().sun;
+        // The slider under the pen: the picture follows, one step when the pen lifts.
+        const int stepsSlide = stack->index();
+        bool slid = false, liveFollowed = false;
+        if (slider) {
+            const QPointF from(slider->width() * 0.25, slider->height() - 6.0), to(slider->width() * 0.75, slider->height() - 6.0);
+            libbox::pointerTo(slider, from, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            libbox::pointerTo(slider, from, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            libbox::pointerTo(slider, (from + to) / 2.0, QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+            pump(60);
+            liveFollowed = rp->storyboard->modelSlideOpenForTest() && isPictureOf(model());
+            libbox::pointerTo(slider, to, QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+            libbox::pointerTo(slider, to, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+            pump(250);
+            slid = true;
+        }
+        const Layer::Model3D afterSlide = model();
+        const bool slideStep = slid && stack->index() == stepsSlide + 1 && stack->undoText() == QLatin1String("3D Model Sun")
+            && afterSlide.sun >= 0.0 && afterSlide.sun != sunMinus && isPictureOf(afterSlide);
+        l3k::key(Qt::Key_Escape);
+        popupGone();
+        check(QStringLiteral("(l3d-e) THE SUN'S DIRECTION ON THE STANDARD SLIDER, 0 TO 359 DEGREES (the user's word: \"not "
+                             "a new dial; no shadows\"): Sun's box shows 318 - where the plain sun comes from - and Enter "
+                             "on it as it stands changes nothing; \"90\" and Enter light the room from its +X side - "
+                             "\"Sun 90\", the picture drawn again and thousands of pixels another brightness - one undo "
+                             "step (\"3D Model Sun\"); 360 is 0 again and -90 is 270; the slider under the pen moves the "
+                             "light as it goes, one step when it lifts"),
+              shadedPicked && boxWasUp && range && shown == QStringLiteral("318") + deg && sliderAt == 318 && untouched
+                  && from90.sun == 90.0 && picture90 && changed > 5000 && words90 == QStringLiteral("Sun 90") + deg && oneStep
+                  && sun360 == 0.0 && sunMinus == 270.0 && liveFollowed && slideStep,
+              QStringLiteral("box %1, slider 0..359 %2 at %3, field '%4'; Enter as it stands changed nothing %5; 90: sun "
+                             "%6, picture %7, %8 pixels changed, '%9', one step %10; 360 -> %11, -90 -> %12; slide: live "
+                             "%13, one step %14 (sun %15)")
+                  .arg(boxWasUp).arg(range).arg(sliderAt).arg(shown).arg(untouched).arg(from90.sun).arg(picture90)
+                  .arg(changed).arg(words90).arg(oneStep).arg(sun360).arg(sunMinus).arg(liveFollowed).arg(slideStep)
+                  .arg(afterSlide.sun));
+        backTo(stepsBefore);
+    }
+
+    // (l3d-f) RESET KEEPS THE LOOK, THE SUN AND THE LINE; THE TIPS ARE NAMES.
+    {
+        toCanvas();
+        rp->storyboard->setModelLook(3);
+        rp->storyboard->setModelNumber(Number::Line, 4.0);
+        rp->storyboard->setModelNumber(Number::Orbit, 35.0);
+        pump(150);
+        l3k::penClick(reset, QPointF(reset->rect().center()));
+        pump(250);
+        const Layer::Model3D after = model();
+        check(QStringLiteral("(l3d-f) RESET IS THE VIEW'S, NOT THE LOOK'S: an Outline room with 4 px lines, turned to 35 "
+                             "degrees - Reset puts the view back (orbit 0, fitted, 35 mm) and leaves it an Outline with "
+                             "4 px lines; and the two new buttons' tips are their names alone, \"Look\" and \"Line\""),
+              after.orbit == 0.0 && after.look == 3 && after.line == 4.0 && isPictureOf(after)
+                  && lookButton->toolTip() == QLatin1String("Look") && light->toolTip() == QLatin1String("Line"),
+              QStringLiteral("after Reset: %1, look %2, line %3; tips '%4' '%5'").arg(l3c::text(after)).arg(after.look)
+                  .arg(after.line).arg(lookButton->toolTip(), light->toolTip()));
+        backTo(steps0);
+        select();
+    }
+
+    // (l3d-g) A PRESS THAT CLOSES THE LOOK MENU DOES NOT REACH THE CANVAS.
+    {
+        toCanvas();
+        const int stepsBefore = stack->index();
+        QPointer<QMenu> menu = lookMenu();
+        const bool up = menu != nullptr;
+        const QPointF onModel = rp->canvas->modelCentreForTest() + QPointF(60, -50); // inside the box: a move, were it taken
+        libbox::pointerTo(rp->canvas, onModel, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(rp->canvas, onModel, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        libbox::pointerTo(rp->canvas, onModel + QPointF(40, 20), QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+        libbox::pointerTo(rp->canvas, onModel + QPointF(40, 20), QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        const bool closed = popupGone();
+        pump(200);
+        const bool nothing = model() == m0 && stack->index() == stepsBefore;
+        // ...and the same drag with no menu up does move it: the place is one that takes a drag.
+        camtool::drag(rp->canvas, onModel, onModel + QPointF(40, 20), Qt::NoModifier);
+        pump(200);
+        const bool moves = model() != m0 && stack->index() == stepsBefore + 1;
+        check(QStringLiteral("(l3d-g) A PRESS THAT CLOSES THE LOOK MENU NEVER REACHES THE CANVAS: with the menu up, a press "
+                             "and a drag on the model close it and move nothing - no undo step; the same drag with no "
+                             "menu up moves the model (control)"),
+              up && closed && nothing && moves,
+              QStringLiteral("menu up %1, closed %2, nothing moved %3; the same drag afterwards moved it %4").arg(up)
+                  .arg(closed).arg(nothing).arg(moves));
+        backTo(steps0);
+        select();
+    }
+
+    // (l3d-h) A FIELD USED BEFORE IS NOT LEFT LIT (seen in the retest of hand test 3C).
+    {
+        toCanvas();
+        l3k::penClick(orbit, QPointF(orbit->rect().center()));
+        l3k::until([&] { return barHasKeys(orbit) && orbit->selectedText() == orbit->text(); }, 60);
+        l3k::type(QStringLiteral("45"));
+        l3k::key(Qt::Key_Return);
+        pump(200);
+        const bool entered = model().orbit == 45.0 && canvasHasKeys();
+        // The press on Tilt as it lands for real: right after the bar's window is made active, which first
+        // gives the keyboard to Orbit (the field that had it last). (Written so after red run A: a press
+        // that waited for the activation let Orbit's queued select-all run first, and the old fault went
+        // unseen.)
+        QString firstKeys;
+        l3d::pressRightAfterActivation(tilt, QPointF(tilt->rect().center()), &firstKeys);
+        const bool tiltHas = l3k::until([&] { return barHasKeys(tilt) && tilt->selectedText() == tilt->text(); }, 60);
+        pump(120); // (every queued select-all has run by now: none is left to come)
+        const QString orbitLit = orbit->selectedText(), tiltLit = tilt->selectedText();
+        l3k::key(Qt::Key_Escape);
+        pump(150);
+        const bool left = canvasHasKeys() && !orbit->hasSelectedText() && !tilt->hasSelectedText();
+        check(QStringLiteral("(l3d-h) ONLY THE FIELD PRESSED IS LIT: \"45\" entered into Orbit, then a press on Tilt landing "
+                             "right after the bar is made active - which hands the keyboard to Orbit first, as Windows "
+                             "and Qt do - Tilt has the keyboard and its whole number selected, and Orbit shows nothing "
+                             "selected; after Esc neither does (in the retest of hand test 3C the field used before "
+                             "stayed lit)"),
+              entered && firstKeys == QLatin1String("model3DOrbit") && tiltHas && orbitLit.isEmpty() && tiltLit == tilt->text()
+                  && !tiltLit.isEmpty() && left,
+              QStringLiteral("45 entered %1; keys before the press at '%2'; Tilt has the keys and its number %3 ('%4'); "
+                             "Orbit's selection '%5'; after Esc nothing lit %6")
+                  .arg(entered).arg(firstKeys).arg(tiltHas).arg(tiltLit, orbitLit).arg(left));
+        backTo(steps0);
+        select();
+    }
+
+    // (l3d-i) A MODEL FILE DROPPED ON THE WINDOW IS IMPORTED.
+    {
+        toCanvas();
+        rp->storyboard->clearNoteForTest();
+        const int layersBefore = pa->layers.size(), stepsBefore = stack->index();
+        const QString text = dir + QStringLiteral("/notes.txt");
+        {
+            QFile f(text);
+            if (f.open(QIODevice::WriteOnly))
+                f.write("not a model");
+        }
+        // A text file: the window does not take it.
+        bool tookText = true;
+        const bool droppedText = l3d::dropFiles(rp->canvas, QPointF(rp->canvas->rect().center()), {text}, &tookText);
+        pump(250);
+        const bool textLeft = !tookText && !droppedText && pa->layers.size() == layersBefore && stack->index() == stepsBefore;
+        // The table (.obj, with its .mtl beside it) on the canvas.
+        bool tookTable = false;
+        const bool droppedTable = l3d::dropFiles(rp->canvas, QPointF(rp->canvas->rect().center()), {tableObj}, &tookTable);
+        l3k::until([&] { return pa->layers.size() == layersBefore + 1; }, 150);
+        pump(250);
+        const int tableAt = layerNamed(pa, QStringLiteral("sanko_table"));
+        const bool tableIn = tableAt >= 0 && pa->layers.at(tableAt).is3D() && pa->activeLayerIndex == tableAt
+            && stack->index() == stepsBefore + 1 && stack->undoText() == QLatin1String("Import 3D Model");
+        const QString tableNote = noteText();
+        const QString tableFile = tableAt >= 0 ? QDir::cleanPath(pa->layers.at(tableAt).model.file) : QString();
+        // The room's .glb on another part of the window: the timeline's pane.
+        const int layersMid = pa->layers.size();
+        bool tookRoom = false;
+        const bool droppedRoom = l3d::dropFiles(rp->animatic, QPointF(rp->animatic->rect().center()), {roomGlb}, &tookRoom);
+        l3k::until([&] { return pa->layers.size() == layersMid + 1; }, 150);
+        pump(250);
+        int rooms = 0;
+        for (const Layer &layer : pa->layers)
+            rooms += layer.is3D() && layer.name == QLatin1String("sanko_room");
+        const bool roomIn = pa->layers.size() == layersMid + 1 && rooms == 2 && stack->index() == stepsBefore + 2
+            && stack->undoText() == QLatin1String("Import 3D Model");
+        check(QStringLiteral("(l3d-i) A MODEL FILE DROPPED ON THE WINDOW IS IMPORTED, AS Import 3D Model... DOES (the "
+                             "user's word): the table's .obj dropped on the canvas becomes a new 3D layer \"sanko_table\", "
+                             "the active one, one undo step (\"Import 3D Model\"), its file copied into the project's "
+                             "models folder, with the import's grey note; the room's .glb dropped on the timeline's pane "
+                             "- another part of the window - is imported the same"),
+              tookTable && droppedTable && tableIn && tableNote == QLatin1String("sanko_table imported as a 3D layer")
+                  && tableFile.contains(QLatin1String("Looks_assets/models/sanko_table/")) && tookRoom && droppedRoom && roomIn,
+              QStringLiteral("table: drag taken %1, dropped %2, layer %3 in %4, note '%5', file '%6'; room on the timeline: "
+                             "taken %7, dropped %8, in %9 (%10 rooms)")
+                  .arg(tookTable).arg(droppedTable).arg(tableAt).arg(tableIn).arg(tableNote, tableFile).arg(tookRoom)
+                  .arg(droppedRoom).arg(roomIn).arg(rooms));
+        check(QStringLiteral("(l3d-i) control: a text file dropped on the canvas is not taken - no layer, no undo step"),
+              textLeft, QStringLiteral("drag taken %1, dropped %2, layers %3 (were %4)").arg(tookText).arg(droppedText)
+                  .arg(pa->layers.size()).arg(layersBefore));
+        backTo(steps0);
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        select();
+    }
+
+    // (l3d-j) SAVED AND OPENED: THE LOOK, THE SUN AND THE LINE.
+    QString roomPng;
+    {
+        const QJsonObject plainEntry = [&] {
+            rp->window.saveProjectForTest(project);
+            return l3::layerEntry(project, 0, QStringLiteral("sanko_room")).value(QStringLiteral("model")).toObject();
+        }();
+        rp->storyboard->setModelLook(3);
+        rp->storyboard->setModelNumber(Number::Line, 3.5);
+        rp->storyboard->setModelNumber(Number::Sun, 120.0);
+        rp->storyboard->setModelNumber(Number::Orbit, 30.0);
+        pump(200);
+        const Layer::Model3D made = model();
+        const QImage madePicture = pixels();
+        const bool saved = rp->window.saveProjectForTest(project);
+        const QJsonObject layerObj = l3::layerEntry(project, 0, QStringLiteral("sanko_room"));
+        const QJsonObject entry = layerObj.value(QStringLiteral("model")).toObject();
+        roomPng = QFileInfo(project).absolutePath() + QLatin1Char('/') + layerObj.value(QStringLiteral("imageFile")).toString();
+        const int version = l3::readJson(project).value(QStringLiteral("version")).toInt();
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+        pa = panelNow();
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        const bool reopened = pa && roomAt >= 0;
+        const Layer::Model3D opened = reopened ? pa->layers.at(roomAt).model : Layer::Model3D();
+        const bool samePicture = reopened && l3c::unlike(pa->layers.at(roomAt).pixels(), madePicture, 1) == 0;
+        const bool noOpenGl = !host.openGlOn();
+        const bool clean = rp->ok && !rp->window.isWindowModified();
+        check(QStringLiteral("(l3d-j) THE LOOK, THE SUN AND THE LINE ARE SAVED WITH THE LAYER: a Shaded room under the plain "
+                             "sun is stored as before round 3D - no \"look\", \"sun\" or \"line\" in its entry; made an "
+                             "Outline with 3.5 px lines and the sun at 120 it is stored with \"look\": \"outline\", "
+                             "\"sun\": 120, \"line\": 3.5, the file still version 9; opened again it has the same numbers "
+                             "and the same picture, drew nothing (OpenGL stays off) and is not changed"),
+              !plainEntry.isEmpty() && !plainEntry.contains(QStringLiteral("look")) && !plainEntry.contains(QStringLiteral("sun"))
+                  && !plainEntry.contains(QStringLiteral("line")) && saved && version == ProjectIO::kFileVersion3DLayers
+                  && entry.value(QStringLiteral("look")).toString() == QLatin1String("outline")
+                  && entry.value(QStringLiteral("sun")).toDouble() == 120.0 && entry.value(QStringLiteral("line")).toDouble() == 3.5
+                  && reopened && opened == [&] { Layer::Model3D m = made; m.file = opened.file; return m; }() && samePicture
+                  && noOpenGl && clean && QFileInfo::exists(roomPng),
+              QStringLiteral("plain entry keys '%1'; saved %2, version %3, look '%4', sun %5, line %6; reopened %7: look %8 "
+                             "sun %9 line %10, same picture %11, OpenGL off %12, clean %13")
+                  .arg(plainEntry.keys().join(QLatin1Char(' '))).arg(saved).arg(version)
+                  .arg(entry.value(QStringLiteral("look")).toString()).arg(entry.value(QStringLiteral("sun")).toDouble())
+                  .arg(entry.value(QStringLiteral("line")).toDouble()).arg(reopened).arg(opened.look).arg(opened.sun)
+                  .arg(opened.line).arg(samePicture).arg(noOpenGl).arg(clean));
+        // A word this build does not know.
+        QJsonObject root = l3::readJson(project);
+        QString edited = QString::fromUtf8(QJsonDocument(root).toJson());
+        edited.replace(QStringLiteral("\"look\": \"outline\""), QStringLiteral("\"look\": \"neon\""));
+        const QJsonObject odd = QJsonDocument::fromJson(edited.toUtf8()).object();
+        ProjectIO::LoadedProject oddLoaded = ProjectIO::projectFromJson(odd, QFileInfo(project).absolutePath(), project);
+        int oddLook = -1;
+        for (Scene *scene : std::as_const(oddLoaded.scenes))
+            for (Panel *panel : scene ? scene->panels : QVector<Panel *>())
+                for (const Layer &layer : panel ? panel->layers : QVector<Layer>())
+                    if (layer.is3D())
+                        oddLook = layer.model.look;
+        check(QStringLiteral("(l3d-j) control: a look's word this build does not know (\"neon\") is read as Shaded and "
+                             "counted among the 3D numbers put right - the project still opens"),
+              edited.contains(QLatin1String("neon")) && oddLook == 0 && oddLoaded.modelNumbersRepaired == 1,
+              QStringLiteral("look read as %1, %2 number(s) put right").arg(oddLook).arg(oddLoaded.modelNumbersRepaired));
+        qDeleteAll(oddLoaded.scenes); // (a Scene frees its own panels)
+    }
+    if (!rp->ok || !pa || roomAt < 0 || !stack) {
+        check(QStringLiteral("(l3d) the saved project opens again for the rest of the checks"), false,
+              QStringLiteral("rig %1, room at %2").arg(rp->ok).arg(roomAt));
+        rig.reset();
+        host.close();
+        finish();
+        return;
+    }
+
+    // (l3d-k) A MISSING PICTURE IS DRAWN AGAIN FROM ITS MODEL.
+    {
+        const Layer::Model3D saved = model();
+        const QImage savedPicture = pixels();
+        const int heroAt = layerNamed(pa, QStringLiteral("Hero"));
+        const QString heroPng = QFileInfo(project).absolutePath() + QLatin1Char('/')
+            + l3::layerEntry(project, 0, QStringLiteral("Hero")).value(QStringLiteral("imageFile")).toString();
+        const bool heroDrawn = heroAt >= 0 && !pa->layers.at(heroAt).blank();
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        const bool removed = QFile::remove(roomPng) && QFile::remove(heroPng);
+        const int drawnBefore = host.picturesDrawnForTest();
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+        pa = panelNow();
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        const int heroNow = layerNamed(pa, QStringLiteral("Hero"));
+        pump(250);
+        const bool reopened = pa && roomAt >= 0 && heroNow >= 0;
+        const bool again = reopened && l3c::unlike(pa->layers.at(roomAt).pixels(), savedPicture, 2) == 0
+            && pa->layers.at(roomAt).model == [&] { Layer::Model3D m = saved; m.file = pa->layers.at(roomAt).model.file; return m; }();
+        const int drew = host.picturesDrawnForTest() - drawnBefore;
+        const QString note = rp->ok ? rp->storyboard->lastNoteForTest() : QString();
+        const bool grey = rp->ok && rp->storyboard->noteBarForTest() && !rp->storyboard->noteBarForTest()->warning();
+        const bool changed = rp->ok && rp->window.isWindowModified();
+        const bool heroBlank = reopened && pa->layers.at(heroNow).blank();
+        check(QStringLiteral("(l3d-k) A 3D LAYER WHOSE SAVED PICTURE IS MISSING IS DRAWN AGAIN FROM ITS MODEL (the user's "
+                             "word: \"instead of opening blank\"): with the room's picture file taken away, the project "
+                             "opens with the room showing - the very picture it was saved with, drawn once from its model "
+                             "- a grey note says so, and the project counts as changed, so that a Save keeps the picture"),
+              removed && reopened && again && drew == 1 && grey && changed
+                  && note == QLatin1String("sanko_room's saved picture was not found: it has been drawn again from its 3D "
+                                           "model. Save the project to keep it"),
+              QStringLiteral("files removed %1; reopened %2, the saved picture again %3, %4 picture(s) drawn, note '%5' "
+                             "grey %6, changed %7").arg(removed).arg(reopened).arg(again).arg(drew).arg(note).arg(grey)
+                  .arg(changed));
+        check(QStringLiteral("(l3d-k) control: a DRAWING whose picture file is missing still opens blank, as before - "
+                             "nothing can draw it again (Hero, drawn when it was saved)"),
+              heroDrawn && heroBlank, QStringLiteral("drawn when saved %1, blank now %2").arg(heroDrawn).arg(heroBlank));
+        // Saved: the picture is on the disk again, and the next opening draws nothing.
+        const bool savedAgain = rp->ok && rp->window.saveProjectForTest(project);
+        const QString pngNow = QFileInfo(project).absolutePath() + QLatin1Char('/')
+            + l3::layerEntry(project, 0, QStringLiteral("sanko_room")).value(QStringLiteral("imageFile")).toString();
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        const int drawnMid = host.picturesDrawnForTest();
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        pump(200);
+        const bool quiet = rp->ok && host.picturesDrawnForTest() == drawnMid && !host.openGlOn() && !rp->window.isWindowModified();
+        check(QStringLiteral("(l3d-k) ...AND A SAVE KEEPS IT: saved, the room's picture is a file again; opened once more "
+                             "nothing is drawn (OpenGL stays off) and the project is not changed (control)"),
+              savedAgain && QFileInfo::exists(pngNow) && quiet,
+              QStringLiteral("saved %1, picture file there %2, quiet opening %3").arg(savedAgain).arg(QFileInfo::exists(pngNow))
+                  .arg(quiet));
+        // Its picture AND its model's file both missing: blank, and an amber note says what to do.
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        const QString modelsFolder = dir + QStringLiteral("/Looks_assets/models");
+        const bool hidden = QFile::remove(pngNow) && QDir().rename(modelsFolder, modelsFolder + QStringLiteral(" away"));
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        pa = panelNow();
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        pump(200);
+        const QString bothNote = rp->ok ? rp->storyboard->lastNoteForTest() : QString();
+        const bool amber = rp->ok && rp->storyboard->noteBarForTest() && rp->storyboard->noteBarForTest()->warning();
+        const bool blankNow = pa && roomAt >= 0 && pa->layers.at(roomAt).blank();
+        const bool notChanged = rp->ok && !rp->window.isWindowModified();
+        check(QStringLiteral("(l3d-k) control: with its picture AND its model's file both missing the layer opens blank - "
+                             "there is nothing to draw it from - an amber note says so and what to do, and the project "
+                             "is not counted as changed"),
+              hidden && blankNow && amber && notChanged
+                  && bothNote == QLatin1String("sanko_room's saved picture and its 3D model file were both not found: it "
+                                               "opens blank. Right-click the layer and choose Locate 3D Model File..."),
+              QStringLiteral("hidden %1; blank %2, note '%3' amber %4, not changed %5").arg(hidden).arg(blankNow).arg(bothNote)
+                  .arg(amber).arg(notChanged));
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        QDir().rename(modelsFolder + QStringLiteral(" away"), modelsFolder);
+    }
+
+    // (l3d-l) WITH THE ANIMATE DIAMOND ON, A SIZE KEY DRAWS THE MODEL AGAIN, SHARP. A project of its own.
+    {
+        project = l3::writeProject(dir + QStringLiteral("/sharp"), QStringLiteral("Sharp"));
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+        pa = panelNow();
+        bool ready = false;
+        if (pa && stack) {
+            rp->storyboard->setPointerDeviceForTest(lr::kPen);
+            ready = rp->storyboard->importModelFile(roomGlb);
+            pump(300);
+        }
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        if (!ready || roomAt < 0) {
+            check(QStringLiteral("(l3d-l) the fixture for the size key opens"), false,
+                  QStringLiteral("rig %1, imported %2, room at %3").arg(rp->ok).arg(ready).arg(roomAt));
+        } else {
+            select();
+            // Half as large in its picture, so that twice as large by its key it is the size it was imported
+            // at and its edges are in the picture.
+            rp->storyboard->setModelNumber(Number::Distance, 200.0);
+            pump(150);
+            if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+                diamond->click();
+            pump(250);
+            rp->canvas->repaint();
+            const bool animated = pa->layers.at(roomAt).animate && rp->canvas->poseModeForTest();
+            const bool noneYet = pa->layers.at(roomAt).modelSharp.isNull() && pa->layers.at(roomAt).modelSharpBy == 1.0;
+            const int sharpBefore = host.sharpPicturesDrawnForTest(), stepsKey = stack->index();
+            // A corner of the keys' box dragged out to twice its distance from the pivot: a size key of 2.
+            const QPolygonF box = rp->canvas->poseBoxForTest();
+            const QPointF pivot = rp->canvas->posePivotForTest();
+            const QPointF corner = box.value(2);
+            camtool::drag(rp->canvas, corner, corner + (corner - pivot), Qt::NoModifier);
+            pump(300);
+            const Layer keyed = pa->layers.at(roomAt);
+            const double size = keyed.keys.isEmpty() ? 0.0 : keyed.keys.first().pose.scale;
+            const bool keyStep = stack->index() == stepsKey + 1 && stack->undoText() == QLatin1String("Set Layer Key");
+            const QSize stage = pa->canvasSize();
+            const double by = layer3d::sharpByFor(keyed, stage);
+            const bool sharpThere = !keyed.modelSharp.isNull() && keyed.modelSharpBy == by && by >= 1.75
+                && keyed.modelSharp.size() == QSize(qRound(stage.width() * by), qRound(stage.height() * by))
+                && host.sharpPicturesDrawnForTest() == sharpBefore + 1
+                && l3c::unlike(keyed.modelSharp, fresh(keyed.model, by), 2) == 0
+                && l3c::unlike(keyed.pixels(), fresh(keyed.model), 2) == 0;
+            // THE TRUTH: the model drawn as large as the key makes it, where the key puts it - what the
+            // user's rule asks the composed picture to be. (A pose is a size about the pivot, then a move.)
+            const shotcam::LayerPose pose = pa->layerPoseAt(keyed, 0.0);
+            const QPointF pivotInFrame = keyed.pivot, frameCentre(pa->stage().frame.width() * 0.5, pa->stage().frame.height() * 0.5);
+            Layer::Model3D truthModel = keyed.model;
+            truthModel.scale = keyed.model.scale * pose.scale;
+            const QPointF placed = QPointF(keyed.model.x, keyed.model.y) * pose.scale + (pivotInFrame - frameCentre) * (1.0 - pose.scale)
+                + QPointF(pose.dx, pose.dy);
+            truthModel.x = placed.x();
+            truthModel.y = placed.y();
+            Panel truthPanel = *pa;
+            truthPanel.layers[roomAt].image = fresh(truthModel);
+            truthPanel.layers[roomAt].tiles.reset();
+            truthPanel.layers[roomAt].keys.clear();
+            truthPanel.layers[roomAt].animate = false;
+            truthPanel.layers[roomAt].modelSharp = QImage();
+            const QImage truth = truthPanel.flattenedImage();
+            Panel softPanel = *pa; // the same panel with no sharp picture: its stage-size pixels enlarged
+            softPanel.layers[roomAt].modelSharp = QImage();
+            softPanel.layers[roomAt].modelSharpBy = 1.0;
+            const QImage flatSharp = pa->flattenedImage(), flatSoft = softPanel.flattenedImage();
+            auto staged = [&](const Panel &panel) {
+                QImage image(stage, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::white);
+                QPainter painter(&image);
+                shotcam::drawStage(painter, panel, shotcam::neutral(panel.stage()), panel.stage(), QRectF(image.rect()));
+                painter.end();
+                return image;
+            };
+            const QImage stageSharp = staged(*pa), stageSoft = staged(softPanel);
+            const int level = 24; // a pixel is "unlike" when it is this far off in a colour
+            const int flatOff = l3c::unlike(flatSharp, truth, level), flatSoftOff = l3c::unlike(flatSoft, truth, level);
+            const int stageOff = l3c::unlike(stageSharp, truth, level), stageSoftOff = l3c::unlike(stageSoft, truth, level);
+            const int pixelsAll = stage.width() * stage.height();
+            if (!keep.isEmpty() && QDir().mkpath(keep)) {
+                flatSharp.save(keep + QStringLiteral("/size_key_sharp.png"));
+                flatSoft.save(keep + QStringLiteral("/size_key_pixels_enlarged.png"));
+                truth.save(keep + QStringLiteral("/size_key_truth.png"));
+            }
+            check(QStringLiteral("(l3d-l) WITH THE ANIMATE DIAMOND ON, A SIZE KEY DRAWS THE MODEL AGAIN, SHARP (the user's "
+                                 "word: \"as the corners do without the diamond, instead of enlarging the pixels\"): a "
+                                 "corner of the keys' box dragged to twice its distance writes a size key of 2 - and the "
+                                 "layer gets, beside its own picture, its model drawn twice as large each way; the "
+                                 "panel's picture and the stage as the canvas and the film compose it are then the model "
+                                 "drawn at that size, to a pixel's resampling - where the layer's pixels enlarged are off "
+                                 "at every edge"),
+                  animated && noneYet && keyStep && qAbs(size - 2.0) < 0.05 && sharpThere && flatOff >= 0 && stageOff >= 0
+                      && flatOff * 4 < flatSoftOff && stageOff * 4 < stageSoftOff && flatOff < pixelsAll / 400
+                      && stageOff < pixelsAll / 400 && flatSoftOff > 800,
+                  QStringLiteral("animated %1, no sharp picture before %2, key step %3, size key %4; sharp picture %5 x %6 "
+                                 "(x%7) right %8; pixels off the truth: the panel's picture %9 (pixels enlarged %10), the "
+                                 "stage %11 (pixels enlarged %12) of %13")
+                      .arg(animated).arg(noneYet).arg(keyStep).arg(size, 0, 'f', 3).arg(keyed.modelSharp.width())
+                      .arg(keyed.modelSharp.height()).arg(by).arg(sharpThere).arg(flatOff).arg(flatSoftOff).arg(stageOff)
+                      .arg(stageSoftOff).arg(pixelsAll));
+            // Undo takes the key and the sharp picture; redo brings both back; a ring turned draws it anew.
+            const qint64 sharpKey = keyed.modelSharp.cacheKey();
+            stack->undo();
+            pump(200);
+            const bool undone = pa->layers.at(roomAt).modelSharp.isNull() && pa->layers.at(roomAt).largestKeySize() < 1.01;
+            stack->redo();
+            pump(200);
+            const bool redone = pa->layers.at(roomAt).modelSharp.cacheKey() == sharpKey;
+            rp->storyboard->setModelNumber(Number::Orbit, 25.0);
+            pump(200);
+            const Layer turned = pa->layers.at(roomAt);
+            const bool anew = !turned.modelSharp.isNull() && turned.modelSharp.cacheKey() != sharpKey
+                && l3c::unlike(turned.modelSharp, fresh(turned.model, turned.modelSharpBy), 2) == 0;
+            // Saved and opened: the sharp picture is not saved, and is drawn again as the project opens.
+            const QString assets = dir + QStringLiteral("/sharp/Sharp_assets");
+            const bool saved = rp->window.saveProjectForTest(project);
+            int pictures = 0;
+            qint64 largest = 0;
+            QDirIterator files(assets, {QStringLiteral("*.png")}, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QImage file(files.next());
+                if (file.width() > stage.width())
+                    ++pictures;
+                largest = qMax(largest, qint64(file.width()));
+            }
+            rp->window.markCleanForTest();
+            rig.reset();
+            host.close();
+            const int sharpMid = host.sharpPicturesDrawnForTest();
+            rig = std::make_unique<Rig>(project);
+            rp = rig.get();
+            stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+            pa = panelNow();
+            roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+            pump(250);
+            const bool reopened = pa && roomAt >= 0;
+            const bool sharpAgain = reopened && !pa->layers.at(roomAt).modelSharp.isNull()
+                && pa->layers.at(roomAt).modelSharpBy == turned.modelSharpBy
+                && host.sharpPicturesDrawnForTest() == sharpMid + 1 && !rp->window.isWindowModified()
+                && l3c::unlike(pa->layers.at(roomAt).modelSharp, turned.modelSharp, 2) == 0;
+            // The diamond off: no key is in use, no sharp picture.
+            bool offGone = false;
+            if (reopened && stack) {
+                rp->storyboard->layerRowClickedForTest(roomAt);
+                keyClaimed(&rp->window, Qt::Key_V);
+                pump(150);
+                if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+                    diamond->click();
+                pump(250);
+                offGone = !pa->layers.at(roomAt).animate && pa->layers.at(roomAt).modelSharp.isNull();
+            }
+            check(QStringLiteral("(l3d-l) THE SHARP PICTURE FOLLOWS THE KEYS AND THE MODEL: undo takes the size key and it "
+                                 "with it, redo brings back the very one; the model turned (Orbit 25) draws it anew for "
+                                 "the new angle; it is never saved - no picture file larger than the stage - and is drawn "
+                                 "again as the project opens, which does not count as a change; the diamond switched off, "
+                                 "it goes"),
+                  undone && redone && anew && saved && pictures == 0 && sharpAgain && offGone,
+                  QStringLiteral("undone %1, redone %2, drawn anew after a turn %3; saved %4, picture files wider than the "
+                                 "stage %5 (widest %6); drawn again at opening %7; gone with the diamond off %8")
+                      .arg(undone).arg(redone).arg(anew).arg(saved).arg(pictures).arg(largest).arg(sharpAgain).arg(offGone));
+            // Control: a key that makes it smaller needs no sharp picture.
+            bool smallerNone = false;
+            if (reopened && stack) {
+                if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+                    diamond->click(); // on again: its key of 2 is in use again
+                pump(250);
+                rp->canvas->repaint();
+                const bool backOn = !pa->layers.at(roomAt).modelSharp.isNull();
+                const QPolygonF boxNow = rp->canvas->poseBoxForTest();
+                const QPointF pivotNow = rp->canvas->posePivotForTest();
+                const QPointF cornerNow = boxNow.value(2);
+                camtool::drag(rp->canvas, cornerNow, pivotNow + (cornerNow - pivotNow) * 0.3, Qt::NoModifier); // 2 -> 0.6
+                pump(300);
+                const Layer shrunk = pa->layers.at(roomAt);
+                // (The key's own size: largestKeySize() never says less than 1 - a layer that is not made
+                // larger needs nothing - so the check's first run, asking it for less, could not pass.)
+                double keySize = 0.0;
+                for (const shotcam::LayerKey &k : shrunk.keys)
+                    keySize = qMax(keySize, k.pose.scale);
+                smallerNone = backOn && shrunk.keys.size() == 1 && keySize > 0.5 && keySize < 0.7
+                    && shrunk.modelSharp.isNull() && shrunk.modelSharpBy == 1.0;
+                check(QStringLiteral("(l3d-l) control: the diamond on again, the picture is back; the key dragged down to "
+                                     "0.6 - a size its own pixels are sharp at - leaves the layer no sharp picture"),
+                      smallerNone,
+                      QStringLiteral("back on %1; %2 key(s), its size %3, sharp picture %4").arg(backOn)
+                          .arg(shrunk.keys.size()).arg(keySize, 0, 'f', 2).arg(!shrunk.modelSharp.isNull()));
+            } else {
+                check(QStringLiteral("(l3d-l) control: a key that makes it smaller needs no sharp picture"), false,
+                      QStringLiteral("the project did not open again"));
+            }
+        }
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+    }
+    finish();
+}
+
 namespace uirules {
 // A source's text with its comments taken out and the insides of its strings emptied: what is left is code.
 QString codeOf(const QString &source)
@@ -52627,6 +53637,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3d")) {
+        run3dPass(scratch); // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3c")) {
         run3cPass(scratch); // round 3C: the Move tool on a 3D layer - the box, the three rings, the 3D bar
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -53002,6 +54020,7 @@ int main(int argc, char **argv)
     run3cPass(scratch);           // round 3C: the Move tool on a 3D layer - box, rings, 3D bar (2026-12-01)
     run3kPass(scratch);           // round 3C's fix: fields typed the user's way, the standard slider, the answers
     runUiRulesPass(scratch);      // the UI rules the gate checks by itself (.claude/skills/sankotv-ui)
+    run3dPass(scratch);           // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

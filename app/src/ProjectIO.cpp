@@ -348,6 +348,21 @@ int layerMotionFromJson(const QJsonObject &motion, Layer *layer)
     return dropped;
 }
 
+// A 3D layer's look as the file writes it (round 3D), and back: -1 for a word that is none.
+QString modelLookWord(int look)
+{
+    static const char *const words[] = {"shaded", "clay", "flat", "outline"};
+    return QLatin1String(words[qBound(0, look, 3)]);
+}
+
+int modelLookOfWord(const QString &word)
+{
+    for (int look = 0; look < 4; ++look)
+        if (word.compare(modelLookWord(look), Qt::CaseInsensitive) == 0)
+            return look;
+    return -1;
+}
+
 // A 3D layer's model in the file's form (version 9, ProjectIO.h): `storedFile` is how this save
 // names its file - relative to the project file, or a whole path.
 QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
@@ -371,6 +386,14 @@ QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
         model[QStringLiteral("scale")] = layer.model.scale;
     if (layer.model.ground != plain.ground)
         model[QStringLiteral("ground")] = layer.model.ground;
+    // ITS LOOK, ITS SUN AND ITS LINE WIDTH (round 3D), the same way: a Shaded layer under the plain sun
+    // is stored as rounds 3B and 3C stored it. The look is written as its word.
+    if (layer.model.look != plain.look)
+        model[QStringLiteral("look")] = modelLookWord(layer.model.look);
+    if (layer.model.sun >= 0.0)
+        model[QStringLiteral("sun")] = layer.model.sun;
+    if (layer.model.line != plain.line)
+        model[QStringLiteral("line")] = layer.model.line;
     return model;
 }
 
@@ -406,6 +429,19 @@ int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *l
     layer->model.y = number("y", plain.y, -1.0e7, 1.0e7);
     layer->model.scale = number("scale", plain.scale, 1.0e-4, 1.0e4);
     layer->model.ground = number("ground", plain.ground, -1.0e12, 1.0e12);
+    // Round 3D: its look (a word this build does not know reads as Shaded, and is counted), where its
+    // sun comes from (absent: the plain sun) and its line width.
+    const QJsonValue look = model.value(QStringLiteral("look"));
+    if (!look.isUndefined()) {
+        const int known = modelLookOfWord(look.toString());
+        if (known < 0)
+            ++repaired;
+        layer->model.look = known < 0 ? plain.look : known;
+    }
+    layer->model.sun = number("sun", plain.sun, 0.0, 360.0);
+    if (layer->model.sun >= 360.0)
+        layer->model.sun = 0.0;
+    layer->model.line = number("line", plain.line, 0.5, 20.0);
     return repaired;
 }
 
@@ -2602,6 +2638,12 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                     // Pixels from the layer's OWN file - not a legacy
                     // reference's copy, made below only when this is null.
                     const bool readOwnFile = !img.isNull();
+                    // A 3D LAYER WHOSE SAVED PICTURE IS NOT THERE, OR CANNOT BE READ (round 3D, the
+                    // user's word: "drawn again from its model instead of opening blank"): it opens
+                    // blank here, as any layer does, and is named to the caller, who can draw it
+                    // (StoryboardPage::redrawMissingModelPictures), by its id.
+                    if (!readOwnFile && entry == 0 && asRead.is3D() && !layerPng.isEmpty())
+                        out.modelPicturesMissing.append({panel, asRead.id});
                     if (!legacySharedId.isEmpty()) {
                         if (!img.isNull()) {
                             // First instance: keeps its pixels/identity and

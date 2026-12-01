@@ -41,6 +41,14 @@ inline QString typeName()
     return QStringLiteral("model3d");
 }
 
+// A file SankoTV reads as a 3D model, by its name's ending: .glb, .gltf, .obj - what Import 3D Model...
+// offers, and what a drop on the window takes (round 3D). (In the header: the canvas asks it of a drop.)
+inline bool isModelFileName(const QString &path)
+{
+    return path.endsWith(QLatin1String(".glb"), Qt::CaseInsensitive) || path.endsWith(QLatin1String(".gltf"), Qt::CaseInsensitive)
+        || path.endsWith(QLatin1String(".obj"), Qt::CaseInsensitive);
+}
+
 // What a model file is, read once (Host::read).
 struct ModelFacts
 {
@@ -82,6 +90,30 @@ inline double steppedAngle(double degrees, double step) // the nearest multiple 
 {
     return step > 0.0 ? std::round(degrees / step) * step : degrees;
 }
+
+// THE LOOK, THE SUN AND AN OUTLINE'S LINE (round 3D, 2026-12-01; Layer::Model3D look, sun, line). The four
+// looks' names, as the 3D bar and the file's reader know them; the line's width in the stage's pixels,
+// 0.5 to 20 (the bar's slider runs 1 to 10); where the sun is shown to come from when nobody has set it
+// (sunShown: 318, the plain sun's own direction to the nearest degree).
+constexpr int kLooks = 4;
+constexpr double kLineLeast = 0.5, kLineMost = 20.0;
+inline QString lookName(int look)
+{
+    static const char *const names[kLooks] = {"Shaded", "Clay", "Flat", "Outline"};
+    return QLatin1String(names[qBound(0, look, kLooks - 1)]);
+}
+inline bool lookIsLit(int look) // the sun does something: Shaded and Clay
+{
+    return look == 0 || look == 1;
+}
+double sunShown(const Layer::Model3D &model); // 0 .. 359, whole degrees
+
+// THE SHARP PICTURE OF A LAYER ITS KEYS MAKE LARGER (round 3D; Layer::modelSharp): how many times the
+// stage's pixels each way it is drawn - the largest size its keys in use ask for, in quarter steps, never
+// more than 4 times, 16 million pixels (64 MB, held in memory as long as the key is in use: a 1080p stage
+// gets it up to 2.75 times) or 8192 along its longer side; 1 when it needs none.
+constexpr double kSharpMost = 4.0, kSharpMostPixels = 16.0e6, kSharpMostSide = 8192.0;
+double sharpByFor(const Layer &layer, const QSize &stage);
 
 // What the eye sees of the ground while a model is turned (Host::sight): the ground's grid and the
 // horizon, in the frame's pixels (y down, the frame's top left at 0, 0), the model where it is placed.
@@ -126,8 +158,15 @@ public:
     bool draw(Layer *layer, const Panel &panel, QString *error = nullptr);
     // The same picture, not put anywhere. `divide`: 1 the stage's own pixels; 2 half as many each way
     // (round 3C: the quick picture of a slow computer) - the same view of the same rectangle.
+    // `times` above 1 (round 3D): that many times the stage's pixels each way - the sharp picture.
     QImage picture(const Layer::Model3D &model, const QSize &frame, const QRect &stageInFrame, QString *error = nullptr,
-                   int divide = 1);
+                   int divide = 1, double times = 1.0);
+    // THE SHARP PICTURE (round 3D; Layer::modelSharp, sharpByFor): made, made anew or let go so that it is
+    // the one `layer`'s keys ask for now. draw() does it for a layer whose picture it draws; call this
+    // when a layer's keys changed and its picture did not, and for each 3D layer when a project opens.
+    // True when the layer was changed. A sharp picture that cannot be drawn is none: the layer is shown
+    // from its own pixels.
+    bool refreshSharp(Layer *layer, const Panel &panel, QString *error = nullptr);
 
     // THE PICTURE WHILE THE MODEL IS TURNED, MOVED OR SIZED (round 3C; the user's answer C: "the full
     // picture follows the pen while turning when the computer is fast enough; half size only when it is
@@ -170,6 +209,7 @@ public:
     // clock says: 1 every live picture after a drag's first is a half-size one, 0 none is, -1 as timed.
     void setLiveSlowForTest(int slow);
     int halfPicturesDrawnForTest() const;
+    int sharpPicturesDrawnForTest() const; // round 3D: sharp pictures drawn since the app started
 
 private:
     Host();

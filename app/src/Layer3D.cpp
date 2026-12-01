@@ -46,6 +46,7 @@ struct Host::Private
     bool liveFirst = true, liveSlowNow = false, liveHalfLast = false;
     int liveSlow = -1; // the checks': 1 always slow, 0 never, -1 as timed
     int halfPictures = 0;
+    int sharpPictures = 0; // round 3D: sharp pictures drawn (refreshSharp)
 
     // One name for a file however it is spelt (Windows compares names without case).
     static QString key(const QString &file)
@@ -158,7 +159,9 @@ void Host::knownAlsoAt(const QString &original, const QString &copy)
 }
 
 namespace {
-sanko3d::View viewOf(const Layer::Model3D &model)
+// `lineTimes`: how many of the picture's pixels one of the stage's is - 1 for the layer's own picture, a
+// half for the quick one, more for the sharp one: an Outline's lines keep their width on the stage.
+sanko3d::View viewOf(const Layer::Model3D &model, double lineTimes = 1.0)
 {
     sanko3d::View view;
     view.orbitDeg = float(model.orbit);
@@ -166,6 +169,12 @@ sanko3d::View viewOf(const Layer::Model3D &model)
     view.rollDeg = float(model.roll);
     view.lensMm = float(model.lens);
     view.distance = float(model.distance);
+    // ITS LOOK AND ITS LIGHT (round 3D). A sun nobody has set is the plain sun, untouched: every picture
+    // drawn before round 3D is drawn the same now.
+    view.look = sanko3d::Look(qBound(0, model.look, 3));
+    if (model.sun >= 0.0)
+        view.sun = sanko3d::sunFrom(float(model.sun));
+    view.lineWidth = float(qBound(kLineLeast, model.line, kLineMost) * qMax(lineTimes, 1e-3));
     return view;
 }
 
@@ -180,8 +189,32 @@ float gridStep(float radius)
 }
 } // namespace
 
+double sunShown(const Layer::Model3D &model)
+{
+    const double degrees = model.sun >= 0.0 ? model.sun : double(sanko3d::sunDegreesOf(sanko3d::plainSun()));
+    const double whole = std::round(degrees);
+    return whole >= 360.0 ? 0.0 : whole;
+}
+
+double sharpByFor(const Layer &layer, const QSize &stage)
+{
+    if (!layer.is3D() || stage.isEmpty())
+        return 1.0;
+    const double asked = layer.largestKeySize();
+    if (asked < 1.02)
+        return 1.0; // its keys do not make it larger: its own picture is sharp enough
+    // In quarter steps, so that a size nudged a little does not ask for another picture; no more than
+    // kSharpMost times, kSharpMostPixels pixels, or kSharpMostSide pixels along its longer side.
+    double by = std::ceil(qMin(asked, kSharpMost) * 4.0) / 4.0;
+    const double pixels = double(stage.width()) * stage.height();
+    by = qMin(by, std::sqrt(kSharpMostPixels / pixels));
+    by = qMin(by, kSharpMostSide / double(qMax(stage.width(), stage.height())));
+    by = std::floor(by * 4.0) / 4.0;
+    return by < 1.25 ? 1.0 : by;
+}
+
 QImage Host::picture(const Layer::Model3D &model, const QSize &frame, const QRect &stageInFrame, QString *error,
-                     int divide)
+                     int divide, double times)
 {
     const sanko3d::Model *read = d->modelFor(model.file, error);
     if (!read)
@@ -207,10 +240,13 @@ QImage Host::picture(const Layer::Model3D &model, const QSize &frame, const QRec
     // rectangle of the plain picture that lands on the stage once the picture is enlarged about its
     // centre and moved - so a larger model is DRAWN larger, never its pixels stretched. `divide` 2: the
     // same rectangle into half the pixels each way.
+    // `times` above 1 (round 3D): the same rectangle into that many times the pixels each way - the
+    // sharp picture of a layer its keys make larger.
     const QRectF part = sanko3d::placedPart(frame, QRectF(stageInFrame), QPointF(model.x, model.y), model.scale);
     const int div = divide >= 2 ? 2 : 1;
-    const QSize size(qMax(1, stageInFrame.width() / div), qMax(1, stageInFrame.height() / div));
-    const QImage drawn = d->renderer->drawPartSized(*read, viewOf(model), frame, part, size, error);
+    const double by = div == 1 && times > 1.0 ? times : 1.0;
+    const QSize size(qMax(1, qRound(stageInFrame.width() * by) / div), qMax(1, qRound(stageInFrame.height() * by) / div));
+    const QImage drawn = d->renderer->drawPartSized(*read, viewOf(model, by / div), frame, part, size, error);
     if (drawn.isNull())
         return QImage();
     ++d->picturesDrawn;
@@ -235,7 +271,48 @@ bool Host::draw(Layer *layer, const Panel &panel, QString *error)
     layer->tilesOf = 0;
     layer->stageRect = stageInFrame;
     d->liveHalfLast = false; // the full picture
+    // Its sharp picture with it (round 3D): the model has just been drawn anew, so whatever sharp
+    // picture the layer had is of the model as it was.
+    layer->modelSharp = QImage();
+    layer->modelSharpBy = 1.0;
+    refreshSharp(layer, panel);
     return true;
+}
+
+bool Host::refreshSharp(Layer *layer, const Panel &panel, QString *error)
+{
+    if (!layer || !layer->is3D())
+        return false;
+    const QSize size = panel.canvasSize();
+    const double by = sharpByFor(*layer, size);
+    const bool has = !layer->modelSharp.isNull();
+    if (by <= 1.0) {
+        if (!has)
+            return false;
+        layer->modelSharp = QImage(); // no key makes it larger any more
+        layer->modelSharpBy = 1.0;
+        return true;
+    }
+    if (has && layer->modelSharpBy == by)
+        return false; // the one it has is the one its keys ask for
+    const QRect stageInFrame(-panel.frameAt(), size);
+    const QImage sharp = picture(layer->model, panel.stage().frame, stageInFrame, error, 1, by);
+    if (sharp.isNull()) {
+        // It cannot be drawn (the model's file is gone, the card has no room): the layer is shown from
+        // its own pixels, as before round 3D.
+        layer->modelSharp = QImage();
+        layer->modelSharpBy = 1.0;
+        return has;
+    }
+    layer->modelSharp = sharp.size() == size ? QImage() : sharp;
+    layer->modelSharpBy = layer->modelSharp.isNull() ? 1.0 : by;
+    ++d->sharpPictures;
+    return true;
+}
+
+int Host::sharpPicturesDrawnForTest() const
+{
+    return d->sharpPictures;
 }
 
 bool Host::beginLive(const Layer::Model3D &model, QString *error)
@@ -276,6 +353,10 @@ bool Host::drawLive(Layer *layer, const Panel &panel, QString *error)
     layer->tiles.reset();
     layer->tilesOf = 0;
     layer->stageRect = stageInFrame;
+    // While the pen moves, no sharp picture (round 3D): the one it had is of the model as it was. It is
+    // drawn again when the pen lifts (StoryboardPage::pushLayerCommand -> refreshSharp).
+    layer->modelSharp = QImage();
+    layer->modelSharpBy = 1.0;
     return true;
 }
 

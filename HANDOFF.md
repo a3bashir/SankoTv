@@ -1,5 +1,269 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-01 (22:20): ROUND 3D COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3D - NO STEP FAILED; THE PARTS NOT TESTED ARE LISTED BELOW AND CARRIED INTO HAND TEST 3E. THE USER'S ANSWERS (THE (ps1) / (ps3) POINTER FIX, A LINES SWITCH IN 3E, THE EASE AND STAGE PRESETS MENUS IN THE TIDY-UP); A NEW ROADMAP; THE LEGAL REVIEW NO LONGER POSTPONED TO THE END; THREE NEW BEFORE SELLING ITEMS. NEXT: THE POINTER FIX (ITS OWN COMMIT), THEN ROUND 3E
+THE USER'S WORD (pasted 2026-12-01 about 22:00, verbatim):
+"Hand test 3D done: all steps looked right. Read every Dev Recorder session made after 19:06 on 1 December, oldest
+first (more than one, because of the restart in step 15). Confirm from system.txt that it ran the Dec 1 2026 19:06:12
+build (git cc3d620cd+dirty) and that the title bar named "TEST COPY - small pirate, 3D" (and, in step 16, "TEST COPY -
+small pirate, 3D missing picture"), then report pass, fail or "not tested" per step of handtest_3D.md.
+
+My answers:
+1. The two playback checks, (ps1) and (ps3): make them ignore the real pointer, so where my pen rests can never fail
+them. Its own small commit, with a control and a red run; run the playback slice with the pointer on the Cintiq to show
+they pass.
+2. A "Lines" switch in the 3D bar that draws the Outline's black lines on top of Shaded, Clay or Flat: in round 3E,
+following the UI skill.
+3. The Ease and Stage presets menus open above their buttons, never over the timeline: add them to the UI tidy-up
+round's list.
+
+THE ROADMAP from now on. It replaces the one in HANDOFF; record it there and in your notes:
+1. Camera Phase 3: round 3D (now), then 3E.
+2. Perspective guides from the 3D view: the Perspective tool's horizon and vanishing points taken from a 3D layer's
+angle and lens. A Figma proposal first.
+3. The UI tidy-up round (the rule-breaks marked TIDY-UP, plus the Ease and Stage presets menus).
+4. Group animation (GA-1, Figma 766:757, answered).
+5. Camera Phase 4: the 3D cinematic camera (moving through the set, keys for the 3D angle). Its own Figma proposal
+first, then short rounds.
+6. I-3 Screen layers, starting with a Figma proposal.
+7. Small fixes together: the Dev Recorder's lone-Alt logging; the dropped pen press (a press that arrives while a
+stroke is still being saved is queued and drawn, never lost); and the memory measurement, taken after Phase 4, to
+decide BEFORE SELLING item 17.
+8. Before selling: the whole BEFORE SELLING list.
+THE LEGAL REVIEW: no longer postponed to the end. Update the "POSTPONED" note in BEFORE SELLING: the lawyer's review of
+items 1 to 11 and 16 starts during Camera Phase 4, so that anything it needs changed in the code (for example the
+FFmpeg build, GuiPrivate, the distribution format) is known before release. When Phase 4 starts, prepare the package
+for the lawyer from the existing licensing reports and tell me. Items still close only on my word.
+ADD TO BEFORE SELLING, as new OPEN items: an installer (and uninstaller); a short user guide, including how to allow
+SankoTV in Norton and in Windows' Controlled folder access; a test on a modest PC (not the RTX 4090), for speed and
+memory, 3D included.
+
+If it ran the right build and nothing failed:
+1. Commit and push 3D with its HANDOFF notes (the roadmap above included), matching its hash list, git status clean.
+2. Then the pointer fix for (ps1) and (ps3), committed and pushed on its own.
+3. Then build round 3E, the last round of Phase 3, as in C3-1 section 7 and the plan in HANDOFF, following the UI
+skill:
+   - each panel keeps its own 3D angle; Add Panel, Duplicate Panel and a panel copied and pasted keep it; "Same Angle
+     as Previous Panel" in the 3D layer's menu;
+   - Make into Drawing: the 3D layer's picture made into an ordinary drawing layer I can paint on;
+   - Replace Model...: another model file in the same layer, keeping its angle, place, size and look;
+   - the Lines switch (my answer 2).
+   If anything needs a control SankoTV does not have, propose it in Figma first and stop, as the skill says.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+   green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list that ends with the acceptance
+   test from my concept PDF: import the room, find an angle, and draw a character over it, on more than one panel.
+   Don't commit until my hand test passes.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+HAND TEST 3D READ: TWO SESSIONS, BOTH THE RIGHT BUILD (system.txt: built Dec 1 2026 19:06:12, git cc3d620cd+dirty,
+Release). 20261201-203038 (20:30:38 to 21:45:38, 4499.7 s): opened by File > Open Project..., the title bar "SANKO TV
+— TEST COPY - small pirate, 3D"; SankoTV on the Dell screen this time. THE RECORDER'S SIZE CAP WAS REACHED AT 4294.6 s
+("SESSION SIZE CAP REACHED: screenshot capture stopped; events continued"): steps 14 and 15's save have events but no
+screenshots. 20261201-214543 (21:45:43 to 21:48:08): the copy reopened from the start screen's Recent Projects (title
+"... small pirate, 3D"), then "TEST COPY - small pirate, 3D missing picture" by File > Open Project... (title with its
+"*"). The user went through the list in their own order and came back to several steps.
+ 0 PASS: the title right; five eyes pressed; V at 78.2 s: the 3D bar with "Look Shaded" and "Sun 318°" between
+   Distance and Ground.
+ 1 PASS (Esc NOT TESTED): the Lens box (149 s, 160 s, 730 s, 879 s) and the Distance box (725 s, 874 s) each opened
+   6 px above the 3D bar with its left edge at its button's, the timeline's play buttons uncovered - with the timeline
+   open and folded both. No box was closed with Esc: each by a click outside or on its button.
+ 2 PASS: the Look menu above the bar, Shaded ticked; Clay all grey and lit, "Look Clay", the note "sanko_room is in
+   the Clay look: all grey, lit by the sun". Ctrl+Z took a Look step back (367.7 s: Shaded back to Clay, the button
+   with it). Ctrl+Shift+Z was pressed on a Sun step (257 -> 318 -> 257), NOT on a Look step.
+ 3 PASS: Flat - the room's colours with no light; "Sun 318°" greyed.
+ 4 PASS (Ctrl+Z with the Line box open NOT TESTED): black lines on white, the walls, window, door frame, door and
+   table; "Line 2 px"; its box with the standard slider at 2 px; 5 typed + Enter: thicker; the slider dragged (307 s):
+   the lines followed, back to 2 at the release (no step). The Line box was closed by clicks only.
+ 5 PASS (Esc NOT TESTED): the Sun box showed 257° (the user's own earlier sun, not 318); 90 typed + Enter: the light
+   from the room's right side, no shadows; the slider dragged several times (81, 178, 193, 281, 257, 292). With the box
+   open Ctrl+Z (673.8 s): the box closed and 90 went back to 257; Ctrl+Shift+Z brought 90 back.
+ 6 PASS: Reset in Outline twice (407.8 s, 978.5 s): the front view, still an outline.
+ 7 NOT TESTED: no press on the Orbit field in either session.
+ 8 NOT TESTED: no press on the Tilt field.
+ 9 NOT TESTED AS WRITTEN: the Lens took a typed 35 + Enter (194 s) but no Ctrl+Z with its box open; the same box kind
+   (Sun, Model3DSlideBox) closed and undid on Ctrl+Z (step 5).
+ 10 NOT TESTED: no press on any 3D bar field.
+ 11 NOT TESTED: the room was never made small (its size went from 1.0 to 3.9, never small inside the circle).
+ 12 PASS IN PART (Insert with the Brush NOT TESTED): Insert gave "[ smaller, ] bigger - the rings are 180 px across -
+   Insert to leave"; ] grew the rings to 320 px, [ brought them to 140; Insert again: the note gone; ] then (31 presses
+   at 1278 s and 1297 s) changed neither the rings nor the brush. With the Brush, ] and [ changed its size (90 -> 800 ->
+   175). No Insert was pressed with the Brush.
+ 13 PASS: the diamond on, a key of 3.13 then 3.87 (4189 s, 4197 s): the window's frame and bars crisp, no blocks;
+   played (4280 s): crisp in the film as the camera moves; Ctrl+Z until the diamond was off (twice).
+ 14 PASS FROM EVENTS AND FILES (no screenshots - the cap): two imports took ("Undo Import 3D Model" twice); sanko_table
+   was copied into the copy's models folder at 21:43:57; at the end of the first drag the pointer came back over the
+   canvas, at the second over the timeline; sanko_table was the active layer at once (turned with the 3D bar's Move
+   tool without a row click); Ctrl+Z took both away. The notes were not filmed.
+ 15 PASS: Outline, Ctrl+S (saved, 176 ms), SankoTV closed, started again: the copy reopened with the room an outline;
+   its file says "look": "outline", "line": 5, "sun": 257.
+ 16 PASS: the room drawn (not blank), the note "sanko_room's saved picture was not found: it has been drawn again from
+   its 3D model. Save the project to keep it", the title with "*"; at the close it asked to save (Cancel once, then
+   Discard); the copy's files unchanged (its project file still 18:28).
+NOT TESTED, CARRIED INTO HAND TEST 3E (most for the second or third time; each held by a gate check that presses and
+types the user's way): Esc in a box and in a field (steps 1, 5, 8); a number typed into Orbit then Ctrl+Z (7); Ctrl+Z
+with the Lens or Line box open (4, 9 - seen with the Sun box); only the pressed field lit (10, the retest's cosmetic
+fault - (l3d-h)); a drag inside the circle outside a small room's box (11); Insert with the Brush (12); Ctrl+Shift+Z on
+a Look step (2).
+NOTE FOR LATER LISTS: a session longer than about 70 minutes loses its screenshots (the recorder's size cap); a list
+should say to stop and start the recorder again before a long part.
+Evidence: Documents\SankoTV-Design\batch-3D-2026-12-01\handtest\ (event lists, the scripts, the crops).
+THE ROADMAP (the user's order, 2026-12-01 22:00; it replaces the one in the 17:20 section): 1. Camera Phase 3: round 3D
+(committed here), then 3E. 2. Perspective guides from the 3D view (the Perspective tool's horizon and vanishing points
+from a 3D layer's angle and lens; a Figma proposal first). 3. The UI tidy-up round (rule-breaks marked TIDY-UP, plus the
+Ease and Stage presets menus opening above their buttons, never over the timeline). 4. Group animation (GA-1, Figma
+766:757, answered). 5. Camera Phase 4: the 3D cinematic camera (moving through the set, keys for the 3D angle; its own
+Figma proposal first, then short rounds). 6. I-3 Screen layers (a Figma proposal first). 7. Small fixes together: the
+Dev Recorder's lone-Alt logging; the dropped pen press (a press that arrives while a stroke is still being saved is
+queued and drawn, never lost); the memory measurement, after Phase 4, to decide BEFORE SELLING 17. 8. Before selling:
+the whole list. THE LEGAL REVIEW starts during Phase 4 (BEFORE SELLING's note updated): when Phase 4 starts, prepare
+the lawyer's package from the licensing reports and tell the user.
+BEFORE SELLING: the POSTPONED note updated; items 18 (an installer and uninstaller), 19 (a short user guide, with
+allowing SankoTV in Norton and in Controlled folder access) and 20 (a test on a modest PC, speed and memory, 3D
+included) opened.
+THE USER'S ANSWERS: 1 the (ps1) / (ps3) pointer fix: the next commit, on its own. 2 a "Lines" switch in the 3D bar
+(the Outline's lines over Shaded, Clay or Flat): in round 3E. 3 the Ease and Stage presets menus: added to the tidy-up
+round (rule-breaks.md, CONFIRM -> TIDY-UP).
+THIS COMMIT: the 19 files of sha_3D_gate.txt (they match it), the skill's three files, this HANDOFF.
+
+## STATUS 2026-12-01 (20:16): ROUND 3D BUILT, NOT COMMITTED (WAITS FOR HAND TEST 3D) - THE LENS AND DISTANCE BOXES ABOVE THE 3D BAR; THE FOUR LOOKS (SHADED, CLAY, FLAT, OUTLINE) FROM THE BAR'S LOOK MENU; THE SUN'S DIRECTION AND AN OUTLINE'S LINE WIDTH ON THE STANDARD SLIDER; A MODEL FILE DROPPED ON THE WINDOW IMPORTED; A MISSING PICTURE DRAWN AGAIN FROM ITS MODEL; A SIZE KEY DRAWN SHARP
+THE USER'S WORD: the section below (2026-12-01, about 16:50), point 2.
+NO NEW CONTROL: Look is a QToolButton of the bar with a menu in the look of the Camera bar's Ease menu (its style sheet and
+ drawn tick, to the number); Sun and Line are one more button of the bar with the Lens box's popover (Model3DSlideBox:
+ SankoStandardSlider and a field). So nothing went to Figma first (the skill's section 0); no new dependency, no new
+ file shipped (the 17 DLLs as before).
+WHAT CHANGED (uncommitted; hash list app/build/_probe/split/sha_3D_gate.txt - 19 files): src/scene3d/View3D.h,
+ ModelRenderer.cpp / .h; src/Layer3D.cpp / .h; src/StoryboardModel.h; src/camera/ShotCamera.cpp; src/ProjectIO.cpp / .h;
+ src/StoryboardPage.cpp / .h; src/DrawingCanvas.cpp / .h; src/MainWindow.cpp / .h; src/SankoPopoverPlace.h (new, header
+ only); app/CMakeLists.txt (the new header listed); tests/Model3DChecks.cpp, tests/ProjectLifecycleTest.cpp. Beside them:
+ .claude/skills/sankotv-ui (SKILL.md's widget table, rule-breaks.md, pictures/3d-bar-x2.png drawn again).
+ 1 THE BOXES ABOVE THE BAR (SankoPopoverPlace.h, sankopop::fromBar - the skill's popover rule): above the bar, 6 px clear,
+   the left edge at its button's; below it only with no room above and not over the timeline; with neither, above all
+   the same, as high as the screen lets it (over the bar rather than the timeline); kept inside the screen sideways. The
+   Lens, Distance and Sun / Line boxes and the Look menu all go there. Their design and behaviour are as they were.
+ 2 THE LOOKS (sanko3d::Look; Layer::Model3D::look, 0..3): SHADED as before; CLAY all one grey (78 %) under the same
+   light; FLAT the model's colours and pictures with no light; OUTLINE black lines on white. The bar's LOOK button
+   ("Look Shaded") opens a menu of the four, the one in use ticked; a pick is one undo step "3D Model Look" and a grey
+   note ("sanko_room is in the Clay look: all grey, lit by the sun"). The canvas's resting note names a look that is not
+   Shaded.
+ 3 THE OUTLINE (ModelRenderer.cpp, four steps on the graphics card, at twice the picture's size when the card has room
+   (16 million pixels), averaged down): each pixel's surface normal (16-bit floats) and distance; SEEDS where a neighbour
+   is not the model, where two surfaces turn from one another by more than 40 degrees (a sharp edge), or where the
+   neighbour lies off this pixel's own plane by more than 0.1 % of the distance (one thing in front of another); each
+   pixel's distance to the nearest seed (along the row, then down the columns: exact); black within half the line's
+   width, white where the model is. THE LINE'S WIDTH (Layer::Model3D::line, 0.5 .. 20 px of the stage; the slider 1..10,
+   typed with "px"): the button beside Look says "Line 2 px" in Outline, its box the Lens box's; one step "3D Model
+   Line". The width is in the stage's pixels whatever the picture's size (the half-size picture of a drag halves it).
+ 4 THE SUN (Layer::Model3D::sun; sanko3d::sunFrom / sunDegreesOf): 0 up to 359 degrees round the model as orbit counts
+   (0 its front, 90 its +X side), at the plain sun's own height; below 0 = THE PLAIN SUN, every model's before round 3D
+   (from 318.4 degrees: shown as 318), so every picture drawn before is drawn the same now. The button "Sun 318°" (greyed
+   in Flat), its box 0..359; Enter on the number as it stands changes nothing; 360 is 0, -90 is 270; one step "3D Model
+   Sun". No shadows. Reset keeps the look, the sun and the line (they are not the view).
+ 5 SAVED (ProjectIO, file version 9 unchanged): "look" (a word: "clay", "flat", "outline"), "sun", "line" written only
+   when not the plain ones - a Shaded layer under the plain sun is stored as 3B / 3C stored it; a look's word this build
+   does not know reads as Shaded and counts among the 3D numbers put right.
+ 6 A MODEL FILE DROPPED ON THE WINDOW (DrawingCanvas::dropEvent, MainWindow::dragEnterEvent / dropEvent,
+   StoryboardPage::importDroppedModels): .glb, .gltf, .obj by their endings, on the canvas or anywhere on the workspace
+   (the timeline too); each imported as Import 3D Model... imports it (its own layer, step and note), after the drop has
+   returned. Not on the start screen; a file of another kind is not taken.
+ 7 A MISSING PICTURE DRAWN AGAIN (ProjectIO::LoadedProject::modelPicturesMissing, StoryboardPage::
+   redrawModelPicturesAtOpen, called by MainWindow after the project opens): a 3D layer whose saved picture file is not
+   there or cannot be read is drawn from its model; a grey note says so ("... Save the project to keep it") and the
+   project counts as changed. With its model's file missing too it opens blank and an amber note says what to do. A
+   drawing whose picture is missing still opens blank, as before.
+ 8 A SIZE KEY DRAWN SHARP (Layer::modelSharp / modelSharpBy, layer3d::sharpByFor, Host::refreshSharp; used by
+   shotcam::paintLayers - the canvas, the film, the exports - and Panel::flattenedImage - the thumbnails): a 3D layer
+   whose keys in use make it larger than 1 also has its model drawn that many times as large (the largest key's size, in
+   quarter steps, at most 4 times, 16 million pixels or 8192 px a side) and whoever shows it larger than its own pixels
+   draws from that picture. It follows the keys (pushLayerCommand brings it up to date before each layer step is kept,
+   so undo and redo carry it), the model (each redraw), and the stage; it is never saved (no file grows) and is drawn
+   again when the project opens - without counting as a change.
+ 9 THE RETEST'S COSMETIC FAULT MENDED: a 3D bar field's queued select-all runs only while that field still has the
+   keyboard (the field used before is no longer left lit).
+DECISIONS I MADE WITHOUT ASKING (to tell the user):
+ a The sun is one number round the model at the plain sun's height (no height of its own): the user asked for 0..359.
+ b The plain sun is kept as "no sun set" and shown as 318: every picture drawn before round 3D stays the same.
+ c Sun and Line share one button beside Look (Line in Outline, Sun otherwise, greyed in Flat): the bar grows by two
+   buttons, not three (945 px wide now, 728 before).
+ d Reset keeps the look, the sun and the line.
+ e The line's width is kept in the stage's pixels: 2 px by default; the slider 1..10, typed 0.5..20.
+ f Clay is 78 % grey under the same light as Shaded.
+ g A project whose 3D layer has a size key above 1 switches OpenGL on as it opens, to draw the sharp picture (otherwise
+   opening still draws nothing).
+ h A drop of several model files imports each, one step each.
+CHECKS (no older check changed):
+ - Camera family (m3s), 13 new, in tests/Model3DChecks.cpp: Clay grey by the light; Flat unlit; Shaded as before (three
+   pictures); the sun from 0, 90, 180, 45 degrees, same height all round; the plain sun (318.37); Outline black on white
+   (faces white, sharp and outer edges black, no colour); line widths 1, 2, 6 px measured as ink; the width in the
+   picture's own pixels; no line along a flat square's seam; one square in front of another; the same at 0.2 % of the
+   distance and a square at 86 degrees with no line across it; the outline's surfaces counted and let go.
+ - Lifecycle slice "l3d" (SANKO_LIFECYCLE_ONLY=l3d, run3dPass, 20 checks, after runUiRulesPass in the full run), every
+   press through the window system and real keys (l3k::penClick, l3k::key; l3d::pressRightAfterActivation; drops through
+   QWindowSystemInterface::handleDrag / handleDrop): (l3d-a) the boxes above the bar + the rule's other cases; (l3d-b) the
+   Look menu, Clay, undo / redo; (l3d-c) Flat, Outline, the button beside Look; (l3d-d) Line 5 px, its box, Ctrl+Z with
+   it open; (l3d-e) the sun's box, 318, 90, 360, -90, the slider under the pen; (l3d-f) Reset keeps the look; (l3d-g) a
+   press closing the Look menu never reaches the canvas + control; (l3d-h) only the field pressed is lit; (l3d-i) a
+   table's .obj dropped on the canvas, the room's .glb on the timeline + control (a text file); (l3d-j) saved and opened
+   + control ("neon"); (l3d-k) a missing picture drawn again, saved, + controls (a drawing stays blank; picture AND model
+   missing: blank, amber); (l3d-l) a size key of 2 composed from the sharp picture equals the model drawn at that size (0
+   pixels off by 24 levels where the enlarged pixels are off at 3363), it follows undo / redo / a turn, is never saved,
+   is drawn again at opening, goes with the diamond off + control (a key of 0.6 needs none).
+WHAT THE CHECKS' FIRST RUNS FOUND IN MY CODE:
+ 1 ModelRenderer::surfaceBytes() said 12 bytes with no surfaces (an unset size is -1 x -1: one "pixel") - now 0.
+ 2 THE OUTLINE MISSED THE DOOR FRAME: the sample room's door frame stands 3 cm in front of its wall seen from some 18
+   units (0.16 %), under the first threshold (1.5 %). Lowered to 0.1 %, the normals kept as 16-bit floats (8-bit ones
+   would draw lines across surfaces seen at a slant); a check pins it (0.2 %), and one at 86 degrees.
+MY SLIPS (the code was right): a check freed a loaded project's panels twice (a Scene frees its own: the test program
+ crashed, 0xC0000374); two checks read a box after it had closed itself; one asked largestKeySize() for less than 1,
+ which it never says. And a build that failed left the old test program in place, which ran the whole Lifecycle suite
+ instead of the new slice (24 minutes, 2224 / 2224 green on the new code - kept as slices\accidental_full_run_...); the
+ runner now stops when the build fails.
+RED RUNS (each with "// RED RUN" lines, all taken out again; the 19 files matched sha_3D_prered.txt after each):
+ A (the page: the boxes and the Look menu under their buttons, Reset clearing the look, the old select-all, drops refused)
+   -> (l3d-a), (l3d-b), (l3d-f), (l3d-i) - and (l3d-h) PASSED: it pressed only after the activation had run what it
+   queued, so the old fault could not show. Rewritten to press right after the activation, as the retest's recording
+   has it (l3d::pressRightAfterActivation); A2 -> the same four and (l3d-h) ("Orbit's selection '45°'").
+ B (the engine: Clay and Flat ignored, the line's width ignored, the sun's number ignored, the old 1.5 % threshold) ->
+   seven (m3s) and (l3d-b), (l3d-d), (l3d-e).
+ C (the data: the look not saved, a missing picture left blank, the sharp picture never used) -> (l3d-j) x2, (l3d-k) x2,
+   (l3d-l); l3c 41 green alongside.
+ Green after: m3 63, l3d 20, l3k 14, uirules 4, l3c 41, l3 40, libbox 14.
+QUICK CHECK (18:28 to 18:55): every target built in Release, 0 errors; Camera 417 / 417 (404 + the 13 (m3s)); Lifecycle
+ 2244 checks, 2 FAILURES - (ps1) PLAY CLEARS THE STAGE and (ps3) leaving the preview restores the bars - THE RESTING
+ POINTER (memory note "(ps1) Real Pointer"): the real pointer rests at (1354, 607) on the Cintiq, the test screen, since
+ the retest; the playback slice alone fails the same two on this build, and ON THE COMMITTED HEAD cc3d620cd, built in a
+ scratch worktree (C:\SankoTV_head) with the pointer where it is, it fails the very same two (33 checks, 2 failures:
+ quick\playback_HEAD_cc3d620cd.txt). Round 3D touches neither the preview nor StageClear. The pointer was not moved; the
+ user was asked by a notification to park it on the Dell screen before the gate.
+ Before the quick check, by accident: a build that failed left the old test program, which ran the whole Lifecycle
+ suite on the new product code - 2224 / 2224 green (slices\accidental_full_run_old_checks_new_code.txt).
+FULL GATE (19:04 to 20:16, fullgate_3D.log; 72 min): both builds 0 errors (Release exe 19:06:12, Debug 19:08:26, git
+ cc3d620cd+dirty). Every family green in BOTH builds - QuickShape 19, DevRecorder 46, CanvasEdgeLock 74, CanvasSizeLock
+ 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3, Camera 417 - but Lifecycle: 2244 checks, the same 2
+ FAILURES in each build and no others, (ps1) and (ps3), the resting pointer as in the quick check (it was still at
+ (1354, 607) after the gate; the 20 (l3d) checks passed in both builds). The 19 files matched sha_3D_gate.txt after the
+ gate; no "RED RUN" line in a source. Exe hashes: batch-3D-2026-12-01\sha_3D_exes.txt; the log, console and family
+ outputs: batch-3D-2026-12-01\gate\. To see (ps1) / (ps3) green: park the pointer on the Dell screen and run the
+ playback slice (or the gate) again, or choose the RealPointerDeaf cure for (ps1) as its own commit.
+THE TEST COPIES (C:\SankoTV-TestCopies), made from the user's saved "TEST COPY - small pirate, 3C retest" (read only: its
+ 247 files hashed before and after, the same): "TEST COPY - small pirate, 3D" (140 files, version 9, 111 named, 0
+ missing; the room as the user left it) and "TEST COPY - small pirate, 3D missing picture" (the same, with only
+ sanko_room's picture file taken away: 1 named file missing). The folder "3D models to drop": copies of the sample
+ table (.obj, .mtl, picture) and room (.glb) to drag in.
+THE HAND-TEST LIST: Documents\SankoTV-Design\handtest_3D.md (steps 0-16): the boxes above the bar, the four looks, Line,
+ the sun, Reset; the six parts carried from hand test 3C (Esc in a field; Ctrl+Z while typing; Ctrl+Z with a box open;
+ the field left lit; a drag in the circle outside the box; ] after leaving Gizmo Resize and Insert with the Brush); a
+ sharp size key; a drop on the canvas and on the timeline; saved and opened; the missing-picture copy.
+PICTURES: Documents\SankoTV-Design\batch-3D-2026-12-01\looks\ (room_four_looks.png, room_sun_and_line.png,
+ size_key_compare.png, and each look's own picture), drawn by the engine through the l3d checks (SANKO_3D_PICTURES).
+KNOWN LIMITS: the sharp picture is held in memory while its key is in use (at most 64 MB a layer) and drawing it asks the
+ graphics card for up to some 600 MB for a moment (a card that refuses shows the enlarged pixels, as before); an
+ outline at 1080p asks for some 180 MB more of it while it is drawn; edges where two surfaces truly touch (the door at
+ its hinge) have no line; the 3D bar (945 px) is wider than a canvas narrower than that; the Camera bar's Ease menu and
+ the Stage bar's presets menu still open under their buttons (rule-breaks.md, CONFIRM).
+
 ## 2026-12-01 (17:20): ROUND 3C AND ITS FIX COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER THE RETEST OF HAND TEST 3C - NO STEP FAILED; SIX PARTS WERE NOT TESTED AS WRITTEN (LISTED BELOW, CARRIED INTO HAND TEST 3D). THE UI SKILL IS THE NEXT COMMIT, WITH THE USER'S EIGHT ANSWERS WRITTEN IN AS RULES. THE ROADMAP HAS A UI TIDY-UP ROUND AFTER PHASE 3. NEXT: ROUND 3D
 THE USER'S WORD (pasted 2026-12-01 about 16:50, verbatim):
 "Retest 3C done: all steps looked right. Read every Dev Recorder session made after 15:09 on 1 December, oldest first
@@ -106,6 +370,7 @@ Move, Depth and Repeat. STAYS: the Zoom Toolbar's own and the Perspective bar's 
 vertical Brush size / opacity and audio volume, StudioSlider; a greyed entry's reason, a cut-short note's whole text,
 the timeline's data tips; the tools bar's solid fill and the timeline's purple icons; the purple panel thumbnail,
 layer row, clip and Move box; the drag chips at the pointer.
+(REPLACED 2026-12-01 22:00 by the user's new order: see "THE ROADMAP" in the round 3D commit section above.)
 THE ROADMAP (the user's order, 2026-12-01; it replaces the one in the FC-a commit section): 1. Camera Phase 3: rounds
 3D (now) and 3E. 2. A UI TIDY-UP ROUND, right after 3E: the rule-breaks marked TIDY-UP in
 .claude/skills/sankotv-ui/rule-breaks.md. 3. Group animation (GA-1, Figma 766:757, answered). 4. I-3 Screen layers,
@@ -8393,6 +8658,19 @@ Phase 2. NOT POSTPONED: the standing gate below and CLAUDE.md rule 13 - a
 new library, codec, font or other dependency still has its licence
 identified and reported BEFORE it is added. Items 14 and 15 are product
 requirements, not legal reviews.
+UPDATED 2026-12-01 (the user's words): "THE LEGAL REVIEW: no longer
+postponed to the end. Update the "POSTPONED" note in BEFORE SELLING: the
+lawyer's review of items 1 to 11 and 16 starts during Camera Phase 4, so
+that anything it needs changed in the code (for example the FFmpeg build,
+GuiPrivate, the distribution format) is known before release. When Phase 4
+starts, prepare the package for the lawyer from the existing licensing
+reports and tell me. Items still close only on my word." SO: the review of
+items 1-11 and 16 is NOT postponed to release any more; it STARTS DURING
+CAMERA PHASE 4 (the roadmap's point 5). WHEN PHASE 4 STARTS: prepare the
+lawyer's package from the existing licensing reports (app/docs/licensing/)
+and tell the user. Every item still closes only on the user's word.
+Items 18-20 (opened the same day) are product requirements, not legal
+reviews.
 
 THE RULE FOR THIS LIST: NO ITEM IS MARKED DONE WITHOUT THE USER'S WORD.
 Not when the code for it is written, not when a notice file exists, not
@@ -8774,6 +9052,26 @@ may ship in a closed-source commercial product, flag it - do not decide.
     whole (the turning of round 3C, the looks of 3D, the panels of 3E),
     on the user's machine and, if one can be had, on a small one. The
     decision is the user's.
+    (2026-12-01, the user's roadmap: the memory measurement is taken
+    AFTER CAMERA PHASE 4, with the small fixes, to decide this item.)
+
+18. OPEN - AN INSTALLER (AND UNINSTALLER) (opened 2026-12-01, the user's
+    words: "ADD TO BEFORE SELLING, as new OPEN items: an installer (and
+    uninstaller); ..."). Not licensing; a product requirement. Its form
+    waits on item 2 (the distribution format is decided after the
+    lawyer's answer). Nothing built.
+
+19. OPEN - A SHORT USER GUIDE (opened 2026-12-01, the user's words: "a
+    short user guide, including how to allow SankoTV in Norton and in
+    Windows' Controlled folder access"). Not licensing; a product
+    requirement. See item 14 (Controlled folder access) and the Norton
+    refusals recorded in this file (a test copy's save refused in
+    Documents, 2026-11-08). Nothing written.
+
+20. OPEN - A TEST ON A MODEST PC (opened 2026-12-01, the user's words: "a
+    test on a modest PC (not the RTX 4090), for speed and memory, 3D
+    included"). Not licensing; a product requirement. Also the "small
+    one" item 17 asks for. Nothing done.
 
 ALSO BEFORE SELLING, not licensing: the Developer Recorder below comes out.
 

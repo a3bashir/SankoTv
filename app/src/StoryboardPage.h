@@ -499,10 +499,33 @@ public:
     // or close the box and undo or redo.
     //   Ground       the ground's grid goes under the model's lowest point;
     //   Reset        the view, the place and the size it was imported with.
-    enum class ModelNumber { Orbit, Tilt, Roll, Lens, Distance };
+    // (Round 3D added Sun - where the light comes from, 0 to 359 degrees - and Line - an Outline's line
+    // width in the stage's pixels: each a button of the 3D bar with its box, as Lens and Distance.)
+    enum class ModelNumber { Orbit, Tilt, Roll, Lens, Distance, Sun, Line };
     bool setModelNumber(ModelNumber which, double value); // false: no 3D layer, not a number, or no change
+    // ITS LOOK (round 3D, 2026-12-01; the user's word: "the looks, chosen in the 3D bar: Shaded, Clay,
+    // Flat and Outline"): the bar's Look button opens a menu of the four above the bar. 0 Shaded, 1
+    // Clay, 2 Flat, 3 Outline (layer3d::lookName). One undo step, its picture drawn again. The button
+    // beside it is Sun while the look has light (Shaded, Clay; greyed in Flat) and Line in Outline.
+    bool setModelLook(int look);
+    int modelLook() const; // the active 3D layer's; 0 when there is none
     bool groundModel();
     bool resetModelView();
+    // WHEN A PROJECT OPENS (round 3D): each 3D layer whose saved picture was not there (`missing`:
+    // ProjectIO::LoadedProject::modelPicturesMissing) is drawn again from its model instead of staying
+    // blank - a grey note says so, or an amber one when its model's file is missing too - and each 3D
+    // layer whose keys make it larger gets its sharp picture, which is never saved. True when a
+    // missing picture was drawn: the document then holds what its files do not.
+    bool redrawModelPicturesAtOpen(const QVector<QPair<Panel *, QString>> &missing);
+    // A 3D layer's sharp picture is the one its keys ask for (layer3d::Host::refreshSharp), for every
+    // 3D layer of `panel`: after any edit of its layers. True when one was changed.
+    bool refreshModelSharp(Panel *panel);
+    // Model files dropped on the window (round 3D: "dropping a .glb, .gltf or .obj file on the window
+    // imports it, as Import 3D Model... does"): each imported as Import 3D Model... imports it, one
+    // undo step each. `paths`: every file dropped; those that are not models are left alone. The
+    // number imported.
+    int importDroppedModels(const QStringList &paths);
+    static bool isModelFile(const QString &path); // by its ending: .glb, .gltf, .obj
     double modelNumber(ModelNumber which) const;          // what the active 3D layer has (Distance: per cent)
     // The keys of the gizmo's size (the user's answer 5): Insert, and [ / ] (-1 / +1). True when the
     // key was the gizmo's - only with the Move tool on a 3D layer, [ and ] only in Gizmo Resize mode.

@@ -7,6 +7,8 @@
 #include <QOpenGLExtraFunctions>
 #include <QSurfaceFormat>
 
+#include <cmath>
+
 #ifndef GL_MULTISAMPLE
 #define GL_MULTISAMPLE 0x809D
 #endif
@@ -15,6 +17,18 @@
 #endif
 #ifndef GL_MIRRORED_REPEAT
 #define GL_MIRRORED_REPEAT 0x8370
+#endif
+#ifndef GL_R8
+#define GL_R8 0x8229
+#endif
+#ifndef GL_R32F
+#define GL_R32F 0x822E
+#endif
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+#ifndef GL_COLOR_ATTACHMENT1
+#define GL_COLOR_ATTACHMENT1 0x8CE1
 #endif
 
 namespace sanko3d {
@@ -55,6 +69,8 @@ uniform vec3 uEye;
 uniform vec3 uSun;
 uniform float uAmbient;
 uniform float uCutoff;
+uniform int uLook;   // 0 shaded, 1 clay, 2 flat (View3D.h, Look)
+uniform float uClay; // the grey a clay model is
 out vec4 fragColor;
 void main()
 {
@@ -63,11 +79,193 @@ void main()
         colour *= texture(uTexture, vUv);
     if (uCutoff >= 0.0 && colour.a < uCutoff)
         discard;
+    if (uLook == 2) { // FLAT: its colours as they are stored, no light
+        fragColor = vec4(colour.rgb, 1.0);
+        return;
+    }
     vec3 normal = normalize(vNormal);
     if (uBothSides != 0 && dot(normal, uEye - vPosition) < 0.0)
         normal = -normal;
     float light = uAmbient + (1.0 - uAmbient) * max(dot(normal, uSun), 0.0);
+    if (uLook == 1) // CLAY: one grey under the same light
+        colour.rgb = vec3(uClay);
     fragColor = vec4(colour.rgb * light, 1.0);
+}
+)";
+
+// THE OUTLINE LOOK (round 3D): black lines on white, in four steps on the graphics card.
+//  1 The model is drawn into two pictures with no smoothing: what each pixel's surface faces (its normal,
+//    in the eye's space, alpha 1 where the model is) and how far it is from the eye.
+//  2 SEEDS: a pixel is on an edge when a neighbour (left, right, above, below) is not the model while it
+//    is, or the two surfaces turn from one another by more than kCreaseDegrees (a sharp edge), or the
+//    neighbour lies much further or nearer than this pixel's own surface, carried on as a plane, would be
+//    there (one thing standing in front of another, kDepthJump). Both pixels of such a pair are seeds, so
+//    a line is centred on its edge.
+//  3, 4 Each pixel's distance to the nearest seed - along its row, then down the columns: exact - makes
+//    the line: black within half the line's width of an edge, with a soft last pixel; white where the model
+//    is, nothing where it is not.
+// It is all done at twice the picture's size when the card has the room, and averaged down: smooth lines.
+const char *kSurfaceVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uPicture;
+uniform mat4 uToEye;
+out vec3 vEyePosition;
+out vec3 vEyeNormal;
+out vec2 vUv;
+void main()
+{
+    vEyePosition = (uToEye * vec4(aPosition, 1.0)).xyz;
+    vEyeNormal = mat3(uToEye) * aNormal;
+    vUv = aUv;
+    gl_Position = uPicture * vec4(aPosition, 1.0);
+}
+)";
+
+const char *kSurfaceFragmentShader = R"(#version 330 core
+in vec3 vEyePosition;
+in vec3 vEyeNormal;
+in vec2 vUv;
+uniform vec4 uBase;
+uniform sampler2D uTexture;
+uniform int uHasTexture;
+uniform float uCutoff;
+layout(location = 0) out vec4 outNormal;
+layout(location = 1) out float outDistance;
+void main()
+{
+    if (uCutoff >= 0.0) {
+        float alpha = uBase.a;
+        if (uHasTexture != 0)
+            alpha *= texture(uTexture, vUv).a;
+        if (alpha < uCutoff)
+            discard;
+    }
+    vec3 normal = normalize(vEyeNormal);
+    if (dot(normal, vEyePosition) > 0.0)
+        normal = -normal; // whichever way its triangle winds, the side seen is the side that counts
+    outNormal = vec4(normal, 1.0); // (a 16-bit float surface: kept as it is, no 0..1 squeeze)
+    outDistance = -vEyePosition.z;
+}
+)";
+
+// One triangle over the whole picture, from the corner's number alone.
+const char *kWholeVertexShader = R"(#version 330 core
+void main()
+{
+    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+const char *kSeedFragmentShader = R"(#version 330 core
+uniform sampler2D uNormal;
+uniform sampler2D uDistance;
+uniform vec2 uSize;
+uniform vec2 uRayAdd;   // a pixel's place in the picture (-1..1 each way) to its line of sight:
+uniform vec2 uRayTimes; //   (place + uRayAdd) * uRayTimes, -1  times its distance is where it is, in the eye's space
+uniform float uCrease;  // the cosine of the sharp edge's angle
+uniform float uJump;
+out float outSeed;
+vec3 sightOf(ivec2 at)
+{
+    vec2 place = (vec2(at) + 0.5) / uSize * 2.0 - 1.0;
+    return vec3((place + uRayAdd) * uRayTimes, -1.0);
+}
+// True when the surface at `far`, `farDistance` from the eye, is not where the plane of the surface at
+// `near` would be along its line of sight.
+bool offPlane(vec3 normal, vec3 nearPlace, vec3 farSight, float farDistance)
+{
+    float along = dot(normal, farSight);
+    if (along > -0.02 * length(farSight))
+        return false; // that plane is seen from its edge there: it says nothing
+    float expected = dot(normal, nearPlace) / along;
+    return expected > 0.0 && abs(farDistance - expected) > uJump * min(farDistance, expected);
+}
+void main()
+{
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    ivec2 last = ivec2(uSize) - 1;
+    vec4 mine = texelFetch(uNormal, at, 0);
+    bool model = mine.a > 0.5;
+    vec3 normal = model ? normalize(mine.xyz) : vec3(0.0, 0.0, 1.0);
+    float myDistance = texelFetch(uDistance, at, 0).r;
+    vec3 sight = sightOf(at);
+    float edge = 0.0;
+    const ivec2 steps[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    for (int i = 0; i < 4; ++i) {
+        ivec2 other = clamp(at + steps[i], ivec2(0), last);
+        vec4 theirs = texelFetch(uNormal, other, 0);
+        if (model != (theirs.a > 0.5)) {
+            edge = 1.0; // the model's outer edge
+            continue;
+        }
+        if (!model)
+            continue;
+        vec3 theirNormal = normalize(theirs.xyz);
+        if (dot(normal, theirNormal) < uCrease) {
+            edge = 1.0; // a sharp edge
+            continue;
+        }
+        float theirDistance = texelFetch(uDistance, other, 0).r;
+        vec3 theirSight = sightOf(other);
+        if (offPlane(normal, sight * myDistance, theirSight, theirDistance)
+            || offPlane(theirNormal, theirSight * theirDistance, sight, myDistance))
+            edge = 1.0; // one thing in front of another
+    }
+    outSeed = edge;
+}
+)";
+
+// Along its row: how many pixels to the nearest seed (255: none within reach).
+const char *kAcrossFragmentShader = R"(#version 330 core
+uniform sampler2D uSeed;
+uniform vec2 uSize;
+uniform int uReach;
+out float outAcross;
+void main()
+{
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    int last = int(uSize.x) - 1;
+    int nearest = 255;
+    for (int dx = 0; dx <= uReach; ++dx) {
+        if (texelFetch(uSeed, ivec2(min(at.x + dx, last), at.y), 0).r > 0.5
+            || texelFetch(uSeed, ivec2(max(at.x - dx, 0), at.y), 0).r > 0.5) {
+            nearest = dx;
+            break;
+        }
+    }
+    outAcross = float(nearest) / 255.0;
+}
+)";
+
+// Down the columns: the nearest seed anywhere, and the pixel's colour - premultiplied, as every picture
+// here: black on the line, white where the model is, nothing elsewhere.
+const char *kLineFragmentShader = R"(#version 330 core
+uniform sampler2D uAcross;
+uniform sampler2D uNormal;
+uniform vec2 uSize;
+uniform int uReach;
+uniform float uHalf; // half the line's width, in these pixels
+out vec4 fragColor;
+void main()
+{
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    int last = int(uSize.y) - 1;
+    float nearest = 1.0e9;
+    for (int dy = -uReach; dy <= uReach; ++dy) {
+        int y = at.y + dy;
+        if (y < 0 || y > last)
+            continue;
+        float across = floor(texelFetch(uAcross, ivec2(at.x, y), 0).r * 255.0 + 0.5);
+        if (across > 254.5)
+            continue;
+        nearest = min(nearest, across * across + float(dy * dy));
+    }
+    float line = clamp(uHalf - sqrt(nearest), 0.0, 1.0);
+    float model = texelFetch(uNormal, at, 0).a > 0.5 ? 1.0 : 0.0;
+    fragColor = vec4(vec3(model * (1.0 - line)), max(model, line));
 }
 )";
 
@@ -84,7 +282,20 @@ struct Surfaces
     int samples = 0;
     GLuint smoothFbo = 0, smoothColour = 0, smoothDepth = 0; // drawn into, several samples a pixel
     GLuint plainFbo = 0, plainColour = 0;                   // the samples averaged, read back from here
+    // THE OUTLINE LOOK'S (round 3D), made only when an outline is drawn: `lineTimes` times the picture's
+    // size each way (2 when the card has the room, else 1).
+    int lineTimes = 0;
+    GLuint surfaceFbo = 0, surfaceNormal = 0, surfaceDistance = 0, surfaceDepth = 0; // step 1
+    GLuint seedFbo = 0, seedTexture = 0;                                             // step 2
+    GLuint acrossFbo = 0, acrossTexture = 0;                                         // step 3
+    GLuint lineFbo = 0, lineTexture = 0;                                             // step 4
 };
+
+// The bytes of the outline's surfaces for each of their pixels: the normals 8 (four 16-bit floats), the
+// distances 4, the depth 4, the seeds 1, the row distances 1, the lines 4.
+constexpr qint64 kLineBytesAPixel = 22;
+// Twice the size each way only while that is no more than this many pixels (16 million: 288 MB).
+constexpr qint64 kLineMostPixels = 16ll * 1000 * 1000;
 
 GLint wrapOf(Wrap wrap)
 {
@@ -102,7 +313,13 @@ struct ModelRenderer::Private
     QOpenGLExtraFunctions *f = nullptr;
     GLuint program = 0;
     GLint uPicture = -1, uBase = -1, uTexture = -1, uHasTexture = -1, uBothSides = -1, uEye = -1, uSun = -1,
-          uAmbient = -1, uCutoff = -1;
+          uAmbient = -1, uCutoff = -1, uLook = -1, uClay = -1;
+    // The outline look's four programs (round 3D) and the empty corner list its whole-picture steps draw.
+    GLuint surfaceProgram = 0, seedProgram = 0, acrossProgram = 0, lineProgram = 0, wholeVao = 0;
+    GLint sPicture = -1, sToEye = -1, sBase = -1, sTexture = -1, sHasTexture = -1, sCutoff = -1;
+    GLint eNormal = -1, eDistance = -1, eSize = -1, eRayAdd = -1, eRayTimes = -1, eCrease = -1, eJump = -1;
+    GLint aSeed = -1, aSize = -1, aReach = -1;
+    GLint lAcross = -1, lNormal = -1, lSize = -1, lReach = -1, lHalf = -1;
     GLint maxTexture = 0, maxSurface = 0, maxSamples = 0;
     int samplesWanted = 4;
     QHash<quint64, CardModel> models;
@@ -143,31 +360,85 @@ struct ModelRenderer::Private
         return shader;
     }
 
-    bool makeProgram(QString *log)
+    // A program of the two shaders; 0 with `*log` when the driver refuses one.
+    GLuint link(const char *vertex, const char *fragment, QString *log)
     {
-        const GLuint vs = compile(GL_VERTEX_SHADER, kVertexShader, log);
-        const GLuint fs = vs ? compile(GL_FRAGMENT_SHADER, kFragmentShader, log) : 0;
+        const GLuint vs = compile(GL_VERTEX_SHADER, vertex, log);
+        const GLuint fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, log) : 0;
         if (!vs || !fs) {
             if (vs)
                 f->glDeleteShader(vs);
-            return false;
+            return 0;
         }
-        program = f->glCreateProgram();
-        f->glAttachShader(program, vs);
-        f->glAttachShader(program, fs);
-        f->glLinkProgram(program);
+        GLuint made = f->glCreateProgram();
+        f->glAttachShader(made, vs);
+        f->glAttachShader(made, fs);
+        f->glLinkProgram(made);
         f->glDeleteShader(vs);
         f->glDeleteShader(fs);
         GLint status = 0;
-        f->glGetProgramiv(program, GL_LINK_STATUS, &status);
+        f->glGetProgramiv(made, GL_LINK_STATUS, &status);
         if (!status) {
             char text[2048] = {0};
-            f->glGetProgramInfoLog(program, sizeof(text) - 1, nullptr, text);
+            f->glGetProgramInfoLog(made, sizeof(text) - 1, nullptr, text);
             *log = QString::fromLatin1(text);
-            f->glDeleteProgram(program);
-            program = 0;
+            f->glDeleteProgram(made);
+            return 0;
+        }
+        return made;
+    }
+
+    // The outline look's programs, made the first time an outline is drawn.
+    bool makeLinePrograms(QString *log)
+    {
+        if (lineProgram)
+            return true;
+        const GLuint surface = link(kSurfaceVertexShader, kSurfaceFragmentShader, log);
+        const GLuint seed = surface ? link(kWholeVertexShader, kSeedFragmentShader, log) : 0;
+        const GLuint across = seed ? link(kWholeVertexShader, kAcrossFragmentShader, log) : 0;
+        const GLuint line = across ? link(kWholeVertexShader, kLineFragmentShader, log) : 0;
+        if (!line) {
+            for (const GLuint made : {surface, seed, across})
+                if (made)
+                    f->glDeleteProgram(made);
             return false;
         }
+        surfaceProgram = surface;
+        seedProgram = seed;
+        acrossProgram = across;
+        lineProgram = line;
+        sPicture = f->glGetUniformLocation(surface, "uPicture");
+        sToEye = f->glGetUniformLocation(surface, "uToEye");
+        sBase = f->glGetUniformLocation(surface, "uBase");
+        sTexture = f->glGetUniformLocation(surface, "uTexture");
+        sHasTexture = f->glGetUniformLocation(surface, "uHasTexture");
+        sCutoff = f->glGetUniformLocation(surface, "uCutoff");
+        eNormal = f->glGetUniformLocation(seed, "uNormal");
+        eDistance = f->glGetUniformLocation(seed, "uDistance");
+        eSize = f->glGetUniformLocation(seed, "uSize");
+        eRayAdd = f->glGetUniformLocation(seed, "uRayAdd");
+        eRayTimes = f->glGetUniformLocation(seed, "uRayTimes");
+        eCrease = f->glGetUniformLocation(seed, "uCrease");
+        eJump = f->glGetUniformLocation(seed, "uJump");
+        aSeed = f->glGetUniformLocation(across, "uSeed");
+        aSize = f->glGetUniformLocation(across, "uSize");
+        aReach = f->glGetUniformLocation(across, "uReach");
+        lAcross = f->glGetUniformLocation(line, "uAcross");
+        lNormal = f->glGetUniformLocation(line, "uNormal");
+        lSize = f->glGetUniformLocation(line, "uSize");
+        lReach = f->glGetUniformLocation(line, "uReach");
+        lHalf = f->glGetUniformLocation(line, "uHalf");
+        f->glGenVertexArrays(1, &wholeVao);
+        return true;
+    }
+
+    bool makeProgram(QString *log)
+    {
+        program = link(kVertexShader, kFragmentShader, log);
+        if (!program)
+            return false;
+        uLook = f->glGetUniformLocation(program, "uLook");
+        uClay = f->glGetUniformLocation(program, "uClay");
         uPicture = f->glGetUniformLocation(program, "uPicture");
         uBase = f->glGetUniformLocation(program, "uBase");
         uTexture = f->glGetUniformLocation(program, "uTexture");
@@ -193,8 +464,24 @@ struct ModelRenderer::Private
         m = CardModel();
     }
 
+    void freeLineSurfaces()
+    {
+        const GLuint fbos[4] = {surfaces.surfaceFbo, surfaces.seedFbo, surfaces.acrossFbo, surfaces.lineFbo};
+        f->glDeleteFramebuffers(4, fbos); // (a name of 0 is passed over)
+        const GLuint textures[5] = {surfaces.surfaceNormal, surfaces.surfaceDistance, surfaces.seedTexture,
+                                    surfaces.acrossTexture, surfaces.lineTexture};
+        f->glDeleteTextures(5, textures);
+        if (surfaces.surfaceDepth)
+            f->glDeleteRenderbuffers(1, &surfaces.surfaceDepth);
+        surfaces.lineTimes = 0;
+        surfaces.surfaceFbo = surfaces.seedFbo = surfaces.acrossFbo = surfaces.lineFbo = 0;
+        surfaces.surfaceNormal = surfaces.surfaceDistance = surfaces.seedTexture = surfaces.acrossTexture = 0;
+        surfaces.lineTexture = surfaces.surfaceDepth = 0;
+    }
+
     void freeSurfaces()
     {
+        freeLineSurfaces();
         if (surfaces.smoothFbo)
             f->glDeleteFramebuffers(1, &surfaces.smoothFbo);
         if (surfaces.plainFbo)
@@ -202,6 +489,74 @@ struct ModelRenderer::Private
         const GLuint buffers[3] = {surfaces.smoothColour, surfaces.smoothDepth, surfaces.plainColour};
         f->glDeleteRenderbuffers(3, buffers);
         surfaces = Surfaces();
+    }
+
+    // How many times the picture's size the outline is worked at: 2 when this card takes it, else 1.
+    int lineTimesFor(const QSize &size) const
+    {
+        const bool room = size.width() * 2 <= maxSurface && size.height() * 2 <= maxSurface
+            && qint64(size.width()) * size.height() * 4 <= kLineMostPixels;
+        return room ? 2 : 1;
+    }
+
+    // The outline look's surfaces for a picture of `size` (the plain surfaces are there already).
+    bool ensureLineSurfaces(const QSize &size, QString *error)
+    {
+        const int times = lineTimesFor(size);
+        if (surfaces.lineFbo && surfaces.lineTimes == times)
+            return true; // (freed with the others whenever the size changes)
+        freeLineSurfaces();
+        const GLsizei w = size.width() * times, h = size.height() * times;
+        auto texture = [&](GLint kind, GLenum form, GLenum type) {
+            GLuint made = 0;
+            f->glGenTextures(1, &made);
+            f->glBindTexture(GL_TEXTURE_2D, made);
+            f->glTexImage2D(GL_TEXTURE_2D, 0, kind, w, h, 0, form, type, nullptr);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            return made;
+        };
+        auto surface = [&](GLuint colour) {
+            GLuint made = 0;
+            f->glGenFramebuffers(1, &made);
+            f->glBindFramebuffer(GL_FRAMEBUFFER, made);
+            f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colour, 0);
+            return made;
+        };
+        surfaces.surfaceNormal = texture(GL_RGBA16F, GL_RGBA, GL_FLOAT);
+        surfaces.surfaceDistance = texture(GL_R32F, GL_RED, GL_FLOAT);
+        surfaces.seedTexture = texture(GL_R8, GL_RED, GL_UNSIGNED_BYTE);
+        surfaces.acrossTexture = texture(GL_R8, GL_RED, GL_UNSIGNED_BYTE);
+        surfaces.lineTexture = texture(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+        f->glBindTexture(GL_TEXTURE_2D, 0);
+        f->glGenRenderbuffers(1, &surfaces.surfaceDepth);
+        f->glBindRenderbuffer(GL_RENDERBUFFER, surfaces.surfaceDepth);
+        f->glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+        f->glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        surfaces.surfaceFbo = surface(surfaces.surfaceNormal);
+        f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, surfaces.surfaceDistance, 0);
+        f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, surfaces.surfaceDepth);
+        bool ok = f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        surfaces.seedFbo = surface(surfaces.seedTexture);
+        ok = ok && f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        surfaces.acrossFbo = surface(surfaces.acrossTexture);
+        ok = ok && f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        surfaces.lineFbo = surface(surfaces.lineTexture);
+        ok = ok && f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        f->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!ok) {
+            freeLineSurfaces();
+            if (error)
+                *error = QStringLiteral("The graphics card could not make the outline's drawing surfaces of %1 x %2 "
+                                        "pixels")
+                             .arg(w)
+                             .arg(h);
+            return false;
+        }
+        surfaces.lineTimes = times;
+        return true;
     }
 
     // The model's copy on the graphics card: its corners, its triangles, and each picture with its
@@ -302,8 +657,11 @@ ModelRenderer::~ModelRenderer()
             for (CardModel &m : d->models)
                 d->freeModel(m);
             d->freeSurfaces();
-            if (d->program)
-                d->f->glDeleteProgram(d->program);
+            for (const GLuint made : {d->program, d->surfaceProgram, d->seedProgram, d->acrossProgram, d->lineProgram})
+                if (made)
+                    d->f->glDeleteProgram(made);
+            if (d->wholeVao)
+                d->f->glDeleteVertexArrays(1, &d->wholeVao);
         }
     }
     delete d->context;
@@ -415,9 +773,15 @@ qint64 ModelRenderer::cardBytes(quint64 modelId) const
 
 qint64 ModelRenderer::surfaceBytes() const
 {
+    // (No surfaces: nothing. Until round 3D this said 12 bytes then - a size nobody has set is -1 x -1,
+    // which multiplies to one pixel: the (m3s) check's first run, 2026-12-01.)
+    if (!d->surfaces.smoothFbo || d->surfaces.size.isEmpty())
+        return 0;
     const qint64 pixels = qint64(d->surfaces.size.width()) * d->surfaces.size.height();
     // colour and depth, each `samples` to a pixel, plus the plain colour the picture is read from
-    return pixels <= 0 ? 0 : pixels * 4 * (2 * qMax(1, d->surfaces.samples) + 1);
+    // (and, after an outline was drawn at this size, its own surfaces - round 3D)
+    const qint64 lines = pixels * d->surfaces.lineTimes * d->surfaces.lineTimes * kLineBytesAPixel;
+    return pixels <= 0 ? 0 : pixels * 4 * (2 * qMax(1, d->surfaces.samples) + 1) + lines;
 }
 
 ModelRenderer::Timing ModelRenderer::lastTiming() const
@@ -496,17 +860,34 @@ QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const 
     } freeOnce{d.get(), &once};
     if (!d->ensureSurfaces(size, error))
         return QImage();
+    const bool outline = view.look == Look::Outline;
+    if (outline) {
+        QString log;
+        if (!d->makeLinePrograms(&log))
+            return fail(QStringLiteral("The graphics driver refused SankoTV's outline drawing program: %1").arg(log));
+        if (!d->ensureLineSurfaces(size, error))
+            return QImage();
+    }
 
     clock.start();
-    f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.smoothFbo);
-    f->glViewport(0, 0, size.width(), size.height());
+    const int times = outline ? d->surfaces.lineTimes : 1;
+    const QSize drawn = size * times;
+    f->glBindFramebuffer(GL_FRAMEBUFFER, outline ? d->surfaces.surfaceFbo : d->surfaces.smoothFbo);
+    if (outline) {
+        const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        f->glDrawBuffers(2, both);
+    }
+    f->glViewport(0, 0, drawn.width(), drawn.height());
     f->glDisable(GL_BLEND);
     f->glDisable(GL_SCISSOR_TEST);
     f->glEnable(GL_DEPTH_TEST);
     f->glDepthFunc(GL_LESS);
     f->glDepthMask(GL_TRUE);
     f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    f->glEnable(GL_MULTISAMPLE);
+    if (outline)
+        f->glDisable(GL_MULTISAMPLE);
+    else
+        f->glEnable(GL_MULTISAMPLE);
     f->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     f->glClearDepthf(1.0f);
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -518,15 +899,25 @@ QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const 
     const QMatrix4x4 eye = eyeMatrix(model, view, frame);
     QMatrix4x4 flip;
     flip.scale(1.0f, -1.0f, 1.0f);
-    const QMatrix4x4 picture = flip * partMatrix(frame, part) * lensMatrix(model, view, frame) * eye;
+    const QMatrix4x4 lensToPicture = flip * partMatrix(frame, part) * lensMatrix(model, view, frame);
+    const QMatrix4x4 picture = lensToPicture * eye;
     const QVector3D eyeAt = eye.inverted().map(QVector3D(0.0f, 0.0f, 0.0f));
     const QVector3D sun = view.sun.normalized();
-    f->glUseProgram(d->program);
-    f->glUniformMatrix4fv(d->uPicture, 1, GL_FALSE, picture.constData());
-    f->glUniform3f(d->uEye, eyeAt.x(), eyeAt.y(), eyeAt.z());
-    f->glUniform3f(d->uSun, sun.x(), sun.y(), sun.z());
-    f->glUniform1f(d->uAmbient, qBound(0.0f, view.ambient, 1.0f));
-    f->glUniform1i(d->uTexture, 0);
+    if (outline) {
+        f->glUseProgram(d->surfaceProgram);
+        f->glUniformMatrix4fv(d->sPicture, 1, GL_FALSE, picture.constData());
+        f->glUniformMatrix4fv(d->sToEye, 1, GL_FALSE, eye.constData());
+        f->glUniform1i(d->sTexture, 0);
+    } else {
+        f->glUseProgram(d->program);
+        f->glUniformMatrix4fv(d->uPicture, 1, GL_FALSE, picture.constData());
+        f->glUniform3f(d->uEye, eyeAt.x(), eyeAt.y(), eyeAt.z());
+        f->glUniform3f(d->uSun, sun.x(), sun.y(), sun.z());
+        f->glUniform1f(d->uAmbient, qBound(0.0f, view.ambient, 1.0f));
+        f->glUniform1i(d->uTexture, 0);
+        f->glUniform1i(d->uLook, view.look == Look::Clay ? 1 : view.look == Look::Flat ? 2 : 0);
+        f->glUniform1f(d->uClay, kClayGrey);
+    }
     f->glActiveTexture(GL_TEXTURE0);
     f->glFrontFace(GL_CW);
     f->glCullFace(GL_BACK);
@@ -537,11 +928,13 @@ QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const 
             f->glDisable(GL_CULL_FACE);
         else
             f->glEnable(GL_CULL_FACE);
-        f->glUniform1i(d->uBothSides, material.doubleSided ? 1 : 0);
-        f->glUniform4f(d->uBase, material.base.x(), material.base.y(), material.base.z(), material.base.w());
-        f->glUniform1f(d->uCutoff, material.cutOut ? material.cutoff : -1.0f);
+        if (!outline)
+            f->glUniform1i(d->uBothSides, material.doubleSided ? 1 : 0);
+        f->glUniform4f(outline ? d->sBase : d->uBase, material.base.x(), material.base.y(), material.base.z(),
+                       material.base.w());
+        f->glUniform1f(outline ? d->sCutoff : d->uCutoff, material.cutOut ? material.cutoff : -1.0f);
         const bool pictured = material.texture >= 0 && material.texture < card->textures.size();
-        f->glUniform1i(d->uHasTexture, pictured ? 1 : 0);
+        f->glUniform1i(outline ? d->sHasTexture : d->uHasTexture, pictured ? 1 : 0);
         if (pictured) {
             f->glBindTexture(GL_TEXTURE_2D, card->textures.at(material.texture));
             f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapOf(material.wrapU));
@@ -552,13 +945,69 @@ QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const 
     }
     f->glBindVertexArray(0);
     f->glBindTexture(GL_TEXTURE_2D, 0);
+    if (outline) {
+        // THE LINES (see the shaders): seeds, the distance along each row, then down the columns with
+        // the colour - each step one triangle over the whole picture, reading the step before.
+        const GLenum one[1] = {GL_COLOR_ATTACHMENT0};
+        const float w = float(drawn.width()), h = float(drawn.height());
+        const float half = qBound(kLineLeast, view.lineWidth, kLineMost) * 0.5f * float(times);
+        const int reach = qMin(120, int(std::ceil(half)) + 1);
+        f->glDisable(GL_DEPTH_TEST);
+        f->glDisable(GL_CULL_FACE);
+        f->glBindVertexArray(d->wholeVao);
+        // 2 the seeds
+        f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.seedFbo);
+        f->glDrawBuffers(1, one);
+        f->glUseProgram(d->seedProgram);
+        f->glActiveTexture(GL_TEXTURE1);
+        f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceDistance);
+        f->glActiveTexture(GL_TEXTURE0);
+        f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceNormal);
+        f->glUniform1i(d->eNormal, 0);
+        f->glUniform1i(d->eDistance, 1);
+        f->glUniform2f(d->eSize, w, h);
+        // A pixel's place in the picture to its line of sight in the eye's space: with x = the place across
+        // (-1 .. 1), x * depth = m00 * X + m02 * Z and depth = -Z, so X = depth * (x + m02) / m00; y the same.
+        f->glUniform2f(d->eRayAdd, lensToPicture(0, 2), lensToPicture(1, 2));
+        f->glUniform2f(d->eRayTimes, 1.0f / lensToPicture(0, 0), 1.0f / lensToPicture(1, 1));
+        f->glUniform1f(d->eCrease, std::cos(qDegreesToRadians(kCreaseDegrees)));
+        f->glUniform1f(d->eJump, kDepthJump);
+        f->glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 3 along the rows
+        f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.acrossFbo);
+        f->glDrawBuffers(1, one);
+        f->glUseProgram(d->acrossProgram);
+        f->glBindTexture(GL_TEXTURE_2D, d->surfaces.seedTexture);
+        f->glUniform1i(d->aSeed, 0);
+        f->glUniform2f(d->aSize, w, h);
+        f->glUniform1i(d->aReach, reach);
+        f->glDrawArrays(GL_TRIANGLES, 0, 3);
+        // 4 down the columns, and the colour
+        f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.lineFbo);
+        f->glDrawBuffers(1, one);
+        f->glUseProgram(d->lineProgram);
+        f->glBindTexture(GL_TEXTURE_2D, d->surfaces.acrossTexture);
+        f->glActiveTexture(GL_TEXTURE1);
+        f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceNormal);
+        f->glUniform1i(d->lAcross, 0);
+        f->glUniform1i(d->lNormal, 1);
+        f->glUniform2f(d->lSize, w, h);
+        f->glUniform1i(d->lReach, reach);
+        f->glUniform1f(d->lHalf, half);
+        f->glDrawArrays(GL_TRIANGLES, 0, 3);
+        f->glBindTexture(GL_TEXTURE_2D, 0);
+        f->glActiveTexture(GL_TEXTURE0);
+        f->glBindTexture(GL_TEXTURE_2D, 0);
+        f->glBindVertexArray(0);
+    }
     f->glUseProgram(0);
     // The samples of each pixel averaged into the plain surface (an edge pixel: part model, part nothing -
-    // colour and alpha together, which is the premultiplied form the picture is kept in).
-    f->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->surfaces.smoothFbo);
+    // colour and alpha together, which is the premultiplied form the picture is kept in). An outline
+    // worked at twice the size is averaged down the same way: four pixels into one.
+    f->glBindFramebuffer(GL_READ_FRAMEBUFFER, outline ? d->surfaces.lineFbo : d->surfaces.smoothFbo);
     f->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, d->surfaces.plainFbo);
-    f->glBlitFramebuffer(0, 0, size.width(), size.height(), 0, 0, size.width(), size.height(), GL_COLOR_BUFFER_BIT,
-                         GL_NEAREST);
+    f->glBlitFramebuffer(0, 0, drawn.width(), drawn.height(), 0, 0, size.width(), size.height(), GL_COLOR_BUFFER_BIT,
+                         times > 1 ? GL_LINEAR : GL_NEAREST);
     f->glFinish();
     d->timing.drawMs = clock.nsecsElapsed() / 1e6;
 
