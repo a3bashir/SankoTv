@@ -441,6 +441,7 @@ Learned from real defects. Follow them exactly.
     happened on 2026-11-07: a list that said "use copies" was followed by a
     test that saved over the user's real song. It had to be restored from a
     copy that happened to exist.
+17. **Before any UI work, read the sankotv-ui skill** (`.claude/skills/sankotv-ui/SKILL.md`; the user's rule, 2026-12-01).
 
 ## Finding bugs
 
