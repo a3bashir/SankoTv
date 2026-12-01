@@ -433,6 +433,12 @@ QImage ModelRenderer::draw(const Model &model, const View &view, const QSize &si
 QImage ModelRenderer::drawPart(const Model &model, const View &view, const QSize &frame, const QRect &part,
                                QString *error)
 {
+    return drawPartSized(model, view, frame, QRectF(part), part.size(), error);
+}
+
+QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const QSize &frame, const QRectF &part,
+                                    const QSize &size, QString *error)
+{
     auto fail = [&](const QString &why) {
         if (error)
             *error = why;
@@ -441,8 +447,8 @@ QImage ModelRenderer::drawPart(const Model &model, const View &view, const QSize
     QString why;
     if (!ready(&why))
         return fail(why);
-    const QSize size = part.size();
-    if (size.width() < 1 || size.height() < 1 || frame.width() < 1 || frame.height() < 1)
+    if (size.width() < 1 || size.height() < 1 || frame.width() < 1 || frame.height() < 1 || part.width() <= 0.0
+        || part.height() <= 0.0)
         return fail(QStringLiteral("A picture needs a size"));
     if (size.width() > d->maxSurface || size.height() > d->maxSurface)
         return fail(QStringLiteral("%1 x %2 pixels is larger than this graphics card draws (%3)")

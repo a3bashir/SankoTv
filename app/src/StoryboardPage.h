@@ -481,6 +481,40 @@ public:
     // For the checks: the file Import 3D Model... and Locate 3D Model File... would have asked for.
     void setModelPickerForTest(std::function<QString()> picker) { m_modelPickerForTest = std::move(picker); }
     QWidget *import3DButtonForTest() const;
+    // A 3D LAYER'S VIEW (Camera Phase 3, round 3C, 2026-12-01; Figma C3-2 784:757, the user's seven
+    // answers). The canvas works out a drag of the Move tool's box or of a ring (DrawingCanvas::
+    // modelMode); the page draws the picture for each move and keeps what the drag made as ONE undo
+    // step. THE 3D BAR stands where the Move tool's bar is while a 3D layer is the active one: Orbit,
+    // Tilt and Roll as numbers to type, each with its ring's colour; Lens and Distance each on the
+    // standard Sanko slider in a small box under its button; Ground; Reset. Each change is one step.
+    //   Orbit, Roll  -180 .. 180 degrees (180, never -180); Tilt -90 (straight below) .. 90;
+    //   Lens         18 .. 135 mm; the eye moves with it: Distance keeps its per cent, so the model
+    //                stays about its size and the lens changes the look (the user's answer after hand
+    //                test 3C);
+    //   Distance     per cent of the fitted distance: 100 is "fitted" (as imported), less is nearer
+    //                (the perspective stronger); the slider 20 .. 400, typed 5 .. 2000;
+    // THE KEYBOARD (the fix after hand test 3C): the bar's window takes it, as the Stage bar's does - a
+    // click in Orbit, Tilt or Roll, the number, Enter (Esc puts the old one back); a Lens or Distance
+    // box has it in its field from the moment it opens; Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z leave the field
+    // or close the box and undo or redo.
+    //   Ground       the ground's grid goes under the model's lowest point;
+    //   Reset        the view, the place and the size it was imported with.
+    enum class ModelNumber { Orbit, Tilt, Roll, Lens, Distance };
+    bool setModelNumber(ModelNumber which, double value); // false: no 3D layer, not a number, or no change
+    bool groundModel();
+    bool resetModelView();
+    double modelNumber(ModelNumber which) const;          // what the active 3D layer has (Distance: per cent)
+    // The keys of the gizmo's size (the user's answer 5): Insert, and [ / ] (-1 / +1). True when the
+    // key was the gizmo's - only with the Move tool on a 3D layer, [ and ] only in Gizmo Resize mode.
+    bool gizmoResizeKey();
+    bool gizmoSizeKey(int direction);
+    // For the checks: the bar, what a field or a button shows, a number typed into a field and
+    // entered, the box of Lens or Distance opened and its slider moved (and let go).
+    QWidget *model3DBarForTest() const { return m_model3DBar; }
+    QString model3DTextForTest(ModelNumber which) const;
+    bool typeModelNumberForTest(ModelNumber which, const QString &text);
+    bool slideModelNumberForTest(ModelNumber which, int value, bool letGo);
+    bool modelSlideOpenForTest() const { return m_modelLiveOpen; }
     // DEPTH (Phase 2B): the Depth popover for layer `index` of the current
     // panel, as its badge or Depth... opens it (the paper and a folder's
     // member open nothing); the popover open now, or null.
@@ -1589,6 +1623,30 @@ private:
     // layer with Animate on (refreshMoveBar).
     bool m_moveToolOn = false;
     void refreshMoveBar();
+    // THE 3D BAR and a 3D layer's live changes (round 3C): see setModelNumber above.
+    QWidget *m_model3DBar = nullptr;
+    std::function<void()> m_syncModel3DBar;                       // the bar shows what the layer has
+    std::function<QString(ModelNumber)> m_model3DText;            // a field's or a button's words
+    std::function<bool(ModelNumber, const QString &)> m_typeModelNumber; // a field typed into, then Enter
+    std::function<bool(ModelNumber, int, bool)> m_slideModelNumber;      // a slider moved (and let go)
+    void createModel3DBar();
+    Layer *activeModelLayer() const;
+    // A drag of the canvas's, or a slider under the pen: the layers as they were before it, the
+    // picture drawn for each move, and its end - kept as one undo step, or put back.
+    QVector<Layer> m_modelBefore;
+    int m_modelBeforeActive = -1;
+    bool m_modelLiveOpen = false, m_modelLiveFailed = false;
+    int m_modelDragPart = 0;
+    Layer::Model3D m_modelShown; // the model the layer's picture was last drawn for, live
+    void beginModelLive();
+    void showModelLive(const Layer::Model3D &live, bool sight, bool sightNow = false);
+    void endModelLive(const Layer::Model3D &start, const Layer::Model3D &made, const QString &undoText, bool cancelled);
+    bool applyModel(const Layer::Model3D &model, const QString &undoText); // one undo step, its picture drawn again
+    void reportModelEdit(const QString &what); // to the Dev Recorder: what was done and the view it left
+    // `then` once the canvas's window is the active one (the keyboard taken back from a floating bar first).
+    void afterKeyboardBack(const std::function<void()> &then, int tries = 0);
+    double modelDistancePercent(const Layer::Model3D &model) const;
+    Layer::Model3D modelWith(Layer::Model3D model, ModelNumber which, double value) const;
     QWidget *m_bottomBar = nullptr;      // status bar; both mod bars sit 10px above
     // Fixed control column (left of the panel strip).
     QPushButton *m_addPanelButton = nullptr;

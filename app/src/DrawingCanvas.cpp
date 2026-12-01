@@ -6,6 +6,7 @@
 #include "DrawingCanvas.h"
 
 #include "StageMarginDialog.h" // stagemargin::kMaxSide
+#include "Layer3D.h" // the 3D view's angles, wrapped and stepped (round 3C; its header-only part)
 #include "StoryboardModel.h"
 #include "camera/ShotCamera.h"
 
@@ -416,6 +417,9 @@ DrawingCanvas::DrawingCanvas(QWidget *parent)
 
     // Persisted safe-area guide opacities (Preferences > Camera).
     const QSettings settings = sankoSettings();
+    // The 3D gizmo's size, as last left on this computer (round 3C, the user's answer 5).
+    m_gizmoSize = qBound(kGizmoLeast, settings.value(QStringLiteral("canvas/gizmo3D/size"), kGizmoPlain).toInt(),
+                         kGizmoMost);
     m_actionSafeMaskPct =
         qBound(0, settings.value(QStringLiteral("camera/actionSafeOpacity"), 50).toInt(), 100);
     m_titleSafeMaskPct =
@@ -1046,6 +1050,8 @@ void DrawingCanvas::setActivePanel(Panel *panel)
     // completion callback can never observe a detached/deleted panel.
     flushPaintCommit();
     m_poseDrag = PoseNone; // the Move box's drag on an animated layer ends (batch I-1)
+    modelRelease(true);    // ...and a 3D layer's, put back where it began (round 3C)
+    m_modelHover = ModelNone;
     releaseHeldNotes();    // ...and a stroke's hold on the notes (batch I-1b)
     queueNoteBarSync();    // the status bar's note follows the panel, painted or not
 
@@ -1462,6 +1468,15 @@ QString DrawingCanvas::toolNoteText() const
         return QString();
     if (const QString camera = shotCameraChipForTest(); !camera.isEmpty())
         return camera;
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C): Gizmo Resize mode, or the ring under the pen or in
+    // hand, says what it does; else an animated layer's keys speak as on any layer, and a 3D layer at
+    // rest names its view ("sanko_room · 3D view · orbit 30°, tilt 15°, roll 0°, lens 35 mm").
+    if (modelMode()) {
+        if (const QString ring = modelNoteText(); !ring.isEmpty())
+            return ring;
+        if (!poseMode())
+            return modelRestNoteText();
+    }
     if (poseMode())
         return poseChipText();
     // A layer with a run of drawings (batch I-2): which drawing is on the canvas.
@@ -2770,6 +2785,634 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
     painter.restore();
 }
 
+// --- A 3D LAYER WITH THE MOVE TOOL (Camera Phase 3, round 3C, 2026-12-01; Figma C3-2 784:757) ---------
+// See modelMode in the header. The rings are worked out in the eye's own space - x right, y up, the
+// ring's radius 1 - and carried to the widget through the picture's place on the stage, the layer's
+// pose when it is animated, and the view (its zoom, turn and flip): so they sit on the model's centre
+// and face as the picture faces, at one size on screen.
+
+namespace {
+const QColor kRingRed(0xef, 0x53, 0x50), kRingGreen(0x5f, 0xcf, 0x6f), kRingBlue(0x4a, 0xa3, 0xff);
+constexpr int kRingPoints = 96; // 3.75 degrees apart: every fourth is a 15 degree step
+
+// How far `p` is from the nearest of these lines' segments.
+double distanceToLines(const QVector<QPolygonF> &lines, const QPointF &p)
+{
+    double best = 1e18;
+    for (const QPolygonF &line : lines)
+        for (int i = 0; i + 1 < line.size(); ++i) {
+            const QPointF a = line.at(i), d = line.at(i + 1) - a;
+            const double len2 = d.x() * d.x() + d.y() * d.y();
+            const double t = len2 > 0 ? qBound(0.0, QPointF::dotProduct(p - a, d) / len2, 1.0) : 0.0;
+            best = qMin(best, QLineF(a + d * t, p).length());
+        }
+    return best;
+}
+
+// "30°", "-7.5°": a tenth of a degree at most, no "-0".
+QString degreesText(double degrees)
+{
+    double v = std::round(degrees * 10.0) / 10.0;
+    if (v == 0.0)
+        v = 0.0;
+    return (v == std::round(v) ? QString::number(qRound(v)) : QString::number(v, 'f', 1)) + QChar(0x00B0);
+}
+} // namespace
+
+const Layer *DrawingCanvas::modelLayer() const
+{
+    // Not while a Move box of drawings is open (several rows selected, a 3D layer among them: the box is
+    // the drawings', and rules) nor while a paste floats: their presses are theirs.
+    if (m_tool != Move || m_stageMode || !m_panel || m_xformActive || m_floatActive)
+        return nullptr;
+    const Layer *layer = usableActiveLayer();
+    return layer && layer->is3D() && !layer->image.isNull() ? layer : nullptr;
+}
+
+bool DrawingCanvas::modelMode() const
+{
+    return modelLayer() != nullptr;
+}
+
+Layer::Model3D DrawingCanvas::modelNow() const
+{
+    if (m_modelDrag != ModelNone)
+        return m_modelLive;
+    const Layer *layer = modelLayer();
+    return layer ? layer->model : Layer::Model3D();
+}
+
+QTransform DrawingCanvas::modelToWidget() const
+{
+    // An animated layer's picture is shown posed (its keys', at the playhead): the rings go with it.
+    return poseMode() ? layerPoseTransform(posePivot(), poseNow()) * viewTransform() : viewTransform();
+}
+
+QPointF DrawingCanvas::modelCentreC(const Layer::Model3D &m) const
+{
+    return stage().frameCentre() + QPointF(m.x, m.y);
+}
+
+QRect DrawingCanvas::modelArt(const Layer &layer) const
+{
+    const qint64 key = layer.image.cacheKey() ^ (qint64(m_panel ? m_panel->frameAt().x() : 0) << 40);
+    if (key != m_modelArtKey) {
+        m_modelArtRect = layerArtBounds(layer);
+        m_modelArtKey = key;
+    }
+    return m_modelArtRect;
+}
+
+QPointF DrawingCanvas::modelGizmoPoint(const Layer::Model3D &m, double x, double y) const
+{
+    const QTransform t = modelToWidget();
+    const double k = std::sqrt(std::abs(t.determinant()));
+    const double r = k > 1e-9 ? m_gizmoSize * 0.5 / k : m_gizmoSize * 0.5; // the radius in the picture's pixels
+    return t.map(modelCentreC(m) + QPointF(x, -y) * r);
+}
+
+DrawingCanvas::ModelRings DrawingCanvas::modelRings(const Layer::Model3D &m, bool clearMiddle) const
+{
+    ModelRings rings;
+    rings.radius = m_gizmoSize * 0.5;
+    rings.centre = modelGizmoPoint(m, 0.0, 0.0);
+    const double tilt = qDegreesToRadians(m.tilt), roll = qDegreesToRadians(m.roll);
+    const double gap = clearMiddle ? kRingClear : 0.0;
+    const double cr = std::cos(roll), sr = std::sin(roll);
+    auto at = [&](double x, double y) { return modelGizmoPoint(m, x * cr - y * sr, x * sr + y * cr); }; // turned by the roll
+    // BLUE, the roll: round the line of sight - the full circle, whatever the angle.
+    for (int i = 0; i <= kRingPoints; ++i) {
+        const double a = 2.0 * M_PI * i / kRingPoints;
+        rings.blueAll << modelGizmoPoint(m, std::cos(a), std::sin(a));
+    }
+    rings.blue << rings.blueAll;
+    // RED, the tilt: round the picture's left-right axis - the eye is always in its plane, so it is
+    // always seen from its edge: a straight band, upright in the picture.
+    rings.red << QPolygonF({at(0.0, gap), at(0.0, 1.0)}) << QPolygonF({at(0.0, -gap), at(0.0, -1.0)});
+    // GREEN, the orbit: round the model's up axis - level, like its floor. Seen from its edge while the
+    // eye looks level; an ellipse once it looks from above or below, its near half the stronger.
+    for (int i = 0; i <= kRingPoints; ++i) {
+        const double a = 2.0 * M_PI * i / kRingPoints;
+        rings.greenAll << at(std::cos(a), -std::sin(a) * std::sin(tilt));
+    }
+    if (std::abs(std::sin(tilt)) * rings.radius < 1.5) {
+        rings.greenFront << QPolygonF({at(gap, 0.0), at(1.0, 0.0)}) << QPolygonF({at(-gap, 0.0), at(-1.0, 0.0)});
+    } else {
+        QPolygonF run;
+        bool runFront = true;
+        auto flush = [&] {
+            if (run.size() >= 2)
+                (runFront ? rings.greenFront : rings.greenBack) << run;
+            run.clear();
+        };
+        for (int i = 0; i <= kRingPoints; ++i) {
+            const double a = 2.0 * M_PI * i / kRingPoints;
+            const double x = std::cos(a), y = -std::sin(a) * std::sin(tilt);
+            const bool front = std::sin(a) * std::cos(tilt) >= 0.0; // the half nearer the eye
+            if (std::hypot(x, y) < gap) { // the middle stays clear
+                flush();
+                continue;
+            }
+            const QPointF p = rings.greenAll.at(i);
+            if (!run.isEmpty() && front != runFront) {
+                run << p;
+                flush();
+            }
+            if (run.isEmpty())
+                runFront = front;
+            run << p;
+        }
+        flush();
+    }
+    return rings;
+}
+
+QPolygonF DrawingCanvas::modelBoxW() const
+{
+    const Layer *layer = modelLayer();
+    if (!layer)
+        return QPolygonF();
+    if (poseMode()) { // animated: the keys' own box, as on any layer
+        const QPolygonF quad = poseQuad(poseNow());
+        return quad.size() >= 4 ? viewTransform().map(quad) : QPolygonF();
+    }
+    const QRect art = modelArt(*layer);
+    if (art.isEmpty())
+        return QPolygonF();
+    const QRectF r(art);
+    return viewTransform().map(QPolygonF({r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}));
+}
+
+// WHO TAKES A PRESS (Figma C3-2 section 4): a corner handle, then a ring's grab area - Alt inside the
+// blue circle is the free turn - then the box's inside and the rest of the blue circle (a move).
+// Where two rings cross, the nearer one.
+DrawingCanvas::ModelPart DrawingCanvas::modelHit(const QPointF &widgetPos, Qt::KeyboardModifiers mods, int *corner,
+                                                 bool *backHalf, double *grabAt) const
+{
+    if (!modelLayer())
+        return ModelNone;
+    const QPolygonF box = modelBoxW();
+    for (int i = 0; i < 4 && i < box.size(); ++i)
+        if (QLineF(box.at(i), widgetPos).length() <= 8.0) {
+            if (corner)
+                *corner = i;
+            return ModelScale;
+        }
+    const ModelRings rings = modelRings(modelNow(), true);
+    if ((mods & Qt::AltModifier) && QLineF(rings.centre, widgetPos).length() <= rings.radius)
+        return ModelFree;
+    const double toFront = distanceToLines(rings.greenFront, widgetPos), toBack = distanceToLines(rings.greenBack, widgetPos);
+    const double toGreen = qMin(toFront, toBack), toRed = distanceToLines(rings.red, widgetPos),
+                 toBlue = distanceToLines(rings.blue, widgetPos);
+    const double nearest = qMin(toGreen, qMin(toRed, toBlue));
+    if (nearest <= kRingGrab) {
+        if (nearest == toGreen) {
+            if (backHalf)
+                *backHalf = toBack < toFront;
+            if (grabAt) { // where round the ring: the nearest of its points on the half taken
+                int best = 0;
+                double bestD = 1e18;
+                const double tilt = qDegreesToRadians(modelNow().tilt);
+                for (int i = 0; i < kRingPoints; ++i) {
+                    const bool front = std::sin(2.0 * M_PI * i / kRingPoints) * std::cos(tilt) >= 0.0;
+                    if (toBack < toFront ? front : !front)
+                        continue;
+                    const double d = QLineF(rings.greenAll.at(i), widgetPos).length();
+                    if (d < bestD) {
+                        bestD = d;
+                        best = i;
+                    }
+                }
+                *grabAt = 2.0 * M_PI * best / kRingPoints;
+            }
+            return ModelOrbit;
+        }
+        if (nearest == toRed)
+            return ModelTilt;
+        return ModelRoll;
+    }
+    if (box.size() >= 4 && box.containsPoint(widgetPos, Qt::OddEvenFill))
+        return ModelMove;
+    // NO DEAD SPOTS (the user's answer after hand test 3C, 2026-12-01): "anywhere on the gizmo that is
+    // not a ring or a corner handle moves it" - inside the blue circle too, where the box does not
+    // reach. In that hand test the statue stood at 484 % with its centre below the paper: the rings
+    // were outside its box (a layer's picture ends at the paper), and four drags at their middle did
+    // nothing.
+    if (QLineF(rings.centre, widgetPos).length() <= rings.radius)
+        return ModelMove;
+    return ModelNone;
+}
+
+void DrawingCanvas::modelPress(const QPointF &widgetPos, ModelPart part, int corner, bool backHalf, double grabAt)
+{
+    const Layer *layer = modelLayer();
+    if (!layer || part == ModelNone)
+        return;
+    m_modelStart = m_modelLive = layer->model;
+    m_modelCorner = corner;
+    m_modelBack = backHalf;
+    m_modelGrabAt = grabAt;
+    m_modelPressT = modelToWidget();
+    m_modelPressP = m_modelPressT.inverted().map(widgetPos);
+    m_modelPointerW = widgetPos;
+    m_modelBoxStart = QRectF(modelArt(*layer));
+    m_modelSwept = 0.0;
+    m_modelRollRaw = 0.0;
+    m_modelShift = false;
+    if (part == ModelRoll) {
+        const QPointF c = modelCentreC(m_modelStart);
+        m_modelRollLast = std::atan2(-(m_modelPressP.y() - c.y()), m_modelPressP.x() - c.x());
+        m_modelGrabAt = m_modelRollLast;
+    }
+    m_modelDrag = part;
+    m_modelHover = ModelNone;
+    emit modelDragBegan(m_panel->activeLayerIndex, int(part));
+    update();
+    queueNoteBarSync();
+}
+
+// THE PART OF A RING UNDER THE PEN FOLLOWS THE PEN. Along the green band, the model's near side goes
+// with the pen (taken by its far half, the far side does); up and down the red band, the near side
+// goes up and down; round the blue circle, the picture turns by the angle the pen has gone round. One
+// radius of the ring is one radian - the middle of the model's near side stays under the pen.
+void DrawingCanvas::modelMove(const QPointF &widgetPos, Qt::KeyboardModifiers mods)
+{
+    if (m_modelDrag == ModelNone || !m_panel)
+        return;
+    m_modelPointerW = widgetPos;
+    m_modelShift = mods & Qt::ShiftModifier;
+    const QPointF p = m_modelPressT.inverted().map(widgetPos), d = p - m_modelPressP;
+    const double k = std::sqrt(std::abs(m_modelPressT.determinant()));
+    const double radius = k > 1e-9 ? m_gizmoSize * 0.5 / k : m_gizmoSize * 0.5; // the picture's pixels
+    const double roll = qDegreesToRadians(m_modelStart.roll);
+    const QPointF level(std::cos(roll), -std::sin(roll)), up(-std::sin(roll), -std::cos(roll)); // the picture's, y down
+    // Shift: steps of 15 degrees counted from 0; otherwise a tenth of a degree is as fine as it goes.
+    auto stepped = [&](double degrees) {
+        return m_modelShift ? layer3d::steppedAngle(degrees, 15.0) : std::round(degrees * 10.0) / 10.0;
+    };
+    Layer::Model3D live = m_modelStart;
+    switch (m_modelDrag) {
+    case ModelMove:
+        live.x = m_modelStart.x + d.x();
+        live.y = m_modelStart.y + d.y();
+        break;
+    case ModelScale: {
+        // About the corner opposite the one taken, as a drawing's box: evenly, the model drawn again.
+        const QPointF corners[4] = {m_modelBoxStart.topLeft(), m_modelBoxStart.topRight(),
+                                    m_modelBoxStart.bottomRight(), m_modelBoxStart.bottomLeft()};
+        const QPointF anchor = corners[(qBound(0, m_modelCorner, 3) + 2) % 4];
+        const double r0 = QLineF(anchor, m_modelPressP).length(), r1 = QLineF(anchor, p).length();
+        if (r0 > 1e-3) {
+            const double scale = qBound(0.02, m_modelStart.scale * r1 / r0, 50.0), by = scale / m_modelStart.scale;
+            const QPointF c0 = modelCentreC(m_modelStart), c1 = anchor + (c0 - anchor) * by;
+            live.scale = scale;
+            live.x = m_modelStart.x + (c1.x() - c0.x());
+            live.y = m_modelStart.y + (c1.y() - c0.y());
+        }
+        break;
+    }
+    case ModelOrbit: {
+        const double turned = qRadiansToDegrees(QPointF::dotProduct(d, level) / radius) * (m_modelBack ? -1.0 : 1.0);
+        const double made = stepped(m_modelStart.orbit - turned);
+        m_modelSwept = made - m_modelStart.orbit;
+        live.orbit = layer3d::wrappedAngle(made);
+        break;
+    }
+    case ModelTilt: {
+        const double turned = qRadiansToDegrees(QPointF::dotProduct(d, up) / radius);
+        live.tilt = layer3d::boundedTilt(stepped(m_modelStart.tilt - turned));
+        m_modelSwept = live.tilt - m_modelStart.tilt;
+        break;
+    }
+    case ModelRoll: {
+        const QPointF c = modelCentreC(m_modelStart);
+        const double at = std::atan2(-(p.y() - c.y()), p.x() - c.x());
+        m_modelRollRaw += std::remainder(at - m_modelRollLast, 2.0 * M_PI);
+        m_modelRollLast = at;
+        const double made = stepped(m_modelStart.roll + qRadiansToDegrees(m_modelRollRaw));
+        m_modelSwept = made - m_modelStart.roll;
+        live.roll = layer3d::wrappedAngle(made);
+        break;
+    }
+    case ModelFree:
+        // Orbit and tilt together; the roll is left alone, so the horizon stays as level as it was.
+        live.orbit = layer3d::wrappedAngle(
+            stepped(m_modelStart.orbit - qRadiansToDegrees(QPointF::dotProduct(d, level) / radius)));
+        live.tilt = layer3d::boundedTilt(
+            stepped(m_modelStart.tilt - qRadiansToDegrees(QPointF::dotProduct(d, up) / radius)));
+        break;
+    default:
+        break;
+    }
+    if (live != m_modelLive) {
+        m_modelLive = live;
+        emit modelDragged(m_panel->activeLayerIndex, live);
+    }
+    update();
+}
+
+void DrawingCanvas::modelRelease(bool cancelled)
+{
+    if (m_modelDrag == ModelNone)
+        return;
+    const int part = int(m_modelDrag);
+    const Layer::Model3D made = cancelled ? m_modelStart : m_modelLive;
+    m_modelDrag = ModelNone;
+    m_modelShift = false;
+    m_modelGrid.clear();
+    m_modelHorizon = QLineF();
+    m_modelSightNow = false;
+    emit modelDragEnded(m_panel ? m_panel->activeLayerIndex : -1, m_modelStart, made, part, cancelled);
+    update();
+    queueNoteBarSync();
+}
+
+void DrawingCanvas::setModelSight(const QVector<QLineF> &grid, const QLineF &horizon, bool showNow)
+{
+    m_modelGrid = grid;
+    m_modelHorizon = horizon;
+    m_modelSightNow = showNow;
+    update();
+}
+
+void DrawingCanvas::setGizmoSize(int px)
+{
+    px = qBound(kGizmoLeast, px, kGizmoMost);
+    if (px == m_gizmoSize)
+        return;
+    m_gizmoSize = px;
+    sankoSettings().setValue(QStringLiteral("canvas/gizmo3D/size"), px); // remembered on this computer
+    update();
+    queueNoteBarSync();
+}
+
+bool DrawingCanvas::gizmoResizeMode() const
+{
+    if (m_gizmoResize && !modelMode())
+        m_gizmoResize = false; // another tool, another layer: the mode is left
+    return m_gizmoResize;
+}
+
+bool DrawingCanvas::toggleGizmoResize()
+{
+    if (!modelMode() || m_modelDrag != ModelNone)
+        return false;
+    m_gizmoResize = !m_gizmoResize;
+    update();
+    queueNoteBarSync();
+    return true;
+}
+
+bool DrawingCanvas::stepGizmoSize(int direction)
+{
+    if (!gizmoResizeMode())
+        return false;
+    setGizmoSize(m_gizmoSize + (direction < 0 ? -kGizmoStep : kGizmoStep));
+    return true;
+}
+
+QString DrawingCanvas::modelReadoutText() const
+{
+    const QString dot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
+    switch (m_modelDrag) {
+    case ModelOrbit:
+        return QStringLiteral("orbit ") + degreesText(m_modelLive.orbit);
+    case ModelTilt:
+        return QStringLiteral("tilt ") + degreesText(m_modelLive.tilt);
+    case ModelRoll:
+        return QStringLiteral("roll ") + degreesText(m_modelLive.roll);
+    case ModelFree:
+        return QStringLiteral("orbit ") + degreesText(m_modelLive.orbit) + dot + QStringLiteral("tilt ")
+            + degreesText(m_modelLive.tilt);
+    default:
+        return QString();
+    }
+}
+
+QString DrawingCanvas::modelNoteText() const
+{
+    const Layer *layer = modelLayer();
+    if (!layer)
+        return QString();
+    if (gizmoResizeMode())
+        return QStringLiteral("Gizmo Resize: [ smaller, ] bigger - the rings are %1 px across - Insert to leave")
+            .arg(m_gizmoSize);
+    const QString name = layer->name.isEmpty() ? QStringLiteral("the model") : layer->name;
+    const QString shift = QStringLiteral(" - Shift: 15") + QChar(0x00B0) + QStringLiteral(" steps");
+    switch (m_modelDrag != ModelNone ? m_modelDrag : m_modelHover) {
+    case ModelOrbit:
+        return QStringLiteral("Orbit ring: drag along it to turn %1 on its base").arg(name) + shift;
+    case ModelTilt:
+        return QStringLiteral("Tilt ring: drag up or down to see %1 from higher or lower").arg(name) + shift;
+    case ModelRoll:
+        return QStringLiteral("Roll ring: drag around it to turn the picture") + shift;
+    case ModelFree:
+        return QStringLiteral("Free turn: left and right orbit %1, up and down tilt it").arg(name) + shift;
+    default:
+        return QString();
+    }
+}
+
+QString DrawingCanvas::modelRestNoteText() const
+{
+    const Layer *layer = modelLayer();
+    if (!layer)
+        return QString();
+    const Layer::Model3D m = modelNow();
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    QString text = (layer->name.isEmpty() ? QStringLiteral("3D layer") : layer->name) + dot + QStringLiteral("3D view")
+        + dot + QStringLiteral("orbit %1, tilt %2, roll %3, lens %4 mm")
+              .arg(degreesText(m.orbit), degreesText(m.tilt), degreesText(m.roll))
+              .arg(qRound(m.lens));
+    if (qAbs(m.scale - 1.0) > 0.005)
+        text += QStringLiteral(", size %1 %").arg(qRound(m.scale * 100.0));
+    return text;
+}
+
+QPointF DrawingCanvas::modelCentreForTest() const
+{
+    return modelLayer() ? modelGizmoPoint(modelNow(), 0.0, 0.0) : QPointF();
+}
+
+QPolygonF DrawingCanvas::modelBoxForTest() const
+{
+    return modelBoxW();
+}
+
+QPointF DrawingCanvas::modelRingPointForTest(ModelPart ring, double along) const
+{
+    if (!modelLayer())
+        return QPointF();
+    const Layer::Model3D m = modelNow();
+    const double tilt = qDegreesToRadians(m.tilt), roll = qDegreesToRadians(m.roll);
+    const double cr = std::cos(roll), sr = std::sin(roll);
+    auto at = [&](double x, double y) { return modelGizmoPoint(m, x * cr - y * sr, x * sr + y * cr); };
+    if (ring == ModelOrbit) { // degrees round the ring: 0 its right end, 90 the point nearest the eye
+        const double a = qDegreesToRadians(along);
+        return at(std::cos(a), -std::sin(a) * std::sin(tilt));
+    }
+    if (ring == ModelTilt) // -1 .. 1 up the band
+        return at(0.0, along);
+    const double a = qDegreesToRadians(along); // roll: degrees round the circle, 0 right, 90 up
+    return modelGizmoPoint(m, std::cos(a), std::sin(a));
+}
+
+DrawingCanvas::ModelPart DrawingCanvas::modelHitForTest(const QPointF &widgetPos, Qt::KeyboardModifiers mods) const
+{
+    return modelHit(widgetPos, mods);
+}
+
+void DrawingCanvas::paintModelGizmo(QPainter &painter) const
+{
+    m_modelGridPainted = m_modelRingsPainted = m_modelBoxPainted = false;
+    m_modelTicksPainted = 0;
+    gizmoResizeMode(); // left behind with the Move tool or the 3D layer
+    const Layer *layer = modelLayer();
+    if (!layer)
+        return;
+    const Layer::Model3D now = modelNow();
+    const bool turning = m_modelDrag >= ModelOrbit;
+    const bool placing = m_modelDrag == ModelMove || m_modelDrag == ModelScale;
+    const QTransform toWidget = modelToWidget();
+    const QColor accent(0x7c, 0x6e, 0xf6);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    // WHILE IT IS TURNED: the ground's grid and the horizon, over the paper only - and gone when the
+    // pen lifts (the page gives them, from the 3D host).
+    if ((turning || m_modelSightNow) && (!m_modelGrid.isEmpty() || !m_modelHorizon.isNull())) {
+        painter.save();
+        QPainterPath paper;
+        paper.addPolygon(viewTransform().map(QPolygonF(QRectF(QPointF(0, 0), QSizeF(canvasSize())))));
+        painter.setClipPath(paper);
+        painter.setPen(QPen(QColor(0x8f, 0xd3, 0xff, 210), 1.0));
+        for (const QLineF &line : m_modelGrid)
+            painter.drawLine(toWidget.map(line));
+        if (!m_modelHorizon.isNull()) {
+            const QColor ink(0x1f, 0x6b, 0xa8);
+            const QLineF horizon = toWidget.map(m_modelHorizon);
+            painter.setPen(QPen(ink, 1.4));
+            painter.drawLine(horizon);
+            // Its name, where it comes onto the paper from the left.
+            const QRectF seen = paper.boundingRect() & QRectF(rect());
+            if (qAbs(horizon.dx()) > 1.0 && !seen.isEmpty()) {
+                const double x = seen.left() + 6.0;
+                const double y = horizon.y1() + (x - horizon.x1()) * horizon.dy() / horizon.dx();
+                QFont f = font();
+                f.setPixelSize(10);
+                f.setWeight(QFont::DemiBold);
+                painter.setFont(f);
+                painter.setPen(ink);
+                painter.drawText(QPointF(x, y - 5.0), QStringLiteral("horizon"));
+            }
+        }
+        painter.restore();
+        m_modelGridPainted = true;
+    }
+
+    // THE BOX: the picture's bounds and four corner handles (an animated layer paints its keys' box
+    // itself). Hidden while a ring is dragged.
+    if (!turning && !poseMode()) {
+        const QPolygonF box = modelBoxW();
+        if (box.size() >= 4) {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(accent, 1.5));
+            painter.drawPolygon(box);
+            for (int i = 0; i < 4; ++i) {
+                painter.setBrush(Qt::white);
+                painter.setPen(QPen(accent, 1.5));
+                painter.drawRect(QRectF(box.at(i).x() - 4, box.at(i).y() - 4, 8, 8));
+            }
+            m_modelBoxPainted = true;
+        }
+    }
+
+    // THE RINGS. Hidden while the box moves or sizes the model.
+    if (!placing) {
+        const ModelRings rings = modelRings(now, !turning);
+        auto ring = [&](const QVector<QPolygonF> &lines, const QColor &colour, double width, double strength) {
+            if (lines.isEmpty() || strength <= 0.0)
+                return;
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(QColor(0, 0, 0, qRound(115 * strength)), width + 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            for (const QPolygonF &line : lines)
+                painter.drawPolyline(line);
+            QColor c = colour;
+            c.setAlphaF(strength);
+            painter.setPen(QPen(c, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            for (const QPolygonF &line : lines)
+                painter.drawPolyline(line);
+        };
+        // The one in hand or under the pen is 3 px at full strength, the others fainter.
+        const ModelPart lit = turning ? m_modelDrag : m_modelHover;
+        auto widthOf = [&](ModelPart part) { return lit == part ? 3.0 : 2.0; };
+        auto strengthOf = [&](ModelPart part) {
+            if (turning)
+                return m_modelDrag == part ? 1.0 : m_modelDrag == ModelFree ? 0.4 : 0.0;
+            return lit >= ModelOrbit && lit <= ModelRoll ? (lit == part ? 1.0 : 0.35) : 0.92;
+        };
+        // The wedge the ring has been turned through, from where it was taken.
+        if (turning && qAbs(m_modelSwept) > 0.05 && (m_modelDrag == ModelOrbit || m_modelDrag == ModelRoll)) {
+            const QPolygonF &round = m_modelDrag == ModelOrbit ? rings.greenAll : rings.blueAll;
+            const bool open = m_modelDrag == ModelRoll || std::abs(std::sin(qDegreesToRadians(now.tilt))) * rings.radius >= 6.0;
+            if (open && round.size() == kRingPoints + 1) {
+                const double from = m_modelGrabAt / (2.0 * M_PI) * kRingPoints;
+                const double span = qBound(-double(kRingPoints), m_modelSwept / 360.0 * kRingPoints, double(kRingPoints));
+                auto pointAt = [&](double index) {
+                    const double wrapped = index - std::floor(index / kRingPoints) * kRingPoints;
+                    const int i = int(std::floor(wrapped));
+                    const double part = wrapped - i;
+                    return round.at(i) + (round.at(i + 1) - round.at(i)) * part;
+                };
+                QPolygonF wedge;
+                wedge << rings.centre;
+                const int steps = qMax(2, int(std::ceil(qAbs(span))));
+                for (int i = 0; i <= steps; ++i)
+                    wedge << pointAt(from + span * i / steps);
+                QColor fill = m_modelDrag == ModelOrbit ? kRingGreen : kRingBlue;
+                fill.setAlpha(70);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(fill);
+                painter.drawPolygon(wedge);
+            }
+        }
+        // Shift: the 15 degree steps, ticked round the ring in hand (not round a ring seen from its edge:
+        // every tick would lie on its line).
+        const bool ringOpen = m_modelDrag == ModelRoll
+            || std::abs(std::sin(qDegreesToRadians(now.tilt))) * rings.radius >= 6.0;
+        if (turning && m_modelShift && ringOpen && (m_modelDrag == ModelOrbit || m_modelDrag == ModelRoll)) {
+            const QPolygonF &round = m_modelDrag == ModelOrbit ? rings.greenAll : rings.blueAll;
+            QColor ink = m_modelDrag == ModelOrbit ? kRingGreen.darker(140) : kRingBlue.darker(140);
+            painter.setPen(QPen(ink, 1.2));
+            for (int i = 0; i < kRingPoints && round.size() == kRingPoints + 1; i += 4) {
+                const QPointF out = round.at(i) - rings.centre;
+                const double length = std::hypot(out.x(), out.y());
+                if (length < 4.0)
+                    continue;
+                const QPointF unit = out / length;
+                painter.drawLine(round.at(i) + unit * 4.0, round.at(i) + unit * (i % 24 == 0 ? 12.0 : 8.0));
+                ++m_modelTicksPainted;
+            }
+        }
+        ring(rings.blue, kRingBlue, widthOf(ModelRoll), strengthOf(ModelRoll));
+        ring(rings.greenBack, kRingGreen, widthOf(ModelOrbit), strengthOf(ModelOrbit) * 0.4);
+        ring(rings.greenFront, kRingGreen, widthOf(ModelOrbit), strengthOf(ModelOrbit));
+        ring(rings.red, kRingRed, widthOf(ModelTilt), strengthOf(ModelTilt));
+        m_modelRingsPainted = true;
+        // The readout at the pointer: the number that is changing.
+        if (const QString text = modelReadoutText(); !text.isEmpty()) {
+            painter.setFont(camChipFont(font()));
+            const QFontMetricsF fm(painter.font());
+            const double w = qCeil(fm.horizontalAdvance(text) + 20.0);
+            QRectF r(m_modelPointerW + QPointF(14, 10), QSizeF(w, 24));
+            r.moveLeft(qBound(4.0, r.left(), width() - w - 4.0));
+            r.moveTop(qBound(4.0, r.top(), height() - 28.0));
+            paintCamChip(painter, r, text, QColor(0x16, 0x16, 0x16), QColor(0x2a, 0x2a, 0x2a), QColor(0xdd, 0xdd, 0xdd), false);
+        }
+    }
+    painter.restore();
+}
+
 bool DrawingCanvas::shotCameraDrawingViewChip() const
 {
     // View > Drawing Overlays > Depth Note (2026-11-21): on by default.
@@ -3078,6 +3721,8 @@ void DrawingCanvas::setTool(Tool tool)
 {
     clearPenUiLatch(); // a latched pen tap does not survive a tool change
     m_poseDrag = PoseNone; // ...nor the Move box's drag on an animated layer (batch I-1)
+    modelRelease(true);    // ...nor a 3D layer's, which goes back where it began (round 3C)
+    m_modelHover = ModelNone;
     releaseHeldNotes();    // ...nor a stroke's hold on the notes (batch I-1b)
     queueNoteBarSync();    // the status bar's note follows the tool, painted or not
 
@@ -3112,7 +3757,8 @@ void DrawingCanvas::setTool(Tool tool)
     // Perspective hover feedback (handles grow under the cursor) needs
     // buttonless move events, as does the Camera tool's (the body tints,
     // the cursor names the handle); SelectPoly manages its own tracking.
-    if (tool == Perspective || tool == Camera)
+    // (...and the Move tool's, round 3C: a 3D layer's ring under the pen - toolTracksHover.)
+    if (tool == Perspective || tool == Camera || tool == Move)
         setMouseTracking(true);
     else if (tool != SelectPoly)
         setMouseTracking(false);
@@ -3150,12 +3796,12 @@ QString DrawingCanvas::layerRefusal() const
     if (!m_panel->layerEffectivelyVisible(*layer))
         return name + QStringLiteral(" is in a hidden folder");
     // A 3D LAYER (round 3B; Figma C3-1 section 2: "It cannot be painted on: the Brush on it says in
-    // amber 'Room is a 3D layer: draw on a layer above it'"). The Move tool is told what does move
-    // it; with its Animate diamond on, the Move box is its keys' and nothing is refused.
+    // amber 'Room is a 3D layer: draw on a layer above it'"). The Move tool is never refused on it
+    // (round 3C, the user's answer 1 to hand test 3B: it "moves and scales a 3D layer directly, as on
+    // a drawing, with no need for its Animate diamond" - 3B's note about the diamond is gone).
     if (layer->is3D()) {
         if (m_tool == Move)
-            return poseLayer() ? QString()
-                               : name + QStringLiteral(" is a 3D layer: switch its Animate diamond on to move its picture");
+            return QString();
         return name + QStringLiteral(" is a 3D layer: draw on a layer above it");
     }
     return QString();
@@ -9780,6 +10426,9 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     // through its keys and the chip naming the key (widget space).
     if (poseMode())
         paintPoseBox(painter);
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C): its box, its three rings, and while it is turned the
+    // ground's grid, the horizon and the readout at the pointer (widget space).
+    paintModelGizmo(painter);
 
     // Marching ants: selection outline / in-progress drag / floating bounds,
     // drawn in canvas space through T (rotate/flip with the view). Cosmetic
@@ -10145,6 +10794,11 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
             return;
         }
     }
+    // Esc: a 3D layer's drag - its box's or a ring's - puts the model back as it was (round 3C).
+    if (event->key() == Qt::Key_Escape && m_modelDrag != ModelNone) {
+        modelRelease(true);
+        return;
+    }
     // Esc: the Move box's drag on an animated layer goes back where it was (batch I-1).
     if (event->key() == Qt::Key_Escape && m_poseDrag != PoseNone) {
         m_poseDrag = PoseNone;
@@ -10381,6 +11035,12 @@ bool DrawingCanvas::event(QEvent *event)
     case QEvent::Leave:
         if (pointerEventCounts(event))
             notePointerAway();
+        // No ring of a 3D layer is under a pointer that has left (round 3C).
+        if (m_modelHover != ModelNone) {
+            m_modelHover = ModelNone;
+            update();
+            queueNoteBarSync();
+        }
         break;
     // Whoever changed the canvas's cursor, the window shows it while the pen is over the
     // canvas (syncWindowCursor).
@@ -10525,10 +11185,30 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         return; // the pick click never draws and never starts a box drag
     }
 
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C; Figma C3-2 section 4): a corner handle sizes the model,
+    // a ring turns it, anywhere else in its box or inside the rings' circle moves it (no dead spots on
+    // the gizmo, the user's answer after hand test 3C); nothing anywhere else. No Animate diamond is
+    // needed. With the diamond on the box is the keys' own, below - only the rings are taken here.
+    if (event->button() == Qt::LeftButton && modelMode()) {
+        int corner = -1;
+        bool backHalf = false;
+        double grabAt = 0.0;
+        const ModelPart hit = modelHit(event->position(), event->modifiers(), &corner, &backHalf, &grabAt);
+        if (hit >= ModelOrbit || !poseMode()) {
+            modelPress(event->position(), hit, corner, backHalf, grabAt);
+            return;
+        }
+    }
+
     // LAYER MOTION (batch I-1): the Move box on an animated layer - a press inside moves it,
     // on a corner sizes it, just outside turns it; nothing anywhere else.
     if (event->button() == Qt::LeftButton && poseMode()) {
-        const PoseDrag hit = poseHit(event->position());
+        PoseDrag hit = poseHit(event->position());
+        // An animated 3D layer: inside the rings' circle, where the keys' box does not reach, a drag
+        // moves it as a drag inside the box does - no dead spots on the gizmo (the user's answer after
+        // hand test 3C). The rings themselves were taken above.
+        if (hit == PoseNone && modelMode() && modelHit(event->position(), event->modifiers()) == ModelMove)
+            hit = PoseMove;
         if (hit != PoseNone) {
             m_poseStart = poseNow(); // the keys' pose at the playhead: read before the drag begins
             m_poseLive = m_poseStart;
@@ -10860,6 +11540,22 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
         }
         return;
     }
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C): its drag, live; and with no button down, the ring
+    // under the pen - brighter, the others fainter, the status bar saying what it does.
+    if (m_modelDrag != ModelNone) {
+        modelMove(event->position(), event->modifiers());
+        return;
+    }
+    if (!(event->buttons() & Qt::LeftButton) && m_tool == Move) {
+        ModelPart under = modelMode() ? modelHit(event->position(), event->modifiers()) : ModelNone;
+        if (under < ModelOrbit || under == ModelFree)
+            under = ModelNone; // only a ring lights up
+        if (under != m_modelHover) {
+            m_modelHover = under;
+            update();
+            queueNoteBarSync();
+        }
+    }
     // LAYER MOTION (batch I-1): the Move box's drag on an animated layer, live.
     if (m_poseDrag != PoseNone) {
         const QPointF p = toCanvasF(event->position());
@@ -11030,6 +11726,12 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
             pushPerspectiveCommand(m_perspBefore, m_perspGestureText);
         }
         m_perspHandle = -1;
+        return;
+    }
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C): the pen lifted - what the drag made of the model is
+    // the page's to keep, as one undo step.
+    if (m_modelDrag != ModelNone && event->button() == Qt::LeftButton) {
+        modelRelease(false);
         return;
     }
     // LAYER MOTION (batch I-1): the Move box let go - the pose it made is the key at the

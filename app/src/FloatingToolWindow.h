@@ -165,6 +165,25 @@ public:
     // For the checks' red run only: both rules off, as before 2026-11-24.
     static void setActivationGuardForTest(bool on);
 
+    // A BAR WITH NUMBERS TO TYPE (the 3D bar; round 3C's fix after hand test 3C, 2026-12-01).
+    // A floating window refuses the keyboard, so a field in one shows a click's selection
+    // and never gets a key: in that hand test a number typed into the 3D bar's Orbit did
+    // nothing. Such a bar says so here: it then takes the keyboard - but only when one of
+    // its FIELDS is pressed. A press on a button of it, or on the bar itself, leaves the
+    // keyboard where it is, as on every other floating bar: Windows asks a window that is
+    // not the active one whether a press is to make it so (WM_MOUSEACTIVATE), and the bar
+    // answers no unless the press is on a field. (Had every press taken the keyboard, the
+    // main window would go inactive at each press of a button - and a box opened from one
+    // would have handed the keys to the bar's first field as it closed: Qt does not hear of
+    // a new active window while a popup is up.)
+    void setTakesKeyboardForFields(bool on);
+    bool takesKeyboardForFields() const { return m_keyboardForFields; }
+    // Is `at` (this window's own px) on a field that takes typing?
+    bool pressTakesKeyboard(const QPoint &at) const;
+    // For the checks: where the press is (global px), when a check sends Windows' question
+    // itself - the real pointer is elsewhere and is never moved. Null: the real pointer.
+    static void setPressPointForTest(const QPoint *global);
+
     // Place at anchor origin + (persisted or default) offset, clamped.
     // Virtual: the Brush Settings studio clamps against the WINDOW's client
     // area instead of the canvas marginRect — as a centred modal-style
@@ -216,6 +235,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void leaveEvent(QEvent *event) override; // clears the move cursor
     bool event(QEvent *event) override; // cancels a drag on deactivate
+    // Windows' "is this press to make you the active window?" (setTakesKeyboardForFields).
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
 
     // THE single place the kMargin window margin is applied. Both the managed
     // placement region and the unmanaged position clamp derive from
@@ -260,6 +281,7 @@ private:
     bool m_modalSurface = false;       // the modal-surface role (above)
     bool m_holdingSuppression = false; // this holder's push/pop parity
     bool m_holdsActivation = false;    // may stay the active window (above)
+    bool m_keyboardForFields = false;  // takes the keyboard when a field of it is pressed (above)
     bool m_handBackPending = false;    // a hand-back is posted
     int m_handBackTries = 0;           // ...and looked at again while a box is up
     void handBackActivation();

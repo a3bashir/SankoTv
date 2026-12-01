@@ -21,6 +21,7 @@
 #include <QMatrix4x4>
 #include <QPointF>
 #include <QRect>
+#include <QRectF>
 #include <QSize>
 #include <QVector3D>
 #include <QtMath>
@@ -100,17 +101,44 @@ inline QMatrix4x4 lensMatrix(const Model &model, const View &view, const QSize &
 // and `part` is the rectangle of it that is drawn, in the picture's pixels from its top left. It may
 // reach past the picture on any side: a stage with a margin is the frame and more around it. This turns
 // the whole picture's space into the part's (applied after lensMatrix).
-inline QMatrix4x4 partMatrix(const QSize &picture, const QRect &part)
+// (Round 3C: the rectangle need not lie on whole pixels - a model moved or made larger in its picture is
+// the same picture seen through another rectangle, see placedPart.)
+inline QMatrix4x4 partMatrix(const QSize &picture, const QRectF &part)
 {
     QMatrix4x4 m;
-    if (picture.isEmpty() || part.isEmpty())
+    if (picture.isEmpty() || part.width() <= 0.0 || part.height() <= 0.0)
         return m;
-    const float sx = float(picture.width()) / float(part.width());
-    const float sy = float(picture.height()) / float(part.height());
-    m.translate(sx - 2.0f * float(part.x()) / float(part.width()) - 1.0f,
-                1.0f - sy + 2.0f * float(part.y()) / float(part.height()), 0.0f);
+    const float sx = float(picture.width() / part.width());
+    const float sy = float(picture.height() / part.height());
+    m.translate(sx - 2.0f * float(part.x() / part.width()) - 1.0f,
+                1.0f - sy + 2.0f * float(part.y() / part.height()), 0.0f);
     m.scale(sx, sy, 1.0f);
     return m;
+}
+
+inline QMatrix4x4 partMatrix(const QSize &picture, const QRect &part)
+{
+    return partMatrix(picture, QRectF(part));
+}
+
+// A MODEL MOVED AND MADE LARGER OR SMALLER IN ITS PICTURE (round 3C; Figma C3-2 section 4, the user's
+// answer 4: "the corners make the picture bigger or smaller, drawn again sharp; Distance moves the eye and
+// changes the perspective"). The view does not change - the same eye, the same lens, the same perspective.
+// The picture is enlarged `scale` times about its own centre and then moved by `offset` (the picture's
+// pixels, y down). Drawing that is drawing the plain picture through another rectangle: this is the
+// rectangle of the PLAIN picture that lands on `part` of the placed one.
+inline QRectF placedPart(const QSize &picture, const QRectF &part, const QPointF &offset, double scale)
+{
+    const double s = scale > 0.0 ? scale : 1.0;
+    const QPointF c(picture.width() * 0.5, picture.height() * 0.5);
+    return QRectF(c + (part.topLeft() - c - offset) / s, part.size() / s);
+}
+
+// Where a point of the plain picture is in the placed one, and back.
+inline QPointF placedPoint(const QSize &picture, const QPointF &plain, const QPointF &offset, double scale)
+{
+    const QPointF c(picture.width() * 0.5, picture.height() * 0.5);
+    return c + (plain - c) * (scale > 0.0 ? scale : 1.0) + offset;
 }
 
 // Where a point of the model lands in a picture of this size, in pixels from its top left (y down);

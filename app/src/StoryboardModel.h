@@ -226,6 +226,25 @@ struct Layer : LayerPixels
         double orbit = 0.0, tilt = 0.0, roll = 0.0; // degrees
         double lens = 35.0;                         // mm on a frame 36 mm wide
         double distance = 0.0;                      // the model's units; 0 = fitted to the frame
+        // ITS PLACE AND ITS SIZE IN THE PICTURE (round 3C; Figma C3-2 section 4, the user's answer 4):
+        // the Move tool's box moves the model and its corners make it larger or smaller - the same
+        // eye, lens and perspective, the picture drawn again from the model at its new size (never
+        // its pixels stretched). `x`, `y`: how far the model's centre is from the frame's centre, in
+        // the frame's pixels (y down). `scale`: how large it is drawn about that centre; 1 as it is
+        // fitted, or as its distance makes it.
+        double x = 0.0, y = 0.0;
+        double scale = 1.0;
+        // THE GROUND UNDER IT (the 3D bar's Ground): the height of the ground's plane in the model's
+        // own units - where the grid lies while the model is turned. 0 is the model file's own
+        // ground; Ground puts it at the model's lowest point.
+        double ground = 0.0;
+
+        friend bool operator==(const Model3D &a, const Model3D &b)
+        {
+            return a.file == b.file && a.orbit == b.orbit && a.tilt == b.tilt && a.roll == b.roll && a.lens == b.lens
+                && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground;
+        }
+        friend bool operator!=(const Model3D &a, const Model3D &b) { return !(a == b); }
     };
     Model3D model;
     bool is3D() const { return type == QLatin1String("model3d"); }

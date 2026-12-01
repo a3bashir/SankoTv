@@ -1,6 +1,668 @@
 # SankoTV — Session Handoff Brief
 
-## STATUS 2026-12-01 (morning): ROUND 3B COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3B - A 3D MODEL AS A LAYER (CAMERA PHASE 3). NO STEP FAILED; STEPS 13 AND 14 (A MISSING MODEL FILE, LOCATE) WERE NOT TESTED AS WRITTEN - A RETEST COPY IS READY. THE USER'S ANSWERS 1 TO 4 BELOW. NEXT: THE THREE-RING GIZMO PROPOSAL IN FIGMA, THEN STOP FOR THE USER'S APPROVAL BEFORE ROUND 3C
+## 2026-12-01 (17:20): ROUND 3C AND ITS FIX COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER THE RETEST OF HAND TEST 3C - NO STEP FAILED; SIX PARTS WERE NOT TESTED AS WRITTEN (LISTED BELOW, CARRIED INTO HAND TEST 3D). THE UI SKILL IS THE NEXT COMMIT, WITH THE USER'S EIGHT ANSWERS WRITTEN IN AS RULES. THE ROADMAP HAS A UI TIDY-UP ROUND AFTER PHASE 3. NEXT: ROUND 3D
+THE USER'S WORD (pasted 2026-12-01 about 16:50, verbatim):
+"Retest 3C done: all steps looked right. Read every Dev Recorder session made after 15:09 on 1 December, oldest first
+(more than one, because of the restart in step 13). Confirm from system.txt that it ran the Dec 1 2026 15:09:26 build
+(git 54e973b51+dirty) and that the title bar named "TEST COPY - small pirate, 3C retest", then report pass, fail or
+"not tested" per step of handtest_3C_retest.md.
+I reviewed the UI skill: it is good. My answers to its section 13. Write them into SKILL.md as rules, take the
+questions out, and mark in rule-breaks.md what the UI tidy-up round will fix:
+1. Older sliders: the horizontal ones become SankoStandardSlider (Layers Opacity, the Depth popover, Shapes' Stroke and
+the like). The vertical ones (Brush size and opacity, the audio volume) and the Brush Settings Studio's own
+StudioSlider stay as they are.
+2. Tooltips: keep (a) a greyed entry's reason, (b) a cut-short note shown whole, and (c) the timeline's data tips.
+Shorten (d) the older descriptive ones to the name and key.
+3. "On": the purple border and 28 % ground is the rule for switches made from now on. The tools bar's solid fill and
+the timeline's purple icons stay as designed.
+4. Selection outlines: white 2 px for the FRAMES lane's selected frames only. The panel thumbnail, layer row, clip and
+Move box stay purple.
+5. Popover corners: 8 px for every popover; Ease changes to 8 too.
+6. Over the timeline: refusals move to the status bar; drag chips stay at the pointer as readouts.
+7. Inter: drop it; Segoe UI everywhere.
+8. Ctrl+Z closes and undoes in the older popovers too (Ease, Quick Move, Depth, Repeat).
+Also add to the skill's popover rule: a popover opened from a bar opens above the bar (below it only when there is no
+room above), and never covers the timeline or its playback controls.
+Roadmap: add a UI tidy-up round right after Phase 3 (after 3E), before group animation, that fixes the rule-breaks
+marked above. Record it in HANDOFF and your notes.
+If the retest ran the right build and nothing failed:
+1. Commit and push 3C, its fix, the UI skill (with my answers) and the CLAUDE.md line, with their HANDOFF notes,
+matching the hash list, git status clean. Mark Figma C3-2 (784:757) BUILT.
+2. Then build round 3D, following the UI skill:
+   - The Lens and Distance boxes open above the 3D bar (Orbit, Tilt, Roll...) instead of below it, and never cover the
+timeline or its playback controls; below the bar only when there is no room above. Their design and behaviour stay
+exactly as they are; only where they open changes.
+   - The looks, chosen in the 3D bar: Shaded, Clay, Flat and Outline. Outline is black lines on white: the model's
+outer edges and its sharp edges, easy to trace over, with a line-thickness setting on a standard slider.
+   - The sun's direction on a standard slider (0 to 359 degrees), not a new dial; no shadows.
+   - Dropping a .glb, .gltf or .obj file on the window imports it, as Import 3D Model... does.
+   - A 3D layer whose saved picture is missing is drawn again from its model instead of opening blank.
+   - With the Animate diamond on, a size key draws the model again sharp, as the corners do without the diamond,
+instead of enlarging the pixels.
+   If anything needs a control SankoTV does not have, propose it in Figma first and stop, as the skill says.
+   In the report, send pictures of the room in each of the four looks, drawn by the real engine.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY with 3D layers already in it, the exe stamp and a short hand-test list. Don't
+commit until my hand test passes.
+Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+THE RETEST READ. Two sessions after 15:09: 20261201-163600 (16:36:00, 587.2 s: steps 0 to 13's save, ended by a real
+quit) and 20261201-164554 (16:45:54, 229.5 s: opened again from Recent Projects, more drags, the boxes looked at, closed
+with Discard). Both: system.txt "built: Dec  1 2026 15:09:26", "git: 54e973b51+dirty", Release; the title bar in both
+names "TEST COPY - small pirate, 3C retest". HOW IT WAS READ: the events, and the screenshots cut into strips (the 3D
+bar's row and the status bar's note from every screenshot, kept when changed). TWO LIMITS OF THE RECORDER MET: it never
+records a key while a text field has the focus (its rule of 2026-10-17), so Enter, Esc and Ctrl+Z in Orbit / Tilt /
+Roll or in a box's field leave no line - only what they did shows; and it takes no screenshot while the 3D bar's window
+is the active one (a number being typed is seen only in the one screenshot that caught "45").
+PER STEP: 0 PASS (recorder first, Open Project..., two eyes off, the sanko_room row, the Move tool by its button).
+1 PASS (Orbit pressed, "45" seen in the field, Enter: "Turn 3D Model" orbit 45; Ctrl+Z: 0 deg; Ctrl+Shift+Z: 45 deg -
+both through the canvas's shortcut, so the keyboard was back). 2 PASS for 120 -> 90 deg (64.2 s). ESC CANNOT BE READ:
+the second visit to Tilt ended with 30 APPLIED (84.6 s, "Turn 3D Model" tilt 30 - Enter, or else Esc applied it, which
+the recording cannot tell apart), the third (100.9 to 105.5 s) ended with nothing changed and no press - Esc, or Enter
+on the same number. The gate's (l3k-b) presses a real Esc. 3 THE ENTER WAY PASSES (Roll 9, Enter: 9 deg; Ctrl+Z 0;
+Ctrl+Shift+Z 9; Ctrl+Z 0); CTRL+Z WHILE A NUMBER IS TYPED, WITHOUT ENTER, NOT TESTED (the 9 was entered: "Turn 3D
+Model" roll 9 at 138.4 s). 4 PASS (the box with the standard slider and "35 mm" selected; "50" typed with no press in
+the box: "Lens 50 mm"; the slider dragged from 18 to 135 mm, button and picture following). 5 PASS for the numbers
+("50": "Distance 50 %"; "100": "Distance fitted", 281.1 s); the boxes were closed by presses, never by Esc. 6 NOT TESTED
+AS WRITTEN: the box was closed by a press on the canvas (283.9 s) and Ctrl+Z came 1.2 s later, with it closed - it
+undid the step ("Distance 31 %" again). Whether Ctrl+Z was also pressed while the box was open cannot be read; had it
+worked, the box would have closed without a press, and none did in either session. 7 PASS (B, V). 8 PASS (the user's
+answer 1: "200": "Distance 200 %"; the lens dragged 18 to 135 mm, the button says "Distance 200 %" in every screenshot,
+the room keeps its size and its look changes; the model's distance went 31.65 -> 34.16 with lens 38). 9 NOT TESTED
+(the user's answer 2): Reset was pressed; no corner was dragged inwards and no drag began inside the circle outside
+the box - every canvas drag was inside the box (a move) or on a ring (a turn). 10 PASS for Insert, the grey note and
+the sizes (120 to 600 px, both ways), and the note going on the second Insert; "] AFTER LEAVING: THE RINGS DO NOT
+CHANGE" NOT TESTED AGAIN (no ] with the Move tool after an Insert that left). 11 PASS for ] and [ (the brush 90 <->
+175); INSERT WITH THE BRUSH NOT TESTED AGAIN (no Insert line after 478.3 s; its shortcut would have written one).
+12 PASS (the diamond on; a ring dragged: "Turn 3D Model" with animate true; a drag inside the box: "Set Layer Key"
+337.1,-49.9 and the picture moved; three Ctrl+Z: diamond off). 13 PASS (a corner dragged out: x1.767, then x1.658;
+Ctrl+S saved, 186 ms; quit; started again; the room has the size and place it was left with - the box 286 px wide in
+both sessions' screenshots, its corner where the next drag took it).
+ALSO SEEN, NOT A STEP: (a) A FAULT OF THE FIX, COSMETIC: after a number is typed into one field and another field is
+pressed later, the FIRST field's number shows selected (purple) and stays so with the keyboard at the canvas - Orbit
+"45 deg" lit from 64.5 s, Tilt from 135 s and from 179 s to the end of the step. Cause: the bar's window, made active
+by the press, first gives the keyboard to the field that had it last; that field queues its select-all (onFocus) and
+the press then moves the keyboard on; the queued select-all runs on a field that no longer has it. No key goes to the
+wrong field. To be mended in round 3D with a check (select only while the field still has the keyboard). (b) The
+boxes open under the bar, over the timeline's playback buttons (session 2, 51 to 91 s: the user looked at it three
+times) - the user's first point for 3D. (c) With the diamond on, a corner drag wrote a size key x0.663 and the
+picture's pixels were scaled (569 to 571 s) - the user's last point for 3D. (d) A Return on the canvas with the Move
+tool (session 2, 43.9 s): no shortcut took it, nothing happened. (e) The user minimises SankoTV from the taskbar to
+read the list (the window's "hide" lines at 67, 108, 126, 145 s...), once with a number being typed (126.5 s): what
+was typed was dropped, nothing else.
+NOTHING FAILED, so on the user's word: THIS COMMIT is round 3C with its fix - the 16 files of
+app/build/_probe/split/sha_3Cfix_gate.txt (gate 3Cfix, 16:18, every family green in both builds) and HANDOFF. THE
+NEXT COMMIT is the UI skill (.claude/skills/sankotv-ui: SKILL.md with the eight answers, rule-breaks.md, 8 pictures)
+and CLAUDE.md's rule 17. Figma C3-2 (784:757) is marked BUILT after the push.
+THE SKILL AFTER THE USER'S REVIEW ("it is good"): section 13's eight questions are gone, each answer written into the
+rule it belongs to (sliders, tooltips, on and off, selection outlines, popovers, notes, fonts, text fields), the new
+popover rule added (opened from a bar: above the bar, below only with no room above, never over the timeline or its
+playback controls), and rule-breaks.md says for each break "TIDY-UP" (the UI tidy-up round mends it) or "STAYS" (the
+user's word). TIDY-UP: Layers Opacity, the Depth popover's slider, Shapes' Stroke, the Colors panel's and the colour
+picker's H / S / B (the hue variant for H) and the dead view-bar sliders; the older descriptive tooltips; the Ease
+popover's 6 px corners; the timeline's refusals shown at the pointer; "Inter" in font lists; Ctrl+Z in Ease, Quick
+Move, Depth and Repeat. STAYS: the Zoom Toolbar's own and the Perspective bar's sliders (the standard's design), the
+vertical Brush size / opacity and audio volume, StudioSlider; a greyed entry's reason, a cut-short note's whole text,
+the timeline's data tips; the tools bar's solid fill and the timeline's purple icons; the purple panel thumbnail,
+layer row, clip and Move box; the drag chips at the pointer.
+THE ROADMAP (the user's order, 2026-12-01; it replaces the one in the FC-a commit section): 1. Camera Phase 3: rounds
+3D (now) and 3E. 2. A UI TIDY-UP ROUND, right after 3E: the rule-breaks marked TIDY-UP in
+.claude/skills/sankotv-ui/rule-breaks.md. 3. Group animation (GA-1, Figma 766:757, answered). 4. I-3 Screen layers,
+starting with a Figma proposal. 5. Small fixes together: the Dev Recorder's lone-Alt logging and the memory
+measurement. 6. Before selling: licences, code signing (item 15), the helper-program question (item 17) and the rest
+of the pre-release list.
+CARRIED INTO HAND TEST 3D (not tested in two hand tests now, or not readable): Esc in a field; Ctrl+Z while a number
+is typed; Ctrl+Z with a box open; a drag inside the circle outside the box; ] after leaving Gizmo Resize; Insert with
+the Brush. Each is held by a gate check that presses and types the user's way ((l3k-b), (l3k-d), (l3k-h), (l3k-j),
+(l3c)'s gizmo-size checks).
+Evidence: Documents\SankoTV-Design\batch-3Cfix-2026-12-01\retest\ (both sessions' event lists, the strips, the crops).
+
+## STATUS 2026-12-01 (16:18, the gate's end): THE UI SKILL WRITTEN (.claude/skills/sankotv-ui, NOT COMMITTED, FOR THE USER'S REVIEW) AND ROUND 3C FIXED AFTER HAND TEST 3C, FOLLOWING IT - THE 3D BAR'S NUMBERS TAKE THE KEYBOARD, THE BOXES HAVE IT IN THEIR FIELD FROM THE MOMENT THEY OPEN, THEIR SLIDERS ARE THE STANDARD ONE, THE USER'S THREE ANSWERS (THE LENS KEEPS DISTANCE'S PER CENT; NO DEAD SPOTS ON THE GIZMO; CTRL+Z CLOSES A BOX AND UNDOES), CHECKS THAT PRESS AND TYPE THE USER'S WAY, GATE CHECKS FOR THE UI RULES. NOTHING COMMITTED: 3C, ITS FIX AND THE SKILL WAIT FOR THE RETEST AND THE USER'S REVIEW
+(The user's word: the section below, 13:48.)
+PART 1 - THE SKILL (no build): .claude/skills/sankotv-ui/SKILL.md (its description opens it for any task that adds or
+ changes a slider, button, icon, popover, menu, tooltip, colour picker, text field, selection outline or status-bar
+ note), rule-breaks.md beside it (every place that breaks a rule today, by rule, with file and line; the gate checks
+ built and proposed), pictures\ (on and off beside their neighbours at 4x, the grey and the amber note, the colour
+ picker's Figma; and four of the app's own widgets, saved by the uirules checks when SANKO_UI_PICTURES names a
+ folder: the standard slider and its hue variant at 4x, a Lens box and the 3D bar at 2x). CLAUDE.md has rule 17: "Before any UI work, read the sankotv-ui skill". Copies for
+ the user: Documents\SankoTV-Design\sankotv-ui-skill-review.md and sankotv-ui-rule-breaks-review.md. Written from the
+ code (SankoStandardSlider.h, SankoTheme.h, SankoNoteStyle.h, StatusNoteBar, EasePopover, QuickPopover,
+ SankoColorPicker.h, StageBar), HANDOFF, the memory notes and the user's answers.
+ EIGHT QUESTIONS in it for the user (section 13; none guessed): 1 the other sliders (CLAUDE.md names the Brush Studio's
+ StudioSlider as the shared one; the older sliders; the vertical ones); 2 tooltips that are not a name (a greyed menu
+ entry's reason, a long note's whole text, the timeline's data tips; the older descriptive ones); 3 "on" in older
+ buttons (a solid purple fill on the tools bar and Flip; the timeline's icons turning purple); 4 which outlines are
+ "selection outlines" (only the selected frames are white 2 px today); 5 popover corners (Ease 6, Camera 8); 6 notes at
+ the pointer over the TIMELINE; 7 Inter (asked for by name, not bundled); 8 Ctrl+Z in the older popovers.
+ RULE BREAKS LISTED, NOT FIXED (outside 3C): ten kinds of slider that are not SankoStandardSlider (the Zoom Toolbar's
+ own and the Perspective bar's are the standard's origin, pinned; brush size and opacity; the Layers Opacity; the
+ Depth popover's; H / S / B; the audio volume, a QSlider; the Shapes flyout's Stroke, a SankoSlider; the Brush Studio's
+ StudioSlider; two QSliders in DrawingCanvas::buildViewToolbar, which is never called); about thirty-five tooltips
+ that describe; six "on" looks that are not the border and the 28 % ground; six notes shown at the pointer over the
+ timeline; the purple selection outlines; the Depth popover's #1e1e1e ground, the flyouts' #212121; stock spin boxes
+ and plain line edits; the Stage bar (every press gives it the keyboard; Ctrl+Z while typing is the field's own). No
+ Windows colour picker anywhere (QColorDialog is not in the sources).
+PART 2 - THE FIX OF ROUND 3C (16 source files now: 3C's 13, FloatingToolWindow.h / .cpp, app/CMakeLists.txt):
+ 1 THE 3D BAR TAKES THE KEYBOARD - WHEN A FIELD IS PRESSED, AND ONLY THEN. FloatingToolWindow::
+   setTakesKeyboardForFields(true) (the bar is a Model3DBar): the window accepts focus, and its nativeEvent answers
+   Windows' WM_MOUSEACTIVATE ("is this press to make you the active window?") MA_NOACTIVATE unless the press is on a
+   QLineEdit or a number box (pressTakesKeyboard). Click Orbit, Tilt or Roll: the number is selected (StageField::
+   selectsOnPress); type; Enter applies; Esc puts the old one back; a press elsewhere drops what was typed; the
+   keyboard then goes back to the canvas's window (activateWindow + setFocus, as the Stage bar's fields do). Ctrl+Z,
+   Ctrl+Y, Ctrl+Shift+Z while a number is typed drop it, give the keyboard back and undo / redo (StageField::
+   onUndoRedo; unset on the Stage bar's fields, which are as they were).
+ 2 A LENS OR DISTANCE BOX HAS THE KEYBOARD IN ITS FIELD FROM THE MOMENT IT OPENS (Model3DSlideBox::takeKeyboard), its
+   number selected: "100", Enter gives "Distance fitted"; after Enter the number is selected again. The field follows
+   the slider unless a number is being typed (isModified). Esc closes the box.
+ 3 THE SLIDERS ARE SankoStandardSlider ("Lens", "Distance" on them, 240 px wide for Distance's 20 to 400 %):
+   valueChanged shows it live, dragFinished is the one undo step. The box's look is the popovers': #161616, a 1 px
+   #2a2a2a edge, 8 px corners (the Camera popover's; it had the Depth popover's #1e1e1e).
+ 4 ANSWER 1, THE EYE MOVES WITH THE LENS: StoryboardPage::modelWith(Lens) keeps the distance at its share of
+   "fitted" (a fitted one stays fitted by itself). The file's numbers are as before (distance in model units, 0 =
+   fitted; version 9).
+ 5 ANSWER 2, NO DEAD SPOTS: DrawingCanvas::modelHit - inside the blue circle, off the rings and outside the box, a
+   press is a move. With the Animate diamond on, the same place moves the layer as a drag inside the keys' box does
+   (mousePressEvent's pose block: PoseMove), more than the turning band's 28 px from that box.
+ 6 ANSWER 3, CTRL+Z WITH A BOX OPEN: the box closes (a slide not yet kept becomes its step first), then the page
+   undoes; Ctrl+Y and Ctrl+Shift+Z redo. If the last step is the model's import, the layer goes and the bar with it.
+ 7 TIPS: the 3D bar's seven are their names alone (Orbit, Tilt, Roll, Lens, Distance, Ground, Reset).
+ 8 A box opened while a number is being typed (the bar has the keyboard) opens only once the main window is the
+   active one again (StoryboardPage::afterKeyboardBack, looked at every 10 ms as handBackActivation does).
+DECISIONS I MADE WITHOUT BEING ASKED (told to the user): a the bar takes the keyboard only for its fields, not for
+ every press as the Stage bar does - so a press on Lens, Ground or Reset does not make the main window inactive;
+ b a press on a field selects its whole number unless one is being typed; c Ctrl+Z while typing drops what was
+ typed AND undoes one step; d the boxes' sliders are 240 px wide, not the toolbar's 160; e the box takes the Camera
+ popover's 8 px corners (Ease has 6: question 5 of the skill); f after Enter in a box the box stays open with the
+ number selected; g with the diamond on, the circle's free places write a layer key (a move), not a model move;
+ h the Stage bar is left as it is (listed in rule-breaks.md).
+TWO REAL FAULTS THE NEW CHECKS FOUND IN MY FIRST VERSION OF THE FIX (a hook could not have): 1 the first press on a
+ field of a bar that did not have the keyboard did not select its number - Windows makes the window active, Qt then
+ puts the keys in the window's own focus widget BEFORE the press lands, its queued select-all runs, and the press
+ clears it: "45" typed into "0°" read "045°" ((l3k-a), first run). 2 After a Lens or Distance box closed, the keys
+ were in the bar's Orbit field, not at the canvas: with every press giving the bar the keyboard, the main window was
+ activated again just before the box opened, and QApplication does not hear of a new active window while a popup is
+ up ("some delayed focus event to ignore"); at close Qt focused the stale active window's field and activated the bar
+ again ((l3k-e), (l3k-f)). Hence decision a and item 8.
+THE CHECKS (Lifecycle family; none judged by the clock): slice "l3k", 14 checks, run3kPass - (l3k-a) Orbit typed the
+ user's way; (b) Tilt's limit, the number pad's Enter, Esc, a press elsewhere; (c) only a field takes the keyboard,
+ a button pressed while typing gives it back, a box then opens with the main window active; (d) Ctrl+Z while typing;
+ (e) the Lens box's keyboard; (f) "100" gives "Distance fitted"; (g) the standard slider, worked by the pen; (h)
+ Ctrl+Z with a box open; (i) the lens keeps the per cent + control (fitted stays fitted; had the eye stayed, the
+ picture would be twice as tall: 120 px, 118 px, 240 px); (j) no dead spots + the diamond; (k) names for tips, the
+ box's ground and edge; (l) Ctrl+Z in a box when the last step is the import. THE USER'S WAY (namespace l3k):
+ penClick = a window-system move, WM_MOUSEACTIVATE SENT TO THE WINDOW'S OWN PROCEDURE with the press's place
+ (FloatingToolWindow::setPressPointForTest: the real pointer is never moved), requestActivate only on a yes, then the
+ press and the release; key / type = QWindowSystemInterface::handleKeyEvent to whichever window has the keyboard
+ (the shortcuts first, as a real key). Slice "uirules", 4 checks, runUiRulesPass: (uirules-a) the sources read
+ (SANKO_APP_SRC_DIR, comments and strings left out): every slider made and every slider class is SankoStandardSlider
+ or one of sixteen listed entries at its file and count + control (a planted text); (uirules-b) no QColorDialog +
+ control; (uirules-c) no QLineEdit or number box in a window that refuses the keyboard, the walk seeing the 3D bar's
+ three and the Stage bar's four. NO OLDER CHECK WAS CHANGED (l3c 41 and l3 40 green as they were).
+RED RUNS (batch-3Cfix-2026-12-01\red_runs\; "// RED RUN" lines, all out; the 15 product files back at
+ sha_3Cfix_prered.txt after each): A the bar refusing the keyboard, no Ctrl+Z in a box, the lens not keeping the
+ share, an old tip, a QColorDialog include -> (l3k-a) (b) (c) (d) (h) (i) (k), (uirules-b), (uirules-c); in A,
+ (l3k-a) read exactly as the hand test: the keys at the canvas, the field's text unchanged. B no keyboard in an
+ opening box, no undo keys in a field, the old hit rule, an old SankoSlider beside the standard one, no select on
+ press -> (l3k-a) "045°" (c) (d) (e) (f) (g) (h) (j) x2, (uirules-a) "new SankoSlider x2 (listed x1)". C every press
+ giving the bar the keyboard, a box opened without waiting, no Ctrl+Z in a box -> (l3k-c) "keys at 'model3DRoll'"
+ (e) (f) (h) (l).
+MY SLIPS: a variable named "small" (windows.h; my own note says never - the build said so); red run B's first try
+ CRASHED the test program (exit 139): with no keyboard in the box the red state's Ctrl+Z undid the IMPORT, and the
+ checks read the layer by its index - the accessors now ask for the layer by name, backTo redoes when it is below,
+ and (l3k-l) checks that very case in the product (it passed in the red state too: the product does not crash).
+QUICK CHECK (Release, every target built, nothing else running, no Figma, no window opened by me; 14:31 to 14:57):
+ Camera 404 / 404; Lifecycle 2224 / 2224 (2206 + l3k's 14 + uirules' 4; 1427.9 s). TESTWINDOW: one line, 213.0 s, the
+ libbox check's own witness window as always. Outputs: batch-3Cfix-2026-12-01\quick\.
+AFTER THE QUICK CHECK, BEFORE THE GATE (one more change, its slices run again): THE PEN'S QUESTION. A pen's press
+ asks an inactive window with WM_POINTERACTIVATE before the mouse's WM_MOUSEACTIVATE; the bar now answers both
+ (FloatingToolWindow::nativeEvent). (l3k-c) reads the window's four answers - the mouse on a field 1, the pen on a
+ field 1, the mouse on a button 3, the pen on a button 3 (3 = no). The mouse's is sent to the window's procedure;
+ the pen's cannot be (Windows does not deliver a pointer message a program makes up: SendMessage came back 0 for a
+ field and a button alike), so it is handed to the window as Qt's window procedure hands it every message
+ (QWindowSystemInterface::handleNativeEvent). Red run D (the pen's question not answered) -> (l3k-c), "1, 1, 3, 1".
+ My slip there: a detail string built from pieces took its numbers into the last piece only - mended before the
+ gate. Green after: l3k 14, uirules 4, l3c 41, l3 40, libbox 14 (the floating windows' activation rule).
+FULL GATE 3Cfix (15:07 to 16:18, 4259 s): EVERY FAMILY GREEN IN BOTH BUILDS. Release and Debug alike: Lifecycle
+ 2224, Camera 404, BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShape 19,
+ PaintPixelLock 13, CanvasBrushLock 3; "FAMILIES FAILING (Release): 0", "FAMILIES FAILING (Debug): 0". Both builds
+ 0 errors. After it the 16 gated files match sha_3Cfix_gate.txt, no "RED RUN" line is left, app/build/Release has
+ its 17 DLLs (no new dependency). THE EXE: Release built Dec  1 2026 15:09:26, git 54e973b51+dirty (Debug
+ 15:11:39); hashes in batch-3Cfix-2026-12-01\sha_3Cfix_exes.txt; the log, the console and the 36 family outputs in
+ batch-3Cfix-2026-12-01\gate\. THE WITNESS LINES: each Lifecycle run has the (libbox) check's own line ("SankoTV
+ check - another program's window", 213.5 s in Release, 288.0 s in Debug), as every gate since that check. The
+ Release run has ONE MORE, NOT EXPLAINED: 1126.6 s in (about 15:30) a window with an empty title took the
+ foreground while the waveform checks ran. Not this session's doing (nothing was started or opened during the
+ gate); no check failed in that run (2224 of 2224) and the Debug run has no such line.
+THE TEST COPY: "TEST COPY - small pirate, 3C retest" in C:\SankoTV-TestCopies, made as the 3C copy was, from the
+ user's saved "TEST COPY - small pirate, 3B missing model" (read only: its 256 files hashed before and after, the
+ same): the project file and its assets folder under the new name, the 111 paths and the name rewritten, the three
+ model folders no layer names taken out. 138 files, version 9, 111 files named, 0 missing; the room as imported.
+ THE RETEST LIST: Documents\SankoTV-Design\handtest_3C_retest.md (steps 0 to 13: typing into Orbit, Tilt, Roll;
+ Ctrl+Z while typing; the boxes typed into with no click, "Distance fitted", Ctrl+Z with a box open, the keys after
+ a box; the lens keeping 200 %; a drag inside the circle outside the box; and the four parts not tested last time -
+ ] after leaving Gizmo Resize, Insert with the Brush, a drag inside the keys' box, the size across a save).
+KNOWN LIMITS: Windows' question is answered from where the pointer is (QCursor::pos) - the gate asks it through the
+ same window procedure with the place given by the check, the real pen's own path is the hand test's; while a
+ number is typed the bar's window is the active one (the main window's title looks inactive, as with the Stage
+ bar); the Stage bar, the older popovers and every break of rule-breaks.md are as they were.
+
+## 2026-12-01 (13:48): THE USER'S ANSWERS TO THE FOUR QUESTIONS OF HAND TEST 3C, AND THE ORDER OF WORK: THE UI SKILL FIRST, THEN THE FIX OF 3C FOLLOWING IT; NOTHING COMMITTED UNTIL THE RETEST PASSES AND THE SKILL IS REVIEWED
+THE USER'S WORD (pasted 2026-12-01 about 13:46, verbatim):
+"My answers to your four questions:
+1. Distance keeps its per cent when the lens changes: the eye moves, so the model stays about its size and the lens changes the look, as a real lens swap does.
+2. A plain drag inside the blue circle, off the rings and outside the box, moves the model. No dead spots: anywhere on the gizmo that is not a ring or a corner handle moves it.
+3. Ctrl+Z works while a Lens or Distance box is open: it closes the box and undoes, as everywhere else.
+4. Write the UI skill first, then make the fix follow it.
+
+Do this, in order:
+1. Write the Claude Code project skill for SankoTV's UI, as in my last message: .claude/skills/sankotv-ui/SKILL.md in the repo, with a description that makes you open it whenever a task adds or changes a slider, button, icon, popover, menu, tooltip, colour picker, text field, selection outline or status-bar note. Write it from the code, HANDOFF, your notes and my answers, with at least:
+   - Sliders: every slider is SankoStandardSlider (the Zoom Toolbar's slider), with its hue variant for colours; never SankoSlider, Qt's plain slider or a new one. Say where it lives and how to use it.
+   - Icons: the same colour and line weight as the icons next to them, read from their SVGs and code, never guessed; drawn exactly as my Figma gives them, minding frames drawn at 2x or 4x.
+   - On and off: "on" is the purple border and purple background only; nothing added to the icon.
+   - Tooltips: the name and its key only, one line.
+   - Notes: in the bottom status bar, grey for information and amber for refusals and warnings; nothing written over the canvas except the readout at the pointer and the Perspective prompt.
+   - Selection outlines: white, 2 px.
+   - Popovers in the look of the Ease and Camera popovers; the SankoTV colour picker, never Windows'.
+   - Text fields in bars and popovers take the keyboard when clicked or opened, Enter applies, Esc cancels, and Ctrl+Z still works around them.
+   - Checks for anything I type into or press must click it and send real keys through the window, not a test hook.
+   - Before adding any control: use the existing SankoTV widget if there is one; if there is none, propose it in Figma and stop for my approval.
+   - Colours, sizes and fonts as numbers, and a few reference pictures in the skill's folder.
+   Keep it short and clear. Where two decisions disagree or something is unclear, list it as a question for me; don't guess. Add one line to the repo's CLAUDE.md: before any UI work, read the sankotv-ui skill. List every place in SankoTV today that breaks a rule, without fixing the ones outside 3C yet. Copy SKILL.md to Documents\SankoTV-Design\sankotv-ui-skill-review.md for me.
+2. Then fix round 3C, following the skill:
+   - The 3D bar takes the keyboard as the Stage bar does: click Orbit, Tilt or Roll, type, Enter applies, Esc cancels.
+   - A Lens or Distance box puts the keyboard in its field when it opens; typing 100 and Enter gives "Distance fitted".
+   - The Lens and Distance sliders become SankoStandardSlider.
+   - My answers 1 to 3 above.
+   - New checks that click the fields and send real keys, and gate checks for the rules that can be checked automatically: at least, no slider in SankoTV that is not SankoStandardSlider (list any others found outside 3C in the report; don't change them yet).
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family green in both builds), a fresh TEST COPY with 3D layers already in it, the exe stamp and a short retest list: steps 10 and 11, my three answers, and the parts of hand test 3C not tested last time.
+3. Don't commit anything (3C, its fix or the skill) until my retest passes and I have reviewed the skill.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+ALL DONE when finished, and send a notification."
+
+## 2026-12-01 (13:30): HAND TEST 3C READ - STEP 10 FAILED (A NUMBER TYPED INTO ORBIT, TILT OR ROLL DOES NOTHING: THE 3D BAR'S FIELDS NEVER GET THE KEYBOARD), AND SO DID THE "TYPE 100" OF STEP 11 - NOTHING COMMITTED, C3-2 NOT MARKED BUILT, THE UI SKILL NOT STARTED (ALL THREE WERE "IF NOTHING FAILED"). STOPPED FOR THE USER'S WORD. NOTHING OF THE CODE CHANGED SINCE THE GATE
+THE USER'S WORD (pasted 2026-12-01 about 13:15, verbatim):
+"Hand test 3C done: all steps looked right. Read every Dev Recorder session made after 11:16 on 1 December, oldest first (more than one, because of the restarts in steps 15 and 17). Confirm from system.txt that it ran the Dec 1 2026 11:16:10 build (git 54e973b51+dirty) and that the title bar named "TEST COPY - small pirate, 3C", then report pass, fail or "not tested" per step of handtest_3C.md.
+
+If it ran the right build and nothing failed:
+1. Commit and push 3C with its HANDOFF notes, matching its hash list, git status clean. Mark Figma C3-2 (784:757) BUILT.
+2. Then, before round 3D, write a Claude Code project skill for SankoTV's UI, so every new control follows the same design without me repeating it. No build in this step.
+   - Put it in the repo at .claude/skills/sankotv-ui/SKILL.md, with a name and a description that makes you open it whenever a task adds or changes a slider, button, icon, popover, menu, tooltip, colour picker, selection outline or status-bar note.
+   - Write it from what is already decided: the code, HANDOFF, your notes and my answers. At least:
+     - Sliders: every slider is SankoStandardSlider (the Zoom Toolbar's slider), with its hue variant for colours; never Qt's plain slider or a new one. Say where it lives and how to use it.
+     - Icons: the same colour and line weight as the icons next to them, read from their SVGs and code, never guessed; drawn exactly as my Figma gives them, minding Figma frames drawn at 2x or 4x.
+     - On and off: "on" is the purple border and purple background only; nothing added to the icon.
+     - Tooltips: the name and its key only, one line.
+     - Notes: in the bottom status bar, grey for information and amber for refusals and warnings; nothing written over the canvas except the readout at the pointer and the Perspective prompt.
+     - Selection outlines: white, 2 px.
+     - Popovers in the look of the Ease and Camera popovers; the SankoTV colour picker, never Windows'.
+     - Before adding any control: use the existing SankoTV widget if there is one; if there is none, propose it in Figma and stop for my approval.
+     - Colours, sizes and fonts as numbers, and a few reference pictures in the skill's folder.
+   - Keep it short and clear. Where two decisions disagree or something is unclear, list it as a question for me; don't guess.
+   - Add one line to the repo's CLAUDE.md: before any UI work, read the sankotv-ui skill.
+   - List every place in SankoTV today that breaks a rule (the Lens and Distance sliders first), without fixing anything yet.
+   - Propose which rules can be checked automatically in the gate (for example: no slider that is not SankoStandardSlider; no tooltip longer than its name and key; note colours).
+   Copy SKILL.md to Documents\SankoTV-Design\sankotv-ui-skill-review.md for me to read. Don't commit it yet, and stop for my review before round 3D.
+
+Don't use Figma or any other window while a quick check or a gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+THE RECORDINGS (three, all "built: Dec  1 2026 11:16:10", "git: 54e973b51+dirty", Release; every title bar "SANKO TV - TEST
+ COPY - small pirate, 3C"): S1 20261201-124043 (1263.9 s; opened by File > Open; closed without saving), S2
+ 20261201-130152 (159.3 s; opened from Recent; Ctrl+S at 156.8 s = the project file's time 13:04:29; closed), S3
+ 20261201-130437 (293.0 s; closed without saving). No Qt message in S1 or S2. The right build, the right copy.
+ Evidence: scratchpad ht3c\ (event timelines *_ev.txt, the drags with their modifiers *_drags.txt, the status bar and
+ the 3D bar stacked over time s1_notes_*.png / s1_bar_*.png, crops).
+PER STEP (the recording decides, not "looked right"):
+ 0 PASS. The eyes of the tree stump and the statue off (S1 55.9, 66.4 s), the sanko_room row clicked.
+ 1 PASS. V (S1 80.7): the box and four corner handles, the three rings, the 3D bar in the Move bar's place, the grey
+   rest note, nothing amber.
+ 2 PASS. Green under the pointer brighter, the others fainter, "Orbit ring: ..." (143.6); "Tilt ring: ..." (150.5);
+   "Roll ring: ..." (166.0).
+ 3 PASS. Green drags (236.1, 241.6, 245.4: orbit -16.3, -30.4, 13.2): only the ring, the grid, the horizon and the
+   readout at the pen, the box hidden; the bar's Orbit follows; Ctrl+Z 268.0, Ctrl+Shift+Z 271.1.
+ 4 PASS. Red dragged down (296.8 to 311.2): tilt 22, the green ring an ellipse with its far half fainter.
+ 5 PASS. Blue (263.8): roll -6.7.
+ 6 PASS. Shift: blue (339.1, readout "roll -60", ticks round the ring), green (345.1, "orbit 60"); both let go
+   back at 0, so no step.
+ 7 PASS. Esc in a drag (364.8, 367.3): the room as it was, no step, no report line.
+ 8 PASS. Alt + drag (422.9 to 435.3): the note "Free turn: ...", orbit 21.6 and tilt -4, roll 0 (again 1025, 1036).
+ 9 PASS. Moved inside the box (312.6, x 54.9; undone). A corner: not on the room; on the statue in S3 (78.5, 85.2,
+   107.9: 181 %, 307 %, 484 %), sharp; not undone.
+ 10 FAILED. The Orbit field was clicked and double-clicked (500.8 to 544.0), Backspace, Enter and the number pad's
+   Enter pressed: its text never changed (53.3, later 39.2), no "45"; the Tilt field the same (550.5 to 556.7, no
+   "90"); the Roll field the same (922.5 to 924.7). The field shows the selection but every key went to the canvas
+   (the recorder's key lines say w=DrawingCanvas; it never records typed characters themselves).
+ 11 Lens slider PASS (589.3 to 602.1: the picture follows at once, grid and horizon show). Distance slider PASS
+   (685.4 to 697.0). "TYPE 100, ENTER: DISTANCE FITTED" FAILED AS FAR AS THE RECORDING SHOWS: Enter pressed in an open
+   box at 957.1, 957.8 (Lens) and 964.1 (Distance) changed nothing - the keys went to the box's frame, its field not
+   having been clicked; the button stayed "Distance 643 %" and never said "fitted" again but by Reset or Undo.
+   Typing in a box's field AFTER a click on it (628.4, the Lens box, "135" selected): no Enter followed - not tested.
+ 12 PASS. Ground: "sanko_room already stands on the ground" (821.1). Reset (839.2): "... seen from the front again,
+   fitted, 35 mm".
+ 13 PASS, one part not tested. Insert (1131.1): the grey note with "260 px"; [ down to 120, ] up to 340 (600 not
+   reached), the room untouched; Insert (1154.0): the note goes. "] no longer changes the rings" after leaving: not
+   pressed - not tested.
+ 14 PASS, one part not tested. The Brush, the Bird row; ] and [ change the brush's size (1197.4 to 1202.2). Insert
+   with the Brush: not pressed - not tested.
+ 15 PASS. S2 after the restart: the rings 240 px as left (the report lines' "gizmo": 240).
+ 16 PASS, one part not tested. The diamond on (S2 63.9): the keys' box with its cross, a ring still turns the model
+   (75.0, orbit 35.8, "animate": true); a drag INSIDE the keys' box: not made - not tested; two Ctrl+Z, diamond off.
+ 17 PASS, the size not tested. S2: turned (orbit 10), moved (x -462, y -20), rolled (-13), NOT made larger; Ctrl+S;
+   S3 opens with the room as left (orbit 10, roll -13, moved).
+ 18 PASS. S3: the statue's eye on, its row, turned (orbit -34.9, 20; roll 2.6), sized and moved.
+THE FAULT OF STEP 10 (read in the code, NOT fixed): the 3D bar is a SelModBar - a FloatingToolWindow, which is made
+ Qt::WindowDoesNotAcceptFocus; a field in it shows a click's selection and never gets a key. The Stage bar's fields
+ (the same StageField) work because StageBar alone clears that flag ("the one floating bar whose fields take the
+ keyboard", createStagePanel). WHY NO CHECK SAID SO - MY SLIP: (l3c-l) typed through typeModelNumberForTest, which
+ sets the field's text and calls its onEnter itself; no check clicked a field and sent it a key the user's way. A
+ hook that calls the handler proves the handler, not that the control can be reached.
+ THE "TYPE 100" OF STEP 11: the box (a Qt::Popup) takes the keyboard when it opens but gives it to nothing - the field
+ has it only after a click on it (openBox shows the box and sets no focus). The same hook hid it.
+MY SECOND SLIP, THE USER'S OWN FINDING ("the Lens and Distance sliders first"): Model3DSlideBox uses SankoSlider
+ (the older slider, a round knob), not SankoStandardSlider (the Zoom Toolbar's slider as a widget, the sliders
+ round) - against the standing rule that every new slider is the standard one. Not fixed.
+OTHER THINGS SEEN (none a step of the list; nothing changed):
+ a Distance read "643 %", then "791 %", after the Lens went 135 -> 40 -> 32 mm (S1 954 to 1001): the eye stays where
+   it is when the lens changes, so its share of "fitted" changes; the slider ends at 400 %. A QUESTION for the user.
+ b Ctrl+Z with a Lens / Distance box open did nothing (788.8, 789.1): the box holds the keyboard.
+ c S3 128.5 to 132.0: four drags at the rings' middle did nothing - the statue at 484 % with its centre below the
+   paper, so the rings stood outside the (paper-clipped) box, and a plain drag off the rings and off the box has no
+   meaning. A QUESTION (should a plain drag inside the blue circle move the model there?).
+ d S3 276.2 to 279.7: 81 Qt warnings "IAudioClient3::Initialize failed AUDCLNT_E_DEVICE_IN_USE" while the preview's
+   progress bar was dragged during playback: the sound's code, not 3C's.
+WHAT WAS SAVED: the copy once, in S2 (orbit 10, roll -13, moved). Nothing restored.
+NOT DONE, BY THE USER'S RULE ("if anything failed ... commit nothing and report"): no commit (the 13 files + HANDOFF
+ as after the gate; sha_3C_gate.txt still matches), C3-2 (784:757) not marked BUILT, the sankotv-ui skill not
+ started. No build, no Figma, no window.
+PROPOSED, FOR THE USER'S WORD (nothing built): 1 the 3D bar takes the keyboard as the Stage bar does (click a number,
+ type, Enter; Esc puts it back; the keyboard back to the canvas after), and a Lens / Distance box puts the keyboard in
+ its field when it opens; 2 the two boxes' sliders become SankoStandardSlider; 3 checks that click a field with a
+ window-system press and send real keys (red run: the bar refusing focus), the floating-window activation check
+ beside them; 4 quick check, full gate, a new exe stamp, a retest list for steps 10 and 11 and the four untested
+ parts (13, 14, 16, 17); then the commit, C3-2 BUILT, the skill.
+
+## 2026-12-01 (12:24, the gate's end): ROUND 3C BUILT, FULL GATE GREEN IN BOTH BUILDS, NOT COMMITTED (WAITS FOR HAND TEST 3C) - TURNING A 3D MODEL (CAMERA PHASE 3; FIGMA C3-2 784:757 WITH THE USER'S SEVEN ANSWERS): THE MOVE TOOL ON A 3D LAYER WITH NO ANIMATE DIAMOND - ITS BOX AND FOUR CORNERS, THE THREE RINGS (GREEN ORBIT, RED TILT, BLUE ROLL), THE FREE TURN ON ALT, SHIFT'S 15 DEGREE STEPS, ESC, THE READOUT, THE GRID AND THE HORIZON, THE 3D BAR (ORBIT / TILT / ROLL TO TYPE, LENS, DISTANCE, GROUND, RESET), THE GIZMO'S SIZE ON INSERT / [ / ]. NOTHING OF IT COMMITTED - WAITING FOR HAND TEST 3C. C3-2 IS MARKED BUILT ONLY AFTER 3C IS COMMITTED
+THE USER'S WORD: the section below (2026-12-01 09:25) - the retest read, and the seven answers.
+WHAT CHANGED (the main tree, uncommitted; hash list app/build/_probe/split/sha_3C_gate.txt): 13 files -
+ src/DrawingCanvas.cpp / .h, StoryboardPage.cpp / .h, ProjectIO.cpp, StoryboardModel.h, Layer3D.cpp / .h,
+ src/scene3d/View3D.h, ModelRenderer.cpp / .h, tests/ProjectLifecycleTest.cpp, tests/Model3DChecks.cpp. No new file, no
+ new library, no CMake change (the canvas uses only Layer3D.h's header-only angle helpers, so the test programs that
+ build the canvas without the 3D engine still link).
+THE DESIGN IN ONE LINE: the layer keeps, with its model's angle, WHERE the model is in its picture and HOW LARGE
+ (Layer::Model3D x, y, scale - and ground); the picture is always drawn from the model for those numbers, never its
+ pixels moved or stretched; the canvas works a drag out and the page draws the picture for each move and makes the drag
+ one undo step.
+ 1 THE LAYER'S NUMBERS (StoryboardModel.h): x, y (the model's centre from the frame's centre, frame px), scale (1 as
+   fitted or as its distance makes it), ground (the height of the ground's plane in the model's units, 0 = the file's
+   own). ProjectIO writes them ONLY when they are not the plain ones (an untouched 3D layer is stored as 3B stored it);
+   the file's version stays 9.
+ 2 THE ENGINE (scene3d): partMatrix takes a rectangle off whole pixels; placedPart / placedPoint (a model moved and
+   enlarged in its picture is the plain picture through another rectangle - the same eye, lens and perspective);
+   ModelRenderer::drawPartSized (any rectangle into any size: the placed picture, and the half-size one).
+ 3 THE HOST (Layer3D): picture() places and sizes; beginLive / drawLive / liveHalf - the user's answer C: every picture
+   of a drag is the full one unless a full one of that drag took longer than kLiveBudgetMs (30 ms; the first is never
+   judged: it may carry the model to the graphics card), after which the rest of the drag gets half-size pictures made
+   the stage's size again, and the full one is drawn when the pen lifts; sight() - the ground's grid (a step of 1, 2 or
+   5 times a power of ten, cut where it would pass behind the eye) and the horizon, in the frame's pixels;
+   fittedDistance(); ModelFacts gained the model's radius and lowest point.
+ 4 THE CANVAS (DrawingCanvas): modelMode = the Move tool on a usable 3D layer (not while a Move box of drawings or a
+   paste is open). WHO TAKES A PRESS: a corner handle (8 px) - size; Alt inside the blue circle - the free turn; a
+   ring within kRingGrab (12 px each side; the nearer of two that cross) - turn; inside the box - move; elsewhere
+   nothing. THE RINGS are worked out in the eye's space and carried to the widget through the model's place, the layer's
+   pose when animated, and the view (zoom, turn, flip): GREEN orbit - level, a band while the eye looks level, an
+   ellipse once tilted, its far half fainter; RED tilt - always seen from its edge; BLUE roll - the circle. No ring
+   comes nearer the centre than kRingClear (a quarter of the radius: 32 px at 260). THE DRAG: one radius of pen travel
+   is one radian; along the green band the near side follows the pen (taken by its far half, the far side does); up the
+   red band the near side goes up (tilt held at -90 .. 90); round the blue circle the picture turns by the angle the
+   pen goes round; Alt = orbit and tilt together, the roll left alone. Shift: the nearest 15 degrees counted from 0;
+   otherwise a tenth of a degree. Esc: back (modelRelease(true)). PAINTED: the box and four handles (hidden while a ring
+   is dragged), the rings (2 px over a dark edge; the one under the pen or in hand 3 px, the others at 35 %; hidden
+   while the box moves or sizes), the wedge turned through, Shift's 24 ticks (not on a ring seen from its edge), the
+   readout at the pointer (paintCamChip), and while turning the grid and the horizon over the paper only.
+   HOVER: toolTracksHover() now counts the Move tool - Qt gives a widget no move without a button unless it tracks.
+   THE GIZMO'S SIZE: kGizmoPlain 260, kGizmoLeast 120, kGizmoMost 600, kGizmoStep 20; sankoSettings
+   "canvas/gizmo3D/size"; toggleGizmoResize / stepGizmoSize; the mode is left with the tool or the layer.
+ 5 THE PAGE (StoryboardPage): beginModelLive / showModelLive / endModelLive (the layers kept from before the pen went
+   down; put back on Esc or when nothing changed; else ONE step: "Turn 3D Model", "Move 3D Model", "Size 3D Model");
+   applyModel (one step: a typed number, Ground, Reset - "Turn 3D Model", "3D Model Lens", "3D Model Distance", "Ground
+   3D Model", "Reset 3D View"); THE 3D BAR (createModel3DBar, a SelModBar where the Move bar stands, shown by
+   refreshMoveBar while the Move tool is on and the active layer is a 3D layer - the Move bar hidden then): three
+   StageFields with their rings' colours, Lens and Distance buttons each opening a small Qt::Popup box under it (above
+   when there is no room on the screen) with the standard SankoSlider and a field, Ground, Reset. Distance is shown and
+   typed as PER CENT OF THE FITTED DISTANCE (100 = "fitted", kept as 0 so it follows the lens; the slider 20 .. 400,
+   typed 5 .. 2000); Lens 18 .. 135 mm. The keys: Insert (a new page shortcut) and [ / ] (asked first, before the
+   Brush's size step). reportModelEdit: each step is a "layerMotion" line of the Dev Recorder with the model's numbers.
+THE USER'S ANSWER 5 - THE SIZES CHOSEN, AND THE KEYS BEFORE 3C: the gizmo is 260 px across unless changed, from 120 px
+ (smallest) to 600 px (largest) in steps of 20 px. INSERT did nothing anywhere in SankoTV before 3C (no shortcut,
+ action or key handler had it - searched 2026-12-01). [ AND ] with the Move tool did nothing before 3C: they step the
+ size of the Brush and of the Eraser only (StoryboardPage::stepToolSize refuses every other tool). So no key of the
+ three did anything with the Move tool.
+DECISIONS I MADE WITHOUT BEING ASKED (told to the user):
+ a With the Animate diamond ON the box is the keys' own, as on any layer, and the rings are still there and still
+   turn the model (the angle has no keys in Phase 3).
+ b The model's own box does not turn from outside its corners: the blue ring is the turn.
+ c A ring's drag is not limited to the ring's width: one radius of travel is one radian, on and on.
+ d Angles are kept to a tenth of a degree; a Shift step is a whole 15.
+ e Distance in per cent of fitted; "fitted" follows the lens.
+ f The Lens / Distance box opens under its button, above it only when the screen has no room under.
+ g GROUND: the ground's grid goes under the model's lowest point; until then it lies on the model file's own ground.
+   Nothing of the picture changes - the grid shows only while turning. Reset keeps the ground.
+ h The status bar's line at rest adds ", size 150 %" when the model is not at 100 %.
+ i A locked or hidden 3D layer shows no rings and its bar's controls are greyed.
+ j A 3D layer whose model file is gone cannot be turned, moved or sized (its picture cannot be drawn again): amber
+   "X's 3D model file was not found: it cannot be turned, moved or sized until it is located. Right-click the layer
+   and choose Locate 3D Model File...". With the diamond on, its keys still move its picture.
+ k Several rows selected with drawings among them: the Move box is the drawings', and the 3D layer is not moved with
+   them (as in 3B).
+ l The model can be made from 2 % to 5000 % of its size.
+THE 3B CHECKS CHANGED (two; the Move tool is no longer refused on a 3D layer - the user's answer 1 to hand test 3B):
+ (l3g) OLD: "(l3g) IT CANNOT BE PAINTED ON: on the 3D layer a Brush stroke changes nothing and the status bar says in
+   amber "sanko_room is a 3D layer: draw on a layer above it"; the Eraser and Fill are refused in the same words; the
+   Move tool is told what does move it: "sanko_room is a 3D layer: switch its Animate diamond on to move its picture";
+   after all four its picture and the history are as they were" - condition: brushWhy == words && brushNote == words &&
+   brushAmber && eraserWhy == words && fillWhy == words && moveWhy == "sanko_room is a 3D layer: switch its Animate
+   diamond on to move its picture" && moveNote == moveWhy && untouched (a Move stroke was made before `untouched`).
+   NEW: "(l3g) IT CANNOT BE PAINTED ON: on the 3D layer a Brush stroke changes nothing and the status bar says in amber
+   "sanko_room is a 3D layer: draw on a layer above it"; the Eraser and Fill are refused in the same words; after all
+   three its picture and the history are as they were; the Move tool is refused nothing on it (round 3C)" - condition:
+   brushWhy == words && brushNote == words && brushAmber && eraserWhy == words && fillWhy == words && moveWhy.isEmpty()
+   && untouched (no Move stroke: it would move the model now, (l3c-h)). POSITIVE CONTROL: red run R2 put 3B's note
+   back - (l3g) failed, with (l3c-a).
+ (l3j) WORDS ONLY, the conditions as they were: OLD "(l3j) ITS ANIMATE DIAMOND GIVES THE MOVE TOOL ITS BOX: with the
+   diamond off the Move tool has no box on the 3D layer; switched on (one step), the Move tool's box is around its
+   picture - the box whose drags write layer keys - and nothing is refused; the picture itself is untouched; Undo
+   switches the diamond off and the box goes". NEW "(l3j) ITS ANIMATE DIAMOND GIVES THE MOVE TOOL THE KEYS' BOX: with
+   the diamond off the Move tool has no keys' box on the 3D layer; switched on (one step), the keys' box is around its
+   picture - the box whose drags write layer keys - and nothing is refused; the picture itself is untouched; Undo
+   switches the diamond off and the keys' box goes".
+THE NEW CHECKS: the Lifecycle slice "l3c" (SANKO_LIFECYCLE_ONLY=l3c, run3cPass, 41 checks, after run3bPass in the full
+ run; fixture l3::writeProject "Turn" with the sample room imported) and four (m3r) in the Camera family's (m3) (50
+ now). None is judged by the clock: the slow computer of (l3c-i) is layer3d::Host::setLiveSlowForTest. (l3c-a) no
+ diamond needed + control; (b) who takes a press + control; (c) the same size and grab area at three zooms; (d) green /
+ red / blue each its own number, the model follows the pen, undo and redo + control; (e) Shift from 0, the ticks, the
+ readout + control; (f) Esc; (g) the free turn + control; (h) moved, sized from a corner, drawn again not stretched + 
+ control; (i) full pictures when fast, half only when slow; (j) grid, horizon and readout only while turning, one thing
+ at a time, the horizon's height; (k) a ring under the pen and the bar's words; (l) typed numbers, their bounds, Undo
+ puts a typed number back, Lens on its slider, Distance + control; (r) a click that closes a menu over the model does
+ not move it + control; (m) Ground, Reset; (n) Gizmo Resize, the keys elsewhere, the size remembered; (p) the diamond
+ only animates; (q) a locked layer, a model file gone; (o) an untouched layer stored as 3B's, the numbers saved and
+ opened the same + control. (m3r) moved = the plain picture's pixels shifted; larger = drawn larger, a sharp edge where
+ the maths puts it; the same picture in half the pixels; control.
+WHAT THE CHECKS' FIRST RUNS FOUND IN THE CODE (three faults, each read in the code before anything was changed):
+ 1 UNDO DID NOT PUT A TYPED NUMBER BACK: applyModel took its "before" copy of the layers and then wrote through a layer
+   pointer taken earlier - into the list the copy still shared - so "before" already held the new angle. The layer is
+   now asked for again after the copy; (l3c-l) "UNDO PUTS A TYPED NUMBER BACK" pins it (red run R3a).
+ 2 THE RINGS WERE DEAD TO A HOVERING PEN: Qt gives a widget no move while no button is down unless it tracks the mouse,
+   and the canvas tracked only for the Camera and Perspective tools. toolTracksHover() now counts the Move tool;
+   (l3c-k), red run R1.
+ 3 THE FIRST QUICK CHECK FAILED ONE OLDER CHECK - (ct) "a click on the camera frame that closes a menu does not reach
+   the canvas: no edit, no undo step [Move Camera]" (Lifecycle 2204 checks, 1 failure; Camera 404 / 404). Cause, the
+   trap of batches S3 and I-1 again: the Lens / Distance box (a Qt::Popup) was closed from the page with Qt's pointer
+   outside it, which leaves Qt's "replay this press" mark set for whoever closes a popup next. The box now says "no
+   replay" whenever it is closed by a key or by the page (Model3DSlideBox::closeNow). (ct) was not changed. A check of
+   my own pins it at the source: (l3c-r); red run R6 (the box closed without it: the menu-closing click moved the
+   model 81.9 px).
+MY SLIPS IN THE NEW CHECKS (the code was right): tools set on the canvas alone left the page's bars where they were
+ (now chosen by their keys, B and V); a helper named "near" (a word of windows.h); the blue ring pressed at 0 degrees,
+ where the green ring's end lies on it (a tie; 30 to 60 now); a point "inside the box, outside the circle" that the
+ fixture's box does not have; the horizon's and the bars' reading after a pause that let Qt report the real pointer;
+ (l3c-p) expecting 17.6 degrees after (l3c-n) had left the gizmo at 240 px (19.1).
+RED RUNS (each a build with "// RED RUN" lines, all taken out again; the 13 files matched sha_3C_prered*.txt after
+ each; outputs batch-3C-2026-12-01\red_runs\):
+ R1 no corner handles, a 20 px grab, the orbit's drag also tilting, Shift counted from the drag's start, Esc ignored,
+    no hover tracking -> (l3c-b) (c) (d green) (e) (f) (k), and by the state they left (d red) (g) (h corner) (o).
+ R2 the tilt's sense turned over, Alt ignored, the box shown while turning and the rings while moving, a ring's press
+    not taken on an animated layer, 3B's refusal put back -> (l3c-a) (b) (d red) (g) (j) x2 (p), and (l3g).
+ R3a the layer pointer taken before the copy -> (l3c-l) UNDO PUTS A TYPED NUMBER BACK, and thirteen more by the state.
+ R3b no full picture after a slow drag, the tilt unbounded, Reset keeping the place, Ground off by a quarter, the
+    gizmo's size not kept and [ ] sizing it outside the mode, the lock ignored, the 3D bar never shown -> (l3c-a) (i)
+    (l typed) (m) x2 (n) x3 (p) (q locked), and (q file) (o) by the state.
+ R4 the size not drawn, no grid, the place not saved, Distance doubled, the Lens slide not kept -> (l3c-h) (j horizon)
+    (l lens) (l distance) (o) x2.
+ R5 (the engine) the place and the size ignored, the half size ignored -> (m3r) x4.
+ R6 the Lens / Distance box closed without "no replay" -> (l3c-r).
+ GREEN AFTER: l3c 41, l3 40, m3 50.
+KNOWN, NOT IN THIS ROUND: the looks; dropping a model file on the window; a missing picture drawn again (round 3D); an
+ angle for each panel, Make into Drawing, Replace Model... (round 3E); keys for the angle (Phase 4). With the diamond
+ on, a key's size still enlarges the picture's pixels (as on any layer; the corners of the model's own box draw it
+ again). "Fast enough" is 30 ms a picture on the computer in hand - measured there, not checked by any check. The
+ "horizon" word is drawn at the line while turning (as in C3-2's pictures). opengl32sw.dll is still untested (BEFORE
+ SELLING item 9); no licence matter in this round (no dependency added).
+SELF-REVIEW BEFORE THE GATE: the whole diff read again - no "RED RUN" line, no stray debug line; an unused helper of
+ the new checks taken out; modelMode gives way to an open Move box of drawings and to a floating paste.
+QUICK CHECK (Release, every target built, nothing else running, no Figma, no window opened by me): THE FIRST RUN
+ (10:16 to 10:41) - Camera 404 / 404, Lifecycle 2204 checks with ONE FAILURE, the older (ct) of fault 3 above (outputs
+ kept: batch-3C-2026-12-01\quick_first_run_ct_failed\). After the fix, THE SECOND RUN (10:46 to 11:12) - Camera 404 /
+ 404 (400 + the 4 new (m3r)), Lifecycle 2206 / 2206 (2165 + l3c's 41; 1414.8 s). TESTWINDOW: one line, 213.4 s, the
+ libbox check's own witness window as always. No older check was changed but the two of 3B above. Outputs:
+ batch-3C-2026-12-01\quick\.
+THE TEST COPY: "TEST COPY - small pirate, 3C" in C:\SankoTV-TestCopies, WITH 3D LAYERS ALREADY IN IT: made from the
+ user's saved copy of hand test 3B ("TEST COPY - small pirate, 3B missing model", read only - its 148 files hashed
+ before and after, the same): the project file and its assets folder copied under the new name, the 111 paths and the
+ project's name rewritten (make_missing_copy.py), the three model folders no layer names taken out of the new copy.
+ 138 files, version 9, 111 files named, 0 missing; OCEAN panel 1 holds sanko_room (the active layer), Layer 7,
+ gothic_statue_4k and the tree stump. HAND TEST 3C: Documents\SankoTV-Design\handtest_3C.md (19 steps, 0 to 18: the
+ box and the rings, a ring under the pen, each ring's drag, Shift, Esc, Alt; moved and sized; the bar's numbers, Lens,
+ Distance, Ground, Reset; Insert / [ / ] and the keys elsewhere, the size after a restart; the diamond; saved and
+ opened).
+FULL GATE 3C (11:14:05 to 12:24:26, 4220 s; "gate exit 0"; nothing else running, no Figma, no window opened by me):
+ EVERY FAMILY GREEN IN BOTH BUILDS. Release, then Debug: QuickShapeGeometryLock 19 / 19; DevRecorderTest 46 / 46;
+ CanvasEdgeLock 74 / 74; CanvasSizeLock 170 / 170; BrushLibraryTest 187 / 187; PaintPixelLock 13 / 13;
+ CanvasBrushLock 3 / 3; ProjectLifecycle 2206 / 2206 (Release 1414.8 s, Debug 1863.8 s); CameraTest 404 / 404.
+ "FAMILIES FAILING (Release): 0", "FAMILIES FAILING (Debug): 0". Both builds: exit 0, errors 0. TESTWINDOW: one
+ line in each build's Lifecycle (213.9 s Release, 288.1 s Debug), to "SankoTV check - another program's window" -
+ the libbox check's own witness window, as always; nothing else took the foreground.
+ AFTER THE GATE: the 13 gated files match sha_3C_gate.txt (sha256sum -c, all OK); no "RED RUN" line in app/src or
+ app/tests; git status = those 13 files and HANDOFF.md, HEAD = origin/master = 54e973b51.
+ THE EXES: Release built "Dec  1 2026 11:16:10", git 54e973b51+dirty, sha256 6600881661cd2ea7...04fc90d2 (THE HAND
+ TEST'S BUILD - the user's shortcut runs it); Debug built "Dec  1 2026 11:18:22", sha256 1991f9c2d7e18ad5...fe1aa1a2.
+ Both in batch-3C-2026-12-01\sha_3C_exes.txt. app\build\Release holds the same 17 DLLs as before (no Qt6OpenGL.dll,
+ nothing new: 3C adds no dependency).
+ EVIDENCE: batch-3C-2026-12-01\gate\ (fullgate_3C.log, the console, sha_3C_gate.txt, files_3C_gate.txt, families\
+ with the 36 outputs).
+ (exe_stamp.py knew November only and printed no build time on 1 December; it now reads any month.)
+NOT COMMITTED. 3C waits for hand test 3C (handtest_3C.md, its stamp filled in). C3-2 (784:757) is NOT marked BUILT -
+ only after 3C is committed. Round 3D is not started.
+
+## 2026-12-01 (09:25): HAND TEST 3B'S RETEST PASSED (STEPS 13 AND 14, AND THE BOTTOM IMPORT BUTTON); FIGMA C3-2 (784:757) APPROVED WITH THE USER'S SEVEN ANSWERS (BELOW) - ROUND 3C IS BEING BUILT ON THEM. NOT COMMITTED: 3C WAITS FOR ITS HAND TEST; C3-2 IS MARKED BUILT ONLY AFTER 3C IS COMMITTED
+THE USER'S WORD (pasted 2026-12-01 about 09:21, verbatim):
+"Hand test 3B retest done: all steps looked right. Read every Dev Recorder session made after 08:47 on 1 December,
+oldest first. Confirm from system.txt that it ran the Nov 29 2026 19:32:03 build (git d6767dfef+dirty) and that the
+title bar named "TEST COPY - small pirate, 3B missing model", then report pass, fail or "not tested" per step of
+handtest_3B_retest.md, the bottom Import 3D Model... button included. If anything in it failed, report it and stop;
+don't start 3C.
+Figma C3-2 (784:757) is approved with my answers below. Record them in HANDOFF now:
+1. Rings: one ring for each number, as in section 1: green orbit, red tilt, blue roll, the horizon level.
+2. Free turn: Alt + drag inside the blue circle, orbit and tilt together, the horizon kept level.
+3. Snapping: Shift for 15 degree steps counted from 0, and no catch without Shift.
+4. Scale and Distance: the corners make the picture bigger or smaller, drawn again sharp; Distance moves the eye and
+changes the perspective.
+5. Gizmo size: the same size on screen at any zoom and for any model, as proposed, but I can resize it, as in Maya:
+   - Insert enters or leaves Gizmo Resize mode;
+   - in it, [ makes the gizmo smaller and ] makes it bigger;
+   - the size is remembered between sessions, on this computer;
+   - resizing the gizmo never changes the model's size, place or angle.
+   Insert, [ and ] do this only while the Move tool is on a 3D layer; everywhere else they keep what they do today. Show
+a grey note in the bar while in Gizmo Resize mode. Choose sensible smallest and largest sizes and tell me what they are.
+If any of these keys already does something with the Move tool, tell me in the report.
+6. Four corner handles only.
+7. Orbit, Tilt and Roll as numbers in the bar, with Lens and Distance in small sliders under their buttons.
+If the retest passed:
+1. Build round 3C as in C3-2 section 8, with my answers above.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY with a 3D layer already in it, the exe stamp and a short hand-test list. Don't
+commit until my hand test passes. Mark C3-2 BUILT only after 3C is committed.
+Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+THE RETEST READ: one session after 08:47, 20261201-091840 (144.1 s; ended by the window's close, the "Unsaved Changes"
+ box answered Cancel, then Discard - THE COPY'S PROJECT FILE WAS NOT SAVED, its time is still 08:07:22). system.txt:
+ Release, git d6767dfef+dirty, built Nov 29 2026 19:32:03 - THE RIGHT BUILD. The title bar: "SANKO TV - TEST COPY -
+ small pirate, 3B missing model". NOTHING FAILED. Per step of handtest_3B_retest.md:
+ 0 PASS: the recorder first, the copy opened from the Open Project box (21.7 s), the title bar names it.
+ 1 PASS: it opens whole, the room's picture showing; amber "sanko_room's 3D model file was not found: it shows the
+   picture it had. Right-click the layer and choose Locate 3D Model File..."; the sanko_room row's cube and "3D" mark
+   amber, the statue's and the stump's grey.
+ 2 PASS: right-click the sanko_room row (43.8 s) - the menu's last entry is Locate 3D Model File...; chosen (50.0 s),
+   the room picked (75.7 s) - grey "sanko_room shows its 3D model again", the mark grey, the room as before. On the
+   disk: ..._assets\models\sanko_room\sanko_room.glb written 09:19:56 beside "sanko_room away" (the copy made at Locate).
+ THE BOTTOM BUTTON, PASS: Import 3D Model... right of Import Image pressed (104.4 s), the room picked - a second
+   sanko_room layer above the first, grey "sanko_room imported as a 3D layer".
+ Evidence: Documents\SankoTV-Design\batch-3B-2026-11-29\handtest_3B_retest\. So hand test 3B is whole: every step of
+ handtest_3B.md and of the retest has passed on the Nov 29 2026 19:32:03 build.
+THE SEVEN ANSWERS AS THEY WILL BE BUILT (round 3C): 1 the rings are the three numbers (green orbit, red tilt, blue
+ roll); 2 Alt + drag inside the blue circle = orbit and tilt together; 3 Shift = 15 degree steps from 0, no catch
+ without it; 4 the corners scale the picture (drawn again sharp), Distance moves the eye; 5 the gizmo one size on
+ screen, RESIZED BY THE USER: Insert enters / leaves Gizmo Resize mode, [ smaller, ] bigger, remembered on this
+ computer, never touching the model - only with the Move tool on a 3D layer, a grey note while in the mode, the
+ smallest and largest sizes mine to choose and to tell; any of those keys that already does something with the Move
+ tool to be told in the report; 6 four corner handles only; 7 Orbit / Tilt / Roll as numbers in the bar, Lens and
+ Distance in small sliders under their buttons.
+
+## 2026-12-01 (08:30): PROPOSAL C3-2 IN FIGMA (784:757) - TURNING A 3D MODEL WITH THREE RINGS, SHARING THE MODEL WITH THE MOVE BOX (ROUND 3C). WAITING FOR THE USER'S APPROVAL AND SEVEN ANSWERS: NOTHING OF 3C IS BUILT. ALSO WAITING: THE RETEST OF HAND TEST 3B'S STEPS 13 AND 14. ROUND 3B IS COMMIT 54e973b51, PUSHED (THE SECTION BELOW)
+THIS SECTION IS NOT COMMITTED (written after the 3B commit, whose status was clean: HEAD = origin/master = 54e973b51).
+THE FRAME: Figma file 7phpfrMKNDEY4rgGORDhac, page "SankoTV App", the area "Claude Code please Start new design here
+ 002", under C3-1: "PROPOSAL 2026-12-01 C3-2 - Turning a 3D model: three rings, sharing the model with the Move box
+ (round 3C; waiting for your approval: nothing of it built)", node 784:757, 1660 x 3468 at (14670, 38369); the area's
+ rectangle 571:698 lengthened to 42037 as for the earlier frames. Nine sections; the pictures are SankoTV's sample room
+ drawn from a small 3D view in the script (the walls culled as the engine culls them), the rings from the same view.
+ Screenshots: Documents\SankoTV-Design\camera\phase3-3C-proposal\ (the whole frame and three parts).
+WHAT IT PROPOSES (mine to change on the user's answers):
+ 1 THE RINGS ARE THE THREE NUMBERS: green = orbit (around the model's up axis; lies level, a band while looking level,
+   an ellipse once tilted), red = tilt (around the picture's left-right axis; ALWAYS seen from its edge, a straight
+   band), blue = roll (around the line of sight; always the full circle). The part of the ring under the pen follows
+   the pen; one undo step a drag; Esc puts the angle back.
+ 2 THE OTHER WAY, SHOWN AND NOT PROPOSED: rings fixed to the model's own axes (Blender's Local) - all three look like
+   rings after a turn, but only green stays one number, red and blue change tilt and roll together, the horizon tips.
+ 3 A RING: at rest 2 px in its colour over a dark edge (red #ef5350, green #5fcf6f, blue #4aa3ff), the far half
+   fainter; under the pen 3 px, the others fainter, a grey status-bar note; while dragged only that ring, a wedge, the
+   readout; the grab area 24 px (12 each side; 6 mm on the Cintiq 22HD) at any zoom; the gizmo one size on screen, the
+   blue circle 260 px across.
+ 4 WITH THE MOVE BOX (the user's answer 1): no Animate diamond needed; a press goes to 1 a corner handle (scale), 2 a
+   ring (turn), 3 elsewhere in the box (move); no ring nearer than 32 px to the centre; FOUR CORNER HANDLES ONLY, an
+   even scale, the picture drawn again sharp; while one is used the other is hidden; the 3D bar takes the place of the
+   Move bar's Pivot Point / Skew / Distort / Perspective / Warp / Flip.
+ 5 A FREE TURN on Alt + drag inside the circle (orbit and tilt together, the roll left alone); SHIFT = 15 degree steps
+   counted from 0, ticks round the ring; no catch without Shift.
+ 6 WHILE TURNING: the readout at the pointer (the one number changing), the ground's grid and the horizon, gone when
+   the pen lifts; the full picture follows the pen when fast enough (answer C); the grey status-bar line at rest.
+ 7 THE BAR: Orbit / Tilt / Roll as three numbers to type, each with its ring's colour; Lens (18 to 135 mm) and Distance
+   each on the standard Sanko slider in a small box under its button; Ground; Reset; Look comes with round 3D.
+ 8 WHAT 3C BUILDS, WHAT IT LEAVES (3D: the looks, the drop, the missing-picture redraw; 3E: the angle per panel, Make
+   into Drawing, Replace Model...; Phase 4: keys for the angle), and its checks.
+ 9 THE SEVEN QUESTIONS: 1 rings as numbers or fixed to the model; 2 the free turn (Alt + drag, level; Blender's that
+   also rolls; none); 3 Shift's steps and no catch, or a soft catch at 0 / 90 / 180 too; 4 corners = bigger or smaller,
+   Distance = the eye and the perspective; 5 the sizes (260 px, 24 px) or a gizmo that grows with the box; 6 four
+   corners or the side handles too; 7 the numbers in the bar or all in one popover.
+NEXT: stop. Build round 3C only after the user's approval and answers. The retest copy "TEST COPY - small pirate, 3B
+ missing model" and handtest_3B_retest.md wait too (the section below).
+
+## 2026-12-01 (morning): ROUND 3B COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST 3B - A 3D MODEL AS A LAYER (CAMERA PHASE 3). NO STEP FAILED; STEPS 13 AND 14 (A MISSING MODEL FILE, LOCATE) WERE NOT TESTED AS WRITTEN - A RETEST COPY IS READY. THE USER'S ANSWERS 1 TO 4 BELOW. NEXT: THE THREE-RING GIZMO PROPOSAL IN FIGMA, THEN STOP FOR THE USER'S APPROVAL BEFORE ROUND 3C
 THE USER'S WORD (pasted 2026-12-01 about 07:59, verbatim):
 "Hand test 3B done: all steps looked right. Read every Dev Recorder session made after 19:32 on 29 November, oldest
 first (more than one, because of the restarts in steps 12 and 13). Confirm from system.txt that it ran the Nov 29 2026

@@ -78,6 +78,7 @@
 #include "SankoOnionSkin.h" // Preferences > Onion Skin (batch I-2)
 #include "SankoLightTable.h" // Preferences > Light Table, the two switches (OS-1, the (os) checks)
 #include "SankoSlider.h"
+#include "SankoStandardSlider.h" // the 3D bar's boxes hold the standard slider ((l3k), (uirules))
 #include "SankoStandardSlider.h" // Preferences' sliders since 2026-11-27 (the (sl) checks)
 #include "ZoomToolbar.h"         // (sl1): the standard slider is the Zoom Toolbar's
 #include "SankoTimelineTheme.h"
@@ -111,6 +112,9 @@
 #include <QRadioButton>
 #include <limits>
 #include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QMap>
 #include <QContextMenuEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -46979,25 +46983,23 @@ void run3bPass(const QString &scratch)
         const QString fillWhy = r.canvas->layerRefusalForTest();
         stroke(r.canvas, 3);
         pump(300);
+        const bool untouched = pa->layers.at(roomAt).pixels() == before && stack->index() == steps;
+        // (CHANGED IN ROUND 3C, 2026-12-01, on the user's answer 1 to hand test 3B: the Move tool is no
+        // longer refused on a 3D layer - it moves, sizes and turns the model without the Animate diamond,
+        // (l3c) - so 3B's amber note about the diamond is gone and a Move stroke is not made here: it
+        // would move the model. What is left of the Move tool in this check is that it is told nothing.)
         r.canvas->setTool(DrawingCanvas::Move);
         pump(60);
         const QString moveWhy = r.canvas->layerRefusalForTest();
-        r.canvas->expireNoteForTest();
-        stroke(r.canvas, 3);
-        pump(300);
-        const QString moveNote = barNote(r);
-        const bool untouched = pa->layers.at(roomAt).pixels() == before && stack->index() == steps;
         const QString words = QStringLiteral("sanko_room is a 3D layer: draw on a layer above it");
         check(QStringLiteral("(l3g) IT CANNOT BE PAINTED ON: on the 3D layer a Brush stroke changes nothing and the "
                              "status bar says in amber \"sanko_room is a 3D layer: draw on a layer above it\"; the "
-                             "Eraser and Fill are refused in the same words; the Move tool is told what does move it: "
-                             "\"sanko_room is a 3D layer: switch its Animate diamond on to move its picture\"; after "
-                             "all four its picture and the history are as they were"),
+                             "Eraser and Fill are refused in the same words; after all three its picture and the "
+                             "history are as they were; the Move tool is refused nothing on it (round 3C)"),
               brushWhy == words && brushNote == words && brushAmber && eraserWhy == words && fillWhy == words
-                  && moveWhy == QLatin1String("sanko_room is a 3D layer: switch its Animate diamond on to move its picture")
-                  && moveNote == moveWhy && untouched,
-              QStringLiteral("Brush '%1' / bar '%2' amber %3; Eraser '%4'; Fill '%5'; Move '%6' / bar '%7'; untouched %8")
-                  .arg(brushWhy, brushNote).arg(brushAmber).arg(eraserWhy, fillWhy, moveWhy, moveNote).arg(untouched));
+                  && moveWhy.isEmpty() && untouched,
+              QStringLiteral("Brush '%1' / bar '%2' amber %3; Eraser '%4'; Fill '%5'; Move '%6'; untouched %7")
+                  .arg(brushWhy, brushNote).arg(brushAmber).arg(eraserWhy, fillWhy, moveWhy).arg(untouched));
         // Control: Hero takes the same stroke.
         r.storyboard->layerRowClickedForTest(1);
         r.canvas->setTool(DrawingCanvas::Brush);
@@ -47116,10 +47118,13 @@ void run3bPass(const QString &scratch)
             pump(250);
         }
         const bool boxAfter = r.canvas->poseModeForTest();
-        check(QStringLiteral("(l3j) ITS ANIMATE DIAMOND GIVES THE MOVE TOOL ITS BOX: with the diamond off the Move tool "
-                             "has no box on the 3D layer; switched on (one step), the Move tool's box is around its "
-                             "picture - the box whose drags write layer keys - and nothing is refused; the picture "
-                             "itself is untouched; Undo switches the diamond off and the box goes"),
+        // (WORDS CHANGED IN ROUND 3C, 2026-12-01: with the diamond off the Move tool now has the model's own
+        // box on a 3D layer, (l3c-a); what this check looks at - the KEYS' box, poseModeForTest - is as it
+        // was, and so are its conditions.)
+        check(QStringLiteral("(l3j) ITS ANIMATE DIAMOND GIVES THE MOVE TOOL THE KEYS' BOX: with the diamond off the "
+                             "Move tool has no keys' box on the 3D layer; switched on (one step), the keys' box is "
+                             "around its picture - the box whose drags write layer keys - and nothing is refused; the "
+                             "picture itself is untouched; Undo switches the diamond off and the keys' box goes"),
               !boxBefore && animated && boxNow && whyNow.isEmpty() && pictureNow == picture && !boxAfter
                   && !pa->layers.at(roomAt).animate,
               QStringLiteral("box before %1; animated %2, box %3, refusal '%4', picture same %5; box after undo %6")
@@ -47739,6 +47744,2117 @@ void run3bPass(const QString &scratch)
 //                                                or, for a project saved with one, "opened with one")
 //   SANKO_MEM3_SAVE=<a project file>             where to save it after the imports (optional)
 //   SANKO_MEM3_LABEL=<words>                     what this run is, for its lines
+// --- (l3c) Camera Phase 3, round 3C (2026-12-01; Figma C3-2 784:757 with the user's seven answers):
+// the Move tool on a 3D layer - its box, its three rings, the free turn, Shift's steps, the readout,
+// the grid and the horizon, the 3D bar, the gizmo's size ---------------------------------------
+namespace l3c {
+// How many pixels of `a` are not `b`'s: more than `tolerance` levels off in a colour or in how solid.
+int unlike(const QImage &a, const QImage &b, int tolerance)
+{
+    if (a.isNull() || b.isNull() || a.size() != b.size())
+        return -1;
+    const QImage p = a.convertToFormat(QImage::Format_ARGB32_Premultiplied),
+                 q = b.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int n = 0;
+    for (int y = 0; y < p.height(); ++y) {
+        const QRgb *s = reinterpret_cast<const QRgb *>(p.constScanLine(y));
+        const QRgb *t = reinterpret_cast<const QRgb *>(q.constScanLine(y));
+        for (int x = 0; x < p.width(); ++x)
+            if (qAbs(qRed(s[x]) - qRed(t[x])) > tolerance || qAbs(qGreen(s[x]) - qGreen(t[x])) > tolerance
+                || qAbs(qBlue(s[x]) - qBlue(t[x])) > tolerance || qAbs(qAlpha(s[x]) - qAlpha(t[x])) > tolerance)
+                ++n;
+    }
+    return n;
+}
+
+// Where a picture has anything in it.
+QRect bounds(const QImage &image)
+{
+    const QImage p = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = -1, y1 = -1;
+    for (int y = 0; y < p.height(); ++y) {
+        const QRgb *s = reinterpret_cast<const QRgb *>(p.constScanLine(y));
+        for (int x = 0; x < p.width(); ++x)
+            if (qAlpha(s[x]) > 0) {
+                x0 = qMin(x0, x);
+                y0 = qMin(y0, y);
+                x1 = qMax(x1, x);
+                y1 = qMax(y1, y);
+            }
+    }
+    return x1 < 0 ? QRect() : QRect(QPoint(x0, y0), QPoint(x1, y1));
+}
+
+bool closeTo(const QPointF &a, const QPointF &b, double within = 1.0) // ("near" is a word of windows.h)
+{
+    return QLineF(a, b).length() <= within;
+}
+
+QString at(const QPointF &p)
+{
+    return QStringLiteral("(%1, %2)").arg(p.x(), 0, 'f', 1).arg(p.y(), 0, 'f', 1);
+}
+
+QString text(const Layer::Model3D &m)
+{
+    return QStringLiteral("orbit %1 tilt %2 roll %3 lens %4 distance %5 x %6 y %7 scale %8 ground %9")
+        .arg(m.orbit).arg(m.tilt).arg(m.roll).arg(m.lens).arg(m.distance).arg(m.x, 0, 'f', 1).arg(m.y, 0, 'f', 1)
+        .arg(m.scale, 0, 'f', 3).arg(m.ground);
+}
+} // namespace l3c
+
+void run3cPass(const QString &scratch)
+{
+    using namespace workspace;
+    using Part = DrawingCanvas::ModelPart;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (l3c) Camera Phase 3, round 3C: the Move tool on a 3D layer - no Animate diamond, the box and its "
+             "four corners, the three rings (orbit, tilt, roll), the free turn, Shift's steps, Esc, the readout, the "
+             "grid and the horizon, the 3D bar, the gizmo's size ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l3c");
+    const QString project = l3::writeProject(dir, QStringLiteral("Turn"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0); // never too slow, whatever this computer is doing: (l3c-i) says otherwise
+    const QString sizeKey = QStringLiteral("canvas/gizmo3D/size");
+    const QVariant sizeWas = sankoSettings().value(sizeKey);
+    sankoSettings().remove(sizeKey); // the gizmo as SankoTV first has it: 260 px
+    sanko3d::Model room;
+    QString roomWhy;
+    const bool modelRead = sanko3d::readModel(roomGlb, &room, &roomWhy);
+    auto finish = [&] {
+        host.setLiveSlowForTest(-1);
+        if (sizeWas.isValid())
+            sankoSettings().setValue(sizeKey, sizeWas);
+        else
+            sankoSettings().remove(sizeKey);
+    };
+
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto panelAt = [&](int i) -> Panel * {
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        return scenes.size() == 1 && i >= 0 && i < scenes.at(0)->panels.size() ? scenes.at(0)->panels.at(i) : nullptr;
+    };
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        int found = -1;
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                found = i;
+        return found;
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = rp->ok ? panelAt(0) : nullptr;
+    bool imported = false;
+    if (modelRead && pa && stack) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+    }
+    int roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+    if (!imported || roomAt < 0) {
+        check(QStringLiteral("(l3c) the fixture opens and the sample room is imported as a 3D layer"), false,
+              QStringLiteral("rig %1, model %2 (%3), imported %4").arg(rp->ok).arg(modelRead).arg(roomWhy).arg(imported));
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        finish();
+        return;
+    }
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    const QString deg = QString(QChar(0x00B0));
+    auto model = [&] { return pa->layers.at(roomAt).model; };
+    auto pixels = [&] { return pa->layers.at(roomAt).pixels(); };
+    // The full picture the engine draws of this model on the panel's stage, with nothing of the page's.
+    auto fresh = [&](const Layer::Model3D &m) {
+        const QImage image = host.picture(m, pa->stage().frame, QRect(-pa->frameAt(), pa->canvasSize()));
+        host.rest();
+        return image;
+    };
+    auto isPictureOf = [&](const Layer::Model3D &m) { return l3c::unlike(pixels(), fresh(m), 2) == 0; };
+    // A tool chosen as the artist chooses it - its key - so that the page's bars follow (the canvas's
+    // setTool alone leaves them where they were). B the Brush, V the Move tool.
+    auto tool = [&](int key) { keyClaimed(&rp->window, key); };
+    auto select = [&] {
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        tool(Qt::Key_V);
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto ringAt = [&](Part part, double along) { return rp->canvas->modelRingPointForTest(part, along); };
+    auto centre = [&] { return rp->canvas->modelCentreForTest(); };
+    auto hit = [&](const QPointF &p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        return rp->canvas->modelHitForTest(p, mods);
+    };
+    auto pressAt = [&](const QPointF &p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        camtool::mouse(rp->canvas, QEvent::MouseButtonPress, p, Qt::LeftButton, Qt::LeftButton, mods);
+    };
+    auto moveTo = [&](const QPointF &p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        camtool::mouse(rp->canvas, QEvent::MouseMove, p, Qt::NoButton, Qt::LeftButton, mods);
+    };
+    auto liftAt = [&](const QPointF &p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        camtool::mouse(rp->canvas, QEvent::MouseButtonRelease, p, Qt::LeftButton, Qt::NoButton, mods);
+        pump(150);
+    };
+    auto dragC = [&](const QPointF &from, const QPointF &to, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        camtool::drag(rp->canvas, from, to, mods);
+        pump(150);
+    };
+    auto noteNow = [&] {
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        pump(120);
+        return barNote(*rp);
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        pump(200);
+    };
+    const QString plainNote = QStringLiteral("sanko_room") + dot + QStringLiteral("3D view") + dot
+        + QStringLiteral("orbit 0%1, tilt 0%1, roll 0%1, lens 35 mm").arg(deg);
+    const double tenthOf40 = std::round(qRadiansToDegrees(40.0 / 130.0) * 10.0) / 10.0; // 17.6: 40 px of a 130 px radius
+
+    // (l3c-o1) AN UNTOUCHED 3D LAYER IS STORED AS ROUND 3B STORED IT.
+    {
+        const bool saved = rp->window.saveProjectForTest(project);
+        const QJsonObject entry = l3::layerEntry(project, 0, QStringLiteral("sanko_room")).value(QStringLiteral("model")).toObject();
+        QStringList keys = entry.keys();
+        keys.sort();
+        check(QStringLiteral("(l3c-o) A 3D LAYER NOBODY HAS MOVED IS STORED AS ROUND 3B STORED IT: its entry has the "
+                             "file and the five numbers of 3B and no place, size or ground; the file's version is 9"),
+              saved && keys == QStringList({QStringLiteral("distance"), QStringLiteral("file"), QStringLiteral("lens"),
+                                            QStringLiteral("orbit"), QStringLiteral("roll"), QStringLiteral("tilt")})
+                  && l3::readJson(project).value(QStringLiteral("version")).toInt() == ProjectIO::kFileVersion3DLayers,
+              QStringLiteral("saved %1; keys %2; version %3").arg(saved).arg(keys.join(QStringLiteral(", ")))
+                  .arg(l3::readJson(project).value(QStringLiteral("version")).toInt()));
+    }
+
+    // (l3c-a) NO ANIMATE DIAMOND NEEDED.
+    select();
+    {
+        const QPolygonF box = rp->canvas->modelBoxForTest();
+        const QRectF art(l3c::bounds(pixels())); // as a rectangle of the stage: its right and bottom past the last pixel
+        const QTransform t = rp->canvas->viewTransformForTest();
+        const bool boxIsArt = box.size() == 4 && l3c::closeTo(box.at(0), t.map(art.topLeft()), 1.5)
+            && l3c::closeTo(box.at(2), t.map(art.bottomRight()), 1.5);
+        QWidget *bar3D = rp->storyboard->model3DBarForTest(), *moveBar = rp->storyboard->moveModToolbarForTest();
+        const bool barUp = bar3D && bar3D->isVisible(), moveBarUp = moveBar && moveBar->isVisible();
+        const QString note = noteNow();
+        check(QStringLiteral("(l3c-a) NO ANIMATE DIAMOND NEEDED: with the Move tool on the 3D layer, its diamond off, "
+                             "the box is around its picture with its four corners, the three rings are shown, nothing "
+                             "is refused (3B's amber note about the diamond is gone), the 3D bar stands where the "
+                             "Move tool's bar was, and the status bar names the view: \"sanko_room · 3D view · orbit "
+                             "0°, tilt 0°, roll 0°, lens 35 mm\""),
+              rp->canvas->modelMode() && !pa->layers.at(roomAt).animate && boxIsArt && rp->canvas->modelBoxShownForTest()
+                  && rp->canvas->modelRingsShownForTest() && rp->canvas->layerRefusalForTest().isEmpty() && barUp
+                  && !moveBarUp && note == plainNote && !barWarns(*rp),
+              QStringLiteral("mode %1, box %2 corners at %3 .. %4 (art %5 .. %6), box painted %7, rings %8, refusal '%9', "
+                             "3D bar %10, Move bar %11, note '%12'")
+                  .arg(rp->canvas->modelMode()).arg(box.size())
+                  .arg(box.size() == 4 ? l3c::at(box.at(0)) : QString(), box.size() == 4 ? l3c::at(box.at(2)) : QString(),
+                       l3c::at(t.map(art.topLeft())), l3c::at(t.map(art.bottomRight())))
+                  .arg(rp->canvas->modelBoxShownForTest()).arg(rp->canvas->modelRingsShownForTest())
+                  .arg(rp->canvas->layerRefusalForTest()).arg(barUp).arg(moveBarUp).arg(note));
+        // Control: Hero, a drawing.
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(1);
+        tool(Qt::Key_V);
+        pump(150);
+        rp->canvas->repaint();
+        const bool heroPlain = !rp->canvas->modelMode() && !rp->canvas->modelRingsShownForTest()
+            && !rp->canvas->modelBoxShownForTest() && bar3D && !bar3D->isVisible() && moveBar && moveBar->isVisible()
+            && hit(QPointF(rp->canvas->rect().center())) == DrawingCanvas::ModelNone;
+        check(QStringLiteral("(l3c-a) control: on Hero, a drawing, the Move tool has no rings and no 3D bar - the Move "
+                             "tool's own bar is there, as before"),
+              heroPlain, QStringLiteral("mode %1, rings %2, 3D bar %3, Move bar %4").arg(rp->canvas->modelMode())
+                             .arg(rp->canvas->modelRingsShownForTest()).arg(bar3D && bar3D->isVisible())
+                             .arg(moveBar && moveBar->isVisible()));
+        select();
+    }
+
+    // (l3c-b) WHO TAKES A PRESS.
+    {
+        const QPolygonF box = rp->canvas->modelBoxForTest();
+        const QPointF c = centre();
+        const QPointF onBlue = ringAt(DrawingCanvas::ModelRoll, 45);
+        const QPointF inside = c + QPointF(60, -50), wide = onBlue + (onBlue - c) / QLineF(c, onBlue).length() * 3.0;
+        const Part corner = hit(box.value(0)), blue = hit(onBlue),
+                   red = hit(ringAt(DrawingCanvas::ModelTilt, 0.6)), green = hit(ringAt(DrawingCanvas::ModelOrbit, 53.13)),
+                   middle = hit(c), elsewhere = hit(inside), outside = hit(QPointF(4, 4)),
+                   altInside = hit(inside, Qt::AltModifier), altWide = hit(wide, Qt::AltModifier);
+        // A corner that lies on a ring: the gizmo made as wide as the box's corner is far.
+        const int size0 = rp->canvas->gizmoSize();
+        const double toCorner = QLineF(c, box.value(0)).length();
+        rp->canvas->setGizmoSize(qRound(toCorner * 2.0));
+        const double ringThere = qAbs(QLineF(centre(), ringAt(DrawingCanvas::ModelRoll, 45)).length() - toCorner);
+        const Part cornerOnRing = hit(box.value(0));
+        rp->canvas->setGizmoSize(size0);
+        check(QStringLiteral("(l3c-b) WHO TAKES A PRESS: a corner handle sizes (even one that lies on a ring), a ring's "
+                             "line turns - blue the roll, red the tilt, green the orbit - the middle of the model and "
+                             "anywhere else in the box move it, and a press outside all of them takes nothing; with "
+                             "Alt a press inside the blue circle is the free turn, and just outside it (3 px past the "
+                             "blue line) Alt changes nothing: the press is the blue ring's"),
+              corner == DrawingCanvas::ModelScale && blue == DrawingCanvas::ModelRoll && red == DrawingCanvas::ModelTilt
+                  && green == DrawingCanvas::ModelOrbit && middle == DrawingCanvas::ModelMove
+                  && elsewhere == DrawingCanvas::ModelMove && outside == DrawingCanvas::ModelNone
+                  && altInside == DrawingCanvas::ModelFree && altWide == DrawingCanvas::ModelRoll && ringThere <= 1.0
+                  && cornerOnRing == DrawingCanvas::ModelScale,
+              QStringLiteral("corner %1, blue %2, red %3, green %4, middle %5, elsewhere %6, outside %7, Alt inside %8, "
+                             "Alt just outside the circle %9; corner on the ring (%10 px off it) %11")
+                  .arg(corner).arg(blue).arg(red).arg(green).arg(middle).arg(elsewhere).arg(outside).arg(altInside)
+                  .arg(altWide).arg(ringThere, 0, 'f', 2).arg(cornerOnRing));
+        tool(Qt::Key_B);
+        pump(60);
+        const bool brushNone = hit(box.value(0)) == DrawingCanvas::ModelNone
+            && hit(ringAt(DrawingCanvas::ModelRoll, 45)) == DrawingCanvas::ModelNone && hit(c) == DrawingCanvas::ModelNone;
+        check(QStringLiteral("(l3c-b) control: with the Brush the same places take nothing of the model's"), brushNone);
+        select();
+    }
+
+    // (l3c-c) THE GRAB AREA, AND THE GIZMO'S SIZE, AT THREE ZOOMS.
+    {
+        QStringList seen;
+        bool ok = true;
+        const double zoomWas = rp->canvas->viewZoom();
+        for (const double zoom : {0.5, 1.0, 2.0}) {
+            rp->canvas->setViewZoom(zoom);
+            pump(80);
+            const QPointF c = centre(), b = ringAt(DrawingCanvas::ModelRoll, 30), red = ringAt(DrawingCanvas::ModelTilt, 0.6);
+            const double radius = QLineF(c, b).length();
+            const QPointF out = (b - c) / radius;
+            const bool blueIn = hit(b + out * 11.0) == DrawingCanvas::ModelRoll,
+                       blueOut = hit(b + out * 14.0) != DrawingCanvas::ModelRoll,
+                       redIn = hit(red + QPointF(11, 0)) == DrawingCanvas::ModelTilt,
+                       redOut = hit(red + QPointF(14, 0)) != DrawingCanvas::ModelTilt;
+            seen << QStringLiteral("zoom %1: radius %2, blue 11 px %3 / 14 px off %4, red 11 px %5 / 14 px off %6")
+                        .arg(zoom).arg(radius, 0, 'f', 1).arg(blueIn).arg(blueOut).arg(redIn).arg(redOut);
+            ok = ok && qAbs(radius - 130.0) <= 0.6 && blueIn && blueOut && redIn && redOut;
+        }
+        rp->canvas->setViewZoom(zoomWas);
+        pump(80);
+        check(QStringLiteral("(l3c-c) THE SAME SIZE AND THE SAME GRAB AREA AT ANY ZOOM: at 50 %, 100 % and 200 % the blue "
+                             "circle is 260 px across on screen, a press 11 px off a ring's line takes the ring and one "
+                             "14 px off does not (12 px each side)"),
+              ok, seen.join(QStringLiteral("; ")));
+    }
+
+    // (l3c-d) ONE RING, ONE NUMBER; THE MODEL FOLLOWS THE PEN.
+    const int steps0 = stack->index();
+    const Layer::Model3D m0 = model();
+    const QImage picture0 = pixels();
+    {
+        auto viewOf = [](const Layer::Model3D &m) {
+            sanko3d::View v;
+            v.orbitDeg = float(m.orbit);
+            v.tiltDeg = float(m.tilt);
+            v.rollDeg = float(m.roll);
+            v.lensMm = float(m.lens);
+            v.distance = float(m.distance);
+            return v;
+        };
+        const QSize frame = pa->stage().frame;
+        const QVector3D front(0.0f, 1.5f, 2.5f); // the middle of the room's open front: its near side
+        // GREEN.
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        dragC(g, g + QPointF(40, 0));
+        const Layer::Model3D m1 = model();
+        const QPointF f0 = sanko3d::pictureOf(room, viewOf(m0), frame, front), f1 = sanko3d::pictureOf(room, viewOf(m1), frame, front);
+        const bool orbitOnly = qAbs(m1.orbit + tenthOf40) < 0.051 && m1.tilt == m0.tilt && m1.roll == m0.roll && m1.x == m0.x
+            && m1.y == m0.y && m1.scale == m0.scale && m1.lens == m0.lens && m1.distance == m0.distance;
+        const bool orbitStep = stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Turn 3D Model");
+        const bool orbitPicture = isPictureOf(m1);
+        stack->undo();
+        pump(200);
+        const bool undone = model() == m0 && pixels() == picture0;
+        stack->redo();
+        pump(200);
+        const bool redone = model() == m1 && isPictureOf(m1);
+        check(QStringLiteral("(l3c-d) THE GREEN RING IS THE ORBIT, AND THE MODEL FOLLOWS THE PEN: dragged 40 px to the "
+                             "right along its band, the orbit goes from 0 to -17.6 degrees (40 px of the 130 px radius) "
+                             "and nothing else changes; the model's near side has gone to the right with the pen; the "
+                             "layer's picture is the model drawn at the new angle; one undo step, \"Turn 3D Model\", "
+                             "which puts the angle and the very picture back, and Redo makes them again"),
+              orbitOnly && f1.x() > f0.x() + 5.0 && orbitStep && orbitPicture && undone && redone,
+              QStringLiteral("%1; near side x %2 -> %3; step %4 ('%5'); picture drawn again %6; undone %7, redone %8")
+                  .arg(l3c::text(m1)).arg(f0.x(), 0, 'f', 1).arg(f1.x(), 0, 'f', 1).arg(orbitStep).arg(stack->undoText())
+                  .arg(orbitPicture).arg(undone).arg(redone));
+        // RED.
+        const QPointF red = ringAt(DrawingCanvas::ModelTilt, 0.6);
+        dragC(red, red + QPointF(0, -40));
+        const Layer::Model3D m2 = model();
+        const QPointF f2 = sanko3d::pictureOf(room, viewOf(m2), frame, front);
+        check(QStringLiteral("(l3c-d) THE RED RING IS THE TILT: dragged 40 px up its band, the tilt goes from 0 to -17.6 "
+                             "degrees - the model's near side has gone up with the pen, the eye sees it from lower - "
+                             "and the orbit, the roll, the place and the size are untouched; one more step"),
+              qAbs(m2.tilt + tenthOf40) < 0.051 && m2.orbit == m1.orbit && m2.roll == m1.roll && m2.x == m1.x && m2.y == m1.y
+                  && m2.scale == m1.scale && f2.y() < f1.y() - 5.0 && stack->index() == steps0 + 2 && isPictureOf(m2),
+              QStringLiteral("%1; near side y %2 -> %3; steps %4").arg(l3c::text(m2)).arg(f1.y(), 0, 'f', 1)
+                  .arg(f2.y(), 0, 'f', 1).arg(stack->index() - steps0));
+        // BLUE.
+        // (From 30 to 60 degrees round it: at 0 the green ring's end lies on the blue line, a tie.)
+        dragC(ringAt(DrawingCanvas::ModelRoll, 30), ringAt(DrawingCanvas::ModelRoll, 60));
+        const Layer::Model3D m3 = model();
+        check(QStringLiteral("(l3c-d) THE BLUE RING IS THE ROLL: dragged a twelfth of the way round, anticlockwise, the "
+                             "roll goes from 0 to 30 degrees - the picture turns with the pen - and the orbit, the tilt, "
+                             "the place and the size are untouched; one more step"),
+              qAbs(m3.roll - 30.0) < 0.15 && m3.orbit == m2.orbit && m3.tilt == m2.tilt && m3.x == m2.x && m3.y == m2.y
+                  && m3.scale == m2.scale && stack->index() == steps0 + 3 && isPictureOf(m3),
+              QStringLiteral("%1; steps %2").arg(l3c::text(m3)).arg(stack->index() - steps0));
+        backTo(steps0);
+        // Control: the same kind of drag begun in the box, off the rings, turns nothing.
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(40, 0));
+        const Layer::Model3D moved = model();
+        check(QStringLiteral("(l3c-d) control: the same 40 px drag begun in the box, off every ring, turns nothing - it "
+                             "moves the model (\"Move 3D Model\")"),
+              moved.orbit == m0.orbit && moved.tilt == m0.tilt && moved.roll == m0.roll && moved.x > m0.x + 5.0
+                  && stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Move 3D Model"),
+              QStringLiteral("%1; '%2'").arg(l3c::text(moved), stack->undoText()));
+        backTo(steps0);
+    }
+
+    // (l3c-e) SHIFT: STEPS OF 15 DEGREES COUNTED FROM 0.
+    {
+        rp->storyboard->setModelNumber(Number::Orbit, 10.0); // not on a step
+        pump(200);
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        dragC(g, g + QPointF(40, 0), Qt::ShiftModifier);
+        const double shiftOrbit = model().orbit; // 10 - 17.6 = -7.6: the nearest step from 0 is -15 (from 10 it would be -5)
+        // The roll, with the ticks looked at while Shift is down.
+        const QPointF b0 = ringAt(DrawingCanvas::ModelRoll, 30), b20 = ringAt(DrawingCanvas::ModelRoll, 50);
+        pressAt(b0, Qt::ShiftModifier);
+        moveTo(b0 + (b20 - b0) * 0.5, Qt::ShiftModifier);
+        moveTo(b20, Qt::ShiftModifier);
+        rp->canvas->repaint();
+        const int ticks = rp->canvas->modelTicksShownForTest();
+        const QString readout = rp->canvas->modelReadoutForTest();
+        liftAt(b20, Qt::ShiftModifier);
+        const double shiftRoll = model().roll;
+        check(QStringLiteral("(l3c-e) SHIFT: STEPS OF 15 DEGREES COUNTED FROM 0: the orbit, at 10 degrees, dragged 17.6 "
+                             "degrees with Shift lands on -15 (a step from 0 - not -5, a step from where the drag "
+                             "began); the roll dragged 20 degrees with Shift lands on 15, with the 24 ticks round the "
+                             "ring while Shift is down and the readout saying \"roll 15°\""),
+              shiftOrbit == -15.0 && shiftRoll == 15.0 && ticks == 24 && readout == QStringLiteral("roll 15") + deg,
+              QStringLiteral("orbit %1, roll %2, ticks %3, readout '%4'").arg(shiftOrbit).arg(shiftRoll).arg(ticks).arg(readout));
+        backTo(steps0);
+        rp->storyboard->setModelNumber(Number::Orbit, 10.0);
+        pump(200);
+        const QPointF g2 = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        dragC(g2, g2 + QPointF(40, 0));
+        const double plainOrbit = model().orbit;
+        const QPointF c0 = ringAt(DrawingCanvas::ModelRoll, 30), c20 = ringAt(DrawingCanvas::ModelRoll, 50);
+        pressAt(c0);
+        moveTo(c20);
+        rp->canvas->repaint();
+        const int plainTicks = rp->canvas->modelTicksShownForTest();
+        liftAt(c20);
+        check(QStringLiteral("(l3c-e) control: without Shift nothing catches - the same drags leave the orbit at -7.6 and "
+                             "the roll at 20 degrees, and no ticks show"),
+              qAbs(plainOrbit - (10.0 - tenthOf40)) < 0.051 && qAbs(model().roll - 20.0) < 0.15 && plainTicks == 0,
+              QStringLiteral("orbit %1, roll %2, ticks %3").arg(plainOrbit).arg(model().roll).arg(plainTicks));
+        backTo(steps0);
+    }
+
+    // (l3c-f) ESC PUTS THE ANGLE BACK.
+    {
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        pressAt(g);
+        moveTo(g + QPointF(20, 0));
+        moveTo(g + QPointF(40, 0));
+        const Layer::Model3D live = model();
+        const bool liveShown = pixels() != picture0;
+        camtool::key(rp->canvas, QEvent::KeyPress, Qt::Key_Escape);
+        pump(200);
+        const bool back = model() == m0 && pixels() == picture0 && stack->index() == steps0
+            && rp->canvas->modelDrag() == DrawingCanvas::ModelNone;
+        liftAt(g + QPointF(40, 0));
+        check(QStringLiteral("(l3c-f) ESC DURING A DRAG PUTS THE ANGLE BACK: while the green ring is dragged the model "
+                             "is shown turned (-17.6 degrees); Esc - the angle, the very picture and the history are as "
+                             "before the pen went down, and lifting the pen afterwards changes nothing"),
+              qAbs(live.orbit + tenthOf40) < 0.051 && liveShown && back && model() == m0 && stack->index() == steps0,
+              QStringLiteral("live %1 (shown %2); after Esc %3, steps %4").arg(l3c::text(live)).arg(liveShown)
+                  .arg(l3c::text(model())).arg(stack->index() - steps0));
+    }
+
+    // (l3c-g) THE FREE TURN: ALT + DRAG INSIDE THE BLUE CIRCLE.
+    {
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(40, -40), Qt::AltModifier);
+        const Layer::Model3D turned = model();
+        const bool one = stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Turn 3D Model");
+        backTo(steps0);
+        dragC(inside, inside + QPointF(40, -40));
+        const Layer::Model3D moved = model();
+        backTo(steps0);
+        check(QStringLiteral("(l3c-g) THE FREE TURN: Alt + drag inside the blue circle, off the rings, 40 px right and 40 "
+                             "px up, turns the orbit and the tilt together (-17.6 degrees each) and leaves the roll, the "
+                             "place and the size alone - one undo step"),
+              qAbs(turned.orbit + tenthOf40) < 0.051 && qAbs(turned.tilt + tenthOf40) < 0.051 && turned.roll == m0.roll
+                  && turned.x == m0.x && turned.y == m0.y && turned.scale == m0.scale && one,
+              l3c::text(turned));
+        check(QStringLiteral("(l3c-g) control: the same drag without Alt moves the model and turns nothing"),
+              moved.orbit == m0.orbit && moved.tilt == m0.tilt && moved.x > m0.x + 5.0 && moved.y < m0.y - 5.0,
+              l3c::text(moved));
+    }
+
+    // (l3c-h) MOVED, AND SIZED FROM A CORNER - DRAWN AGAIN, NEVER STRETCHED.
+    {
+        // The stage's pixels for one of the screen's.
+        const double perPx = 1.0 / std::sqrt(std::abs(rp->canvas->viewTransformForTest().determinant()));
+        const QRect art0 = l3c::bounds(picture0);
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(48, 32));
+        const Layer::Model3D moved = model();
+        const QRect art1 = l3c::bounds(pixels());
+        const QPoint shift = art1.topLeft() - art0.topLeft();
+        check(QStringLiteral("(l3c-h) THE BOX MOVES THE MODEL: a drag of 48 px right and 32 px down inside the box moves "
+                             "the model by as much of the stage, its picture - drawn again from the model - is the same "
+                             "size, that much further right and down; one step, \"Move 3D Model\"; no angle changes"),
+              qAbs(moved.x - 48.0 * perPx) < 0.6 && qAbs(moved.y - 32.0 * perPx) < 0.6 && moved.scale == 1.0
+                  && moved.orbit == m0.orbit && moved.tilt == m0.tilt && moved.roll == m0.roll
+                  && qAbs(shift.x() - 48.0 * perPx) <= 1.5 && qAbs(shift.y() - 32.0 * perPx) <= 1.5
+                  && qAbs(art1.width() - art0.width()) <= 1 && qAbs(art1.height() - art0.height()) <= 1
+                  && isPictureOf(moved) && stack->index() == steps0 + 1,
+              QStringLiteral("%1; picture moved by %2, %3 (want %4, %5), size %6 x %7 -> %8 x %9")
+                  .arg(l3c::text(moved)).arg(shift.x()).arg(shift.y()).arg(48.0 * perPx, 0, 'f', 1).arg(32.0 * perPx, 0, 'f', 1)
+                  .arg(art0.width()).arg(art0.height()).arg(art1.width()).arg(art1.height()));
+        backTo(steps0);
+        // A corner, dragged half as far again from the opposite one.
+        const QPolygonF box = rp->canvas->modelBoxForTest();
+        const QPointF taken = box.value(0), opposite = box.value(2);
+        dragC(taken, taken + (taken - opposite) * 0.5);
+        const Layer::Model3D sized = model();
+        const QPolygonF box2 = rp->canvas->modelBoxForTest();
+        const QImage sizedPicture = pixels();
+        // What stretching the old pixels would have given: the picture before, enlarged about the corner held.
+        const QPointF held = rp->canvas->viewTransformForTest().inverted().map(opposite);
+        QImage stretched(picture0.size(), QImage::Format_ARGB32_Premultiplied);
+        stretched.fill(Qt::transparent);
+        {
+            QPainter p(&stretched);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.translate(held);
+            p.scale(1.5, 1.5);
+            p.translate(-held);
+            p.drawImage(0, 0, picture0);
+        }
+        const int offStretched = l3c::unlike(sizedPicture, stretched, 16);
+        const bool drawn = isPictureOf(sized);
+        check(QStringLiteral("(l3c-h) A CORNER SIZES IT, EVENLY, ABOUT THE OPPOSITE CORNER, AND THE PICTURE IS DRAWN AGAIN "
+                             "SHARP: the corner dragged half as far again makes the model 1.5 times as large; the "
+                             "opposite corner of its box stays where it was and the box is 1.5 times as wide and as "
+                             "tall; the picture is the model drawn at that size - not the old pixels enlarged, which "
+                             "differ from it along every edge; one step, \"Size 3D Model\"; no angle changes"),
+              qAbs(sized.scale - 1.5) < 0.01 && sized.orbit == m0.orbit && sized.tilt == m0.tilt && sized.roll == m0.roll
+                  && box2.size() == 4 && l3c::closeTo(box2.at(2), opposite, 2.5)
+                  && qAbs(QLineF(box2.at(0), box2.at(1)).length() - 1.5 * QLineF(box.at(0), box.at(1)).length()) <= 3.0
+                  && qAbs(QLineF(box2.at(1), box2.at(2)).length() - 1.5 * QLineF(box.at(1), box.at(2)).length()) <= 3.0
+                  && drawn && offStretched > 200 && stack->index() == steps0 + 1
+                  && stack->undoText() == QLatin1String("Size 3D Model"),
+              QStringLiteral("%1; opposite corner %2 -> %3; box %4 x %5 -> %6 x %7; drawn from the model %8; %9 pixels "
+                             "unlike the stretched picture; '%10'")
+                  .arg(l3c::text(sized), l3c::at(opposite), l3c::at(box2.value(2)))
+                  .arg(QLineF(box.at(0), box.at(1)).length(), 0, 'f', 1).arg(QLineF(box.at(1), box.at(2)).length(), 0, 'f', 1)
+                  .arg(QLineF(box2.value(0), box2.value(1)).length(), 0, 'f', 1)
+                  .arg(QLineF(box2.value(1), box2.value(2)).length(), 0, 'f', 1).arg(drawn).arg(offStretched)
+                  .arg(stack->undoText()));
+        check(QStringLiteral("(l3c-h) control: the stretched picture is a fair copy of the old one - enlarged 1.0 times "
+                             "it is the old picture exactly - so the pixels above differ by the drawing, not by the "
+                             "comparison"),
+              l3c::unlike(picture0, picture0, 16) == 0 && l3c::unlike(sizedPicture, picture0, 16) > 200,
+              QStringLiteral("%1 pixels of the sized picture unlike the old one").arg(l3c::unlike(sizedPicture, picture0, 16)));
+        backTo(steps0);
+    }
+
+    // (l3c-i) THE FULL PICTURE FOLLOWS THE PEN; HALF SIZE ONLY ON A COMPUTER TOO SLOW (the user's answer C).
+    {
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        const int halves0 = host.halfPicturesDrawnForTest();
+        pressAt(g);
+        moveTo(g + QPointF(15, 0));
+        moveTo(g + QPointF(30, 0));
+        moveTo(g + QPointF(40, 0));
+        const bool fullWhileTurning = host.halfPicturesDrawnForTest() == halves0 && !host.liveHalf() && isPictureOf(model());
+        liftAt(g + QPointF(40, 0));
+        const bool fullKept = isPictureOf(model()) && host.halfPicturesDrawnForTest() == halves0;
+        backTo(steps0);
+        host.setLiveSlowForTest(1); // a computer too slow for the full picture
+        pressAt(g);
+        moveTo(g + QPointF(15, 0)); // the first picture of a drag is always the full one
+        moveTo(g + QPointF(30, 0));
+        moveTo(g + QPointF(40, 0));
+        const int halves = host.halfPicturesDrawnForTest() - halves0;
+        const Layer::Model3D live = model();
+        const int softOff = l3c::unlike(pixels(), fresh(live), 2);
+        const bool sameSize = pixels().size() == picture0.size();
+        liftAt(g + QPointF(40, 0));
+        const bool sharpAfter = isPictureOf(model()) && !host.liveHalf();
+        host.setLiveSlowForTest(0);
+        check(QStringLiteral("(l3c-i) THE FULL PICTURE FOLLOWS THE PEN WHEN THE COMPUTER IS FAST ENOUGH: on a computer "
+                             "that keeps up, every picture of a ring's drag is the full one - none at half size - while "
+                             "the pen moves and after it lifts"),
+              fullWhileTurning && fullKept, QStringLiteral("while turning %1, after %2").arg(fullWhileTurning).arg(fullKept));
+        check(QStringLiteral("(l3c-i) HALF SIZE ONLY WHEN IT IS NOT: on a computer too slow, the drag's pictures after "
+                             "its first are half-size ones made the stage's size again - softer than the full picture "
+                             "of the same angle - and the full picture is drawn when the pen lifts"),
+              halves == 2 && softOff > 200 && sameSize && sharpAfter,
+              QStringLiteral("%1 half-size pictures; %2 pixels softer than the full one; stage-sized %3; full after the "
+                             "pen lifted %4").arg(halves).arg(softOff).arg(sameSize).arg(sharpAfter));
+        backTo(steps0);
+    }
+
+    // (l3c-j) WHILE IT IS TURNED: THE READOUT, THE GRID AND THE HORIZON - AND ONE THING AT A TIME.
+    {
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        rp->canvas->repaint();
+        const bool restGrid = rp->canvas->modelGridShownForTest();
+        const QString restReadout = rp->canvas->modelReadoutForTest();
+        pressAt(g);
+        moveTo(g + QPointF(40, 0));
+        rp->canvas->repaint();
+        const bool turnGrid = rp->canvas->modelGridShownForTest(), turnRings = rp->canvas->modelRingsShownForTest(),
+                   turnBox = rp->canvas->modelBoxShownForTest();
+        const QString turnReadout = rp->canvas->modelReadoutForTest();
+        liftAt(g + QPointF(40, 0));
+        rp->canvas->repaint();
+        const bool afterGrid = rp->canvas->modelGridShownForTest(), afterBox = rp->canvas->modelBoxShownForTest();
+        const QString afterReadout = rp->canvas->modelReadoutForTest();
+        backTo(steps0);
+        const QPointF inside = centre() + QPointF(60, -50);
+        pressAt(inside);
+        moveTo(inside + QPointF(30, 10));
+        rp->canvas->repaint();
+        const bool moveGrid = rp->canvas->modelGridShownForTest(), moveRings = rp->canvas->modelRingsShownForTest(),
+                   moveBox = rp->canvas->modelBoxShownForTest();
+        liftAt(inside + QPointF(30, 10));
+        backTo(steps0);
+        check(QStringLiteral("(l3c-j) WHILE A RING IS DRAGGED: the ground's grid and the horizon show, the readout at the "
+                             "pointer says the number that is changing (\"orbit -17.6°\"), the ring is shown and the "
+                             "Move box is hidden; when the pen lifts the grid and the readout go and the box is back. "
+                             "At rest there is no grid and no readout"),
+              !restGrid && restReadout.isEmpty() && turnGrid && turnRings && !turnBox
+                  && turnReadout == QStringLiteral("orbit -%1").arg(tenthOf40) + deg && !afterGrid && afterBox
+                  && afterReadout.isEmpty(),
+              QStringLiteral("rest: grid %1 readout '%2'; turning: grid %3 rings %4 box %5 readout '%6'; after: grid %7 "
+                             "box %8 readout '%9'")
+                  .arg(restGrid).arg(restReadout).arg(turnGrid).arg(turnRings).arg(turnBox).arg(turnReadout)
+                  .arg(afterGrid).arg(afterBox).arg(afterReadout));
+        check(QStringLiteral("(l3c-j) ONE AT A TIME: while the box moves the model the rings are hidden, and no grid "
+                             "shows (it is the turning's)"),
+              !moveGrid && !moveRings && moveBox,
+              QStringLiteral("grid %1 rings %2 box %3").arg(moveGrid).arg(moveRings).arg(moveBox));
+        // The horizon is the eye's height: through the model's centre while the eye looks level, above
+        // it once the eye looks down from above.
+        Layer::Model3D level = m0, above = m0;
+        above.tilt = 20.0;
+        const layer3d::Sight seenLevel = host.sight(level, pa->stage().frame), seenAbove = host.sight(above, pa->stage().frame);
+        host.rest();
+        const double midY = pa->stage().frame.height() * 0.5;
+        const double levelY = seenLevel.horizon.pointAt(0.5).y(), aboveY = seenAbove.horizon.pointAt(0.5).y();
+        check(QStringLiteral("(l3c-j) THE HORIZON IS THE HEIGHT OF THE EYE: looking level it runs level through the "
+                             "model's centre; seen from 20 degrees above it is higher in the picture; and the ground "
+                             "has a grid of lines either way"),
+              seenLevel.ok && seenAbove.ok && qAbs(levelY - midY) < 1.0 && qAbs(seenLevel.horizon.dy()) < 1.0
+                  && aboveY < midY - 40.0 && seenLevel.grid.size() >= 10 && seenAbove.grid.size() >= 10,
+              QStringLiteral("level: y %1 (middle %2), %3 lines; from above: y %4, %5 lines")
+                  .arg(levelY, 0, 'f', 1).arg(midY, 0, 'f', 1).arg(seenLevel.grid.size()).arg(aboveY, 0, 'f', 1)
+                  .arg(seenAbove.grid.size()));
+    }
+
+    // (l3c-k) A RING UNDER THE PEN.
+    {
+        // The pen over a place, and what the bar says of it - read with no pause in between. (A pause lets
+        // Qt tell the canvas where the REAL pointer is - it sends a move of its own to the widget under the
+        // cursor whenever a widget shows or hides - and the ring under the test's pen would no longer be the
+        // one under "the pointer". So the canvas's own queued call that brings the bar up to date is
+        // delivered by itself.)
+        Part over = DrawingCanvas::ModelNone;
+        auto barOver = [&](const QPointF &p) {
+            rp->canvas->expireNoteForTest();
+            rp->storyboard->clearNoteForTest();
+            QCoreApplication::sendPostedEvents(rp->canvas, QEvent::MetaCall);
+            camtool::mouse(rp->canvas, QEvent::MouseMove, p, Qt::NoButton, Qt::NoButton);
+            over = rp->canvas->modelHoverForTest();
+            QCoreApplication::sendPostedEvents(rp->canvas, QEvent::MetaCall);
+            const StatusNoteBar *bar = rp->storyboard->noteBarForTest();
+            return bar ? bar->text() : QStringLiteral("<no bar>");
+        };
+        const QString greenNote = barOver(ringAt(DrawingCanvas::ModelOrbit, 53.13));
+        const Part overGreen = over;
+        const QString greenOwn = rp->canvas->toolNoteText(); // the canvas's own words
+        const QString redNote = barOver(ringAt(DrawingCanvas::ModelTilt, 0.6));
+        const QString blueNote = barOver(ringAt(DrawingCanvas::ModelRoll, 45));
+        const StatusNoteBar *noteBar = rp->storyboard->noteBarForTest();
+        const bool grey = noteBar && !noteBar->warning();
+        const QString restNote = barOver(centre() + QPointF(60, -50));
+        const Part overNothing = over;
+        const QString steps = QStringLiteral(" - Shift: 15") + deg + QStringLiteral(" steps");
+        check(QStringLiteral("(l3c-k) A RING UNDER THE PEN SAYS WHAT IT DOES, in the status bar, in grey: \"Orbit ring: "
+                             "drag along it to turn sanko_room on its base - Shift: 15° steps\", \"Tilt ring: drag up or "
+                             "down to see sanko_room from higher or lower - ...\", \"Roll ring: drag around it to turn "
+                             "the picture - ...\"; off the rings the bar names the view again"),
+              overGreen == DrawingCanvas::ModelOrbit
+                  && greenNote == QStringLiteral("Orbit ring: drag along it to turn sanko_room on its base") + steps
+                  && redNote == QStringLiteral("Tilt ring: drag up or down to see sanko_room from higher or lower") + steps
+                  && blueNote == QStringLiteral("Roll ring: drag around it to turn the picture") + steps && grey
+                  && overNothing == DrawingCanvas::ModelNone && restNote == plainNote && greenOwn == greenNote,
+              QStringLiteral("over green %1 (the canvas's words '%2'); bar: '%3' / '%4' / '%5' / '%6'")
+                  .arg(overGreen).arg(greenOwn, greenNote, redNote, blueNote, restNote));
+    }
+
+    // (l3c-l) THE 3D BAR: THE THREE NUMBERS TO TYPE, LENS, DISTANCE.
+    {
+        const bool typed = rp->storyboard->typeModelNumberForTest(Number::Orbit, QStringLiteral("45"));
+        pump(200);
+        const Layer::Model3D a = model();
+        const QString orbitField = rp->storyboard->model3DTextForTest(Number::Orbit);
+        const bool orbitStep = stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Turn 3D Model");
+        rp->storyboard->typeModelNumberForTest(Number::Tilt, QStringLiteral("120"));
+        rp->storyboard->typeModelNumberForTest(Number::Roll, QStringLiteral("-200") + deg);
+        pump(200);
+        const Layer::Model3D b = model();
+        const int stepsTyped = stack->index() - steps0;
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        rp->storyboard->typeModelNumberForTest(Number::Orbit, QStringLiteral("round"));
+        pump(200);
+        const QString badNote = barNote(*rp);
+        const bool badAmber = barWarns(*rp);
+        const Layer::Model3D c = model();
+        check(QStringLiteral("(l3c-l) ORBIT, TILT AND ROLL AS NUMBERS TO TYPE: 45 typed into Orbit and entered turns the "
+                             "model to 45 degrees - one step - and the field says \"45°\"; a tilt of 120 is held at 90 "
+                             "(straight above), a roll of -200° comes round to 160; the picture is the model drawn at "
+                             "those angles; a word that is no number is refused in amber and changes nothing"),
+              typed && a.orbit == 45.0 && a.tilt == m0.tilt && a.roll == m0.roll && orbitField == QStringLiteral("45") + deg
+                  && orbitStep && b.tilt == 90.0 && b.roll == 160.0 && b.orbit == 45.0 && stepsTyped == 3 && isPictureOf(b)
+                  && c == b && stack->index() == steps0 + 3 && badAmber
+                  && badNote == QLatin1String("\"round\" is not a number of degrees"),
+              QStringLiteral("after Orbit: %1, field '%2', step %3; after Tilt and Roll: %4, %5 steps; a word: '%6' amber "
+                             "%7").arg(l3c::text(a), orbitField).arg(orbitStep).arg(l3c::text(b)).arg(stepsTyped)
+                  .arg(badNote).arg(badAmber));
+        backTo(steps0);
+        const Layer::Model3D typedUndone = model();
+        const bool typedPictureBack = pixels() == picture0;
+        stack->redo();
+        pump(200);
+        const Layer::Model3D typedRedone = model();
+        backTo(steps0);
+        check(QStringLiteral("(l3c-l) UNDO PUTS A TYPED NUMBER BACK: after the three numbers typed, Undo three times "
+                             "leaves the model at the angle it had before them, with the very picture it had; Redo once "
+                             "makes the orbit 45 degrees again, the tilt and the roll still as before"),
+              typedUndone == m0 && typedPictureBack && typedRedone.orbit == 45.0 && typedRedone.tilt == m0.tilt
+                  && typedRedone.roll == m0.roll,
+              QStringLiteral("undone: %1 (picture back %2); redone once: %3").arg(l3c::text(typedUndone)).arg(typedPictureBack)
+                  .arg(l3c::text(typedRedone)));
+        // LENS, on its slider: live while it moves, one step when the pen leaves it.
+        const bool slid = rp->storyboard->slideModelNumberForTest(Number::Lens, 70, false);
+        pump(150);
+        rp->canvas->repaint();
+        const Layer::Model3D sliding = model();
+        const bool liveOpen = rp->storyboard->modelSlideOpenForTest(), gridWhileSliding = rp->canvas->modelGridShownForTest();
+        const int stepsSliding = stack->index() - steps0;
+        const QRect artWide = l3c::bounds(picture0), artLong = l3c::bounds(pixels());
+        rp->storyboard->slideModelNumberForTest(Number::Lens, 70, true);
+        pump(250);
+        rp->canvas->repaint();
+        const QString lensText = rp->storyboard->model3DTextForTest(Number::Lens);
+        check(QStringLiteral("(l3c-l) LENS ON ITS SLIDER: moved to 70 mm, the picture follows at once - the model still "
+                             "fitted, so about as large - with the ground's grid showing, and nothing is in the history "
+                             "yet; when the pen leaves the slider it is one step, \"3D Model Lens\", the grid goes, and "
+                             "the button says \"Lens 70 mm\""),
+              slid && sliding.lens == 70.0 && sliding.distance == 0.0 && liveOpen && gridWhileSliding && stepsSliding == 0
+                  && qAbs(artLong.width() - artWide.width()) < artWide.width() / 4 && model().lens == 70.0
+                  && stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("3D Model Lens")
+                  && !rp->storyboard->modelSlideOpenForTest() && !rp->canvas->modelGridShownForTest()
+                  && lensText == QLatin1String("Lens 70 mm") && isPictureOf(model()),
+              QStringLiteral("sliding: %1, live %2, grid %3, steps %4, picture %5 px wide (was %6); after: lens %7, '%8', "
+                             "'%9'").arg(l3c::text(sliding)).arg(liveOpen).arg(gridWhileSliding).arg(stepsSliding)
+                  .arg(artLong.width()).arg(artWide.width()).arg(model().lens).arg(stack->undoText(), lensText));
+        backTo(steps0);
+        // DISTANCE: a share of the fitted distance.
+        const double fitted = host.fittedDistance(m0, pa->stage().frame);
+        host.rest();
+        rp->storyboard->slideModelNumberForTest(Number::Distance, 50, true);
+        pump(250);
+        const Layer::Model3D nearer = model();
+        const QString nearText = rp->storyboard->model3DTextForTest(Number::Distance);
+        const QRect artNear = l3c::bounds(pixels());
+        rp->storyboard->typeModelNumberForTest(Number::Distance, QStringLiteral("100"));
+        pump(250);
+        const Layer::Model3D fittedAgain = model();
+        const QString fittedText = rp->storyboard->model3DTextForTest(Number::Distance);
+        check(QStringLiteral("(l3c-l) DISTANCE MOVES THE EYE: at 50 % the eye is at half the fitted distance - the model "
+                             "is drawn larger, its perspective stronger - and the button says \"Distance 50 %\"; 100 "
+                             "typed is \"fitted\" again, the distance the lens fits the model at; a step each"),
+              fitted > 0.0 && qAbs(nearer.distance - fitted * 0.5) < fitted * 0.001 && nearText == QLatin1String("Distance 50 %")
+                  && artNear.width() > artWide.width() * 3 / 2 && fittedAgain.distance == 0.0
+                  && fittedText == QLatin1String("Distance fitted") && stack->index() == steps0 + 2 && isPictureOf(fittedAgain),
+              QStringLiteral("fitted %1; at 50 %: distance %2, '%3', picture %4 px wide (fitted %5); typed 100: distance "
+                             "%6, '%7'").arg(fitted).arg(nearer.distance).arg(nearText).arg(artNear.width())
+                  .arg(artWide.width()).arg(fittedAgain.distance).arg(fittedText));
+        backTo(steps0);
+        // Control: the bar's hooks do nothing on a drawing.
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(1);
+        tool(Qt::Key_V);
+        pump(150);
+        const bool heroTyped = rp->storyboard->typeModelNumberForTest(Number::Orbit, QStringLiteral("45"));
+        const bool heroSet = rp->storyboard->setModelNumber(Number::Orbit, 45.0);
+        check(QStringLiteral("(l3c-l) control: with Hero, a drawing, the active layer the bar's numbers set nothing - "
+                             "the 3D layer keeps its angle and the history its length"),
+              !heroTyped && !heroSet && model() == m0 && stack->index() == steps0,
+              QStringLiteral("typed %1, set %2").arg(heroTyped).arg(heroSet));
+        select();
+    }
+
+    // (l3c-r) A CLICK THAT CLOSES A MENU OVER THE MODEL DOES NOT MOVE IT - and the boxes of Lens and
+    // Distance, opened and closed just above, have left Qt no press "to replay" (the first quick check of
+    // round 3C: the (ct) check, later in the family, had its menu-closing click land on the canvas because
+    // those boxes were closed from the page with Qt's pointer outside them). A real click, as (ct) makes it:
+    // the press goes to the popup, which closes; unless stopped, Qt hands the press on to the canvas.
+    {
+        QWindow *mainWin = rp->window.windowHandle();
+        const QPointF inside = centre() + QPointF(60, -50);
+        const QPointF g0 = QPointF(rp->canvas->mapToGlobal(inside.toPoint())), g1 = g0 + QPointF(40, 0);
+        auto ws = [&](QWindow *win, const QPointF &global, QEvent::Type type, Qt::MouseButtons buttons) {
+            const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+                win, local, global, buttons, Qt::LeftButton, type);
+        };
+        QMenu menu(rp->canvas);
+        menu.addAction(QStringLiteral("Show Grid"));
+        menu.popup(rp->canvas->mapToGlobal(QPoint(12, 12)));
+        pump(120);
+        const bool opened = menu.isVisible();
+        ws(menu.windowHandle(), g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        pump(60);
+        const bool noDrag = rp->canvas->modelDrag() == DrawingCanvas::ModelNone;
+        ws(mainWin, g1, QEvent::MouseMove, Qt::LeftButton);
+        ws(mainWin, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        pump(150);
+        check(QStringLiteral("(l3c-r) A CLICK THAT CLOSES A MENU OVER THE MODEL DOES NOT MOVE IT: with a menu open, a "
+                             "press inside the model's box closes the menu and goes no further - no drag begins, the "
+                             "model is where it was, nothing is added to the history (and so the Lens and Distance "
+                             "boxes, opened and closed before this, left Qt no press to replay)"),
+              opened && !menu.isVisible() && noDrag && model() == m0 && stack->index() == steps0,
+              QStringLiteral("menu opened %1, closed %2, no drag %3, model %4, steps %5").arg(opened).arg(!menu.isVisible())
+                  .arg(noDrag).arg(l3c::text(model())).arg(stack->index() - steps0));
+        backTo(steps0);
+        ws(mainWin, g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        ws(mainWin, g1, QEvent::MouseMove, Qt::LeftButton);
+        ws(mainWin, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        pump(150);
+        const bool movedByIt = model().x > m0.x + 5.0 && stack->index() == steps0 + 1;
+        backTo(steps0);
+        check(QStringLiteral("(l3c-r) control: the same press, drag and release with no menu up moves the model - one "
+                             "step - so the click above was a click that could have"),
+              movedByIt, QStringLiteral("moved %1").arg(movedByIt));
+    }
+
+    // (l3c-m) GROUND AND RESET.
+    {
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        const bool already = rp->storyboard->groundModel(); // the sample room stands on its own ground
+        pump(150);
+        const QString alreadyNote = barNote(*rp);
+        const bool alreadyNothing = !already && stack->index() == steps0 && model() == m0;
+        pa->layers[roomAt].model.ground = 0.75; // as a model whose file has it floating
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        const bool grounded = rp->storyboard->groundModel();
+        pump(150);
+        const QString groundNote = barNote(*rp);
+        const Layer::Model3D onGround = model();
+        const bool groundStep = stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("Ground 3D Model");
+        backTo(steps0);
+        pa->layers[roomAt].model.ground = 0.0;
+        check(QStringLiteral("(l3c-m) GROUND: for a model that already stands on its ground it says so and changes "
+                             "nothing; for one whose ground is elsewhere it puts the ground's grid under the model's "
+                             "lowest point - one step, \"Ground 3D Model\" - and says \"sanko_room stands on the ground: "
+                             "the grid lies under its lowest point\"; the view is untouched"),
+              alreadyNothing && alreadyNote == QLatin1String("sanko_room already stands on the ground") && grounded
+                  && qAbs(onGround.ground - double(room.boundsMin.y())) < 1e-6 && onGround.orbit == m0.orbit
+                  && onGround.x == m0.x && groundStep
+                  && groundNote == QLatin1String("sanko_room stands on the ground: the grid lies under its lowest point"),
+              QStringLiteral("already: '%1' (changed nothing %2); grounded %3: ground %4 (lowest point %5), step %6, '%7'")
+                  .arg(alreadyNote).arg(alreadyNothing).arg(grounded).arg(onGround.ground).arg(room.boundsMin.y())
+                  .arg(groundStep).arg(groundNote));
+        // RESET.
+        rp->storyboard->setModelNumber(Number::Orbit, 40.0);
+        rp->storyboard->setModelNumber(Number::Lens, 50.0);
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(30, 20));
+        const int stepsChanged = stack->index();
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        const bool reset = rp->storyboard->resetModelView();
+        pump(200);
+        const QString resetNote = barNote(*rp);
+        const bool resetOne = stack->index() == stepsChanged + 1 && stack->undoText() == QLatin1String("Reset 3D View");
+        const bool plainAgain = model() == m0 && isPictureOf(m0);
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        const bool resetTwice = rp->storyboard->resetModelView();
+        pump(150);
+        const QString twiceNote = barNote(*rp);
+        check(QStringLiteral("(l3c-m) RESET: after a turn, another lens and a move, Reset puts back the view, the place "
+                             "and the size the model was imported with - from the front, fitted, 35 mm - in one step, "
+                             "\"Reset 3D View\", and says so; pressed again it says the model is as it was imported and "
+                             "adds nothing to the history"),
+              reset && resetOne && plainAgain && resetNote == QLatin1String("sanko_room is seen from the front again, fitted, 35 mm")
+                  && !resetTwice && stack->index() == stepsChanged + 1
+                  && twiceNote == QLatin1String("sanko_room is as it was imported: seen from the front, fitted, 35 mm"),
+              QStringLiteral("reset %1 (one step %2), plain again %3, '%4'; again: %5, '%6'").arg(reset).arg(resetOne)
+                  .arg(plainAgain).arg(resetNote).arg(resetTwice).arg(twiceNote));
+        backTo(steps0);
+    }
+
+    // (l3c-n) THE GIZMO'S SIZE: INSERT, [ AND ] - AND THE KEYS ELSEWHERE.
+    {
+        const Layer::Model3D before = model();
+        const QImage beforePicture = pixels();
+        const int size0 = rp->canvas->gizmoSize();
+        const bool offAtFirst = !rp->canvas->gizmoResizeMode();
+        const bool bracketBefore = rp->storyboard->gizmoSizeKey(1); // not in the mode: not the gizmo's key
+        keyClaimed(&rp->window, Qt::Key_Insert);
+        const bool modeOn = rp->canvas->gizmoResizeMode();
+        const QString modeNote = noteNow();
+        const bool modeGrey = !barWarns(*rp);
+        keyClaimed(&rp->window, Qt::Key_BracketRight);
+        const int larger = rp->canvas->gizmoSize();
+        const QString largerNote = noteNow();
+        keyClaimed(&rp->window, Qt::Key_BracketLeft);
+        keyClaimed(&rp->window, Qt::Key_BracketLeft);
+        const int smaller = rp->canvas->gizmoSize();
+        const double radiusShown = QLineF(centre(), ringAt(DrawingCanvas::ModelRoll, 0)).length();
+        const int stored = sankoSettings().value(sizeKey).toInt();
+        for (int i = 0; i < 40; ++i)
+            rp->storyboard->gizmoSizeKey(-1);
+        const int least = rp->canvas->gizmoSize();
+        for (int i = 0; i < 40; ++i)
+            rp->storyboard->gizmoSizeKey(1);
+        const int most = rp->canvas->gizmoSize();
+        rp->canvas->setGizmoSize(240);
+        const bool untouched = model() == before && pixels() == beforePicture && stack->index() == steps0;
+        keyClaimed(&rp->window, Qt::Key_Insert);
+        const bool modeOff = !rp->canvas->gizmoResizeMode();
+        keyClaimed(&rp->window, Qt::Key_BracketRight);
+        const int afterLeaving = rp->canvas->gizmoSize();
+        const QString leftNote = noteNow();
+        check(QStringLiteral("(l3c-n) GIZMO RESIZE MODE: Insert, with the Move tool on a 3D layer, enters it - the "
+                             "status bar says in grey \"Gizmo Resize: [ smaller, ] bigger - the rings are 260 px across "
+                             "- Insert to leave\" - and in it ] makes the gizmo 280 px, [ twice 240 px, the rings drawn "
+                             "that size at once and the size kept for this computer; it stops at 120 px and at 600 px; "
+                             "Insert leaves the mode, after which ] no longer sizes the gizmo; the model's angle, "
+                             "place, size and picture and the history are untouched throughout"),
+              size0 == 260 && offAtFirst && !bracketBefore && modeOn
+                  && modeNote == QLatin1String("Gizmo Resize: [ smaller, ] bigger - the rings are 260 px across - Insert to leave")
+                  && modeGrey && larger == 280
+                  && largerNote == QLatin1String("Gizmo Resize: [ smaller, ] bigger - the rings are 280 px across - Insert to leave")
+                  && smaller == 240 && qAbs(radiusShown - 120.0) <= 0.6 && stored == 240 && least == 120 && most == 600
+                  && untouched && modeOff && afterLeaving == 240 && leftNote == plainNote,
+              QStringLiteral("at first %1 (mode off %2, ] before the mode %3); Insert: mode %4, '%5'; ]: %6 ('%7'); [ [: "
+                             "%8, radius drawn %9, stored %10; least %11, most %12; untouched %13; Insert again: off %14, "
+                             "] then %15, '%16'")
+                  .arg(size0).arg(offAtFirst).arg(bracketBefore).arg(modeOn).arg(modeNote).arg(larger).arg(largerNote)
+                  .arg(smaller).arg(radiusShown, 0, 'f', 1).arg(stored).arg(least).arg(most).arg(untouched).arg(modeOff)
+                  .arg(afterLeaving).arg(leftNote));
+        // ELSEWHERE THE KEYS DO WHAT THEY DID. The Brush: Insert is nothing, ] steps the brush's size.
+        keyClaimed(&rp->window, Qt::Key_B);
+        rp->storyboard->sizeCtlUserSetSizeForTest(15);
+        pump(60);
+        keyClaimed(&rp->window, Qt::Key_Insert);
+        const bool brushMode = rp->canvas->gizmoResizeMode();
+        keyClaimed(&rp->window, Qt::Key_BracketRight);
+        const int brushSize = rp->storyboard->sizeCtlDisplayedSizeForTest();
+        const int gizmoWithBrush = rp->canvas->gizmoSize();
+        // The Move tool on Hero, a drawing: Insert is nothing, ] changes neither the gizmo nor the brush.
+        rp->storyboard->layerRowClickedForTest(1);
+        tool(Qt::Key_V);
+        pump(150);
+        keyClaimed(&rp->window, Qt::Key_Insert);
+        const bool heroMode = rp->canvas->gizmoResizeMode();
+        keyClaimed(&rp->window, Qt::Key_BracketRight);
+        const int heroBrush = rp->storyboard->sizeCtlDisplayedSizeForTest(), heroGizmo = rp->canvas->gizmoSize();
+        // Left behind with the layer: in the mode on the 3D layer, then another layer, then back.
+        select();
+        keyClaimed(&rp->window, Qt::Key_Insert);
+        const bool onAgain = rp->canvas->gizmoResizeMode();
+        tool(Qt::Key_B);
+        pump(80);
+        const bool leftWithTool = !rp->canvas->gizmoResizeMode();
+        select();
+        const bool stillLeft = !rp->canvas->gizmoResizeMode();
+        check(QStringLiteral("(l3c-n) EVERYWHERE ELSE INSERT, [ AND ] DO WHAT THEY DID: with the Brush, Insert enters no "
+                             "mode and ] steps the brush from 15 to 20 as before, the gizmo's size untouched; with the "
+                             "Move tool on Hero, a drawing, Insert enters no mode and ] changes neither the brush nor "
+                             "the gizmo - as before 3C, when the Move tool had no use for them; and the mode is left "
+                             "behind with the tool"),
+              !brushMode && brushSize == 20 && gizmoWithBrush == 240 && !heroMode && heroBrush == 20 && heroGizmo == 240
+                  && onAgain && leftWithTool && stillLeft,
+              QStringLiteral("Brush: mode %1, brush %2, gizmo %3; Move on Hero: mode %4, brush %5, gizmo %6; mode on "
+                             "again %7, left with the tool %8, still left on return %9")
+                  .arg(brushMode).arg(brushSize).arg(gizmoWithBrush).arg(heroMode).arg(heroBrush).arg(heroGizmo)
+                  .arg(onAgain).arg(leftWithTool).arg(stillLeft));
+    }
+
+    // (l3c-p) ITS ANIMATE DIAMOND ONLY ANIMATES: THE KEYS' BOX, AND THE RINGS STILL TURN.
+    {
+        if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+            diamond->click();
+        pump(250);
+        rp->canvas->repaint();
+        const bool animated = pa->layers.at(roomAt).animate && rp->canvas->poseModeForTest() && rp->canvas->modelMode();
+        const bool bar3D = rp->storyboard->model3DBarForTest()->isVisible();
+        const bool ownBoxHidden = !rp->canvas->modelBoxShownForTest() && rp->canvas->modelRingsShownForTest();
+        const int stepsAnimated = stack->index();
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(40, 20));
+        const Layer afterKey = pa->layers.at(roomAt);
+        const bool keyed = afterKey.keys.size() == 1 && afterKey.model == m0 && stack->index() == stepsAnimated + 1
+            && stack->undoText() == QLatin1String("Set Layer Key");
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        dragC(g, g + QPointF(40, 0));
+        const Layer afterTurn = pa->layers.at(roomAt);
+        // (The gizmo is 240 px across by now, (l3c-n): 40 px of its 120 px radius.)
+        const double turnOf40 = std::round(qRadiansToDegrees(40.0 / (rp->canvas->gizmoSize() * 0.5)) * 10.0) / 10.0;
+        check(QStringLiteral("(l3c-p) ITS ANIMATE DIAMOND ONLY ANIMATES: with the diamond on, the box is the keys' own - "
+                             "a drag inside it writes a layer key, as on any layer, and leaves the model where it is - "
+                             "while the rings are still there and still turn the model (40 px along the green band of "
+                             "the 240 px gizmo: the orbit to -19.1 degrees, no key added); the 3D bar stays"),
+              animated && bar3D && ownBoxHidden && keyed && rp->canvas->gizmoSize() == 240 && turnOf40 == 19.1
+                  && qAbs(afterTurn.model.orbit + turnOf40) < 0.051
+                  && afterTurn.keys.size() == 1 && stack->undoText() == QLatin1String("Turn 3D Model"),
+              QStringLiteral("animated %1, 3D bar %2, the model's own box hidden and rings shown %3; after the box's drag: "
+                             "%4 key(s), model %5, '%6' in %7 step(s); after the ring's: %8, %9 key(s)")
+                  .arg(animated).arg(bar3D).arg(ownBoxHidden).arg(afterKey.keys.size()).arg(l3c::text(afterKey.model))
+                  .arg(keyed).arg(stack->index() - stepsAnimated).arg(l3c::text(afterTurn.model)).arg(afterTurn.keys.size()));
+        backTo(steps0);
+        select();
+    }
+
+    // (l3c-q) A LOCKED 3D LAYER, AND ONE WHOSE MODEL FILE IS GONE.
+    {
+        pa->layers[roomAt].locked = true;
+        rp->canvas->repaint();
+        const bool lockedNoRings = !rp->canvas->modelMode() && !rp->canvas->modelRingsShownForTest()
+            && hit(ringAt(DrawingCanvas::ModelRoll, 45)) == DrawingCanvas::ModelNone;
+        const bool lockedSet = rp->storyboard->setModelNumber(Number::Orbit, 30.0);
+        const bool lockedSame = model() == m0 && stack->index() == steps0;
+        pa->layers[roomAt].locked = false;
+        rp->canvas->repaint();
+        check(QStringLiteral("(l3c-q) A LOCKED 3D LAYER IS LEFT ALONE: the Move tool shows no rings on it and takes no "
+                             "press, and a number set in the 3D bar changes nothing"),
+              lockedNoRings && !lockedSet && lockedSame && rp->canvas->modelMode(),
+              QStringLiteral("no rings %1, set %2, unchanged %3").arg(lockedNoRings).arg(lockedSet).arg(lockedSame));
+        // Its model's file taken away: a ring's drag cannot draw the model again.
+        const QString file = model().file, away = file + QStringLiteral(".away");
+        const bool gone = QFile::rename(file, away);
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        const QPointF g = ringAt(DrawingCanvas::ModelOrbit, 53.13);
+        dragC(g, g + QPointF(40, 0));
+        const QString goneNote = barNote(*rp);
+        const bool goneAmber = barWarns(*rp);
+        const bool goneNothing = model() == m0 && pixels() == picture0 && stack->index() == steps0;
+        const bool goneSet = rp->storyboard->setModelNumber(Number::Orbit, 30.0);
+        const bool goneStill = model() == m0 && stack->index() == steps0;
+        const bool back = QFile::rename(away, file);
+        dragC(g, g + QPointF(40, 0));
+        const bool turnsAgain = model().orbit < -10.0 && stack->index() == steps0 + 1;
+        backTo(steps0);
+        check(QStringLiteral("(l3c-q) A 3D LAYER WHOSE MODEL FILE IS GONE CANNOT BE TURNED, AND SAYS WHY: a ring's drag "
+                             "changes nothing - not the angle, not its picture, not the history - and the status bar "
+                             "says in amber \"sanko_room's 3D model file was not found: it cannot be turned, moved or "
+                             "sized until it is located. Right-click the layer and choose Locate 3D Model File...\"; a "
+                             "number set in the bar changes nothing either. Control: with the file back, the same drag "
+                             "turns it"),
+              gone && goneNothing && goneAmber && !goneSet && goneStill && back && turnsAgain
+                  && goneNote == QLatin1String("sanko_room's 3D model file was not found: it cannot be turned, moved or "
+                                               "sized until it is located. Right-click the layer and choose Locate 3D "
+                                               "Model File..."),
+              QStringLiteral("file taken %1; drag changed nothing %2, '%3' amber %4; set %5 (still %6); file back %7, turns "
+                             "again %8").arg(gone).arg(goneNothing).arg(goneNote).arg(goneAmber).arg(goneSet).arg(goneStill)
+                  .arg(back).arg(turnsAgain));
+    }
+
+    // (l3c-o) THE ANGLE, THE PLACE AND THE SIZE ARE SAVED WITH THE LAYER, AND OPEN THE SAME.
+    {
+        rp->storyboard->setModelNumber(Number::Orbit, 35.0);
+        rp->storyboard->setModelNumber(Number::Tilt, 12.5);
+        rp->storyboard->setModelNumber(Number::Roll, -5.0);
+        const QPointF inside = centre() + QPointF(60, -50);
+        dragC(inside, inside + QPointF(36, -24));
+        const QPolygonF box = rp->canvas->modelBoxForTest();
+        dragC(box.value(0), box.value(0) + (box.value(0) - box.value(2)) * 0.25);
+        const Layer::Model3D made = model();
+        const QImage madePicture = pixels();
+        const bool saved = rp->window.saveProjectForTest(project);
+        const QJsonObject entry = l3::layerEntry(project, 0, QStringLiteral("sanko_room")).value(QStringLiteral("model")).toObject();
+        const int version = l3::readJson(project).value(QStringLiteral("version")).toInt();
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        rig = std::make_unique<Rig>(project);
+        rp = rig.get();
+        stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+        pa = rp->ok ? panelAt(0) : nullptr;
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        const bool reopened = pa && roomAt >= 0;
+        const Layer::Model3D opened = reopened ? pa->layers.at(roomAt).model : Layer::Model3D();
+        const bool sameNumbers = reopened && opened.orbit == made.orbit && opened.tilt == made.tilt && opened.roll == made.roll
+            && opened.x == made.x && opened.y == made.y && opened.scale == made.scale && opened.lens == made.lens
+            && opened.distance == made.distance && opened.ground == made.ground;
+        const bool samePicture = reopened && l3c::unlike(pa->layers.at(roomAt).pixels(), madePicture, 1) == 0;
+        const bool noOpenGl = !host.openGlOn(); // opening draws nothing: the picture is the saved one
+        check(QStringLiteral("(l3c-o) THE ANGLE, THE PLACE AND THE SIZE ARE SAVED WITH THE LAYER: turned (orbit 35, tilt "
+                             "12.5, roll -5), moved and made 1.25 times as large, then saved - the file is still version "
+                             "9 and the layer's entry holds those numbers; opened again in a new window the layer has "
+                             "the same numbers and the same picture, and opening it drew nothing (OpenGL stays off)"),
+              saved && version == ProjectIO::kFileVersion3DLayers && entry.value(QStringLiteral("orbit")).toDouble() == 35.0
+                  && entry.value(QStringLiteral("tilt")).toDouble() == 12.5 && entry.value(QStringLiteral("roll")).toDouble() == -5.0
+                  && qAbs(entry.value(QStringLiteral("scale")).toDouble() - 1.25) < 0.01 && entry.contains(QStringLiteral("x"))
+                  && entry.contains(QStringLiteral("y")) && !entry.contains(QStringLiteral("ground")) && sameNumbers
+                  && samePicture && noOpenGl,
+              QStringLiteral("made %1; saved %2, version %3, entry orbit %4 tilt %5 roll %6 scale %7 x %8 y %9; reopened "
+                             "%10: %11; same numbers %12, same picture %13, OpenGL off %14")
+                  .arg(l3c::text(made)).arg(saved).arg(version).arg(entry.value(QStringLiteral("orbit")).toDouble())
+                  .arg(entry.value(QStringLiteral("tilt")).toDouble()).arg(entry.value(QStringLiteral("roll")).toDouble())
+                  .arg(entry.value(QStringLiteral("scale")).toDouble()).arg(entry.value(QStringLiteral("x")).toDouble())
+                  .arg(entry.value(QStringLiteral("y")).toDouble()).arg(reopened).arg(l3c::text(opened)).arg(sameNumbers)
+                  .arg(samePicture).arg(noOpenGl));
+        check(QStringLiteral("(l3c-n) THE GIZMO'S SIZE IS REMEMBERED: the window opened afresh has the gizmo at the 240 "
+                             "px it was left at, not the 260 px it first has"),
+              rp->ok && rp->canvas->gizmoSize() == 240, QStringLiteral("%1 px").arg(rp->ok ? rp->canvas->gizmoSize() : -1));
+        // A stage that changes keeps the model's place: the picture is drawn for the new stage with the
+        // model where it was put, larger as it was made.
+        if (reopened && stack) {
+            rp->storyboard->setPointerDeviceForTest(lr::kPen);
+            const Layer::Model3D kept = pa->layers.at(roomAt).model;
+            const QImage want = host.picture(kept, pa->stage().frame, QRect(-pa->frameAt(), pa->canvasSize()));
+            host.rest();
+            check(QStringLiteral("(l3c-o) control: the picture that was saved is the one the engine draws for those "
+                                 "numbers - the model moved and enlarged in its picture, not the plain one"),
+                  l3c::unlike(pa->layers.at(roomAt).pixels(), want, 2) == 0
+                      && l3c::unlike(pa->layers.at(roomAt).pixels(), picture0, 16) > 200,
+                  QStringLiteral("%1 pixels unlike the engine's, %2 unlike the plain picture")
+                      .arg(l3c::unlike(pa->layers.at(roomAt).pixels(), want, 2))
+                      .arg(l3c::unlike(pa->layers.at(roomAt).pixels(), picture0, 16)));
+        }
+    }
+    if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    host.close();
+    finish();
+}
+
+// --- ROUND 3C'S FIX AFTER HAND TEST 3C (2026-12-01) -----------------------------------------------------
+// In that hand test a number typed into Orbit, Tilt or Roll did nothing: the 3D bar's window refused the
+// keyboard, so its fields showed a click's selection and never got a key - and no check had said so,
+// because (l3c-l) typed through a hook that put the text in the field and called its Enter itself. These
+// checks reach each control THE USER'S WAY: a press on it through the window system, the activation
+// Windows gives a pressed window, then keys to whichever window has the keyboard. The user's rule since
+// (.claude/skills/sankotv-ui, section 12): a hook proves the handler, not that the control can be reached.
+namespace l3k {
+// Pumps until `done` says so, or gives up: a wait for a state, never a judgement by the clock.
+bool until(const std::function<bool()> &done, int tries = 150)
+{
+    for (int i = 0; i < tries && !done(); ++i)
+        pump(20);
+    return done();
+}
+
+// A PRESS AND A RELEASE THE PEN'S WAY at `at` in `w`: Qt's pointer moves there, presses and releases through
+// the window system. AND THE WINDOW IS ASKED WHAT WINDOWS ASKS IT: before a press reaches a window that is
+// not the active one, Windows sends it WM_MOUSEACTIVATE - "is this press to make you the active window?" -
+// and makes it so unless it answers no. The check sends that very message to the window's own procedure
+// (with the place of the press, since the real pointer is elsewhere and is never moved) and does as Windows
+// does with the answer: a window that refuses the keyboard says no (Qt answers for it), the 3D bar says no
+// unless the press is on a field, the main window says yes. A popup is never asked: it has the keys while
+// it is up. Returns whether `w`'s window had the keyboard when the press landed.
+bool penClick(QWidget *w, const QPointF &at)
+{
+    libbox::pointerTo(w, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+    QWindow *handle = w->window()->windowHandle();
+    const bool popup = w->window()->windowType() == Qt::Popup;
+    if (handle && !popup && QGuiApplication::focusWindow() != handle) {
+        const QPoint global = w->mapToGlobal(at.toPoint());
+        FloatingToolWindow::setPressPointForTest(&global);
+        const HWND hwnd = reinterpret_cast<HWND>(w->window()->winId());
+        const LRESULT answer = SendMessageW(hwnd, WM_MOUSEACTIVATE, WPARAM(hwnd), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
+        FloatingToolWindow::setPressPointForTest(nullptr);
+        if (answer != MA_NOACTIVATE && answer != MA_NOACTIVATEANDEAT) {
+            handle->requestActivate();
+            until([handle] { return QGuiApplication::focusWindow() == handle; }, 100);
+        }
+    }
+    const bool had = popup || (handle && QGuiApplication::focusWindow() == handle);
+    libbox::pointerTo(w, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+    libbox::pointerTo(w, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+    return had;
+}
+
+// A KEY AS THE KEYBOARD SENDS IT: through the window system to whichever window has the keyboard - the
+// shortcuts get it first, as they get a real key, then the widget that has the keys.
+void key(int k, Qt::KeyboardModifiers mods = Qt::NoModifier, const QString &text = QString())
+{
+    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyPress, k,
+                                                                                       mods, text);
+    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyRelease, k,
+                                                                                       mods, text);
+}
+
+// Digits (and a minus, a point) typed one key at a time.
+void type(const QString &text)
+{
+    for (const QChar c : text) {
+        const int k = c.isDigit() ? int(Qt::Key_0) + c.digitValue()
+            : c == QLatin1Char('-') ? int(Qt::Key_Minus) : c == QLatin1Char('.') ? int(Qt::Key_Period) : int(c.toUpper().unicode());
+        key(k, Qt::NoModifier, QString(c));
+    }
+}
+
+QString keysAt()
+{
+    const QWidget *f = QApplication::focusWidget();
+    if (!f)
+        return QStringLiteral("no widget");
+    return f->objectName().isEmpty() ? QString::fromLatin1(f->metaObject()->className()) : f->objectName();
+}
+
+// How far `p` is from the outline of `quad`.
+double offOutline(const QPolygonF &quad, const QPointF &p)
+{
+    double least = 1e18;
+    for (int i = 0; i < quad.size(); ++i) {
+        const QPointF a = quad.at(i), d = quad.at((i + 1) % quad.size()) - a;
+        const double len2 = d.x() * d.x() + d.y() * d.y();
+        const double t = len2 > 0.0 ? qBound(0.0, QPointF::dotProduct(p - a, d) / len2, 1.0) : 0.0;
+        least = qMin(least, QLineF(a + d * t, p).length());
+    }
+    return least;
+}
+} // namespace l3k
+
+void run3kPass(const QString &scratch)
+{
+    using namespace workspace;
+    using Part = DrawingCanvas::ModelPart;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (l3k) round 3C's fix after hand test 3C: the 3D bar's numbers typed the user's way (a press on the "
+             "field, real keys), a Lens / Distance box with the keyboard in its field, its standard slider, Ctrl+Z "
+             "around them, the lens keeping Distance's per cent, no dead spots on the gizmo, names for tips ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l3k");
+    const QString project = l3::writeProject(dir, QStringLiteral("Keys"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    const QString sizeKey = QStringLiteral("canvas/gizmo3D/size");
+    const QVariant sizeWas = sankoSettings().value(sizeKey);
+    sankoSettings().remove(sizeKey); // 260 px, as SankoTV first has it
+    auto finish = [&] {
+        host.setLiveSlowForTest(-1);
+        if (sizeWas.isValid())
+            sankoSettings().setValue(sizeKey, sizeWas);
+        else
+            sankoSettings().remove(sizeKey);
+    };
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = nullptr;
+    if (rp->ok) {
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        pa = scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    }
+    bool imported = false;
+    if (pa && stack) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+    }
+    int roomAt = -1;
+    for (int i = 0; pa && i < pa->layers.size(); ++i)
+        if (pa->layers.at(i).name == QLatin1String("sanko_room"))
+            roomAt = i;
+    QWidget *bar = rp->ok ? rp->storyboard->model3DBarForTest() : nullptr;
+    auto field = [&](const char *name) { return bar ? bar->findChild<QLineEdit *>(QLatin1String(name)) : nullptr; };
+    auto button = [&](const char *name) { return bar ? bar->findChild<QToolButton *>(QLatin1String(name)) : nullptr; };
+    QLineEdit *orbit = field("model3DOrbit"), *tilt = field("model3DTilt"), *roll = field("model3DRoll");
+    QToolButton *lens = button("model3DLens"), *distance = button("model3DDistance"),
+                *ground = button("model3DGround"), *reset = button("model3DReset");
+    if (!imported || roomAt < 0 || !orbit || !tilt || !roll || !lens || !distance || !ground || !reset) {
+        check(QStringLiteral("(l3k) the fixture opens, the sample room is a 3D layer and the 3D bar has its seven controls"),
+              false, QStringLiteral("rig %1, imported %2, layer %3, bar %4").arg(rp->ok).arg(imported).arg(roomAt).arg(bar != nullptr));
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        finish();
+        return;
+    }
+    const QString deg = QString(QChar(0x00B0));
+    // The room's layer, if it is there (an undo that goes past its import takes it away: a red run's did,
+    // and the check that read it then brought the whole run down).
+    auto roomThere = [&] { return roomAt < pa->layers.size() && pa->layers.at(roomAt).name == QLatin1String("sanko_room"); };
+    auto model = [&] { return roomThere() ? pa->layers.at(roomAt).model : Layer::Model3D(); };
+    auto pixels = [&] { return roomThere() ? pa->layers.at(roomAt).pixels() : QImage(); };
+    auto fresh = [&](const Layer::Model3D &m) {
+        const QImage image = host.picture(m, pa->stage().frame, QRect(-pa->frameAt(), pa->canvasSize()));
+        host.rest();
+        return image;
+    };
+    auto isPictureOf = [&](const Layer::Model3D &m) { return roomThere() && l3c::unlike(pixels(), fresh(m), 2) == 0; };
+    auto tool = [&](int k) { keyClaimed(&rp->window, k); };
+    auto select = [&] {
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        tool(Qt::Key_V);
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto centre = [&] { return rp->canvas->modelCentreForTest(); };
+    auto hit = [&](const QPointF &p, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        return rp->canvas->modelHitForTest(p, mods);
+    };
+    auto dragC = [&](const QPointF &from, const QPointF &to) {
+        camtool::drag(rp->canvas, from, to, Qt::NoModifier);
+        pump(150);
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo()) // an undo too many: the import itself
+            stack->redo();
+        pump(200);
+    };
+    QWindow *mainHandle = rp->window.windowHandle();
+    auto canvasHasKeys = [&] { return QGuiApplication::focusWindow() == mainHandle && QApplication::focusWidget() == rp->canvas; };
+    auto toCanvas = [&] {
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        return l3k::until(canvasHasKeys);
+    };
+    auto barHasKeys = [&](QWidget *f) {
+        return QGuiApplication::focusWindow() == bar->windowHandle() && QApplication::focusWidget() == f;
+    };
+    // The field takes the keyboard and selects its number (the selection is a queued call of its own).
+    auto typedInto = [&](QLineEdit *f) {
+        l3k::penClick(f, QPointF(f->rect().center()));
+        const bool took = l3k::until([&] { return barHasKeys(f); }, 60);
+        const bool all = l3k::until([&] { return !f->text().isEmpty() && f->selectedText() == f->text(); }, 60);
+        return took && all;
+    };
+    auto boxUp = [&]() -> QWidget * {
+        QWidget *p = QApplication::activePopupWidget();
+        return p && p->objectName() == QLatin1String("model3DSlideBox") ? p : nullptr;
+    };
+    auto boxOpens = [&](QToolButton *b) {
+        l3k::penClick(b, QPointF(b->rect().center()));
+        l3k::until([&] { return boxUp() != nullptr; }, 60);
+        return QPointer<QWidget>(boxUp());
+    };
+    auto boxGone = [&] { return l3k::until([] { return QApplication::activePopupWidget() == nullptr; }, 60); };
+
+    select();
+    const int steps0 = stack->index();
+    const Layer::Model3D m0 = model();
+
+    // (l3k-a) ORBIT, TYPED THE USER'S WAY.
+    {
+        const bool atCanvas = toCanvas();
+        const bool pressed = l3k::penClick(orbit, QPointF(orbit->rect().center()));
+        const bool took = l3k::until([&] { return barHasKeys(orbit); }, 60);
+        const bool all = l3k::until([&] { return !orbit->text().isEmpty() && orbit->selectedText() == orbit->text(); }, 60);
+        const QString shown = orbit->text(), keysWere = l3k::keysAt();
+        l3k::type(QStringLiteral("45"));
+        const QString typed = orbit->text();
+        const double before = model().orbit;
+        l3k::key(Qt::Key_Return);
+        const bool back = l3k::until(canvasHasKeys);
+        pump(100);
+        check(QStringLiteral("(l3k-a) A NUMBER TYPED INTO ORBIT THE USER'S WAY: a press on the Orbit field gives its "
+                             "window the keyboard and the field the keys, its number selected; \"45\" typed through "
+                             "the window replaces it and changes nothing yet; Enter turns the model to 45 degrees - "
+                             "one undo step, \"Turn 3D Model\", the field reading \"45°\", the picture the engine's "
+                             "for that angle - and the keyboard is back at the canvas (in hand test 3C the field "
+                             "showed the selection and every key went to the canvas: the bar refused the keyboard)"),
+              atCanvas && pressed && took && all && shown == QStringLiteral("0") + deg && typed == QLatin1String("45")
+                  && before == 0.0 && model().orbit == 45.0 && stack->index() == steps0 + 1
+                  && stack->undoText() == QLatin1String("Turn 3D Model") && orbit->text() == QStringLiteral("45") + deg
+                  && back && isPictureOf(model()),
+              QStringLiteral("keys at the canvas first %1; the bar's window had the keyboard when pressed %2, the field "
+                             "the keys %3 (keys at '%4'), all selected %5 ('%6'); typed '%7' (orbit still %8); after "
+                             "Enter: orbit %9, %10 step(s) '%11', field '%12', keys back at the canvas %13 (at '%14')")
+                  .arg(atCanvas).arg(pressed).arg(took).arg(keysWere).arg(all).arg(shown).arg(typed).arg(before)
+                  .arg(model().orbit).arg(stack->index() - steps0).arg(stack->undoText(), orbit->text()).arg(back)
+                  .arg(l3k::keysAt()));
+    }
+
+    // (l3k-b) TILT: THE NUMBER PAD'S ENTER, ITS LIMIT, ESC, AND A PRESS ELSEWHERE.
+    {
+        const bool in1 = typedInto(tilt);
+        l3k::type(QStringLiteral("120"));
+        l3k::key(Qt::Key_Enter, Qt::KeypadModifier);
+        const bool back1 = l3k::until(canvasHasKeys);
+        pump(100);
+        const double tiltMade = model().tilt;
+        const QString tiltText = tilt->text();
+        const int stepsB = stack->index();
+        const bool in2 = typedInto(tilt);
+        l3k::type(QStringLiteral("30"));
+        const QString typed = tilt->text();
+        l3k::key(Qt::Key_Escape);
+        const bool back2 = l3k::until(canvasHasKeys);
+        pump(100);
+        const bool escKept = model().tilt == 90.0 && tilt->text() == QStringLiteral("90") + deg && stack->index() == stepsB;
+        const bool in3 = typedInto(orbit);
+        l3k::type(QStringLiteral("9"));
+        const QString nine = orbit->text();
+        const bool in4 = typedInto(roll); // a press elsewhere: what was typed into Orbit is not kept
+        const bool dropped = orbit->text() == QStringLiteral("45") + deg && model().orbit == 45.0 && stack->index() == stepsB;
+        l3k::key(Qt::Key_Escape);
+        const bool back3 = l3k::until(canvasHasKeys);
+        check(QStringLiteral("(l3k-b) TILT STOPS AT 90, ESC PUTS THE OLD NUMBER BACK, A PRESS ELSEWHERE DROPS WHAT WAS "
+                             "TYPED: \"120\" typed into Tilt and the number pad's Enter - straight above, 90 degrees, "
+                             "one step, the keyboard back at the canvas; \"30\" typed and Esc - still 90, the field "
+                             "\"90°\" again, no step, the keyboard back; \"9\" typed into Orbit and then a press on "
+                             "Roll - Orbit reads \"45°\" again and nothing turned"),
+              in1 && back1 && tiltMade == 90.0 && tiltText == QStringLiteral("90") + deg && stepsB == steps0 + 2 && in2
+                  && typed == QLatin1String("30") && back2 && escKept && in3 && nine == QLatin1String("9") && in4
+                  && dropped && back3,
+              QStringLiteral("typed 120: field taken %1, tilt %2 ('%3'), %4 step(s), keys back %5; typed '%6' then Esc: "
+                             "field taken %7, kept %8 (tilt %9, '%10'), keys back %11; Orbit '%12' then a press on Roll "
+                             "(taken %13): dropped %14 ('%15'), keys back after Esc %16")
+                  .arg(in1).arg(tiltMade).arg(tiltText).arg(stepsB - steps0).arg(back1).arg(typed).arg(in2).arg(escKept)
+                  .arg(model().tilt).arg(tilt->text()).arg(back2).arg(nine).arg(in4).arg(dropped).arg(orbit->text())
+                  .arg(back3));
+    }
+
+    // (l3k-c) ONLY A FIELD TAKES THE KEYBOARD; A BUTTON PRESSED WHILE A NUMBER IS TYPED GIVES IT BACK.
+    {
+        toCanvas();
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+        QLabel *label = bar->findChild<QLabel *>();
+        // With the keyboard at the canvas: a button and the bar itself leave it there.
+        const bool barTookForButton = l3k::penClick(ground, QPointF(ground->rect().center()));
+        const bool stayed = canvasHasKeys();
+        pump(100);
+        const QString said = barNote(*rp);
+        const bool barTookForName = label && l3k::penClick(label, QPointF(label->rect().center()));
+        const bool stayed2 = canvasHasKeys();
+        // The window's own answers, to the mouse's question and to the pen's (WM_POINTERACTIVATE): yes on a
+        // field, no on a button. The mouse's is sent to the window's procedure, as penClick sends it. The
+        // pen's cannot be: Windows does not deliver a pointer message a program makes up (SendMessage came
+        // back 0 for a field and a button alike, the first time this was tried) - it is handed to the window
+        // the way Qt's window procedure hands it every message (QWindowSystemInterface::handleNativeEvent).
+        QStringList said4;
+        auto answers = [&](QWidget *on, UINT question) {
+            const QPoint global = on->mapToGlobal(on->rect().center());
+            FloatingToolWindow::setPressPointForTest(&global);
+            const HWND hwnd = reinterpret_cast<HWND>(bar->winId());
+            LRESULT answer = MA_ACTIVATE;
+            if (question == WM_MOUSEACTIVATE) {
+                answer = SendMessageW(hwnd, WM_MOUSEACTIVATE, WPARAM(hwnd), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
+            } else {
+                MSG msg = {};
+                msg.hwnd = hwnd;
+                msg.message = WM_POINTERACTIVATE;
+                msg.wParam = MAKEWPARAM(1, HTCLIENT);
+                msg.lParam = LPARAM(hwnd);
+                qintptr result = 0;
+                if (QWindowSystemInterface::handleNativeEvent(bar->windowHandle(), QByteArrayLiteral("windows_generic_MSG"),
+                                                             &msg, &result))
+                    answer = LRESULT(result); // the window answered itself; otherwise Windows decides: yes
+            }
+            FloatingToolWindow::setPressPointForTest(nullptr);
+            said4 << QString::number(qlonglong(answer));
+            return answer != MA_NOACTIVATE && answer != MA_NOACTIVATEANDEAT;
+        };
+        const bool inField = static_cast<FloatingToolWindow *>(bar)->pressTakesKeyboard(orbit->geometry().center()),
+                   inButton = static_cast<FloatingToolWindow *>(bar)->pressTakesKeyboard(ground->geometry().center());
+        const bool mouseField = answers(orbit, WM_MOUSEACTIVATE), penField = answers(orbit, WM_POINTERACTIVATE),
+                   mouseButton = answers(ground, WM_MOUSEACTIVATE), penButton = answers(ground, WM_POINTERACTIVATE);
+        const bool fieldAsks = inField && !inButton && mouseField && penField && !mouseButton && !penButton;
+        // While a number is being typed, the bar has the keyboard: a button or the bar itself gives it back.
+        const bool in1 = typedInto(roll);
+        l3k::type(QStringLiteral("7"));
+        l3k::penClick(ground, QPointF(ground->rect().center()));
+        const bool back1 = l3k::until(canvasHasKeys);
+        const bool dropped1 = roll->text() == QStringLiteral("0") + deg && model().roll == 0.0;
+        const bool in2 = typedInto(roll);
+        l3k::type(QStringLiteral("7"));
+        if (label)
+            l3k::penClick(label, QPointF(label->rect().center()));
+        const bool back2 = l3k::until(canvasHasKeys);
+        // ...and Lens pressed then opens its box only once the keyboard is back: closed, the keys are the canvas's.
+        const bool in3 = typedInto(roll);
+        l3k::type(QStringLiteral("7"));
+        l3k::penClick(lens, QPointF(lens->rect().center()));
+        const bool boxCame = l3k::until([&] { return boxUp() != nullptr; }, 100);
+        const bool mainActiveUnderBox = QApplication::activeWindow() == &rp->window;
+        l3k::key(Qt::Key_Escape);
+        const bool closed = boxGone();
+        const bool back3 = l3k::until(canvasHasKeys);
+        const QString keysEnd = l3k::keysAt();
+        check(QStringLiteral("(l3k-c) ONLY A FIELD TAKES THE KEYBOARD: with the keys at the canvas, a press on Ground "
+                             "does its work (\"sanko_room already stands on the ground\") and a press on one of the "
+                             "bar's names does nothing - and the bar's window never has the keyboard for either (it "
+                             "answers Windows \"no\" for a button, \"yes\" for a field). While a number is being typed "
+                             "into Roll the bar has it: a press on Ground, or on the bar itself, gives it back to the "
+                             "canvas and drops what was typed; and Lens pressed then opens its box only with the main "
+                             "window active again - closed with Esc, the keys are the canvas's, not Roll's"),
+              !barTookForButton && stayed && said == QLatin1String("sanko_room already stands on the ground")
+                  && label && !barTookForName && stayed2 && fieldAsks && in1 && back1 && dropped1 && in2 && back2 && in3
+                  && boxCame && mainActiveUnderBox && closed && back3 && stack->index() == steps0 + 2,
+              QStringLiteral("keys at the canvas: Ground gave the bar the keyboard %1 (canvas kept it %2, said '%3'), a "
+                             "name did %4 (kept %5); field yes / button no %6 (the window answered %18 - the mouse on a "
+                             "field, the pen on a field, the mouse on a button, the pen on a button; 3 is no). While "
+                             "typing into Roll: taken %7, Ground gave it back %8 and dropped the 7: %9; taken %10, the "
+                             "bar gave it back %11; taken %12, Lens: box %13 with the main window active %14, closed "
+                             "%15, keys at the canvas %16 ('%17')")
+                  .arg(barTookForButton).arg(stayed).arg(said).arg(barTookForName).arg(stayed2).arg(fieldAsks).arg(in1)
+                  .arg(back1).arg(dropped1).arg(in2).arg(back2).arg(in3).arg(boxCame).arg(mainActiveUnderBox).arg(closed)
+                  .arg(back3).arg(keysEnd).arg(said4.join(QStringLiteral(", "))));
+    }
+
+    // (l3k-d) CTRL+Z WHILE A NUMBER IS TYPED.
+    {
+        const int stepsD = stack->index(); // orbit 45, tilt 90
+        const bool in = typedInto(orbit);
+        l3k::type(QStringLiteral("9"));
+        const QString typed = orbit->text();
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        const bool back = l3k::until(canvasHasKeys);
+        pump(150);
+        const bool undone = model().tilt == 0.0 && model().orbit == 45.0 && stack->index() == stepsD - 1
+            && orbit->text() == QStringLiteral("45") + deg && tilt->text() == QStringLiteral("0") + deg;
+        const QString orbitAfter = orbit->text();
+        l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier); // at the canvas: the Edit menu's Redo
+        pump(150);
+        const bool redone = model().tilt == 90.0 && stack->index() == stepsD;
+        check(QStringLiteral("(l3k-d) CTRL+Z STILL WORKS WHILE A NUMBER IS TYPED: with \"9\" typed into Orbit and not "
+                             "entered, Ctrl+Z drops it, gives the keyboard back to the canvas and undoes the last step "
+                             "(the tilt of 90 is 0 again; Orbit reads \"45°\", not \"9\"). Control: Ctrl+Shift+Z, now "
+                             "at the canvas, redoes it the usual way"),
+              stepsD == steps0 + 2 && in && typed == QLatin1String("9") && back && undone && redone,
+              QStringLiteral("field taken %1, typed '%2'; after Ctrl+Z: keys at the canvas %3, tilt undone %4 (Orbit "
+                             "'%5'); after Ctrl+Shift+Z: tilt %6, %7 step(s)")
+                  .arg(in).arg(typed).arg(back).arg(undone).arg(orbitAfter).arg(model().tilt).arg(stack->index() - steps0));
+    }
+    backTo(steps0);
+    select();
+
+    // (l3k-e) THE LENS BOX HAS THE KEYBOARD FROM THE MOMENT IT OPENS.
+    {
+        toCanvas();
+        QPointer<QWidget> box = boxOpens(lens);
+        QPointer<QLineEdit> boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
+        const bool keysInField = boxField && QApplication::focusWidget() == boxField;
+        const QString keysWere = l3k::keysAt();
+        const bool all = boxField
+            && l3k::until([&] { return !boxField->text().isEmpty() && boxField->selectedText() == boxField->text(); }, 60);
+        const QString shown = boxField ? boxField->text() : QString();
+        l3k::type(QStringLiteral("50"));
+        const QString typed = boxField ? boxField->text() : QString();
+        const double before = model().lens;
+        l3k::key(Qt::Key_Return);
+        pump(150);
+        const bool boxWas = box != nullptr; // (it deletes itself once closed)
+        const bool stillUp = box && boxUp() == box;
+        const QString after = boxField ? boxField->text() : QString();
+        const bool made = model().lens == 50.0 && lens->text() == QLatin1String("Lens 50 mm")
+            && stack->index() == steps0 + 1 && stack->undoText() == QLatin1String("3D Model Lens");
+        l3k::key(Qt::Key_Escape);
+        const bool closed = boxGone();
+        const bool back = l3k::until(canvasHasKeys);
+        const QString keysAfter = l3k::keysAt()
+            + (QGuiApplication::focusWindow() == mainHandle ? QStringLiteral(" in the main window")
+               : QGuiApplication::focusWindow() == bar->windowHandle() ? QStringLiteral(" in the bar's window")
+               : QStringLiteral(" in another window"));
+        check(QStringLiteral("(l3k-e) A LENS BOX HAS THE KEYBOARD IN ITS FIELD FROM THE MOMENT IT OPENS: a press on Lens "
+                             "opens the box with its number (\"35 mm\") selected and the keys in its field; \"50\" and "
+                             "Enter, with no click on the field, make the lens 50 mm - the button says \"Lens 50 mm\", "
+                             "one undo step, the box still open with \"50 mm\" in it; Esc closes it and the keyboard is "
+                             "back at the canvas (in hand test 3C, Enter in an open box went to the box's frame)"),
+              boxWas && keysInField && all && shown == QLatin1String("35 mm") && typed == QLatin1String("50") && before == 35.0
+                  && stillUp && after == QLatin1String("50 mm") && made && closed && back,
+              QStringLiteral("box %1, keys in its field %2 (at '%3'), selected %4 ('%5'); typed '%6' (lens still %7); "
+                             "after Enter: lens %8, button '%9', %10 step(s) '%11', box still up %12 with '%13'; Esc "
+                             "closed it %14, keys back at the canvas %15 (at '%16')")
+                  .arg(boxWas).arg(keysInField).arg(keysWere).arg(all).arg(shown).arg(typed).arg(before)
+                  .arg(model().lens).arg(lens->text()).arg(stack->index() - steps0).arg(stack->undoText()).arg(stillUp)
+                  .arg(after).arg(closed).arg(back).arg(keysAfter));
+    }
+
+    // (l3k-f) "100" AND ENTER GIVE "DISTANCE FITTED".
+    {
+        QPointer<QWidget> box = boxOpens(distance);
+        QPointer<QLineEdit> boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
+        const bool keysInField = boxField && QApplication::focusWidget() == boxField;
+        const bool all = boxField
+            && l3k::until([&] { return !boxField->text().isEmpty() && boxField->selectedText() == boxField->text(); }, 60);
+        const QString shown = boxField ? boxField->text() : QString();
+        l3k::type(QStringLiteral("50"));
+        l3k::key(Qt::Key_Return);
+        pump(150);
+        const QString half = distance->text();
+        const bool nearer = model().distance > 0.0 && stack->index() == steps0 + 2
+            && stack->undoText() == QLatin1String("3D Model Distance");
+        const bool allAgain = boxField
+            && l3k::until([&] { return !boxField->text().isEmpty() && boxField->selectedText() == boxField->text(); }, 60);
+        l3k::type(QStringLiteral("100"));
+        l3k::key(Qt::Key_Return);
+        pump(150);
+        const QString whole = distance->text();
+        const QString fieldNow = boxField ? boxField->text() : QString();
+        const bool fitted = model().distance == 0.0 && stack->index() == steps0 + 3;
+        const bool boxWas = box != nullptr; // (it deletes itself once closed)
+        l3k::key(Qt::Key_Escape);
+        const bool closed = boxGone();
+        const bool back = l3k::until(canvasHasKeys);
+        check(QStringLiteral("(l3k-f) \"100\" AND ENTER GIVE \"Distance fitted\": a press on Distance opens its box with "
+                             "\"100 %\" selected and the keys in its field; \"50\", Enter - the button says \"Distance "
+                             "50 %\", the eye nearer, one step; the number is selected again, so \"100\", Enter replace "
+                             "it - the button says \"Distance fitted\" and the model's distance is the fitted one again; "
+                             "Esc closes the box and the keyboard is back at the canvas"),
+              back && boxWas && keysInField && all && shown == QLatin1String("100 %") && half == QLatin1String("Distance 50 %")
+                  && nearer && allAgain && whole == QLatin1String("Distance fitted") && fieldNow == QLatin1String("100 %")
+                  && fitted && closed,
+              QStringLiteral("box %1, keys in its field %2, selected %3 ('%4'); after 50: '%5', nearer %6, selected "
+                             "again %7; after 100: '%8', field '%9', fitted %10 (distance %11); closed %12")
+                  .arg(boxWas).arg(keysInField).arg(all).arg(shown).arg(half).arg(nearer).arg(allAgain).arg(whole)
+                  .arg(fieldNow).arg(fitted).arg(model().distance).arg(closed));
+    }
+
+    // (l3k-g) THE BOX'S SLIDER IS THE STANDARD ONE, WORKED BY THE PEN; (l3k-h) CTRL+Z WITH THE BOX OPEN.
+    {
+        QPointer<QWidget> box = boxOpens(lens);
+        QPointer<QLineEdit> boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
+        auto *slider = box ? box->findChild<SankoStandardSlider *>(QStringLiteral("model3DSlider")) : nullptr;
+        const QWidget *named = box ? box->findChild<QWidget *>(QStringLiteral("model3DSlider")) : nullptr;
+        const QString sliderClass = named ? QString::fromLatin1(named->metaObject()->className()) : QStringLiteral("none");
+        const bool standard = slider && sliderClass == QLatin1String("SankoStandardSlider")
+            && box->findChildren<SankoSlider *>().isEmpty() && box->findChildren<QAbstractSlider *>().isEmpty()
+            && slider->label() == QLatin1String("Lens") && slider->valueText() == QLatin1String("50 mm");
+        const int stepsG = stack->index();
+        bool live = false, kept = false;
+        QString liveField;
+        if (slider) {
+            const QPointF on(slider->xForValue(70), slider->trackRect().center().y());
+            libbox::pointerTo(slider, on, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            libbox::pointerTo(slider, on, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            rp->canvas->repaint();
+            liveField = boxField ? boxField->text() : QString();
+            live = model().lens == 70.0 && stack->index() == stepsG && rp->canvas->modelGridShownForTest()
+                && liveField == QLatin1String("70 mm") && lens->text() == QLatin1String("Lens 70 mm");
+            libbox::pointerTo(slider, on, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+            QCoreApplication::sendPostedEvents(box, QEvent::MetaCall); // the pen lifted: its step, a queued call
+            rp->canvas->repaint();
+            kept = model().lens == 70.0 && stack->index() == stepsG + 1 && stack->undoText() == QLatin1String("3D Model Lens")
+                && !rp->canvas->modelGridShownForTest() && isPictureOf(model());
+        }
+        check(QStringLiteral("(l3k-g) THE BOX'S SLIDER IS THE STANDARD SANKO SLIDER, AND THE PEN WORKS IT: the slider in "
+                             "a Lens box is a SankoStandardSlider named \"Lens\", reading \"50 mm\" - no SankoSlider, "
+                             "no Qt slider in the box; a press on it where 70 lies makes the lens 70 mm at once, the "
+                             "grid showing, the field and the button following, no step yet; the pen lifts - one undo "
+                             "step, the grid gone, the picture the engine's for 70 mm"),
+              box && standard && live && kept,
+              QStringLiteral("box %1; the slider is a %2, standard and alone %3; pressed at 70: live %4 (lens %5, field "
+                             "'%6', button '%7'); lifted: kept %8 (%9 step(s) '%10')")
+                  .arg(box != nullptr).arg(sliderClass).arg(standard).arg(live).arg(model().lens).arg(liveField)
+                  .arg(lens->text()).arg(kept).arg(stack->index() - stepsG).arg(stack->undoText()));
+
+        const bool upBefore = box && boxUp() == box;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        const bool closed = boxGone();
+        pump(150);
+        const bool undone = model().lens == 50.0 && stack->index() == stepsG && lens->text() == QLatin1String("Lens 50 mm");
+        const bool back = l3k::until(canvasHasKeys);
+        l3k::key(Qt::Key_Y, Qt::ControlModifier);
+        pump(150);
+        const bool redone = model().lens == 70.0 && stack->index() == stepsG + 1;
+        check(QStringLiteral("(l3k-h) CTRL+Z WITH A BOX OPEN CLOSES IT AND UNDOES: with the Lens box open after that "
+                             "slide, Ctrl+Z closes the box and takes the lens back to 50 mm - the step before - with "
+                             "the keyboard at the canvas; Ctrl+Y there makes it 70 mm again (in hand test 3C, Ctrl+Z "
+                             "with a box open did nothing)"),
+              upBefore && closed && undone && back && redone,
+              QStringLiteral("box up %1; after Ctrl+Z: closed %2, undone %3 (lens then 50: button '%4'), keys at the "
+                             "canvas %5; after Ctrl+Y: lens %6").arg(upBefore).arg(closed).arg(undone).arg(lens->text())
+                  .arg(back).arg(model().lens));
+    }
+    backTo(steps0);
+    select();
+
+    // (l3k-i) THE EYE MOVES WITH THE LENS: DISTANCE KEEPS ITS PER CENT.
+    {
+        const QSize frame = pa->stage().frame;
+        const bool set200 = rp->storyboard->typeModelNumberForTest(Number::Distance, QStringLiteral("200"));
+        pump(100);
+        const Layer::Model3D far35 = model();
+        const QRect at35 = l3c::bounds(pixels());
+        const double fitted35 = host.fittedDistance(far35, frame);
+        const bool set70 = rp->storyboard->typeModelNumberForTest(Number::Lens, QStringLiteral("70"));
+        pump(100);
+        const Layer::Model3D far70 = model();
+        const QRect at70 = l3c::bounds(pixels());
+        const double fitted70 = host.fittedDistance(far70, frame);
+        host.rest();
+        const QString label70 = distance->text();
+        const double share35 = fitted35 > 0.0 ? far35.distance / fitted35 : 0.0,
+                     share70 = fitted70 > 0.0 ? far70.distance / fitted70 : 0.0;
+        // Had the eye stayed where it was (what the code did until this fix): the same lens, the old distance.
+        Layer::Model3D stayed = far70;
+        stayed.distance = far35.distance;
+        const QRect ifStayed = l3c::bounds(fresh(stayed));
+        const double grew = at35.height() > 0 ? double(at70.height()) / at35.height() : 0.0,
+                     grewIfStayed = at35.height() > 0 ? double(ifStayed.height()) / at35.height() : 0.0;
+        const int lookChanged = l3c::unlike(pixels(), fresh(far35), 16);
+        const bool slid = rp->storyboard->slideModelNumberForTest(Number::Lens, 100, false);
+        const QString labelLive = distance->text();
+        rp->storyboard->slideModelNumberForTest(Number::Lens, 100, true);
+        pump(100);
+        const QString label100 = distance->text();
+        check(QStringLiteral("(l3k-i) THE EYE MOVES WITH THE LENS (the user's answer 1): with Distance at 200 %, the "
+                             "lens changed from 35 to 70 mm leaves the button at \"Distance 200 %\" - the model's "
+                             "distance is twice the fitted one of the new lens, as it was of the old - and the model "
+                             "stays about its size in the picture (within a fifth) while its look changes; a slide of "
+                             "the lens to 100 mm keeps \"Distance 200 %\" while it moves and after. Control: had the "
+                             "eye stayed where it was, the same picture would be more than half as tall again (and "
+                             "Distance would read another number - 643 %, then 791 %, in hand test 3C)"),
+              set200 && set70 && label70 == QLatin1String("Distance 200 %") && qAbs(share35 - 2.0) < 1e-3
+                  && qAbs(share70 - 2.0) < 1e-3 && far70.lens == 70.0 && grew > 0.8 && grew < 1.2 && grewIfStayed > 1.5
+                  && lookChanged > 200 && slid && labelLive == QLatin1String("Distance 200 %")
+                  && label100 == QLatin1String("Distance 200 %"),
+              QStringLiteral("Distance 200 set %1, lens 70 set %2: button '%3', share of fitted %4 then %5; the picture "
+                             "%6 px tall at 35 mm, %7 at 70 (x %8); had the eye stayed: %9 (x %10); %11 pixels changed "
+                             "their look; sliding to 100: '%12', let go: '%13'")
+                  .arg(set200).arg(set70).arg(label70).arg(share35, 0, 'f', 4).arg(share70, 0, 'f', 4).arg(at35.height())
+                  .arg(at70.height()).arg(grew, 0, 'f', 3).arg(ifStayed.height()).arg(grewIfStayed, 0, 'f', 3)
+                  .arg(lookChanged).arg(labelLive, label100));
+        backTo(steps0);
+        // Control: a fitted distance stays fitted.
+        rp->storyboard->typeModelNumberForTest(Number::Lens, QStringLiteral("70"));
+        pump(100);
+        check(QStringLiteral("(l3k-i) control: a fitted distance stays \"fitted\" when the lens changes, as before"),
+              model().distance == 0.0 && model().lens == 70.0 && distance->text() == QLatin1String("Distance fitted"),
+              QStringLiteral("distance %1, lens %2, '%3'").arg(model().distance).arg(model().lens).arg(distance->text()));
+        backTo(steps0);
+    }
+    select();
+
+    // (l3k-j) NO DEAD SPOTS ON THE GIZMO.
+    {
+        // The room made small: its box well inside the rings' circle.
+        const QPolygonF box0 = rp->canvas->modelBoxForTest();
+        dragC(box0.value(0), box0.value(0) + (box0.value(2) - box0.value(0)) * 0.7);
+        rp->canvas->repaint();
+        const int stepsJ = stack->index();
+        const Layer::Model3D shrunk = model(); // ("small" is a word of windows.h)
+        const QPolygonF box = rp->canvas->modelBoxForTest();
+        const QPointF c = centre();
+        const double r = rp->canvas->gizmoSize() * 0.5;
+        const QPointF dir(M_SQRT1_2, -M_SQRT1_2);
+        const QPointF p = c + dir * (0.8 * r), q = c + dir * (1.3 * r);
+        const bool offTheBox = box.size() == 4 && !box.containsPoint(p, Qt::OddEvenFill) && !box.containsPoint(q, Qt::OddEvenFill)
+            && l3k::offOutline(box, p) > 28.0;
+        const Part atP = hit(p), atPAlt = hit(p, Qt::AltModifier), atQ = hit(q);
+        const double k = rp->canvas->viewTransformForTest().m11();
+        dragC(q, q + QPointF(40, 25));
+        const bool outsideNothing = model() == shrunk && stack->index() == stepsJ;
+        dragC(p, p + QPointF(40, 25));
+        const Layer::Model3D moved = model();
+        const bool movedIt = qAbs((moved.x - shrunk.x) - 40.0 / k) < 0.6 && qAbs((moved.y - shrunk.y) - 25.0 / k) < 0.6
+            && moved.scale == shrunk.scale && moved.orbit == shrunk.orbit && moved.tilt == shrunk.tilt
+            && stack->index() == stepsJ + 1 && stack->undoText() == QLatin1String("Move 3D Model");
+        check(QStringLiteral("(l3k-j) NO DEAD SPOTS ON THE GIZMO (the user's answer 2): with the model small - its box "
+                             "well inside the rings - a point inside the blue circle, off every ring and outside the "
+                             "box, takes a press as a move, and a drag there moves the model by the drag (one step, "
+                             "\"Move 3D Model\", its size and angles as they were); with Alt the same point is still "
+                             "the free turn. Control: a point outside the blue circle takes nothing, and a drag there "
+                             "changes nothing"),
+              shrunk.scale < 0.5 && offTheBox && atP == DrawingCanvas::ModelMove && atPAlt == DrawingCanvas::ModelFree
+                  && atQ == DrawingCanvas::ModelNone && outsideNothing && movedIt,
+              QStringLiteral("model at %1 of its size; the points off the box %2 (%3 px from it); inside the circle %4, "
+                             "with Alt %5, outside it %6; a drag outside changed nothing %7; a drag inside moved it by "
+                             "(%8, %9) frame px for (40, 25) px at x%10: %11, '%12'")
+                  .arg(shrunk.scale, 0, 'f', 3).arg(offTheBox).arg(l3k::offOutline(box, p), 0, 'f', 1).arg(atP).arg(atPAlt)
+                  .arg(atQ).arg(outsideNothing).arg(moved.x - shrunk.x, 0, 'f', 2).arg(moved.y - shrunk.y, 0, 'f', 2)
+                  .arg(k, 0, 'f', 4).arg(movedIt).arg(stack->undoText()));
+        backTo(stepsJ);
+        // With the Animate diamond on, the same place moves the layer as a drag inside the keys' box does.
+        if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+            diamond->click();
+        pump(250);
+        rp->canvas->repaint();
+        const bool animated = pa->layers.at(roomAt).animate && rp->canvas->poseModeForTest();
+        const int stepsA = stack->index();
+        const Layer::Model3D mA = model();
+        const QPolygonF keysBox = rp->canvas->modelBoxForTest();
+        const QPointF p2 = centre() + dir * (0.8 * r);
+        // (The keys' box is a closed outline: five points, the last the first again.)
+        const double off2 = keysBox.size() >= 4 && !keysBox.containsPoint(p2, Qt::OddEvenFill) ? l3k::offOutline(keysBox, p2) : -1.0;
+        dragC(p2, p2 + QPointF(30, 0));
+        const bool keyed = model() == mA && stack->index() == stepsA + 1 && stack->undoText() == QLatin1String("Set Layer Key");
+        check(QStringLiteral("(l3k-j) ...AND WITH THE ANIMATE DIAMOND ON: the same place - inside the circle, more than "
+                             "the turning band's 28 px outside the keys' box - moves the layer as a drag inside that "
+                             "box does: one step, \"Set Layer Key\", the model itself where it was"),
+              animated && off2 > 28.0 && keyed,
+              QStringLiteral("animated %1; the point %2 px outside the keys' box; after the drag: %3 step(s) '%4', model "
+                             "unchanged %5").arg(animated).arg(off2, 0, 'f', 1).arg(stack->index() - stepsA)
+                  .arg(stack->undoText()).arg(model() == mA));
+        backTo(steps0);
+        select();
+    }
+
+    // (l3k-k) NAMES FOR TIPS; THE BOX IN THE POPOVERS' LOOK.
+    {
+        QStringList tips;
+        for (QWidget *w : {static_cast<QWidget *>(orbit), static_cast<QWidget *>(tilt), static_cast<QWidget *>(roll),
+                           static_cast<QWidget *>(lens), static_cast<QWidget *>(distance), static_cast<QWidget *>(ground),
+                           static_cast<QWidget *>(reset)})
+            tips << w->toolTip();
+        toCanvas();
+        QPointer<QWidget> box = boxOpens(distance);
+        QColor groundColour, edgeColour;
+        if (box) {
+            const QImage look = box->grab().toImage();
+            groundColour = look.pixelColor(6, look.height() / 2);
+            edgeColour = look.pixelColor(0, look.height() / 2);
+        }
+        const bool boxWas = box != nullptr; // (it deletes itself once closed)
+        l3k::key(Qt::Key_Escape);
+        const bool closed = boxGone();
+        const bool groundRight = sl::channelGap(groundColour, QColor(0x16, 0x16, 0x16)) <= 1,
+                   edgeRight = sl::channelGap(edgeColour, QColor(0x2a, 0x2a, 0x2a)) <= 1;
+        check(QStringLiteral("(l3k-k) NAMES FOR TIPS, THE POPOVERS' LOOK FOR THE BOX: the 3D bar's seven tips are their "
+                             "names alone - Orbit, Tilt, Roll, Lens, Distance, Ground, Reset - and a box's ground is "
+                             "#161616 with a #2a2a2a edge, as the Ease and Camera popovers have"),
+              tips == QStringList({QStringLiteral("Orbit"), QStringLiteral("Tilt"), QStringLiteral("Roll"),
+                                   QStringLiteral("Lens"), QStringLiteral("Distance"), QStringLiteral("Ground"),
+                                   QStringLiteral("Reset")})
+                  && boxWas && groundRight && edgeRight && closed,
+              QStringLiteral("tips '%1'; ground %2, edge %3").arg(tips.join(QStringLiteral("' '")), groundColour.name(),
+                                                                  edgeColour.name()));
+    }
+    // (l3k-l) CTRL+Z WITH A BOX OPEN, WHEN THE LAST STEP IS THE MODEL'S OWN IMPORT.
+    {
+        backTo(steps0);
+        select();
+        toCanvas();
+        const bool before = roomThere() && bar->isVisible();
+        QPointer<QWidget> box = boxOpens(lens);
+        const bool boxWas = box != nullptr;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        const bool closed = boxGone();
+        pump(200);
+        const bool gone = !roomThere() && stack->index() == steps0 - 1 && !bar->isVisible() && !rp->canvas->modelMode();
+        const bool back = l3k::until(canvasHasKeys);
+        l3k::key(Qt::Key_Y, Qt::ControlModifier);
+        pump(300);
+        const bool again = roomThere() && stack->index() == steps0 && model() == m0;
+        check(QStringLiteral("(l3k-l) CTRL+Z WITH A BOX OPEN UNDOES WHATEVER THE LAST STEP WAS - THE IMPORT TOO: with "
+                             "nothing done to the model since it was imported, Ctrl+Z in an open Lens box closes the box "
+                             "and undoes the import - the 3D layer is gone, the 3D bar with it, the keyboard at the "
+                             "canvas - and Ctrl+Y brings the layer back as it was"),
+              before && boxWas && closed && gone && back && again,
+              QStringLiteral("layer and bar there %1, box %2; after Ctrl+Z: closed %3, layer and bar gone %4, keys at the "
+                             "canvas %5; after Ctrl+Y: back as it was %6").arg(before).arg(boxWas).arg(closed).arg(gone)
+                  .arg(back).arg(again));
+    }
+    if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    host.close();
+    finish();
+}
+
+// --- THE UI RULES THE GATE CHECKS BY ITSELF (2026-12-01; .claude/skills/sankotv-ui) ----------------------
+namespace uirules {
+// A source's text with its comments taken out and the insides of its strings emptied: what is left is code.
+QString codeOf(const QString &source)
+{
+    QString code;
+    code.reserve(source.size());
+    enum { Code, Line, Block, Text, Char } in = Code;
+    for (int i = 0; i < source.size(); ++i) {
+        const QChar c = source.at(i), n = i + 1 < source.size() ? source.at(i + 1) : QChar();
+        switch (in) {
+        case Code:
+            if (c == QLatin1Char('/') && n == QLatin1Char('/')) {
+                in = Line;
+                ++i;
+            } else if (c == QLatin1Char('/') && n == QLatin1Char('*')) {
+                in = Block;
+                ++i;
+            } else {
+                if (c == QLatin1Char('"'))
+                    in = Text;
+                else if (c == QLatin1Char('\''))
+                    in = Char;
+                code += c;
+            }
+            break;
+        case Line:
+            if (c == QLatin1Char('\n')) {
+                in = Code;
+                code += c;
+            }
+            break;
+        case Block:
+            if (c == QLatin1Char('*') && n == QLatin1Char('/')) {
+                in = Code;
+                ++i;
+            } else if (c == QLatin1Char('\n')) {
+                code += c;
+            }
+            break;
+        case Text:
+            if (c == QLatin1Char('\\')) {
+                ++i;
+            } else if (c == QLatin1Char('"')) {
+                in = Code;
+                code += c;
+            }
+            break;
+        case Char:
+            if (c == QLatin1Char('\\')) {
+                ++i;
+            } else if (c == QLatin1Char('\'')) {
+                in = Code;
+                code += c;
+            }
+            break;
+        }
+    }
+    return code;
+}
+
+// Every slider made ("new XSlider") and every slider class defined ("class XSlider") in a source's code.
+QMap<QString, int> slidersIn(const QString &code)
+{
+    QMap<QString, int> found;
+    static const QRegularExpression made(QStringLiteral(R"(\bnew\s+((?:\w+::)*\w*Slider)\b)"));
+    static const QRegularExpression defined(QStringLiteral(R"(\bclass\s+(\w*Slider)\b\s*(?:final\s*)?[:{])"));
+    for (auto it = made.globalMatch(code); it.hasNext();)
+        ++found[QStringLiteral("new ") + it.next().captured(1)];
+    for (auto it = defined.globalMatch(code); it.hasNext();)
+        ++found[QStringLiteral("class ") + it.next().captured(1)];
+    return found;
+}
+} // namespace uirules
+
+void runUiRulesPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (uirules) the UI rules the gate checks by itself (.claude/skills/sankotv-ui): no slider that is not "
+             "the standard one, no Windows colour picker, no field in a window that refuses the keyboard ---"
+          << Qt::endl;
+    // The application's own sources, without the backups kept beside them.
+    const QDir src(QStringLiteral(SANKO_APP_SRC_DIR));
+    QMap<QString, int> sliders; // "file | new XSlider" -> how many
+    int files = 0, windowsPickers = 0, sankoPickers = 0;
+    QStringList windowsPickerFiles;
+    for (QDirIterator it(src.absolutePath(), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files,
+                         QDirIterator::Subdirectories);
+         it.hasNext();) {
+        const QString path = it.next();
+        const QString rel = src.relativeFilePath(path);
+        if (rel.contains(QLatin1String("_backups")))
+            continue;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        ++files;
+        const QString code = uirules::codeOf(QString::fromUtf8(f.readAll()));
+        const QMap<QString, int> here = uirules::slidersIn(code);
+        for (auto s = here.constBegin(); s != here.constEnd(); ++s)
+            sliders[rel + QStringLiteral(" | ") + s.key()] += s.value();
+        const int pickers = int(code.count(QLatin1String("QColorDialog")));
+        if (pickers > 0) {
+            windowsPickers += pickers;
+            windowsPickerFiles << rel;
+        }
+        sankoPickers += int(code.count(QLatin1String("SankoColorPicker::getColor")));
+    }
+
+    // (uirules-a) THE SLIDERS. The standard slider may be made anywhere. Every other slider SankoTV has today is
+    // on this list, at its file and count (.claude/skills/sankotv-ui/rule-breaks.md, section 1): the user decides
+    // which of them are replaced, and when. A slider that is not on it - a new QSlider, a new SankoSlider, a new
+    // slider class - fails the gate; so does a listed one that has gone (the list is then to be brought up to date).
+    const QMap<QString, int> listed{
+        {QStringLiteral("AnimaticTimeline.cpp | new QSlider"), 1},                 // the audio volume (vertical)
+        {QStringLiteral("DrawingCanvas.cpp | new QSlider"), 2},                    // buildViewToolbar: never called
+        {QStringLiteral("ColorPanel.cpp | class ChannelSlider"), 1},               // H, S, B
+        {QStringLiteral("ColorPanel.cpp | new ChannelSlider"), 3},
+        {QStringLiteral("LayerDepthPopover.cpp | class LayerDepthSlider"), 1},     // the Depth popover
+        {QStringLiteral("LayerDepthPopover.cpp | new LayerDepthSlider"), 1},
+        {QStringLiteral("SankoSlider.h | class SankoSlider"), 1},                  // the older slider (round knob)
+        {QStringLiteral("StoryboardPage.cpp | new SankoSlider"), 1},               // the Shapes flyout's Stroke
+        {QStringLiteral("StoryboardPage.cpp | class PerspSlider"), 1},             // the Perspective bar (pinned)
+        {QStringLiteral("StoryboardPage.cpp | new PerspSlider"), 4},
+        {QStringLiteral("StoryboardPage.cpp | class SizeCtlSlider"), 1},           // brush size and opacity (vertical)
+        {QStringLiteral("StoryboardPage.cpp | new SizeCtlSlider"), 2},
+        {QStringLiteral("StoryboardPage.cpp | class LayerOpacitySlider"), 1},      // the Layers panel's Opacity
+        {QStringLiteral("StoryboardPage.cpp | new LayerOpacitySlider"), 1},
+        {QStringLiteral("brushlib/StudioControls.h | class StudioSlider"), 1},     // the Brush Settings Studio's
+        {QStringLiteral("brushlib/BrushSettingsStudio.cpp | new StudioSlider"), 3},
+    };
+    QMap<QString, int> others;
+    int standardMade = 0;
+    for (auto s = sliders.constBegin(); s != sliders.constEnd(); ++s) {
+        if (s.key().endsWith(QLatin1String("new SankoStandardSlider")))
+            standardMade += s.value();
+        else if (s.key() != QLatin1String("SankoStandardSlider.h | class SankoStandardSlider"))
+            others.insert(s.key(), s.value());
+    }
+    QStringList notListed, gone;
+    for (auto s = others.constBegin(); s != others.constEnd(); ++s)
+        if (listed.value(s.key(), 0) != s.value())
+            notListed << QStringLiteral("%1 x%2 (listed x%3)").arg(s.key()).arg(s.value()).arg(listed.value(s.key(), 0));
+    for (auto s = listed.constBegin(); s != listed.constEnd(); ++s)
+        if (!others.contains(s.key()))
+            gone << s.key();
+    check(QStringLiteral("(uirules-a) EVERY SLIDER IS THE STANDARD SANKO SLIDER, OR ONE OF THE OLDER ONES ON THE LIST: in "
+                         "SankoTV's sources (comments and strings left out) every slider made and every slider class "
+                         "is SankoStandardSlider, or one of the sixteen entries listed here from before the rule - at "
+                         "its file and its count, nothing more and nothing gone"),
+          files > 100 && notListed.isEmpty() && gone.isEmpty() && standardMade >= 7,
+          QStringLiteral("%1 files read in %2; SankoStandardSlider made %3 times; not on the list: %4; listed but gone: %5")
+              .arg(files).arg(src.absolutePath()).arg(standardMade)
+              .arg(notListed.isEmpty() ? QStringLiteral("none") : notListed.join(QStringLiteral("; ")),
+                   gone.isEmpty() ? QStringLiteral("none") : gone.join(QStringLiteral("; "))));
+    {
+        // Control: the reading itself, on a text of its own.
+        const QString planted = QStringLiteral(
+            "// new QSlider here is a comment\n"
+            "auto *s = new QSlider(Qt::Horizontal); /* new FooSlider */\n"
+            "const char *t = \"new BarSlider\"; auto *u = new brushlib::StudioSlider(a, b);\n"
+            "class OwnSlider : public QWidget {};\nclass QSlider;\n");
+        const QMap<QString, int> found = uirules::slidersIn(uirules::codeOf(planted));
+        const QMap<QString, int> want{{QStringLiteral("new QSlider"), 1},
+                                      {QStringLiteral("new brushlib::StudioSlider"), 1},
+                                      {QStringLiteral("class OwnSlider"), 1}};
+        QStringList seen;
+        for (auto s = found.constBegin(); s != found.constEnd(); ++s)
+            seen << QStringLiteral("%1 x%2").arg(s.key()).arg(s.value());
+        check(QStringLiteral("(uirules-a) control: the reading finds a slider made and a slider class in code, and none in "
+                             "a comment, a string or a forward declaration"),
+              found == want, seen.join(QStringLiteral("; ")));
+    }
+
+    // (uirules-b) THE COLOUR PICKER.
+    check(QStringLiteral("(uirules-b) NO WINDOWS COLOUR PICKER: QColorDialog is nowhere in SankoTV's code - every colour "
+                         "is chosen in the SankoTV picker (SankoColorPicker::getColor, used in the sources). Control: the "
+                         "same reading counts the name once in a line of code and not in its comment"),
+          windowsPickers == 0 && sankoPickers >= 5
+              && uirules::codeOf(QStringLiteral("QColorDialog::getColor(); // QColorDialog\n")).count(QLatin1String("QColorDialog")) == 1,
+          QStringLiteral("QColorDialog %1 times (%2); SankoColorPicker::getColor %3 times")
+              .arg(windowsPickers).arg(windowsPickerFiles.join(QStringLiteral(", "))).arg(sankoPickers));
+
+    // (uirules-c) NO FIELD IN A WINDOW THAT REFUSES THE KEYBOARD: every bar and popover of the open window.
+    {
+        const QString project = l3::writeProject(scratch + QStringLiteral("/uirules"), QStringLiteral("Rules"));
+        Rig r(project);
+        pump(200);
+        QStringList deaf, inBars;
+        int fields = 0;
+        for (QWidget *w : QApplication::allWidgets()) {
+            if (!qobject_cast<QLineEdit *>(w) && !qobject_cast<QAbstractSpinBox *>(w))
+                continue;
+            if (qobject_cast<QAbstractSpinBox *>(w->parentWidget()))
+                continue; // a spin box's own line edit: the box is counted
+            ++fields;
+            const QWidget *top = w->window();
+            const QString name = (w->objectName().isEmpty() ? QString::fromLatin1(w->metaObject()->className()) : w->objectName())
+                + QStringLiteral(" in ") + (top->objectName().isEmpty() ? QString::fromLatin1(top->metaObject()->className()) : top->objectName());
+            if (top->windowFlags() & Qt::WindowDoesNotAcceptFocus)
+                deaf << name;
+            else if (top != &r.window && top->windowType() == Qt::Tool)
+                inBars << w->objectName();
+        }
+        inBars.sort();
+        const QStringList wanted{QStringLiteral("model3DOrbit"), QStringLiteral("model3DRoll"), QStringLiteral("model3DTilt"),
+                                 QStringLiteral("stageBottom"), QStringLiteral("stageLeft"), QStringLiteral("stageRight"),
+                                 QStringLiteral("stageTop")};
+        bool barsSeen = r.ok;
+        for (const QString &name : wanted)
+            barsSeen = barsSeen && inBars.contains(name);
+        check(QStringLiteral("(uirules-c) NO FIELD IN A WINDOW THAT REFUSES THE KEYBOARD: of every text field and number "
+                             "box the open window has - in its bars and panels, shown or not - none sits in a window "
+                             "that refuses the keyboard (hand test 3C: the 3D bar's Orbit, Tilt and Roll did). Control: "
+                             "the walk sees the fields that sit in floating bars - the 3D bar's three and the Stage "
+                             "bar's four, both bars taking the keyboard"),
+              r.ok && deaf.isEmpty() && barsSeen && fields >= 7,
+              QStringLiteral("%1 fields; in a window that refuses the keyboard: %2; in floating bars that take it: %3")
+                  .arg(fields).arg(deaf.isEmpty() ? QStringLiteral("none") : deaf.join(QStringLiteral("; ")),
+                                   inBars.join(QStringLiteral(", "))));
+
+        // PICTURES FOR THE SKILL (.claude/skills/sankotv-ui/pictures), only when asked: SANKO_UI_PICTURES names a
+        // folder. Nothing is judged here.
+        const QString pictures = qEnvironmentVariable("SANKO_UI_PICTURES");
+        if (!pictures.isEmpty() && r.ok && QDir().mkpath(pictures)) {
+            // As the application shows them: with the style main.cpp installs (the checks run without it, and
+            // a field then selects in the system's colour - red on this PC - not SankoTV's purple).
+            const QString styleWas = qApp->styleSheet();
+            qApp->setStyleSheet(sankoAppStyle());
+            auto save = [&](QWidget *w, const QString &name, int times, const QColor &under) {
+                QImage on(w->size(), QImage::Format_ARGB32_Premultiplied);
+                on.fill(under);
+                {
+                    QPainter p(&on);
+                    w->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+                }
+                on.scaled(on.size() * times, Qt::IgnoreAspectRatio, Qt::FastTransformation)
+                    .save(pictures + QLatin1Char('/') + name);
+            };
+            SankoStandardSlider value(QStringLiteral("Opacity"));
+            value.setRange(0, 100);
+            value.setValueSuffix(QStringLiteral("%"));
+            value.setValue(60);
+            value.resize(SankoStandardSlider::kStandardWidth, SankoStandardSlider::kHeight);
+            save(&value, QStringLiteral("standard-slider-x4.png"), 4, QColor(0x21, 0x21, 0x21));
+            SankoStandardSlider hue(QStringLiteral("Colour"), SankoStandardSlider::Kind::Hue);
+            hue.setValue(210);
+            hue.setSwatch(QColor::fromHsv(210, 255, 255));
+            hue.resize(SankoStandardSlider::kStandardWidth, SankoStandardSlider::kHeight);
+            save(&hue, QStringLiteral("hue-slider-x4.png"), 4, QColor(0x21, 0x21, 0x21));
+            r.storyboard->setPointerDeviceForTest(lr::kPen);
+            if (r.storyboard->importModelFile(l3::modelsDir() + QStringLiteral("/sanko_room.glb"))) {
+                pump(300);
+                keyClaimed(&r.window, Qt::Key_V);
+                pump(200);
+                if (QWidget *bar = r.storyboard->model3DBarForTest()) {
+                    save(bar, QStringLiteral("3d-bar-x2.png"), 2, QColor(0x55, 0x55, 0x55));
+                    if (auto *lens = bar->findChild<QToolButton *>(QStringLiteral("model3DLens"))) {
+                        lens->click();
+                        pump(200);
+                        if (QWidget *box = QApplication::activePopupWidget()) {
+                            save(box, QStringLiteral("lens-box-x2.png"), 2, QColor(0x16, 0x16, 0x16));
+                            l3k::key(Qt::Key_Escape);
+                            pump(100);
+                        }
+                    }
+                }
+            }
+            layer3d::Host::instance().close();
+            qApp->setStyleSheet(styleWas);
+        }
+        if (r.ok)
+            r.window.markCleanForTest();
+    }
+}
+
 void runMem3Measurement()
 {
     using namespace workspace;
@@ -50495,6 +52611,30 @@ int main(int argc, char **argv)
               << Qt::endl;
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3k")) {
+        run3kPass(scratch); // round 3C's fix after hand test 3C: the user's way to every control
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("uirules")) {
+        runUiRulesPass(scratch); // the UI rules the gate checks by itself
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3c")) {
+        run3cPass(scratch); // round 3C: the Move tool on a 3D layer - the box, the three rings, the 3D bar
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3")) {
         run3bPass(scratch); // round 3B: a 3D model as a layer (Camera Phase 3)
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -50859,6 +52999,9 @@ int main(int argc, char **argv)
     runPnPass(scratch);           // round PN: Ctrl+V's note after a Layers list click; Paste Over's note (2026-11-29)
     runN3Pass(scratch);           // round 3A: the selection outline white and 2 px; the frame notes (2026-11-29)
     run3bPass(scratch);           // round 3B: a 3D model as a layer - Camera Phase 3 (2026-11-29)
+    run3cPass(scratch);           // round 3C: the Move tool on a 3D layer - box, rings, 3D bar (2026-12-01)
+    run3kPass(scratch);           // round 3C's fix: fields typed the user's way, the standard slider, the answers
+    runUiRulesPass(scratch);      // the UI rules the gate checks by itself (.claude/skills/sankotv-ui)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

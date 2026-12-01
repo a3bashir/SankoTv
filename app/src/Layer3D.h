@@ -21,11 +21,16 @@
 #include "StoryboardModel.h"
 
 #include <QImage>
+#include <QLineF>
+#include <QPointF>
 #include <QRect>
 #include <QSize>
 #include <QString>
 #include <QStringList>
+#include <QVector>
+#include <QtGlobal>
 
+#include <cmath>
 #include <memory>
 
 namespace layer3d {
@@ -48,6 +53,44 @@ struct ModelFacts
     int picturesMadeSmaller = 0; // pictures larger than the cap, kept at the cap
     int largestPictureSide = 0;  // the longest side any of its pictures had in the file
     QStringList notes;          // what of the file is not shown, in plain words
+    float radius = 0.0f;        // of the ball around it, in its own units (round 3C: the fitted distance)
+    float lowest = 0.0f;        // its lowest point's height, in its own units (the 3D bar's Ground)
+};
+
+// THE 3D VIEW'S NUMBERS, AS SHOWN AND AS KEPT (round 3C; Figma C3-2 sections 1 and 7): orbit and roll run
+// from -180 to 180 degrees (180 itself, never -180), tilt from -90 (straight below) to 90 (straight
+// above), the lens from 18 to 135 mm.
+// (In the header: the canvas works a ring's drag out with them, and the canvas is built into test
+// programs that have no 3D engine to link.)
+constexpr double kLensLeast = 18.0, kLensMost = 135.0;
+inline double wrappedAngle(double degrees) // into (-180, 180]
+{
+    if (!std::isfinite(degrees))
+        return 0.0;
+    double a = std::fmod(degrees, 360.0);
+    if (a > 180.0)
+        a -= 360.0;
+    else if (a <= -180.0)
+        a += 360.0;
+    return a == 0.0 ? 0.0 : a; // never "-0"
+}
+inline double boundedTilt(double degrees) // into [-90, 90]
+{
+    return std::isfinite(degrees) ? qBound(-90.0, degrees, 90.0) : 0.0;
+}
+inline double steppedAngle(double degrees, double step) // the nearest multiple of `step`, counted from 0
+{
+    return step > 0.0 ? std::round(degrees / step) * step : degrees;
+}
+
+// What the eye sees of the ground while a model is turned (Host::sight): the ground's grid and the
+// horizon, in the frame's pixels (y down, the frame's top left at 0, 0), the model where it is placed.
+struct Sight
+{
+    bool ok = false;
+    QVector<QLineF> grid; // each line cut to what lies in front of the eye
+    QLineF horizon;       // across the whole picture; null when the eye looks straight up or down
+    QPointF centre;       // the model's centre: the middle of the rings
 };
 
 // The grey note an import says (StoryboardPage::importModelToPanel), e.g.
@@ -81,8 +124,29 @@ public:
     // its tiles let go, its stage rectangle set. False with `*error` in plain words when the model cannot
     // be read or drawn; the layer is untouched then.
     bool draw(Layer *layer, const Panel &panel, QString *error = nullptr);
-    // The same picture, not put anywhere.
-    QImage picture(const Layer::Model3D &model, const QSize &frame, const QRect &stageInFrame, QString *error = nullptr);
+    // The same picture, not put anywhere. `divide`: 1 the stage's own pixels; 2 half as many each way
+    // (round 3C: the quick picture of a slow computer) - the same view of the same rectangle.
+    QImage picture(const Layer::Model3D &model, const QSize &frame, const QRect &stageInFrame, QString *error = nullptr,
+                   int divide = 1);
+
+    // THE PICTURE WHILE THE MODEL IS TURNED, MOVED OR SIZED (round 3C; the user's answer C: "the full
+    // picture follows the pen while turning when the computer is fast enough; half size only when it is
+    // not"). beginLive() when the pen goes down: the model is read and its copy sent to the graphics card
+    // once, before anything is timed. drawLive() for each move of the pen: the full picture, as draw()
+    // makes it - unless a full picture of this drag took longer than kLiveBudgetMs, after which the rest
+    // of the drag gets half-size pictures, made the stage's size again. The pen lifts: draw() makes the
+    // full picture and rest() lets the model go. liveHalf(): the last live picture was a half-size one.
+    static constexpr double kLiveBudgetMs = 30.0;
+    bool beginLive(const Layer::Model3D &model, QString *error = nullptr);
+    bool drawLive(Layer *layer, const Panel &panel, QString *error = nullptr);
+    bool liveHalf() const;
+
+    // The ground's grid and the horizon as the eye of `model` sees them in a frame of this size, and
+    // the model's centre there. Reads the model when it is not held (a drag holds it).
+    Sight sight(const Layer::Model3D &model, const QSize &frame, QString *error = nullptr);
+    // The distance at which `model` is fitted to a frame of this size with its lens - what "Distance
+    // 100 %" is. 0 when the model cannot be read. From what is known of the file; read when it is not.
+    double fittedDistance(const Layer::Model3D &model, const QSize &frame);
 
     // The work is over: the models read, their copies on the graphics card and the drawing surfaces are
     // let go (round 3A measured the surfaces at 100 MB for a 1080p stage, 285 MB at 4K). OpenGL stays on.
@@ -102,6 +166,10 @@ public:
     int picturesDrawnForTest() const;
     int renderersMadeForTest() const;
     void setNoOpenGlForTest(bool none);
+    // A computer too slow for the full picture while the pen moves, or one never too slow, whatever the
+    // clock says: 1 every live picture after a drag's first is a half-size one, 0 none is, -1 as timed.
+    void setLiveSlowForTest(int slow);
+    int halfPicturesDrawnForTest() const;
 
 private:
     Host();

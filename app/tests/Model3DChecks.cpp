@@ -1151,6 +1151,66 @@ void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
         const QImage none = renderer.drawPart(cubeModel, turned, frame, QRect(0, 0, 0, 10), &whyNot);
         check(QStringLiteral("(m3p) control: a part with no width is refused in words, and nothing is drawn"),
               none.isNull() && !whyNot.isEmpty(), whyNot);
+
+        // (m3r) A MODEL MOVED AND MADE LARGER IN ITS PICTURE (round 3C, 2026-12-01; Figma C3-2 section 4):
+        // the same view, drawn through the rectangle of the plain picture that lands on the placed one
+        // (placedPart) - so a larger model is drawn larger, at full sharpness, not its pixels enlarged.
+        const QRectF all(QPointF(0, 0), QSizeF(frame));
+        const QPointF moveBy(60.0, -30.0);
+        const QImage moved = renderer.drawPartSized(cubeModel, turned, frame, sanko3d::placedPart(frame, all, moveBy, 1.0), frame);
+        // Every pixel of the plain picture, 60 px further right and 30 px higher.
+        int movedUnlike = moved.size() == frame ? 0 : -1;
+        for (int y = 30; movedUnlike >= 0 && y < frame.height(); ++y)
+            for (int x = 0; x < frame.width() - 60; ++x) {
+                const QRgb a = moved.pixel(x + 60, y - 30), b = whole.pixel(x, y);
+                if (qAbs(qRed(a) - qRed(b)) > 2 || qAbs(qGreen(a) - qGreen(b)) > 2 || qAbs(qBlue(a) - qBlue(b)) > 2
+                    || qAbs(qAlpha(a) - qAlpha(b)) > 2)
+                    ++movedUnlike;
+            }
+        check(QStringLiteral("(m3r) A MODEL MOVED IN ITS PICTURE: the turned cube drawn 60 px to the right and 30 px up is "
+                             "the plain picture's every pixel, that much further right and up - the same view, nothing "
+                             "about the perspective changed - and the cube covers as many pixels"),
+              movedUnlike >= 0 && movedUnlike <= 8 && qAbs(coveredOf(moved).count - wholeCover.count) <= 8,
+              QStringLiteral("%1 pixels unlike; solid pixels %2 (plain %3)").arg(movedUnlike).arg(coveredOf(moved).count)
+                  .arg(wholeCover.count));
+        // Half as large again, about the picture's centre, seen from the front: the red face's left edge is
+        // where the maths puts it, and it is an edge - red inside, nothing outside - not a blur.
+        const View front = flat(0, 0);
+        const QImage plainFront = draw(cubeModel, front, frame);
+        const QImage larger = renderer.drawPartSized(cubeModel, front, frame, sanko3d::placedPart(frame, all, QPointF(), 1.5), frame);
+        const QPointF plainEdge = sanko3d::pictureOf(cubeModel, front, frame, QVector3D(-0.5f, 0.0f, 0.5f));
+        const QPointF largerEdge = sanko3d::placedPoint(frame, plainEdge, QPointF(), 1.5);
+        const QColor justIn = pixelAt(larger, largerEdge + QPointF(2, 0)), justOut = pixelAt(larger, largerEdge - QPointF(2, 0));
+        const double grew = coveredOf(plainFront).count > 0 ? double(coveredOf(larger).count) / coveredOf(plainFront).count : 0.0;
+        check(QStringLiteral("(m3r) A MODEL MADE LARGER IS DRAWN LARGER, SHARP: the cube from the front, 1.5 times as large "
+                             "about the picture's centre - its red face's left edge is 1.5 times as far from the centre, "
+                             "red 2 px inside it and nothing 2 px outside it (an edge as sharp as the plain picture's), "
+                             "and the face covers 2.25 times the pixels"),
+              larger.size() == frame && qAbs((frame.width() * 0.5 - largerEdge.x()) - 1.5 * (frame.width() * 0.5 - plainEdge.x())) < 0.01
+                  && closeTo(justIn, QColor(255, 0, 0), 1) && justOut.alpha() == 0 && qAbs(grew - 2.25) < 0.06,
+              QStringLiteral("edge at x %1 (plain %2); 2 px inside %3, 2 px outside alpha %4; covers %5 times the pixels")
+                  .arg(largerEdge.x(), 0, 'f', 1).arg(plainEdge.x(), 0, 'f', 1).arg(hex(justIn)).arg(justOut.alpha())
+                  .arg(grew, 0, 'f', 3));
+        // The same rectangle into half the pixels: the quick picture of a slow computer.
+        const QImage half = renderer.drawPartSized(cubeModel, turned, frame, all, frame / 2);
+        const QImage halfFrame = draw(cubeModel, turned, frame / 2);
+        int halfUnlike = half.size() == frame / 2 && halfFrame.size() == half.size() ? 0 : -1;
+        for (int y = 0; halfUnlike >= 0 && y < half.height(); ++y)
+            for (int x = 0; x < half.width(); ++x) {
+                const QRgb a = half.pixel(x, y), b = halfFrame.pixel(x, y);
+                if (qAbs(qRed(a) - qRed(b)) > 2 || qAbs(qGreen(a) - qGreen(b)) > 2 || qAbs(qBlue(a) - qBlue(b)) > 2
+                    || qAbs(qAlpha(a) - qAlpha(b)) > 2)
+                    ++halfUnlike;
+            }
+        check(QStringLiteral("(m3r) THE SAME PICTURE IN HALF THE PIXELS: the frame's whole rectangle drawn 200 x 150 is the "
+                             "view drawn for a frame of 200 x 150 - the same angle, the same lens, a quarter of the pixels"),
+              halfUnlike >= 0 && halfUnlike <= 8,
+              QStringLiteral("%1 x %2, %3 pixels unlike").arg(half.width()).arg(half.height()).arg(halfUnlike));
+        check(QStringLiteral("(m3r) control: not moved and not made larger, the placed picture is the plain one byte for "
+                             "byte; and one moved is not"),
+              renderer.drawPartSized(cubeModel, turned, frame, sanko3d::placedPart(frame, all, QPointF(), 1.0), frame) == whole
+                  && moved != whole,
+              QStringLiteral("plain picture %1 x %2").arg(whole.width()).arg(whole.height()));
     }
 
     // (m3q) THE FILES A MODEL IS READ FROM, AND THE CAP ON ITS PICTURES (the user's answer B: 2K).

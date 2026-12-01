@@ -52,6 +52,12 @@ public:
     // pixels in it are the ones draw(model, view, frame) gives.
     QImage drawPart(const Model &model, const View &view, const QSize &frame, const QRect &part,
                     QString *error = nullptr);
+    // THE SAME, ANY RECTANGLE INTO ANY SIZE (round 3C): `part` of the frame's picture - it need not lie on
+    // whole pixels - drawn `size` pixels large. A model moved or made larger in its picture is the plain
+    // picture through another rectangle (placedPart); a picture at half size for a slow computer is the
+    // same rectangle into half the pixels. drawPart(part) is drawPartSized(part, part.size()).
+    QImage drawPartSized(const Model &model, const View &view, const QSize &frame, const QRectF &part,
+                         const QSize &size, QString *error = nullptr);
 
     // How smooth the model's edges are drawn: the samples taken per pixel - 4 (as made), 2, or 0 for
     // none. Fewer cost less of the graphics card's memory (the drawing surfaces are that many times the

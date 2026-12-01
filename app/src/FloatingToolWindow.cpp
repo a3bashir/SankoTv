@@ -1,10 +1,13 @@
 #include "FloatingToolWindow.h"
 #include "SankoSettings.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCursor>
 #include <QEnterEvent>
 #include <QEvent>
 #include <QHash>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSet>
@@ -239,6 +242,54 @@ bool holdsActivationNow(const QWidget *w)
 void FloatingToolWindow::setActivationGuardForTest(bool on)
 {
     g_activationGuard = on;
+}
+
+// --- A bar with numbers to type (the header) -----------------------------------------
+
+namespace {
+bool g_pressPointSet = false; // a check sends Windows' question itself: the press is here
+QPoint g_pressPoint;
+} // namespace
+
+void FloatingToolWindow::setPressPointForTest(const QPoint *global)
+{
+    g_pressPointSet = global != nullptr;
+    g_pressPoint = global ? *global : QPoint();
+}
+
+void FloatingToolWindow::setTakesKeyboardForFields(bool on)
+{
+    m_keyboardForFields = on;
+    setWindowFlag(Qt::WindowDoesNotAcceptFocus, !on);
+}
+
+bool FloatingToolWindow::pressTakesKeyboard(const QPoint &at) const
+{
+    // A field: a line of text to type, or a number box (whose own line is its child).
+    for (const QWidget *under = childAt(at); under && under != this; under = under->parentWidget())
+        if (under->isEnabled() && (qobject_cast<const QLineEdit *>(under) || qobject_cast<const QAbstractSpinBox *>(under)))
+            return true;
+    return false;
+}
+
+bool FloatingToolWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
+{
+#ifdef Q_OS_WIN
+    if (m_keyboardForFields && message) {
+        const MSG *msg = static_cast<const MSG *>(message);
+        // The mouse's question, and the pen's and a finger's (WM_POINTERACTIVATE comes first for those;
+        // its "no" is the same number, PA_NOACTIVATE).
+        if (msg->message == WM_MOUSEACTIVATE || msg->message == WM_POINTERACTIVATE) {
+            const QPoint global = g_pressPointSet ? g_pressPoint : QCursor::pos();
+            if (!pressTakesKeyboard(mapFromGlobal(global))) {
+                if (result)
+                    *result = MA_NOACTIVATE; // the press still reaches what it is on
+                return true;
+            }
+        }
+    }
+#endif
+    return QWidget::nativeEvent(eventType, message, result);
 }
 
 // Posted, and posted again while a box or a menu is still up (a file dialog of Windows'

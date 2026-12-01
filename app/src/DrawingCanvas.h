@@ -3,6 +3,7 @@
 #include "LayerTiles.h"
 #include "PerspectiveTool.h"
 #include "SankoPaintHostAdapter.h"
+#include "StoryboardModel.h" // Layer::Model3D: a 3D layer's drag with the Move tool (round 3C)
 #include "camera/CameraModel.h"
 
 #include <functional>
@@ -925,7 +926,61 @@ public:
     QString poseChipForTest() const { return poseChipText(); }
     bool poseDraggingForTest() const { return m_poseDrag != PoseNone; }
 
+    // A 3D LAYER WITH THE MOVE TOOL (Camera Phase 3, round 3C, 2026-12-01; Figma C3-2 784:757, approved
+    // with the user's seven answers). The Move tool on a 3D layer needs no Animate diamond: its box
+    // moves the model in its picture, its four corners make it larger or smaller (the picture drawn
+    // again from the model, never its pixels stretched), and THREE RINGS around the model's centre
+    // turn it - one ring for each number the layer keeps:
+    //   GREEN  orbit  around the model's up axis: the ring lies level, like its floor;
+    //   RED    tilt   around the picture's left-right axis: always seen from its edge, a straight band;
+    //   BLUE   roll   around the line of sight: always the full circle.
+    // The part of a ring under the pen follows the pen. Alt + drag inside the blue circle turns orbit
+    // and tilt together (the roll is left alone: the horizon stays level). Shift: steps of 15 degrees
+    // counted from 0. A press goes to a corner handle first, then a ring, then the box's inside; no
+    // ring comes nearer the centre than a quarter of its radius, so a press on the model's middle
+    // moves it. The canvas only works out the drag: the page draws the picture for each move
+    // (modelDragged) and makes the whole drag one undo step (modelDragEnded). With the layer's Animate
+    // diamond on the box is the keys' own (the pose box, as on any layer) and the rings still turn.
+    enum ModelPart { ModelNone, ModelMove, ModelScale, ModelOrbit, ModelTilt, ModelRoll, ModelFree };
+    bool modelMode() const;                                  // the Move tool on a 3D layer
+    ModelPart modelDrag() const { return m_modelDrag; }
+    bool modelTurning() const { return m_modelDrag >= ModelOrbit; }
+    // What the eye sees of the ground while the model is turned (the page's, from the 3D host): the
+    // grid and the horizon in the STAGE's pixels. Shown only while a ring or a free turn is dragged, or
+    // while the page says so (Lens and Distance being changed). Empty: none.
+    void setModelSight(const QVector<QLineF> &grid, const QLineF &horizon, bool showNow = false);
+    // THE GIZMO'S SIZE (the user's answer 5): the blue circle's width on screen, the same at any zoom
+    // and for any model - 260 px unless changed, from 120 to 600 in steps of 20, remembered on this
+    // computer. GIZMO RESIZE MODE (Insert, only with the Move tool on a 3D layer): in it [ makes the
+    // gizmo smaller and ] larger; it never touches the model. The page's keys call these; each says
+    // whether the key was the gizmo's.
+    static constexpr int kGizmoLeast = 120, kGizmoMost = 600, kGizmoStep = 20, kGizmoPlain = 260;
+    static constexpr double kRingGrab = 12.0;  // each side of a ring's line, screen px
+    static constexpr double kRingClear = 0.25; // of the radius: the middle no ring enters
+    int gizmoSize() const { return m_gizmoSize; }
+    void setGizmoSize(int px); // bounded, remembered
+    bool gizmoResizeMode() const;
+    bool toggleGizmoResize();        // false: not with the Move tool on a 3D layer - the key is not the gizmo's
+    bool stepGizmoSize(int direction); // false: not in Gizmo Resize mode
+    // For the checks: where things are (widget px) and what a press there would take.
+    QPointF modelCentreForTest() const;
+    QPolygonF modelBoxForTest() const;
+    QPointF modelRingPointForTest(ModelPart ring, double along) const; // orbit / tilt: -1..1 along the band; roll: degrees round
+    ModelPart modelHitForTest(const QPointF &widgetPos, Qt::KeyboardModifiers mods = Qt::NoModifier) const;
+    ModelPart modelHoverForTest() const { return m_modelHover; }
+    QString modelReadoutForTest() const { return modelReadoutText(); }
+    bool modelGridShownForTest() const { return m_modelGridPainted; }
+    bool modelRingsShownForTest() const { return m_modelRingsPainted; }
+    bool modelBoxShownForTest() const { return m_modelBoxPainted; }
+    int modelTicksShownForTest() const { return m_modelTicksPainted; }
+
 signals:
+    // A 3D LAYER'S DRAG WITH THE MOVE TOOL (round 3C): the pen went down on its box or a ring; where
+    // the drag has taken the model now; and the pen lifted - `made` what the drag made of `start`
+    // (the same when Esc put it back: `cancelled`). `part` is a ModelPart.
+    void modelDragBegan(int layerIndex, int part);
+    void modelDragged(int layerIndex, const Layer::Model3D &live);
+    void modelDragEnded(int layerIndex, const Layer::Model3D &start, const Layer::Model3D &made, int part, bool cancelled);
     // The words the status bar's note says changed (batch I-1b round 1): noteBarText,
     // noteBarKind, noteBarTip.
     void noteBarChanged();
@@ -1384,8 +1439,11 @@ private:
     // Says why a press at widgetPos did nothing (editRefused), when it is a lock or an eye.
     void sayEditRefused(const QPointF &widgetPos);
     // The tools whose hover needs buttonless moves (mouse tracking) for as
-    // long as they are active: Camera and Perspective.
-    bool toolTracksHover() const { return m_tool == Camera || m_tool == Perspective; }
+    // long as they are active: Camera and Perspective - and Move (round 3C): on a 3D layer the ring
+    // under the pen lights up and the status bar says what it does. (Without tracking Qt gives a
+    // widget no move while no button is down - the (l3c-k) check's first run found the rings dead to
+    // a hovering pen. With an open Move box the Move tool tracked already.)
+    bool toolTracksHover() const { return m_tool == Camera || m_tool == Perspective || m_tool == Move; }
 
     // Visual debug: dump the move-pipeline stages to C:\SankoTv\app\debug\.
     // Off in shipped builds; flip to true to re-inspect the move stages.
@@ -1752,6 +1810,52 @@ private:
     void paintPoseGhosts(QPainter &painter) const; // canvas space: copies at the other keys, the path
     void paintPoseBox(QPainter &painter) const;    // widget space: the box, the pivot, the chip
     QString poseChipText() const;
+    // A 3D LAYER WITH THE MOVE TOOL (round 3C): see modelMode above.
+    struct ModelRings // widget px
+    {
+        QPointF centre;
+        double radius = 0.0;
+        QVector<QPolygonF> blue, red, greenFront, greenBack;
+        QPolygonF blueAll, greenAll; // every point round each, 97 of them, a quarter of 15 degrees apart
+    };
+    QPointF modelGizmoPoint(const Layer::Model3D &m, double x, double y) const; // the eye's space, y up, radius 1
+    QRect modelArt(const Layer &layer) const;          // its picture's bounds, stage px (kept by picture)
+    mutable qint64 m_modelArtKey = 0;
+    mutable QRect m_modelArtRect;
+    const Layer *modelLayer() const;                   // the 3D layer the Move tool is on, or null
+    Layer::Model3D modelNow() const;                   // its model as the drag has it now
+    QTransform modelToWidget() const;                  // the layer's picture (stage px) to the widget, posed when animated
+    QPointF modelCentreC(const Layer::Model3D &m) const; // the model's centre, stage px
+    ModelRings modelRings(const Layer::Model3D &m, bool clearMiddle) const;
+    QPolygonF modelBoxW() const;                       // the box's four corners, widget px (empty: none)
+    ModelPart modelHit(const QPointF &widgetPos, Qt::KeyboardModifiers mods, int *corner = nullptr,
+                       bool *backHalf = nullptr, double *grabAt = nullptr) const;
+    void modelPress(const QPointF &widgetPos, ModelPart part, int corner, bool backHalf, double grabAt);
+    void modelMove(const QPointF &widgetPos, Qt::KeyboardModifiers mods);
+    void modelRelease(bool cancelled);
+    void paintModelGizmo(QPainter &painter) const;
+    QString modelNoteText() const;    // the bar's words for a ring under the pen, a turn, Gizmo Resize ("" none)
+    QString modelRestNoteText() const; // "sanko_room · 3D view · orbit 30°, tilt 15°, roll 0°, lens 35 mm"
+    QString modelReadoutText() const;  // the chip at the pointer while a ring is dragged ("" none)
+    ModelPart m_modelDrag = ModelNone, m_modelHover = ModelNone;
+    Layer::Model3D m_modelStart, m_modelLive;
+    QTransform m_modelPressT;     // modelToWidget at the press
+    QPointF m_modelPressP;        // the press, stage px (before the layer's pose)
+    QPointF m_modelPointerW;      // the pointer now, widget px (the readout's place)
+    QRectF m_modelBoxStart;       // the box at the press, stage px
+    int m_modelCorner = -1;
+    bool m_modelBack = false;     // the green ring was taken by its far half
+    double m_modelGrabAt = 0.0;   // where on the ring: radians round it
+    double m_modelSwept = 0.0;    // degrees the ring has been turned since the press, as applied
+    double m_modelRollRaw = 0.0, m_modelRollLast = 0.0; // the roll drag's own sum of small turns, radians
+    bool m_modelShift = false;
+    QVector<QLineF> m_modelGrid;  // stage px
+    QLineF m_modelHorizon;
+    bool m_modelSightNow = false; // the page shows the grid though nothing is dragged (Lens, Distance)
+    int m_gizmoSize = kGizmoPlain;
+    mutable bool m_gizmoResize = false;
+    mutable bool m_modelGridPainted = false, m_modelRingsPainted = false, m_modelBoxPainted = false;
+    mutable int m_modelTicksPainted = 0;
     PoseDrag m_poseDrag = PoseNone;
     shotcam::LayerPose m_poseStart, m_poseLive;
     QPointF m_posePressC;  // canvas px

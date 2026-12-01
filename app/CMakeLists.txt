@@ -496,6 +496,11 @@ target_link_libraries(SankoProjectLifecycle PRIVATE SankoScene3D)
 # is compiled in or shipped.
 target_compile_definitions(SankoProjectLifecycle PRIVATE
     SANKO_MODELS3D_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/models3d")
+# THE UI RULES THE GATE CHECKS BY ITSELF (the user's word, 2026-12-01; .claude/skills/sankotv-ui): the
+# lifecycle family's (uirules) checks read the application's sources - no slider that is not the standard
+# one, no Windows colour picker - so the family is told where they are. Nothing of them is compiled in.
+target_compile_definitions(SankoProjectLifecycle PRIVATE
+    SANKO_APP_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src")
 # The engine's checks, (m3): models made by the checks themselves, read back
 # and drawn (tests/Model3DChecks.cpp) - the Camera family's last section.
 target_sources(SankoCameraTest PRIVATE

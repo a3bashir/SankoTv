@@ -20,6 +20,7 @@
 #include "FloatingToolWindow.h"
 #include "StageClear.h"
 #include "SankoSlider.h"
+#include "SankoStandardSlider.h" // the 3D bar's Lens and Distance boxes (the standard slider)
 #include "ZoomToolbar.h"
 #include "brushlib/BrushLibraryModel.h"
 #include "brushlib/BrushLibraryPanel.h"
@@ -3000,8 +3001,18 @@ StoryboardPage::StoryboardPage(QWidget *parent)
     for (const auto &[key, direction] : {std::pair{Qt::Key_BracketLeft, -1}, std::pair{Qt::Key_BracketRight, 1}}) {
         auto *shortcut = new QShortcut(QKeySequence(key), this);
         shortcut->setContext(Qt::WindowShortcut); // held, it repeats: the size runs on
-        connect(shortcut, &QShortcut::activated, this, [this, direction = direction] { stepToolSize(direction); });
+        // In Gizmo Resize mode - the Move tool on a 3D layer, Insert - they size the 3D gizmo
+        // (round 3C, the user's answer 5); everywhere else, what they did: the Brush's and the
+        // Eraser's size, nothing with any other tool.
+        connect(shortcut, &QShortcut::activated, this, [this, direction = direction] {
+            if (!gizmoSizeKey(direction))
+                stepToolSize(direction);
+        });
     }
+    // INSERT: Gizmo Resize mode, entered and left - only with the Move tool on a 3D layer (the
+    // user's answer 5, "as in Maya"). Free before: no shortcut, action or key handler of SankoTV
+    // had Insert (searched 2026-12-01); anywhere else it still does nothing.
+    pageKey(QKeySequence(Qt::Key_Insert), [this] { gizmoResizeKey(); });
 
     // Ctrl+Left / Ctrl+Right move the current panel within its scene.
     QShortcut *movePanelLeft =
@@ -3557,6 +3568,7 @@ QWidget *StoryboardPage::createCenterColumn()
     createFloatingToolbar(); // FloatingToolWindows anchored to the canvas
     createCameraPanel();     // floating over the canvas, shown with the Camera tool
     createStagePanel();      // in its place during Stage mode (batch 6c)
+    createModel3DBar();      // in the Move bar's place while a 3D layer is the active one (round 3C)
     createPerspectiveModifier(); // shown with the Perspective tool
     createShapesPanel();     // floating over the canvas, shown with the Shapes tool
 
@@ -6068,8 +6080,24 @@ class StageField : public QLineEdit
 public:
     using QLineEdit::QLineEdit;
     std::function<void()> onEnter, onEscape, onFocus;
+    // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while the field has the keyboard (the user's rule, 2026-12-01:
+    // "Ctrl+Z still works around them"): the owner leaves the field and undoes or redoes, as
+    // everywhere else. Unset (the Stage bar's fields), the keys are the line edit's own, as before.
+    std::function<void(bool redo)> onUndoRedo;
+    // A PRESS SELECTS THE WHOLE NUMBER, unless one is being typed (the 3D bar's fields). Selecting it on
+    // getting the keyboard alone is not enough: the first press on a bar that did not have the keyboard
+    // makes the bar's window the active one first, Qt then puts the keys in the window's first field by
+    // itself - Orbit - and the press that follows clears the selection that made: what was typed next
+    // went in beside the old number ("045°": the (l3k-a) check's first run, 2026-12-01).
+    bool selectsOnPress = false;
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QLineEdit::mouseReleaseEvent(event);
+        if (selectsOnPress && !isModified() && !hasSelectedText())
+            selectAll();
+    }
     void keyPressEvent(QKeyEvent *event) override
     {
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && onEnter) {
@@ -6079,6 +6107,19 @@ protected:
         if (event->key() == Qt::Key_Escape && onEscape) {
             onEscape();
             return;
+        }
+        if (onUndoRedo) {
+            // SankoTV's own keys (MainWindow's Edit menu): Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z.
+            const Qt::KeyboardModifiers held = event->modifiers()
+                & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+            const bool undo = event->key() == Qt::Key_Z && held == Qt::ControlModifier;
+            const bool redo = (event->key() == Qt::Key_Y && held == Qt::ControlModifier)
+                || (event->key() == Qt::Key_Z && held == (Qt::ControlModifier | Qt::ShiftModifier));
+            if (undo || redo) {
+                const auto leave = onUndoRedo; // the owner may close what holds this field
+                leave(redo);
+                return;
+            }
         }
         QLineEdit::keyPressEvent(event);
     }
@@ -14192,6 +14233,876 @@ int StoryboardPage::redrawAll3DLayers()
     return redraw3DLayers(all);
 }
 
+// --- A 3D LAYER'S VIEW: ITS DRAGS, ITS NUMBERS, THE 3D BAR (Camera Phase 3, round 3C, 2026-12-01;
+// Figma C3-2 784:757 with the user's seven answers) ---------------------------------------------
+// See setModelNumber in the header. The canvas works a drag out and says where it has taken the
+// model; here the picture is drawn for each move - the full one while the computer keeps up, a
+// half-size one when it does not (the user's answer C, layer3d::Host::drawLive) - and the whole
+// drag, or a slider's, becomes one undo step when the pen lifts. Esc puts everything back.
+
+namespace {
+// "30°", "-7.5°".
+QString model3DDegrees(double degrees)
+{
+    double v = std::round(degrees * 10.0) / 10.0;
+    if (v == 0.0)
+        v = 0.0;
+    return (v == std::round(v) ? QString::number(qRound(v)) : QString::number(v, 'f', 1)) + QChar(0x00B0);
+}
+
+// A number as typed into the 3D bar: "45", "45°", "-7,5", "35 mm", "120 %". False when it is none.
+bool model3DNumberOf(const QString &typed, double *value)
+{
+    QString t = typed.trimmed();
+    for (const QString &unit : {QString(QChar(0x00B0)), QStringLiteral("mm"), QStringLiteral("%")})
+        if (t.endsWith(unit, Qt::CaseInsensitive))
+            t.chop(unit.size());
+    t = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).replace(QChar(0x2212), QLatin1Char('-'));
+    bool ok = false;
+    const double v = t.toDouble(&ok);
+    if (!ok || !std::isfinite(v))
+        return false;
+    *value = v;
+    return true;
+}
+
+// THE 3D BAR'S WINDOW (the user's word after hand test 3C, 2026-12-01: "the 3D bar takes the keyboard as
+// the Stage bar does"). A floating bar refuses the keyboard, and a field in one shows a click's selection
+// and never gets a key: in hand test 3C a number typed into Orbit, Tilt or Roll did nothing. As the Stage
+// bar, this one accepts it - when one of its FIELDS is pressed, and only then (FloatingToolWindow::
+// setTakesKeyboardForFields: a press on Lens, Ground or the bar itself leaves the keyboard at the canvas).
+// It keeps it only while a number is typed: Enter, Esc, and a press on a button or on the bar itself
+// while it has it, all give the keyboard back to the canvas's window (createModel3DBar).
+class Model3DBar : public SelModBar
+{
+public:
+    Model3DBar(QWidget *anchor, QWidget *parent) : SelModBar(anchor, parent)
+    {
+        setTakesKeyboardForFields(true);
+    }
+    std::function<void()> onPlainPress; // a press let go on the bar itself: not on a field, not on a button
+
+protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        SelModBar::mouseReleaseEvent(event);
+        if (onPlainPress)
+            onPlainPress();
+    }
+};
+
+// The small box under Lens or Distance: THE STANDARD SANKO SLIDER (SankoStandardSlider, the Zoom Toolbar's
+// - its name and its value are on it) and the number to type, in the look of the Camera popover (#161616,
+// a 1 px #2a2a2a edge, 8 px corners). Until the fix after hand test 3C it held the older SankoSlider with
+// the round knob, against the user's rule that every slider is the standard one.
+// THE KEYBOARD IS IN ITS FIELD FROM THE MOMENT IT OPENS (the user's word after hand test 3C: "typing 100
+// and Enter gives Distance fitted" - there, Enter in an open box went to the box's frame and did nothing).
+// Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z close it and undo or redo, as everywhere else (the user's answer 3).
+class Model3DSlideBox : public QFrame
+{
+public:
+    Model3DSlideBox(const QString &title, int least, int most, const QString &suffix, QWidget *parent)
+        : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint)
+    {
+        setObjectName(QStringLiteral("model3DSlideBox"));
+        setStyleSheet(QStringLiteral(
+            "QFrame#model3DSlideBox { background: #161616; border: 1px solid #2a2a2a; border-radius: 8px; }"));
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(12, 8, 12, 9);
+        row->setSpacing(10);
+        slider = new SankoStandardSlider(title, SankoStandardSlider::Kind::Value, this);
+        slider->setObjectName(QStringLiteral("model3DSlider"));
+        slider->setRange(least, most);
+        slider->setValueSuffix(suffix);
+        slider->setFixedWidth(kSliderWidth);
+        row->addWidget(slider, 0, Qt::AlignVCenter);
+        field = new StageField(this);
+        field->setObjectName(QStringLiteral("model3DSlideField"));
+        field->setFixedSize(54, 22);
+        field->setAlignment(Qt::AlignCenter);
+        field->setFont(cameraBarFont());
+        field->setStyleSheet(QStringLiteral("QLineEdit{color:#dddddd;background:#111111;border:1px solid #2a2a2a;"
+                                            "border-radius:3px;}"));
+        row->addWidget(field, 0, Qt::AlignVCenter);
+        connect(slider, &SankoStandardSlider::valueChanged, this, [this](int v) {
+            if (!quiet && onSlide)
+                onSlide(v);
+        });
+        // The slider is taken: the field follows it again, whatever had been typed and not entered.
+        connect(slider, &SankoStandardSlider::dragStarted, this, [this] { field->setModified(false); });
+        // The pen lifts from the slider: one undo step (queued: the slider's own release ends first).
+        connect(slider, &SankoStandardSlider::dragFinished, this, [this] {
+            QMetaObject::invokeMethod(this, [this] {
+                if (onLetGo)
+                    onLetGo();
+            }, Qt::QueuedConnection);
+        });
+        field->onEnter = [this] {
+            if (onTyped)
+                onTyped(field->text());
+        };
+        field->onEscape = [this] { closeNow(); };
+        field->onFocus = [this] { QTimer::singleShot(0, field, &QLineEdit::selectAll); };
+        field->onUndoRedo = [this](bool redo) { leaveAndUndo(redo); };
+        adjustSize();
+    }
+    static constexpr int kSliderWidth = 240; // wider than the toolbar's 160: Distance runs 20 to 400 %
+    // The keyboard into the field, its number selected: what is typed next replaces it.
+    void takeKeyboard()
+    {
+        field->setFocus(Qt::PopupFocusReason);
+        field->selectAll();
+    }
+    // CLOSED BY A KEY OR BY THE PAGE, NOT BY A PRESS: Qt marks "a press to replay" whenever a popup closes
+    // while its idea of the pointer is outside it, and keeps the mark until the next mouse event with a
+    // popup up - so the click that closed the NEXT menu would land on the canvas under it (the (ct) check
+    // failed that way in round 3C's first quick check, as it had with the ease popover in batch I-1).
+    // A popup that says "no replay" as it closes leaves no such mark.
+    void closeNow()
+    {
+        setAttribute(Qt::WA_NoMouseReplay, true);
+        close();
+    }
+    std::function<void(int)> onSlide;        // the slider moved: show it
+    std::function<void()> onLetGo;           // the pen left the slider: one undo step
+    std::function<void(const QString &)> onTyped;
+    std::function<void()> onClosed;
+    std::function<void(bool redo)> onUndoRedo; // after the box has closed: the page's undo or redo
+    SankoStandardSlider *slider = nullptr;
+    StageField *field = nullptr;
+    bool quiet = false; // the slider is being set to what the layer has: not a change
+
+    // The slider and the field say what the layer has. The field keeps the keyboard all the time the box
+    // is open, so "has the keyboard" cannot mean "leave it alone": only a number being typed (changed by
+    // hand and not yet entered) is left as it is.
+    void showValue(int value, const QString &text)
+    {
+        quiet = true;
+        slider->setValue(value);
+        quiet = false;
+        if (!field->isModified() && field->text() != text) {
+            field->setText(text);
+            if (field->hasFocus())
+                field->selectAll();
+        }
+    }
+    // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z: the box closes (a slide not yet kept becomes its step first, as
+    // on any close), then the page undoes or redoes.
+    void leaveAndUndo(bool redo)
+    {
+        const auto after = onUndoRedo; // the box deletes itself once closed
+        closeNow();
+        if (after)
+            after(redo);
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        // A key the field did not take (it has the keyboard; this is for a box whose field lost it).
+        const Qt::KeyboardModifiers held = event->modifiers()
+            & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        if (event->key() == Qt::Key_Escape) {
+            closeNow();
+            return;
+        }
+        if (event->key() == Qt::Key_Z && held == Qt::ControlModifier) {
+            leaveAndUndo(false);
+            return;
+        }
+        if ((event->key() == Qt::Key_Y && held == Qt::ControlModifier)
+            || (event->key() == Qt::Key_Z && held == (Qt::ControlModifier | Qt::ShiftModifier))) {
+            leaveAndUndo(true);
+            return;
+        }
+        QFrame::keyPressEvent(event);
+    }
+    void hideEvent(QHideEvent *event) override
+    {
+        QFrame::hideEvent(event);
+        if (onClosed)
+            onClosed();
+    }
+};
+} // namespace
+
+namespace {
+// Why a 3D layer's picture was not drawn, for the status bar (amber): its model's file is not there -
+// what to do about it - or the engine's own words.
+QString model3DNotDrawn(const Layer &layer, const QString &why)
+{
+    if (!layer.model.file.isEmpty() && !QFileInfo::exists(layer.model.file))
+        return QStringLiteral("%1's 3D model file was not found: it cannot be turned, moved or sized until it is "
+                              "located. Right-click the layer and choose Locate 3D Model File...").arg(layer.name);
+    return QStringLiteral("%1's picture could not be drawn: %2").arg(layer.name, why);
+}
+} // namespace
+
+// The active layer when it is a 3D layer that may be worked on: not locked, not hidden (itself or by its
+// folder) - what the canvas's Move tool asks too. Null otherwise: the 3D bar changes nothing then.
+Layer *StoryboardPage::activeModelLayer() const
+{
+    Panel *panel = currentPanel();
+    Layer *layer = panel ? panel->activeLayer() : nullptr;
+    if (!layer || !layer->is3D() || layer->locked || !panel->layerEffectivelyVisible(*layer))
+        return nullptr;
+    return layer;
+}
+
+void StoryboardPage::reportModelEdit(const QString &what)
+{
+    const Panel *panel = currentPanel();
+    const Layer *layer = activeModelLayer();
+    if (!panel || !layer)
+        return;
+    const Layer::Model3D &m = layer->model;
+    emit layerMotionEdited({{QStringLiteral("what"), what},
+                            {QStringLiteral("layer"), layer->name},
+                            {QStringLiteral("panel"), m_currentPanel},
+                            {QStringLiteral("animate"), layer->animate},
+                            {QStringLiteral("model"),
+                             QStringLiteral("orbit %1 tilt %2 roll %3 lens %4 distance %5 x %6 y %7 scale %8 ground %9")
+                                 .arg(m.orbit).arg(m.tilt).arg(m.roll).arg(m.lens).arg(m.distance)
+                                 .arg(m.x, 0, 'f', 1).arg(m.y, 0, 'f', 1).arg(m.scale, 0, 'f', 3).arg(m.ground)},
+                            {QStringLiteral("gizmo"), m_canvas ? m_canvas->gizmoSize() : 0}});
+}
+
+void StoryboardPage::beginModelLive()
+{
+    Panel *panel = currentPanel();
+    Layer *layer = activeModelLayer();
+    if (!panel || !layer || m_modelLiveOpen)
+        return;
+    if (m_canvas)
+        m_canvas->commitQuickShape();
+    m_modelBefore = panel->layers;
+    m_modelBeforeActive = panel->activeLayerIndex;
+    m_modelShown = layer->model;
+    m_modelLiveOpen = true;
+    m_modelLiveFailed = false;
+    layer3d::Host::instance().beginLive(layer->model); // read now: reading is no part of a picture's time
+}
+
+void StoryboardPage::showModelLive(const Layer::Model3D &live, bool sight, bool sightNow)
+{
+    Panel *panel = currentPanel();
+    Layer *layer = activeModelLayer();
+    if (!panel || !layer || !m_modelLiveOpen || !m_canvas)
+        return;
+    layer3d::Host &host = layer3d::Host::instance();
+    const Layer::Model3D was = layer->model;
+    layer->model = live;
+    QString why;
+    if (!host.drawLive(layer, *panel, &why)) {
+        layer->model = was;
+        if (!m_modelLiveFailed) // said once for a drag, not for each move of the pen
+            sayWarning(model3DNotDrawn(*layer, why));
+        m_modelLiveFailed = true;
+        return;
+    }
+    m_modelShown = live;
+    if (sight) {
+        // The ground's grid and the horizon, in the stage's pixels (the host's are the frame's).
+        const layer3d::Sight seen = host.sight(live, panel->stage().frame);
+        const QPointF at(panel->frameAt());
+        QVector<QLineF> grid;
+        grid.reserve(seen.grid.size());
+        for (const QLineF &line : seen.grid)
+            grid.append(line.translated(at));
+        m_canvas->setModelSight(grid, seen.horizon.isNull() ? QLineF() : seen.horizon.translated(at), sightNow);
+    }
+    m_canvas->invalidateComposite();
+    m_canvas->update();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+}
+
+void StoryboardPage::endModelLive(const Layer::Model3D &start, const Layer::Model3D &made, const QString &undoText,
+                                  bool cancelled)
+{
+    Panel *panel = currentPanel();
+    if (!m_modelLiveOpen)
+        return;
+    m_modelLiveOpen = false;
+    layer3d::Host &host = layer3d::Host::instance();
+    Layer *layer = activeModelLayer();
+    bool keep = panel && layer && !cancelled && made != start && !m_modelLiveFailed;
+    if (keep) {
+        // The full picture of what was made - when the last one shown was a half-size one, or of
+        // an earlier move of the pen.
+        layer->model = made;
+        QString why;
+        if ((host.liveHalf() || m_modelShown != made) && !host.draw(layer, *panel, &why)) {
+            sayWarning(model3DNotDrawn(*layer, why));
+            keep = false;
+        }
+    }
+    if (panel && !keep && !m_modelBefore.isEmpty()) {
+        // Put back: the layers as they were before the pen went down, their pictures too.
+        panel->layers = m_modelBefore;
+        panel->activeLayerIndex = m_modelBeforeActive;
+    } else if (keep) {
+        pushLayerCommand(panel, m_modelBefore, m_modelBeforeActive, undoText);
+        reportModelEdit(undoText);
+    }
+    host.rest(); // the model and the drawing surfaces are let go: the layer keeps its picture
+    m_modelBefore.clear();
+    m_modelLiveFailed = false;
+    if (m_canvas)
+        m_canvas->setModelSight({}, QLineF());
+    refreshLayerCanvas();
+    if (keep && m_animatic)
+        m_animatic->refreshThumbnails();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    if (m_canvas)
+        m_canvas->refreshNoteBar();
+}
+
+bool StoryboardPage::applyModel(const Layer::Model3D &model, const QString &undoText)
+{
+    Panel *panel = currentPanel();
+    const Layer *now = activeModelLayer();
+    if (!panel || !now || !m_undoStack || m_modelLiveOpen || model == now->model)
+        return false;
+    if (m_canvas)
+        m_canvas->commitQuickShape();
+    layer3d::Host &host = layer3d::Host::instance();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    // THE LAYER IS ASKED FOR AGAIN, AFTER THE COPY: a pointer taken before it points into the list the
+    // copy still shares, and writing through it would change "before" as well - the undo step would
+    // then put back what it had just made (the (l3c-l) and (l3c-m) checks' red run, 2026-12-01).
+    Layer *layer = activeModelLayer();
+    if (!layer)
+        return false;
+    const Layer::Model3D was = layer->model;
+    layer->model = model;
+    QString why;
+    if (!host.draw(layer, *panel, &why)) {
+        layer->model = was;
+        host.rest();
+        sayWarning(model3DNotDrawn(*layer, why));
+        return false;
+    }
+    host.rest();
+    pushLayerCommand(panel, before, beforeActive, undoText);
+    reportModelEdit(undoText);
+    refreshLayerCanvas();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    if (m_canvas)
+        m_canvas->refreshNoteBar();
+    return true;
+}
+
+double StoryboardPage::modelDistancePercent(const Layer::Model3D &model) const
+{
+    if (model.distance <= 0.0)
+        return 100.0; // fitted
+    const Panel *panel = currentPanel();
+    const double fitted = panel ? layer3d::Host::instance().fittedDistance(model, panel->stage().frame) : 0.0;
+    return fitted > 0.0 ? model.distance / fitted * 100.0 : 100.0;
+}
+
+Layer::Model3D StoryboardPage::modelWith(Layer::Model3D model, ModelNumber which, double value) const
+{
+    auto tenth = [](double v) { return std::round(v * 10.0) / 10.0; };
+    switch (which) {
+    case ModelNumber::Orbit:
+        model.orbit = layer3d::wrappedAngle(tenth(value));
+        break;
+    case ModelNumber::Tilt:
+        model.tilt = layer3d::boundedTilt(tenth(value));
+        break;
+    case ModelNumber::Roll:
+        model.roll = layer3d::wrappedAngle(tenth(value));
+        break;
+    case ModelNumber::Lens: {
+        // THE EYE MOVES WITH THE LENS (the user's answer after hand test 3C, 2026-12-01): "Distance keeps
+        // its per cent when the lens changes: the eye moves, so the model stays about its size and the
+        // lens changes the look, as a real lens swap does". A fitted distance (0) follows the lens by
+        // itself; a set one is kept at its share of "fitted". Until then the eye stayed where it was,
+        // and Distance read 643 %, then 791 %, as the lens went from 135 to 40 to 32 mm.
+        const Panel *panel = currentPanel();
+        layer3d::Host &host = layer3d::Host::instance();
+        const double fittedWas = model.distance > 0.0 && panel ? host.fittedDistance(model, panel->stage().frame) : 0.0;
+        const double share = fittedWas > 0.0 ? model.distance / fittedWas : 0.0;
+        model.lens = qBound(layer3d::kLensLeast, tenth(value), layer3d::kLensMost);
+        if (share > 0.0) {
+            const double fittedNow = host.fittedDistance(model, panel->stage().frame);
+            if (fittedNow > 0.0)
+                model.distance = fittedNow * share;
+        }
+        break;
+    }
+    case ModelNumber::Distance: {
+        // Per cent of the fitted distance; 100 is "fitted" itself, which follows the lens.
+        const double percent = qBound(5.0, std::round(value), 2000.0);
+        const Panel *panel = currentPanel();
+        const double fitted = panel ? layer3d::Host::instance().fittedDistance(model, panel->stage().frame) : 0.0;
+        model.distance = qAbs(percent - 100.0) < 0.5 || fitted <= 0.0 ? 0.0 : fitted * percent / 100.0;
+        break;
+    }
+    }
+    return model;
+}
+
+double StoryboardPage::modelNumber(ModelNumber which) const
+{
+    const Layer *layer = activeModelLayer();
+    if (!layer)
+        return 0.0;
+    switch (which) {
+    case ModelNumber::Orbit:
+        return layer->model.orbit;
+    case ModelNumber::Tilt:
+        return layer->model.tilt;
+    case ModelNumber::Roll:
+        return layer->model.roll;
+    case ModelNumber::Lens:
+        return layer->model.lens;
+    case ModelNumber::Distance:
+        return modelDistancePercent(layer->model);
+    }
+    return 0.0;
+}
+
+bool StoryboardPage::setModelNumber(ModelNumber which, double value)
+{
+    const Layer *layer = activeModelLayer();
+    if (!layer || !std::isfinite(value))
+        return false;
+    static const char *const texts[] = {"Turn 3D Model", "Turn 3D Model", "Turn 3D Model", "3D Model Lens",
+                                        "3D Model Distance"};
+    const bool done = applyModel(modelWith(layer->model, which, value), QLatin1String(texts[int(which)]));
+    layer3d::Host::instance().rest(); // the fitted distance may have read the model
+    return done;
+}
+
+bool StoryboardPage::groundModel()
+{
+    Layer *layer = activeModelLayer();
+    if (!layer)
+        return false;
+    layer3d::Host &host = layer3d::Host::instance();
+    layer3d::ModelFacts facts = host.known(layer->model.file);
+    if (!facts.ok)
+        facts = host.read(layer->model.file);
+    host.rest();
+    if (!facts.ok) {
+        sayWarning(facts.error.isEmpty() ? QStringLiteral("%1's model file could not be read").arg(layer->name) : facts.error);
+        return false;
+    }
+    const QString name = layer->name;
+    if (qAbs(layer->model.ground - double(facts.lowest)) < 1e-9) {
+        sayNote(QStringLiteral("%1 already stands on the ground").arg(name));
+        return false;
+    }
+    Layer::Model3D model = layer->model;
+    model.ground = double(facts.lowest);
+    if (!applyModel(model, QStringLiteral("Ground 3D Model")))
+        return false;
+    sayNote(QStringLiteral("%1 stands on the ground: the grid lies under its lowest point").arg(name));
+    return true;
+}
+
+bool StoryboardPage::resetModelView()
+{
+    Layer *layer = activeModelLayer();
+    if (!layer)
+        return false;
+    const QString name = layer->name;
+    Layer::Model3D model; // the view, the place and the size it was imported with
+    model.file = layer->model.file;
+    model.ground = layer->model.ground; // its ground is not its view
+    if (model == layer->model) {
+        sayNote(QStringLiteral("%1 is as it was imported: seen from the front, fitted, 35 mm").arg(name));
+        return false;
+    }
+    if (!applyModel(model, QStringLiteral("Reset 3D View")))
+        return false;
+    sayNote(QStringLiteral("%1 is seen from the front again, fitted, 35 mm").arg(name));
+    return true;
+}
+
+bool StoryboardPage::gizmoResizeKey()
+{
+    if (!m_canvas || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    return m_canvas->toggleGizmoResize();
+}
+
+bool StoryboardPage::gizmoSizeKey(int direction)
+{
+    if (!m_canvas || (m_animatic && m_animatic->previewVisible()))
+        return false;
+    return m_canvas->stepGizmoSize(direction);
+}
+
+QString StoryboardPage::model3DTextForTest(ModelNumber which) const
+{
+    return m_model3DText ? m_model3DText(which) : QString();
+}
+
+// `then`, once the canvas's window is the active one - at once when it is; when a floating bar has the
+// keyboard (a number being typed into the 3D bar), the keyboard is given back first and `then` waits for
+// Qt to have heard of it, looked at again every 10 ms as FloatingToolWindow::handBackActivation does
+// (and done anyway after a second: a box that opens late is better than one that never opens).
+void StoryboardPage::afterKeyboardBack(const std::function<void()> &then, int tries)
+{
+    QWidget *win = m_canvas ? m_canvas->window() : nullptr;
+    if (!win || QApplication::activeWindow() == win || tries > 100) {
+        then();
+        return;
+    }
+    if (tries == 0) {
+        win->activateWindow();
+        m_canvas->setFocus();
+    }
+    QTimer::singleShot(tries == 0 ? 0 : 10, this, [this, then, tries] { afterKeyboardBack(then, tries + 1); });
+}
+
+bool StoryboardPage::typeModelNumberForTest(ModelNumber which, const QString &text)
+{
+    return m_typeModelNumber && m_typeModelNumber(which, text);
+}
+
+bool StoryboardPage::slideModelNumberForTest(ModelNumber which, int value, bool letGo)
+{
+    return m_slideModelNumber && m_slideModelNumber(which, value, letGo);
+}
+
+void StoryboardPage::createModel3DBar()
+{
+    auto *bar = new Model3DBar(m_canvas, this); // it takes the keyboard, as the Stage bar does
+    bar->setObjectName(QStringLiteral("model3DBar"));
+    m_model3DBar = bar;
+    auto *row = new QHBoxLayout(bar);
+    row->setContentsMargins(14, 11, 14, 11);
+    row->setSpacing(8);
+    auto label = [bar](const QString &text) {
+        auto *l = new QLabel(text, bar);
+        l->setFont(cameraBarFont());
+        l->setStyleSheet(QStringLiteral("color:#cccccc;background:transparent;"));
+        return l;
+    };
+    auto divider = [bar, row] {
+        auto *d = new QFrame(bar);
+        d->setFixedSize(1, 24);
+        d->setStyleSheet(QStringLiteral("background:#4d4d4d;border:none;"));
+        row->addWidget(d, 0, Qt::AlignVCenter);
+    };
+    const QString fieldStyle = QStringLiteral("QLineEdit{color:#dddddd;background:#111111;border:1px solid #2a2a2a;"
+                                              "border-radius:3px;}");
+    // ORBIT, TILT, ROLL: each with its ring's colour, its number to type. A tip is the name alone (the
+    // user's rule: "the name and its key only, one line"; until the fix after hand test 3C each also
+    // said what it does and its range).
+    const struct
+    {
+        ModelNumber which;
+        const char *name, *colour, *object;
+    } angles[] = {
+        {ModelNumber::Orbit, "Orbit", "#5fcf6f", "model3DOrbit"},
+        {ModelNumber::Tilt, "Tilt", "#ef5350", "model3DTilt"},
+        {ModelNumber::Roll, "Roll", "#4aa3ff", "model3DRoll"},
+    };
+    auto fields = std::make_shared<QHash<int, StageField *>>();
+    // The keyboard goes back to the main window, and with it every key (as the Stage bar's fields do):
+    // after Enter, after Esc, and after a press on a button or on the bar itself - the bar's window
+    // takes the keyboard when it is pressed, and only a number being typed is to keep it.
+    auto backToCanvas = [this] {
+        if (m_canvas) {
+            m_canvas->window()->activateWindow();
+            m_canvas->setFocus();
+        }
+    };
+    bar->onPlainPress = backToCanvas;
+    for (const auto &a : angles) {
+        auto *dot = new QFrame(bar);
+        dot->setFixedSize(8, 8);
+        dot->setStyleSheet(QStringLiteral("background:%1;border:none;border-radius:4px;").arg(QLatin1String(a.colour)));
+        row->addWidget(dot, 0, Qt::AlignVCenter);
+        row->addWidget(label(QLatin1String(a.name)), 0, Qt::AlignVCenter);
+        auto *field = new StageField(bar);
+        field->setObjectName(QLatin1String(a.object));
+        field->setFixedSize(54, 22);
+        field->setAlignment(Qt::AlignCenter);
+        field->setFont(cameraBarFont());
+        field->setStyleSheet(fieldStyle);
+        field->setToolTip(QLatin1String(a.name));
+        row->addWidget(field, 0, Qt::AlignVCenter);
+        fields->insert(int(a.which), field);
+        const ModelNumber which = a.which;
+        field->onFocus = [field] { QTimer::singleShot(0, field, &QLineEdit::selectAll); };
+        field->selectsOnPress = true; // the first press on the bar too: see StageField
+        // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while a number is typed: what was typed is dropped, the
+        // keyboard goes back, and the page undoes or redoes - as everywhere else.
+        field->onUndoRedo = [this, field, which, backToCanvas](bool redo) {
+            field->setText(model3DDegrees(modelNumber(which)));
+            backToCanvas();
+            if (redo)
+                editRedo();
+            else
+                editUndo();
+            field->setText(model3DDegrees(modelNumber(which)));
+        };
+        field->onEnter = [this, field, which, backToCanvas] {
+            double value = 0.0;
+            if (model3DNumberOf(field->text(), &value))
+                setModelNumber(which, value);
+            else
+                sayWarning(QStringLiteral("\"%1\" is not a number of degrees").arg(field->text().trimmed()));
+            field->setText(model3DDegrees(modelNumber(which)));
+            backToCanvas();
+        };
+        field->onEscape = [this, field, which, backToCanvas] {
+            field->setText(model3DDegrees(modelNumber(which)));
+            backToCanvas();
+        };
+        connect(field, &QLineEdit::editingFinished, this, [this, field, which] {
+            // Left by a click elsewhere: what was typed is not kept (Enter keeps it).
+            if (!field->hasFocus())
+                field->setText(model3DDegrees(modelNumber(which)));
+        });
+    }
+    divider();
+    // LENS and DISTANCE: a button each, its slider in a small box under it.
+    const QString buttonStyle = QStringLiteral(
+        "QToolButton{color:#dddddd;background:transparent;border:none;border-radius:6px;padding:0 8px;}"
+        "QToolButton:hover{background:rgba(124,110,246,0.14);color:#7c6ef6;}"
+        "QToolButton:pressed{background:rgba(124,110,246,0.26);color:#7c6ef6;}"
+        "QToolButton:disabled{color:#666666;}");
+    auto button = [bar, row, buttonStyle](const QString &text, const char *object, const QString &tip, int width) {
+        auto *b = new QToolButton(bar);
+        b->setObjectName(QLatin1String(object));
+        b->setText(text);
+        QFont f = cameraBarFont();
+        f.setPointSizeF(9.0); // a tool button's font must have a point size (see PresetPill)
+        b->setFont(f);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFixedHeight(30);
+        if (width > 0)
+            b->setFixedWidth(width);
+        b->setToolTip(tip);
+        b->setStyleSheet(buttonStyle);
+        row->addWidget(b, 0, Qt::AlignVCenter);
+        return b;
+    };
+    QToolButton *lens = button(QStringLiteral("Lens 35 mm"), "model3DLens", QStringLiteral("Lens"), 96);
+    QToolButton *distance = button(QStringLiteral("Distance fitted"), "model3DDistance", QStringLiteral("Distance"), 122);
+    divider();
+    QToolButton *ground = button(QStringLiteral("Ground"), "model3DGround", QStringLiteral("Ground"), 0);
+    QToolButton *reset = button(QStringLiteral("Reset"), "model3DReset", QStringLiteral("Reset"), 0);
+    connect(ground, &QToolButton::clicked, this, [this, backToCanvas] {
+        backToCanvas();
+        groundModel();
+    });
+    connect(reset, &QToolButton::clicked, this, [this, backToCanvas] {
+        backToCanvas();
+        resetModelView();
+    });
+
+    // The words of a button and of a slide box's field.
+    auto wordsOf = [this](ModelNumber which, bool withName) {
+        const Layer *layer = activeModelLayer();
+        if (which == ModelNumber::Lens) {
+            const double mm = layer ? layer->model.lens : 35.0;
+            const QString n = (mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1))
+                + QStringLiteral(" mm");
+            return withName ? QStringLiteral("Lens ") + n : n;
+        }
+        const bool fitted = !layer || layer->model.distance <= 0.0;
+        const QString n = fitted ? QStringLiteral("fitted")
+                                 : QStringLiteral("%1 %").arg(qRound(modelDistancePercent(layer->model)));
+        return withName ? QStringLiteral("Distance ") + n : (fitted ? QStringLiteral("100 %") : n);
+    };
+
+    // THE SLIDE BOX of Lens or Distance. Open: the layers as they are, kept for the undo step. The
+    // slider moves: the picture follows, the grid and the horizon show. The pen leaves the slider,
+    // a number is entered, or the box closes: one undo step for what changed since.
+    auto box = std::make_shared<QPointer<Model3DSlideBox>>();
+    auto boxWhich = std::make_shared<ModelNumber>(ModelNumber::Lens);
+    auto slideStart = std::make_shared<Layer::Model3D>();
+    auto letGo = [this, slideStart, boxWhich] {
+        const Layer *layer = activeModelLayer();
+        if (!m_modelLiveOpen || !layer)
+            return;
+        const Layer::Model3D made = layer->model;
+        endModelLive(*slideStart, made, *boxWhich == ModelNumber::Lens ? QStringLiteral("3D Model Lens")
+                                                                       : QStringLiteral("3D Model Distance"),
+                     false);
+    };
+    auto valueOf = [this](ModelNumber which) {
+        return qRound(modelNumber(which)); // mm, or per cent of fitted
+    };
+    auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance](ModelNumber which) {
+        const Layer *layer = activeModelLayer();
+        if (!layer)
+            return;
+        if (*box)
+            (*box)->closeNow();
+        *boxWhich = which;
+        auto *b = which == ModelNumber::Lens
+            ? new Model3DSlideBox(QStringLiteral("Lens"), int(layer3d::kLensLeast), int(layer3d::kLensMost),
+                                  QStringLiteral(" mm"), this)
+            : new Model3DSlideBox(QStringLiteral("Distance"), 20, 400, QStringLiteral("%"), this);
+        b->setAttribute(Qt::WA_DeleteOnClose, true);
+        *box = b;
+        b->showValue(valueOf(which), wordsOf(which, false));
+        auto begin = [this, slideStart] {
+            const Layer *l = activeModelLayer();
+            if (!l || m_modelLiveOpen)
+                return;
+            *slideStart = l->model;
+            beginModelLive();
+        };
+        b->onSlide = [this, begin, which](int v) {
+            const Layer *l = activeModelLayer();
+            if (!l)
+                return;
+            begin();
+            showModelLive(modelWith(l->model, which, v), true, true);
+        };
+        b->onLetGo = letGo;
+        b->onTyped = [this, b, which, letGo, wordsOf, valueOf](const QString &typed) {
+            letGo(); // a slide not yet kept is kept first
+            double value = 0.0;
+            if (model3DNumberOf(typed, &value))
+                setModelNumber(which, value);
+            else
+                sayWarning(QStringLiteral("\"%1\" is not a number").arg(typed.trimmed()));
+            b->field->setText(wordsOf(which, false)); // entered: no longer "being typed"
+            b->showValue(valueOf(which), wordsOf(which, false));
+            b->field->selectAll(); // the next number typed replaces it
+        };
+        b->onClosed = [letGo] { letGo(); };
+        b->onUndoRedo = [this](bool redo) {
+            if (redo)
+                editRedo();
+            else
+                editUndo();
+        };
+        // Under its button; above it when there is no room under it on this screen.
+        QToolButton *anchor = which == ModelNumber::Lens ? lens : distance;
+        QPoint at = anchor->mapToGlobal(QPoint(0, anchor->height() + 6));
+        if (const QScreen *screen = QGuiApplication::screenAt(anchor->mapToGlobal(anchor->rect().center()))) {
+            const QRect area = screen->availableGeometry();
+            if (at.y() + b->height() > area.bottom())
+                at.setY(anchor->mapToGlobal(QPoint(0, 0)).y() - b->height() - 6);
+            at.setX(qBound(area.left() + 4, at.x(), area.right() - b->width() - 4));
+        }
+        b->move(at);
+        b->show();
+        b->takeKeyboard(); // typing starts at once: "100", Enter
+    };
+    // A BOX OPENS WITH THE KEYBOARD AT THE CANVAS'S WINDOW. Usually it is there already: a press on a
+    // button does not give the bar the keyboard. But pressed while a number is being typed into Orbit,
+    // Tilt or Roll, the bar has it - and a box opened then would hand the keys back to that field as it
+    // closed (Qt does not hear of a new active window while a popup is up: the (l3k-e) check's first
+    // runs, 2026-12-01). So the keyboard goes back first, and the box opens once it is there.
+    connect(lens, &QToolButton::clicked, this, [this, openBox] {
+        afterKeyboardBack([openBox] { openBox(ModelNumber::Lens); });
+    });
+    connect(distance, &QToolButton::clicked, this, [this, openBox] {
+        afterKeyboardBack([openBox] { openBox(ModelNumber::Distance); });
+    });
+
+    m_syncModel3DBar = [this, fields, lens, distance, ground, reset, wordsOf, valueOf, box, boxWhich] {
+        const Layer *layer = activeModelLayer();
+        for (auto it = fields->constBegin(); it != fields->constEnd(); ++it) {
+            StageField *field = it.value();
+            field->setEnabled(layer != nullptr);
+            // Not while a number is being typed into it (it has the keyboard and its text was changed).
+            if (!field->hasFocus() || !field->isModified()) {
+                const QString text = layer ? model3DDegrees(modelNumber(ModelNumber(it.key()))) : QString();
+                if (field->text() != text) {
+                    field->setText(text);
+                    if (field->hasFocus())
+                        field->selectAll();
+                }
+            }
+        }
+        lens->setText(wordsOf(ModelNumber::Lens, true));
+        distance->setText(wordsOf(ModelNumber::Distance, true));
+        for (QToolButton *b : {lens, distance, ground, reset})
+            b->setEnabled(layer != nullptr);
+        if (*box && layer)
+            (*box)->showValue(valueOf(*boxWhich), wordsOf(*boxWhich, false));
+    };
+    m_model3DText = [fields, lens, distance](ModelNumber which) {
+        if (which == ModelNumber::Lens)
+            return lens->text();
+        if (which == ModelNumber::Distance)
+            return distance->text();
+        return fields->value(int(which)) ? fields->value(int(which))->text() : QString();
+    };
+    m_typeModelNumber = [this, fields, openBox, box](ModelNumber which, const QString &text) {
+        if (which == ModelNumber::Lens || which == ModelNumber::Distance) {
+            openBox(which);
+            if (!*box)
+                return false;
+            (*box)->field->setText(text);
+            if ((*box)->field->onEnter)
+                (*box)->field->onEnter();
+            if (*box)
+                (*box)->closeNow();
+            return true;
+        }
+        StageField *field = fields->value(int(which));
+        if (!field || !field->isEnabled())
+            return false;
+        field->setText(text);
+        if (field->onEnter)
+            field->onEnter();
+        return true;
+    };
+    m_slideModelNumber = [this, openBox, box, boxWhich](ModelNumber which, int value, bool letGoToo) {
+        if (!activeModelLayer())
+            return false;
+        if (!*box || *boxWhich != which)
+            openBox(which);
+        if (!*box)
+            return false;
+        (*box)->slider->setValue(value); // as the pen moves it: valueChanged
+        if (letGoToo) {
+            if ((*box)->onLetGo)
+                (*box)->onLetGo();
+            (*box)->closeNow();
+        }
+        return true;
+    };
+
+    bar->setFixedSize(bar->sizeHint());
+    bar->setDefaultOffsetProvider([this, bar] {
+        // Bottom-centre, 10 px above the status bar: where the Move tool's own bar stands.
+        int statusTop = m_canvas->height();
+        if (m_bottomBar && m_bottomBar->isVisible())
+            statusTop = m_canvas->mapFromGlobal(m_bottomBar->mapToGlobal(QPoint(0, 0))).y();
+        return QPoint(qMax(6, (m_canvas->width() - bar->width()) / 2), qMax(6, statusTop - bar->height() - 10));
+    });
+
+    // The canvas's drags of a 3D layer: its box's and its rings'.
+    connect(m_canvas, &DrawingCanvas::modelDragBegan, this, [this](int, int part) {
+        m_modelDragPart = part;
+        beginModelLive();
+    });
+    connect(m_canvas, &DrawingCanvas::modelDragged, this, [this](int, const Layer::Model3D &live) {
+        showModelLive(live, m_modelDragPart >= int(DrawingCanvas::ModelOrbit));
+    });
+    connect(m_canvas, &DrawingCanvas::modelDragEnded, this,
+            [this](int, const Layer::Model3D &start, const Layer::Model3D &made, int part, bool cancelled) {
+        const QString text = part == int(DrawingCanvas::ModelMove) ? QStringLiteral("Move 3D Model")
+            : part == int(DrawingCanvas::ModelScale) ? QStringLiteral("Size 3D Model") : QStringLiteral("Turn 3D Model");
+        endModelLive(start, made, text, cancelled);
+    });
+
+    m_syncModel3DBar();
+    bar->setVisible(false); // shown with the Move tool on a 3D layer (refreshMoveBar)
+}
+
 QHash<QString, QStringList> StoryboardPage::modelSetsForSave(const QString &projectFile) const
 {
     QHash<QString, QStringList> sets;
@@ -16207,7 +17118,16 @@ void StoryboardPage::refreshMoveBar()
     const Layer *active = panel ? panel->activeLayer() : nullptr;
     const bool animated = active && active->animate && !isGroupLayer(*active)
         && active->type != QLatin1String("background");
-    m_moveModToolbar->setVisible(m_moveToolOn && !animated);
+    // A 3D LAYER (round 3C; Figma C3-2 section 7): the Move bar's Pivot Point, Skew, Distort,
+    // Perspective, Warp and Flip bend a drawing's pixels - on a 3D layer the 3D bar stands in its
+    // place (Orbit, Tilt, Roll, Lens, Distance, Ground, Reset), with its Animate diamond on or off.
+    const bool model = active && active->is3D();
+    m_moveModToolbar->setVisible(m_moveToolOn && !animated && !model);
+    if (m_model3DBar) {
+        if (m_syncModel3DBar)
+            m_syncModel3DBar();
+        m_model3DBar->setVisible(m_moveToolOn && model);
+    }
 }
 
 void StoryboardPage::refreshLayerMotionUi()

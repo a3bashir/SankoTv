@@ -359,6 +359,18 @@ QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
     model[QStringLiteral("roll")] = layer.model.roll;
     model[QStringLiteral("lens")] = layer.model.lens;
     model[QStringLiteral("distance")] = layer.model.distance;
+    // ITS PLACE, ITS SIZE AND ITS GROUND (round 3C): written only when they are not the plain ones, so
+    // a 3D layer nobody has moved is stored exactly as round 3B stored it. The file's version stays 9:
+    // a file without them reads as the plain place, size and ground.
+    const Layer::Model3D plain;
+    if (layer.model.x != plain.x || layer.model.y != plain.y) {
+        model[QStringLiteral("x")] = layer.model.x;
+        model[QStringLiteral("y")] = layer.model.y;
+    }
+    if (layer.model.scale != plain.scale)
+        model[QStringLiteral("scale")] = layer.model.scale;
+    if (layer.model.ground != plain.ground)
+        model[QStringLiteral("ground")] = layer.model.ground;
     return model;
 }
 
@@ -390,6 +402,10 @@ int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *l
     layer->model.roll = number("roll", plain.roll, -1.0e6, 1.0e6);
     layer->model.lens = number("lens", plain.lens, 1.0, 5000.0);
     layer->model.distance = number("distance", plain.distance, 0.0, 1.0e12);
+    layer->model.x = number("x", plain.x, -1.0e7, 1.0e7); // round 3C: its place, its size, its ground
+    layer->model.y = number("y", plain.y, -1.0e7, 1.0e7);
+    layer->model.scale = number("scale", plain.scale, 1.0e-4, 1.0e4);
+    layer->model.ground = number("ground", plain.ground, -1.0e12, 1.0e12);
     return repaired;
 }
 
