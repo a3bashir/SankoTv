@@ -246,12 +246,17 @@ struct Layer : LayerPixels
         int look = 0;
         double sun = -1.0;
         double line = 2.0;
+        // THE OUTLINE'S LINES OVER THE LOOK (round 3E, 2026-12-01; the user's answer 2 after hand test 3D: "A
+        // 'Lines' switch in the 3D bar that draws the Outline's black lines on top of Shaded, Clay or Flat"):
+        // on, the picture is the look with the Outline's lines, `line` wide, drawn over it. The Outline look
+        // is lines already: there it changes nothing.
+        bool lines = false;
 
         friend bool operator==(const Model3D &a, const Model3D &b)
         {
             return a.file == b.file && a.orbit == b.orbit && a.tilt == b.tilt && a.roll == b.roll && a.lens == b.lens
                 && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground
-                && a.look == b.look && a.sun == b.sun && a.line == b.line;
+                && a.look == b.look && a.sun == b.sun && a.line == b.line && a.lines == b.lines;
         }
         friend bool operator!=(const Model3D &a, const Model3D &b) { return !(a == b); }
     };

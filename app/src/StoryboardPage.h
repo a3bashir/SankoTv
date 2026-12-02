@@ -500,17 +500,43 @@ public:
     //   Ground       the ground's grid goes under the model's lowest point;
     //   Reset        the view, the place and the size it was imported with.
     // (Round 3D added Sun - where the light comes from, 0 to 359 degrees - and Line - an Outline's line
-    // width in the stage's pixels: each a button of the 3D bar with its box, as Lens and Distance.)
+    // width in the stage's pixels: each a button of the 3D bar with its box, as Lens and Distance. Round
+    // 3E: the Lines switch between them.)
     enum class ModelNumber { Orbit, Tilt, Roll, Lens, Distance, Sun, Line };
     bool setModelNumber(ModelNumber which, double value); // false: no 3D layer, not a number, or no change
     // ITS LOOK (round 3D, 2026-12-01; the user's word: "the looks, chosen in the 3D bar: Shaded, Clay,
     // Flat and Outline"): the bar's Look button opens a menu of the four above the bar. 0 Shaded, 1
-    // Clay, 2 Flat, 3 Outline (layer3d::lookName). One undo step, its picture drawn again. The button
-    // beside it is Sun while the look has light (Shaded, Clay; greyed in Flat) and Line in Outline.
+    // Clay, 2 Flat, 3 Outline (layer3d::lookName). One undo step, its picture drawn again. Beside it Sun
+    // (greyed where the look has no light: Flat, Outline), the Lines switch and Line (greyed with no lines).
     bool setModelLook(int look);
     int modelLook() const; // the active 3D layer's; 0 when there is none
     bool groundModel();
     bool resetModelView();
+    // ROUND 3E (2026-12-01; Figma C3-1 770:757 sections 2 and 6; the user's word after hand test 3D).
+    // THE LINES SWITCH of the 3D bar: the Outline's black lines over Shaded, Clay or Flat
+    // (Layer::Model3D::lines); one undo step. Greyed in Outline, which is lines already. The bar's Sun
+    // and Line are two buttons from this round: Sun where the look has light, Line where there are lines.
+    bool setModelLines(bool on);
+    // THE 3D LAYER'S MENU (its row's right-click), each one undo step:
+    //   Same Angle as Previous Panel - the angle (orbit, tilt, roll, lens, distance) of the same model's
+    //     3D layer on the film's panel before this one; its place, size and look stay;
+    //   Replace Model... - another model file in the same layer, its angle, place, size and look kept
+    //     (the distance as a share of fitted, as the Lens keeps it); named after the new file when it
+    //     had its old file's name;
+    //   Make into Drawing - its picture, as it is, an ordinary drawing layer to paint on.
+    // Each greyed, with why, where it cannot be done (sameAngleRefusal and the like).
+    QString sameAngleRefusal(int index) const; // empty: it can
+    bool sameAngleAsPrevious(int index);
+    void replaceModel(int index); // asks for the file (setModelPickerForTest in the checks)
+    bool replaceModelFile(int index, const QString &path);
+    bool makeIntoDrawing(int index);
+    // ADD PANEL BRINGS THE SET (C3-1 section 6: "Add Panel and Duplicate Panel copy the 3D layer with its
+    // angle"): a panel added after `from` gets a copy of each of `from`'s 3D layers, the hidden ones too
+    // (the user's change a, 2026-12-02) - its model, angle, place, size, look, opacity, depth and eye
+    // (hidden if it was not shown); no keys - over its paper, under its Layer 1, drawn again for its stage
+    // when that is another. Duplicate and Paste copy every layer as it is. Returns the names of the layers
+    // carried, a hidden one's with " (hidden)".
+    QStringList carry3DLayers(const Panel *from, Panel *to);
     // WHEN A PROJECT OPENS (round 3D): each 3D layer whose saved picture was not there (`missing`:
     // ProjectIO::LoadedProject::modelPicturesMissing) is drawn again from its model instead of staying
     // blank - a grey note says so, or an amber one when its model's file is missing too - and each 3D

@@ -17,7 +17,8 @@
 // THE LOOKS (round 3D; View3D.h, Look): Shaded, Clay and Flat are the one drawing with another colour and
 // light; OUTLINE is black lines on white, found on the graphics card from what each pixel's surface faces
 // and how far it is (ModelRenderer.cpp). Its surfaces are made the first time an outline is drawn and let
-// go with the others (rest()).
+// go with the others (rest()). View::lines (round 3E): the same lines laid over a Shaded, Clay or Flat
+// picture - the look drawn, then the lines alone, then the one over the other.
 //
 // ONE RENDERER, ONE THREAD: make it and call it on the GUI thread. It keeps each model's copy on the
 // graphics card (by Model::id) until forget() or its own end.
@@ -94,6 +95,10 @@ public:
     Timing lastTiming() const;
 
 private:
+    // One drawing of drawPartSized: `onlyLines` (with an Outline view) gives the Outline's lines alone,
+    // black and see-through elsewhere - what the Lines switch lays over a Shaded, Clay or Flat picture.
+    QImage drawOnce(const Model &model, const View &view, const QSize &frame, const QRectF &part, const QSize &size,
+                    bool onlyLines, QString *error);
     struct Private;
     std::unique_ptr<Private> d;
 };

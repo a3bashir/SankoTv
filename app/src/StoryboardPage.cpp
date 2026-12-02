@@ -5368,6 +5368,8 @@ QWidget *StoryboardPage::createCameraPanel()
         "padding:4px;color:#dddddd;}"
         "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
         "QMenu::item:selected{background:#333333;}"
+        "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+        "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"
         "QMenu::indicator{width:12px;height:12px;left:8px;}"
         "QMenu::indicator:checked{image:none;background:transparent;}"));
     menu->setFont(cameraBarFont());
@@ -6286,7 +6288,9 @@ QWidget *StoryboardPage::createStagePanel()
     presetMenu->setStyleSheet(QStringLiteral(
         "QMenu{background:#212121;border:1px solid #2a2a2a;border-radius:6px;padding:4px;color:#dddddd;}"
         "QMenu::item{padding:6px 18px;border-radius:4px;}"
-        "QMenu::item:selected{background:#333333;}"));
+        "QMenu::item:selected{background:#333333;}"
+        "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+        "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"));
     presetMenu->setFont(cameraBarFont());
     for (int i = 0; i < stagemargin::kCustom; ++i) {
         QAction *a = presetMenu->addAction(stagemargin::presetLabel(i));
@@ -12178,7 +12182,12 @@ void StoryboardPage::addPanelToScene(int sceneIndex)
     Panel *panel = makeProjectPanel();
     if (!panel)
         return;
+    // The scene's last panel's 3D layers come along, the hidden ones too, at their angle (round 3E; C3-1
+    // section 6; the user's change a).
+    const QStringList carried = carry3DLayers(scene->panels.isEmpty() ? nullptr : scene->panels.last(), panel);
     pushInsertPanel(scene, int(scene->panels.size()), panel, QStringLiteral("Add Panel"));
+    if (!carried.isEmpty())
+        sayNote(QStringLiteral("The new panel has %1 at the same angle").arg(carried.join(QStringLiteral(", "))));
 }
 
 // New panels are created at the PROJECT's canvas size. No size, no panel:
@@ -13632,6 +13641,7 @@ QWidget *StoryboardPage::createPanelControls()
         QStringLiteral(":/icons/add.svg"), QSize(13, 13), SankoTheme::kPurpleHex,
         QStringLiteral("<b>Add Panel</b> | Creates a new storyboard panel."),
         QStringLiteral("QPushButton:hover { background-color: #8f82f8; }"));
+    m_addPanelButton->setObjectName(QStringLiteral("stripAddPanel")); // (round 3E: the checks press it)
     connect(m_addPanelButton, &QPushButton::clicked, this, [this] { addPanelAfterSelected(); });
     layout->addWidget(m_addPanelButton);
 
@@ -13639,6 +13649,7 @@ QWidget *StoryboardPage::createPanelControls()
         QStringLiteral(":/icons/duplicate.svg"), QSize(17, 17), QStringLiteral("#111111"),
         QStringLiteral("<b>Duplicate Panel</b> | Copies the selected panel."),
         QStringLiteral("QPushButton:hover { border-color: #3a3a3a; }"));
+    m_dupPanelButton->setObjectName(QStringLiteral("stripDuplicatePanel"));
     connect(m_dupPanelButton, &QPushButton::clicked, this, [this] { duplicatePanel(); });
     layout->addWidget(m_dupPanelButton);
 
@@ -13735,7 +13746,12 @@ void StoryboardPage::addPanelAfterSelected()
     Panel *panel = makeProjectPanel();
     if (!panel)
         return;
+    // THE SET COMES ALONG (round 3E; C3-1 section 6): the selected panel's 3D layers, the hidden ones too
+    // (the user's change a), at their angle.
+    const QStringList carried = carry3DLayers(insertAt > 0 ? scene->panels.at(insertAt - 1) : nullptr, panel);
     pushInsertPanel(scene, insertAt, panel, QStringLiteral("Add Panel"));
+    if (!carried.isEmpty())
+        sayNote(QStringLiteral("The new panel has %1 at the same angle").arg(carried.join(QStringLiteral(", "))));
 }
 
 void StoryboardPage::deleteSelectedPanel()
@@ -14581,7 +14597,9 @@ void StoryboardPage::reportModelEdit(const QString &what)
         numbers += QStringLiteral(" look ") + layer3d::lookName(m.look);
     if (m.sun >= 0.0)
         numbers += QStringLiteral(" sun ") + QString::number(m.sun);
-    if (m.look == 3)
+    if (m.lines && m.look != 3) // round 3E: the lines over the look, and their width
+        numbers += QStringLiteral(" lines");
+    if (m.look == 3 || m.lines)
         numbers += QStringLiteral(" line ") + QString::number(m.line);
     emit layerMotionEdited({{QStringLiteral("what"), what},
                             {QStringLiteral("layer"), layer->name},
@@ -14859,6 +14877,308 @@ bool StoryboardPage::setModelLook(int look)
     return true;
 }
 
+bool StoryboardPage::setModelLines(bool on)
+{
+    const Layer *layer = activeModelLayer();
+    if (!layer)
+        return false;
+    const QString name = layer->name;
+    const int look = qBound(0, layer->model.look, layer3d::kLooks - 1);
+    if (look == 3) { // (the switch is greyed there: this is for a key or a check)
+        sayNote(QStringLiteral("%1 is in the Outline look, which is its lines").arg(name));
+        return false;
+    }
+    if (layer->model.lines == on)
+        return false;
+    Layer::Model3D model = layer->model;
+    model.lines = on;
+    if (!applyModel(model, QStringLiteral("3D Model Lines")))
+        return false;
+    sayNote(on ? QStringLiteral("%1's lines are drawn over its %2 look").arg(name, layer3d::lookName(look))
+               : QStringLiteral("%1's lines are off").arg(name));
+    return true;
+}
+
+// ---- ROUND 3E: EACH PANEL ITS OWN ANGLE, AND THE 3D LAYER'S MENU (2026-12-01; Figma C3-1 770:757 sections 2
+// and 6; the user's word after hand test 3D) ------------------------------------------------------------------
+
+namespace {
+// The film's panel just before `panel` - the scene's previous one, or the last of the scene before - or none.
+const Panel *panelBeforeIn(const QVector<Scene *> &scenes, const Panel *panel)
+{
+    const Panel *before = nullptr;
+    for (const Scene *scene : scenes)
+        for (const Panel *p : scene ? scene->panels : QVector<Panel *>()) {
+            if (p == panel)
+                return before;
+            before = p;
+        }
+    return nullptr;
+}
+
+// The 3D layer of `before` whose angle "Same Angle as Previous Panel" takes for `layer`: one showing the same
+// model's file - of several, the one of the same name, else the lowest.
+const Layer *sameAngleSourceIn(const Panel &before, const Layer &layer)
+{
+    const Layer *found = nullptr;
+    for (const Layer &other : before.layers) {
+        if (!other.is3D() || !sameModelFile(other.model.file, layer.model.file))
+            continue;
+        if (other.name == layer.name)
+            return &other;
+        if (!found)
+            found = &other;
+    }
+    return found;
+}
+} // namespace
+
+QString StoryboardPage::sameAngleRefusal(int index) const
+{
+    const Panel *panel = currentPanel();
+    if (!panel || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
+        return QStringLiteral("Not a 3D layer");
+    const Layer &layer = panel->layers.at(index);
+    if (layer.locked)
+        return QStringLiteral("%1 is locked").arg(layer.name);
+    if (!panel->layerEffectivelyVisible(layer))
+        return QStringLiteral("%1 is hidden").arg(layer.name);
+    const Panel *before = panelBeforeIn(m_scenes, panel);
+    if (!before)
+        return QStringLiteral("This is the film's first panel: none comes before it");
+    if (!sameAngleSourceIn(*before, layer))
+        return QStringLiteral("The panel before has no 3D layer of %1's model").arg(layer.name);
+    return QString();
+}
+
+bool StoryboardPage::sameAngleAsPrevious(int index)
+{
+    const QString why = sameAngleRefusal(index);
+    if (!why.isEmpty()) {
+        sayWarning(QStringLiteral("Same Angle as Previous Panel: ") + why);
+        return false;
+    }
+    Panel *panel = currentPanel();
+    const Layer *source = sameAngleSourceIn(*panelBeforeIn(m_scenes, panel), panel->layers.at(index));
+    // THE ANGLE: where it is seen from - orbit, tilt, roll - and the eye's lens and distance. Its place and
+    // size in the picture, its ground and its look are this panel's own and stay.
+    Layer::Model3D model = panel->layers.at(index).model;
+    model.orbit = source->model.orbit;
+    model.tilt = source->model.tilt;
+    model.roll = source->model.roll;
+    model.lens = source->model.lens;
+    model.distance = source->model.distance;
+    const QString name = panel->layers.at(index).name;
+    if (model == panel->layers.at(index).model) {
+        sayNote(QStringLiteral("%1 has the panel before's angle already").arg(name));
+        return false;
+    }
+    if (panel->activeLayerIndex != index)
+        setActiveLayer(index);
+    if (!applyModel(model, QStringLiteral("Same Angle as Previous Panel")))
+        return false;
+    sayNote(QStringLiteral("%1 has the panel before's angle: orbit %2, tilt %3, roll %4, lens %5 mm")
+                .arg(name, model3DDegrees(model.orbit), model3DDegrees(model.tilt), model3DDegrees(model.roll))
+                .arg(qRound(model.lens)));
+    return true;
+}
+
+void StoryboardPage::replaceModel(int index)
+{
+    const Panel *panel = currentPanel();
+    if (!panel || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
+        return;
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->leavePreview(); // a dialog is about to open over the film: it stops
+    const QString path = m_modelPickerForTest
+        ? m_modelPickerForTest()
+        : QFileDialog::getOpenFileName(this, QStringLiteral("Replace Model"), QString(), modelFileFilter());
+    if (path.isEmpty())
+        return; // cancelled: nothing changes, nothing joins the history
+    replaceModelFile(index, path);
+}
+
+bool StoryboardPage::replaceModelFile(int index, const QString &path)
+{
+    Panel *panel = currentPanel();
+    if (!panel || !m_canvas || !m_undoStack || index < 0 || index >= panel->layers.size()
+        || !panel->layers.at(index).is3D())
+        return false;
+    const Layer now = panel->layers.at(index); // a copy: nothing here writes into the panel before the step
+    if (now.locked) {
+        sayWarning(QStringLiteral("Replace Model: %1 is locked").arg(now.name));
+        return false;
+    }
+    const QString file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    if (sameModelFile(file, now.model.file)) {
+        sayNote(QStringLiteral("%1 shows %2 already: nothing was replaced").arg(now.name, QFileInfo(path).fileName()));
+        return false;
+    }
+    layer3d::Host &host = layer3d::Host::instance();
+    const layer3d::ModelFacts facts = host.read(file);
+    if (!facts.ok) {
+        sayWarning(facts.error.isEmpty()
+                       ? QStringLiteral("%1 could not be read as a 3D model: nothing was replaced").arg(QFileInfo(path).fileName())
+                       : facts.error);
+        host.rest();
+        return false;
+    }
+    if (m_animatic)
+        m_animatic->leavePreview();
+    m_canvas->commitQuickShape();
+    // THE MODEL IT WILL SHOW: the new file seen from the same angle, at the same place and size, in the same
+    // look. The distance, when one was set, keeps its share of "fitted" (what the bar shows, as the Lens keeps
+    // it): a number in the old model's own units means nothing to another. The ground is the new model's own.
+    Layer made = now;
+    made.model.file = file;
+    made.model.ground = 0.0;
+    if (now.model.distance > 0.0) {
+        const QSize frame = panel->stage().frame;
+        const double fittedWas = host.fittedDistance(now.model, frame);
+        const double fittedNow = host.fittedDistance(made.model, frame);
+        made.model.distance = fittedWas > 0.0 && fittedNow > 0.0 ? fittedNow * (now.model.distance / fittedWas) : 0.0;
+    }
+    QString why;
+    if (!host.draw(&made, *panel, &why)) {
+        sayWarning(QStringLiteral("%1 was not put in %2: %3").arg(QFileInfo(path).fileName(), now.name, why));
+        host.rest();
+        return false;
+    }
+    // INTO THE PROJECT, as Import 3D Model... copies a model in.
+    QStringList leftOutside;
+    const QString projectFile = m_animatic ? m_animatic->projectFile() : QString();
+    if (!projectFile.isEmpty()) {
+        ProjectMedia::Adoption copy;
+        {
+            MediaCopyProgress progress(
+                this, QStringLiteral("Copying %1 into the project...").arg(QFileInfo(path).fileName()));
+            copy = ProjectMedia::adoptModel(file, facts.files, projectFile, progress.callback(), &leftOutside);
+        }
+        if (!copy.ok()) {
+            if (copy.outcome == ProjectMedia::Adoption::Failed)
+                QMessageBox::warning(this, QStringLiteral("Replace Model"),
+                                     QStringLiteral("The 3D model was NOT copied into the project, and nothing has "
+                                                    "been replaced.\n\n%1\n\n%2")
+                                         .arg(copy.failedFile, copy.reason));
+            host.rest();
+            return false;
+        }
+        host.knownAlsoAt(file, copy.file);
+        made.model.file = copy.file;
+        // The very model the layer shows, picked from where it was imported from: its project copy is reused.
+        if (sameModelFile(made.model.file, now.model.file)) {
+            sayNote(QStringLiteral("%1 shows %2 already: nothing was replaced").arg(now.name, QFileInfo(path).fileName()));
+            host.rest();
+            return false;
+        }
+    }
+    // Its name: the new file's, when it had its old file's own name; one the artist gave it stays.
+    if (!facts.name.isEmpty() && now.name == QFileInfo(now.model.file).completeBaseName())
+        made.name = facts.name;
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    panel->layers[index] = made;
+    pushLayerCommand(panel, before, beforeActive, QStringLiteral("Replace 3D Model"));
+    refreshLayerCanvas();
+    rebuildLayerPanel();
+    refreshLayerMotionUi();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    host.rest();
+    QString note = QStringLiteral("%1 shows %2 now: its angle, place, size and look are kept")
+                       .arg(now.name, QFileInfo(path).fileName());
+    if (leftOutside.size() == 1)
+        note += QStringLiteral("; 1 of its files lies outside its folder and stays where it is");
+    else if (leftOutside.size() > 1)
+        note += QStringLiteral("; %1 of its files lie outside its folder and stay where they are").arg(leftOutside.size());
+    sayNote(note);
+    return true;
+}
+
+bool StoryboardPage::makeIntoDrawing(int index)
+{
+    Panel *panel = currentPanel();
+    if (!panel || !m_undoStack || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
+        return false;
+    const QString name = panel->layers.at(index).name;
+    if (panel->layers.at(index).locked) {
+        sayWarning(QStringLiteral("Make into Drawing: %1 is locked").arg(name));
+        return false;
+    }
+    if (m_canvas)
+        m_canvas->commitQuickShape();
+    // ITS PICTURE AS IT IS, an ordinary drawing layer: its pixels are its model's picture already - only what
+    // it is changes. Its name, opacity, depth, folder and keys stay. (Its model's file stays in the project's
+    // folder, as an imported model left unused does.)
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    Layer &layer = panel->layers[index]; // after the copy: writing here leaves `before` as it was
+    layer.type = QStringLiteral("raster");
+    layer.model = Layer::Model3D();
+    layer.modelSharp = QImage();
+    layer.modelSharpBy = 1.0;
+    pushLayerCommand(panel, before, beforeActive, QStringLiteral("Make into Drawing"));
+    refreshLayerCanvas();
+    rebuildLayerPanel();
+    refreshLayerMotionUi();
+    refreshMoveBar();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    if (m_canvas)
+        m_canvas->refreshNoteBar();
+    sayNote(QStringLiteral("%1 is a drawing layer now: its picture as it was, to paint on").arg(name));
+    return true;
+}
+
+QStringList StoryboardPage::carry3DLayers(const Panel *from, Panel *to)
+{
+    QStringList names;
+    if (!from || !to)
+        return names;
+    QVector<Layer> set;
+    for (const Layer &layer : from->layers) {
+        // EVERY 3D LAYER, THE HIDDEN ONES TOO (the user's change a, 2026-12-02: "Add Panel brings ALL the 3D
+        // layers of the panel before, hidden ones too, each keeping its visibility (its eye) as it was").
+        if (!layer.is3D())
+            continue;
+        Layer copy = layer; // its pixels shared until one is painted (QImage), as clonePanel's
+        copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        copy.parallax = from->effectiveParallax(layer); // out of any folder: its depth as it was shown
+        copy.groupId.clear();
+        // Its eye as it was. Out of its folder, it comes hidden when its folder hid it: shown on the new panel
+        // only if it was shown on the panel before.
+        copy.visible = from->layerEffectivelyVisible(layer);
+        copy.animate = false; // the angle comes, not the move: a new panel starts still
+        copy.keys.clear();
+        copy.pivot = QPointF();
+        copy.modelSharp = QImage();
+        copy.modelSharpBy = 1.0;
+        set.append(copy);
+        names << (copy.visible ? copy.name : QStringLiteral("%1 (hidden)").arg(copy.name));
+    }
+    if (set.isEmpty())
+        return names;
+    // ON ANOTHER STAGE (the panel before has its own margin): drawn again for this one, as Duplicate to
+    // Another Panel does. When it cannot be (its model's file missing), it keeps the picture it had.
+    const bool otherStage = to->canvasSize() != from->canvasSize() || to->frameAt() != from->frameAt();
+    if (otherStage) {
+        for (Layer &copy : set)
+            layer3d::Host::instance().draw(&copy, *to);
+        layer3d::Host::instance().rest();
+    }
+    // Over its paper, under its first drawing layer, in the order they had.
+    int at = 0;
+    while (at < to->layers.size() && to->layers.at(at).type == QLatin1String("background"))
+        ++at;
+    for (int i = 0; i < set.size(); ++i)
+        to->layers.insert(at + i, set.at(i));
+    if (to->activeLayerIndex >= at)
+        to->activeLayerIndex += int(set.size());
+    return names;
+}
+
 bool StoryboardPage::groundModel()
 {
     Layer *layer = activeModelLayer();
@@ -14898,6 +15218,7 @@ bool StoryboardPage::resetModelView()
     model.look = layer->model.look;     // nor are its look, its sun and its line (round 3D)
     model.sun = layer->model.sun;
     model.line = layer->model.line;
+    model.lines = layer->model.lines;   // ...and its Lines switch (round 3E)
     if (model == layer->model) {
         sayNote(QStringLiteral("%1 is as it was imported: seen from the front, fitted, 35 mm").arg(name));
         return false;
@@ -15086,11 +15407,30 @@ void StoryboardPage::createModel3DBar()
     // ITS LOOK AND ITS LIGHT (round 3D, 2026-12-01; the user's word: "the looks, chosen in the 3D bar:
     // Shaded, Clay, Flat and Outline ... with a line-thickness setting on a standard slider. The sun's
     // direction on a standard slider (0 to 359 degrees), not a new dial"). LOOK opens a menu of the four,
-    // above the bar. The button beside it is SUN while the look has light - its box as Lens's, the
-    // standard slider and a number to type; greyed in Flat, which has none - and LINE in Outline, the
-    // same box for the lines' width. Nothing here is a control SankoTV did not have.
+    // above the bar. The button beside it is SUN - its box as Lens's, the standard slider and a number to
+    // type; greyed where the look has no light. (Round 3D's LINE shared Sun's button in Outline; from
+    // round 3E it is its own, after the Lines switch below.) Nothing here is a control SankoTV did not have.
     QToolButton *lookButton = button(QStringLiteral("Look Shaded"), "model3DLook", QStringLiteral("Look"), 104);
     QToolButton *light = button(QStringLiteral("Sun 318") + QChar(0x00B0), "model3DLight", QStringLiteral("Sun"), 88);
+    divider();
+    // THE LINES SWITCH (round 3E, 2026-12-01; the user's answer 2 after hand test 3D: "A 'Lines' switch in
+    // the 3D bar that draws the Outline's black lines on top of Shaded, Clay or Flat"): the Camera bar's
+    // switch with its label, as its Animate and Safe Area (createCameraBar's addSwitch) - and beside it
+    // LINE, their width, the box Line had in round 3D. Sun and Line were one button in round 3D (Line in
+    // Outline, Sun otherwise); with lines over a lit look both are wanted at once, so they are two now.
+    // Outline is lines already: there the switch shows on, greyed. Nothing here is a control SankoTV did
+    // not have.
+    auto *linesLabel = new QLabel(QStringLiteral("Lines"), bar);
+    linesLabel->setObjectName(QStringLiteral("model3DLinesLabel"));
+    linesLabel->setFont(cameraBarFont());
+    linesLabel->setStyleSheet(
+        QStringLiteral("QLabel{color:#cccccc;background:transparent;}QLabel:disabled{color:#666666;}"));
+    row->addWidget(linesLabel, 0, Qt::AlignVCenter);
+    auto *linesSwitch = new CamSwitch(bar);
+    linesSwitch->setObjectName(QStringLiteral("model3DLines"));
+    linesSwitch->setToolTip(QStringLiteral("Lines"));
+    row->addWidget(linesSwitch, 0, Qt::AlignVCenter);
+    QToolButton *line = button(QStringLiteral("Line 2 px"), "model3DLine", QStringLiteral("Line"), 80);
     divider();
     QToolButton *ground = button(QStringLiteral("Ground"), "model3DGround", QStringLiteral("Ground"), 0);
     QToolButton *reset = button(QStringLiteral("Reset"), "model3DReset", QStringLiteral("Reset"), 0);
@@ -15158,7 +15498,8 @@ void StoryboardPage::createModel3DBar()
             : QRect();
         return sankopop::fromBar(barRect, anchorAt.x(), size, area, timeline);
     };
-    auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance, light, placeOver](ModelNumber which) {
+    auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance, light, line,
+                    placeOver](ModelNumber which) {
         const Layer *layer = activeModelLayer();
         if (!layer)
             return;
@@ -15216,7 +15557,10 @@ void StoryboardPage::createModel3DBar()
         // from a bar opens above the bar - below it only when there is no room above - and never covers
         // the timeline or its playback controls"; SankoPopoverPlace.h). Until round 3D it opened under
         // its button, over the timeline's playback buttons.
-        QToolButton *anchor = which == ModelNumber::Lens ? lens : which == ModelNumber::Distance ? distance : light;
+        QToolButton *anchor = which == ModelNumber::Lens ? lens
+            : which == ModelNumber::Distance            ? distance
+            : which == ModelNumber::Line                ? line
+                                                        : light;
         b->move(placeOver(anchor, b->size()).at);
         b->show();
         b->takeKeyboard(); // typing starts at once: "100", Enter
@@ -15232,10 +15576,20 @@ void StoryboardPage::createModel3DBar()
     connect(distance, &QToolButton::clicked, this, [this, openBox] {
         afterKeyboardBack([openBox] { openBox(ModelNumber::Distance); });
     });
-    // SUN, or LINE in the Outline look: the same box.
+    // SUN and LINE (two buttons from round 3E), the same box as Lens's.
     connect(light, &QToolButton::clicked, this, [this, openBox] {
-        afterKeyboardBack([this, openBox] { openBox(modelLook() == 3 ? ModelNumber::Line : ModelNumber::Sun); });
+        afterKeyboardBack([openBox] { openBox(ModelNumber::Sun); });
     });
+    connect(line, &QToolButton::clicked, this, [this, openBox] {
+        afterKeyboardBack([openBox] { openBox(ModelNumber::Line); });
+    });
+    // LINES: one undo step; the bar is synced after it (a refusal puts the switch back as it was).
+    linesSwitch->onToggled = [this, backToCanvas](bool on) {
+        backToCanvas();
+        setModelLines(on);
+        if (m_syncModel3DBar)
+            m_syncModel3DBar();
+    };
     // LOOK: a menu of the four, the one the layer has ticked, standing above the bar. Not exec(): the
     // menu is left to itself, and a pick is one undo step (setModelLook).
     connect(lookButton, &QToolButton::clicked, this, [this, lookButton, placeOver] {
@@ -15252,6 +15606,8 @@ void StoryboardPage::createModel3DBar()
                 "padding:4px;color:#dddddd;}"
                 "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
                 "QMenu::item:selected{background:#333333;}"
+                "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+                "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"
                 "QMenu::indicator{width:12px;height:12px;left:8px;}"
                 "QMenu::indicator:checked{image:none;background:transparent;}"));
             menu->setFont(cameraBarFont());
@@ -15284,7 +15640,8 @@ void StoryboardPage::createModel3DBar()
         });
     });
 
-    m_syncModel3DBar = [this, fields, lens, distance, lookButton, light, ground, reset, wordsOf, valueOf, box, boxWhich] {
+    m_syncModel3DBar = [this, fields, lens, distance, lookButton, light, linesLabel, linesSwitch, line, ground, reset,
+                        wordsOf, valueOf, box, boxWhich] {
         const Layer *layer = activeModelLayer();
         for (auto it = fields->constBegin(); it != fields->constEnd(); ++it) {
             StageField *field = it.value();
@@ -15301,26 +15658,34 @@ void StoryboardPage::createModel3DBar()
         }
         lens->setText(wordsOf(ModelNumber::Lens, true));
         distance->setText(wordsOf(ModelNumber::Distance, true));
-        // Its look's name on the Look button; beside it Sun - greyed where the look has no light - or,
-        // in Outline, Line. The tip is the name alone, as every tip.
+        // Its look's name on the Look button; beside it Sun - greyed where the look has no light (Flat,
+        // Outline) - then the Lines switch - on and greyed in Outline, which is its lines - and Line, their
+        // width, greyed while there are none. The tips are the names alone, as every tip.
         const int look = layer ? qBound(0, layer->model.look, layer3d::kLooks - 1) : 0;
         lookButton->setText(QStringLiteral("Look ") + layer3d::lookName(look));
-        const bool lines = look == 3;
-        light->setText(wordsOf(lines ? ModelNumber::Line : ModelNumber::Sun, true));
-        light->setToolTip(lines ? QStringLiteral("Line") : QStringLiteral("Sun"));
+        const bool outline = look == 3;
+        const bool lines = layer && (outline || layer->model.lines);
+        light->setText(wordsOf(ModelNumber::Sun, true));
+        line->setText(wordsOf(ModelNumber::Line, true));
         for (QToolButton *b : {lens, distance, lookButton, ground, reset})
             b->setEnabled(layer != nullptr);
-        light->setEnabled(layer != nullptr && (lines || layer3d::lookIsLit(look)));
+        light->setEnabled(layer != nullptr && layer3d::lookIsLit(look));
+        linesSwitch->setOn(lines);
+        linesSwitch->setEnabled(layer != nullptr && !outline);
+        linesLabel->setEnabled(layer != nullptr && !outline);
+        line->setEnabled(lines);
         if (*box && layer)
             (*box)->showValue(valueOf(*boxWhich), wordsOf(*boxWhich, false));
     };
-    m_model3DText = [fields, lens, distance, light](ModelNumber which) {
+    m_model3DText = [fields, lens, distance, light, line](ModelNumber which) {
         if (which == ModelNumber::Lens)
             return lens->text();
         if (which == ModelNumber::Distance)
             return distance->text();
-        if (which == ModelNumber::Sun || which == ModelNumber::Line)
-            return light->text(); // (the one button: Sun, or Line in the Outline look)
+        if (which == ModelNumber::Sun)
+            return light->text();
+        if (which == ModelNumber::Line)
+            return line->text(); // (its own button from round 3E; round 3D's Line shared Sun's)
         return fields->value(int(which)) ? fields->value(int(which))->text() : QString();
     };
     m_typeModelNumber = [this, fields, openBox, box](ModelNumber which, const QString &text) {
@@ -16199,10 +16564,14 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
         layerRowClicked(index, Qt::NoModifier);
 
     QMenu menu(this);
+    // A switched-off entry is drawn grey (the sankotv-ui skill, "Menus"): without the last two rules the
+    // menu's own colour drew it like a live one (hand test 3E, step 6).
     menu.setStyleSheet(QStringLiteral(
         "QMenu { background: #161616; color: #cccccc; border: 1px solid #2a2a2a; }"
         "QMenu::item { padding: 4px 18px; font-size: 11px; }"
-        "QMenu::item:selected { background: #262626; color: #ffffff; }"));
+        "QMenu::item:selected { background: #262626; color: #ffffff; }"
+        "QMenu::item:disabled { color: #5c5c62; }"
+        "QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }"));
 
     QAction *rename = menu.addAction(QStringLiteral("Rename Layer"));
     connect(rename, &QAction::triggered, this,
@@ -16301,6 +16670,30 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
         QAction *ungroup = menu.addAction(QStringLiteral("Ungroup"));
         connect(ungroup, &QAction::triggered, this,
                 [this, index] { layerUngroup(index); });
+    }
+
+    // THE 3D LAYER'S OWN ENTRIES (round 3E, 2026-12-01; Figma C3-1 770:757 section 2's menu and section 6;
+    // the user's word after hand test 3D): Same Angle as Previous Panel, Replace Model..., Make into
+    // Drawing. Each greyed, with why as its tip, where it cannot be done.
+    if (panel->layers.at(index).is3D()) {
+        const Layer &layer = panel->layers.at(index);
+        menu.addSeparator();
+        QAction *sameAngle = menu.addAction(QStringLiteral("Same Angle as Previous Panel"));
+        sameAngle->setObjectName(QStringLiteral("layerMenuSameAngle"));
+        const QString angleWhy = sameAngleRefusal(index);
+        sankoGreyWithReason(&menu, sameAngle, angleWhy, !angleWhy.isEmpty());
+        connect(sameAngle, &QAction::triggered, this, [this, index] { sameAngleAsPrevious(index); });
+        QAction *replace = menu.addAction(QStringLiteral("Replace Model..."));
+        replace->setObjectName(QStringLiteral("layerMenuReplaceModel"));
+        QAction *drawing = menu.addAction(QStringLiteral("Make into Drawing"));
+        drawing->setObjectName(QStringLiteral("layerMenuMakeDrawing"));
+        const QString lockedWhy = QStringLiteral("%1 is locked").arg(layer.name);
+        sankoGreyWithReason(&menu, replace, lockedWhy, layer.locked);
+        sankoGreyWithReason(&menu, drawing, lockedWhy, layer.locked);
+        // After the menu's own click has finished: a file dialog opens next.
+        connect(replace, &QAction::triggered, this,
+                [this, index] { QTimer::singleShot(0, this, [this, index] { replaceModel(index); }); });
+        connect(drawing, &QAction::triggered, this, [this, index] { makeIntoDrawing(index); });
     }
 
     // A 3D LAYER WHOSE MODEL'S FILE IS MISSING (round 3B): the way to point to it again, here as

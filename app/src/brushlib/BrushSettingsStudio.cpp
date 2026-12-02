@@ -250,7 +250,10 @@ BrushSettingsStudio::BrushSettingsStudio(BrushLibraryModel *model,
         "QMenu { background: #252528; color: #e6e6e6;"
         " border: 1px solid #2d2d31; }"
         "QMenu::item { padding: 4px 18px; }"
-        "QMenu::item:selected { background: %PURPLE%; color: white; }"));
+        "QMenu::item:selected { background: %PURPLE%; color: white; }"
+        // A switched-off entry is grey in every menu (the sankotv-ui skill, "Menus").
+        "QMenu::item:disabled { color: #5c5c62; }"
+        "QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }"));
     buildUi();
 }
 

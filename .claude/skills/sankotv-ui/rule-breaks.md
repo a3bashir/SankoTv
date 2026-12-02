@@ -36,6 +36,27 @@ Seen in the retest of 2026-12-01 and fixed in round 3D: the boxes opened under t
 timeline's playback controls (now above it, `sankopop::fromBar`); a field used before showed its
 number selected after another field was pressed.
 
+## Round 3E (hand test 3E, step 6; fixed in round 3E, 2026-12-02)
+
+A switched-off menu entry was drawn in the menu's own colour, like a live one: the menu's style
+sheet gave `QMenu` a `color` and had no `QMenu::item:disabled` rule. Found in the layer menu
+(the greyed "Same Angle as Previous Panel"; Depth... and Duplicate to Another Panel on the paper
+too), then in every menu sheet read for the same gap:
+
+| Menu | Where | Now |
+|---|---|---|
+| The Layers row's menu | `StoryboardPage::layerContextMenu` | fixed |
+| The Camera bar's Ease menu (`camEaseMenu`) | `createCameraBar` | fixed |
+| The Stage bar's Presets menu (`stagePresetMenu`) | the Stage bar | fixed |
+| The 3D bar's Look menu (`model3DLookMenu`) | the 3D bar | fixed |
+| `kSpeedMenuSheet`: the animatic's speed menu, the art-exit menu (`artExitMenu`), and every menu that adds to it | `SankoTimelineTheme.h` | fixed in the sheet itself |
+| The Brush Settings Studio's menus (the sheet set on the Studio, which its menus inherit) | `BrushSettingsStudio.cpp` | fixed |
+| The animatic's audio menu; the timeline's panel menu | `AnimaticPage::showAudioMenu`; `StoryboardPage.cpp` (Add Panel After ...) | were grey already (`#555555`, a shade darker than `#5c5c62`): left - TIDY-UP may make them `#5c5c62` |
+| Menus with no style sheet (the menu bar's, the canvas's) | - | grey by the style itself (the gate's (uirules-d) reads it) |
+
+Not fixed in round 3E: "Duplicate to Another Panel" is greyed on the paper with no tooltip saying
+why (section 4, "Menus": why it is off is its tooltip) - TIDY-UP; its words are the user's to give.
+
 ## 1. Sliders that are not `SankoStandardSlider`
 
 | Slider | Class | Where | Mark |
@@ -200,18 +221,28 @@ Built with round 3C's fix (Lifecycle family, slice `uirules`):
    afterwards; their tips are names only; the boxes' sliders are the standard one; a box's
    ground and edge are the popovers'.
 
+Built in round 3E (2026-12-02, the user's word after hand test 3E):
+
+5. **A switched-off entry is grey in every menu** ((uirules-d)): every menu style sheet in the
+   sources is read (each statement whose strings style a `QMenu`, after `kSpeedMenuSheet` when it
+   adds to it), and the style's own drawing for the menus that wear none; each is worn by a menu
+   with a live and an off entry, opened, and its PICTURE read - the off entry's words at most 0.6
+   of the live one's ink and at least 0.2, also with the pointer on it. A new menu sheet without
+   the two `:disabled` rules fails the gate, naming its file and line. The layer menu itself is
+   read the user's way in (l3e-d) (opened by a right-click through the window system).
+
 Proposed for the UI tidy-up round (the answers they waited for are given):
 
-5. **Tooltips**: every widget's and action's tip is one line with no HTML and matches
+6. **Tooltips**: every widget's and action's tip is one line with no HTML and matches
    `Name` or `Name (Key)`, the three kinds that stay excepted; after the round the list of
    breaks is empty and the check holds it so.
-6. **Notes**: every `sayWarning` is amber `#f5a623` and every `sayNote` grey `#999999` - already
+7. **Notes**: every `sayWarning` is amber `#f5a623` and every `sayNote` grey `#999999` - already
    held by the checks of each note; a single walk over all of them could replace the scattered ones.
-7. **On and off**: for each switch made from now on (a list in the check), the icon's pixels are
+8. **On and off**: for each switch made from now on (a list in the check), the icon's pixels are
    the same on and off; the ground and border are the rule's.
-8. **Popovers**: every `Qt::Popup` window's ground and edge are `#161616` / `#2a2a2a`, its corners
+9. **Popovers**: every `Qt::Popup` window's ground and edge are `#161616` / `#2a2a2a`, its corners
    8 px, a close from code leaves no "replay" mark, Ctrl+Z closes it and undoes; one opened from
    a bar stands above the bar and clear of the timeline.
-9. **Fonts**: "Inter" nowhere in the sources.
-10. **Colour literals**: no new `#rrggbb` in a diff where `SankoTheme.h` has the colour (a check
+10. **Fonts**: "Inter" nowhere in the sources.
+11. **Colour literals**: no new `#rrggbb` in a diff where `SankoTheme.h` has the colour (a check
     of the diff, not of the app).

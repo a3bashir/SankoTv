@@ -5,6 +5,7 @@
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
+#include <QPainter>
 #include <QSurfaceFormat>
 
 #include <cmath>
@@ -241,13 +242,15 @@ void main()
 )";
 
 // Down the columns: the nearest seed anywhere, and the pixel's colour - premultiplied, as every picture
-// here: black on the line, white where the model is, nothing elsewhere.
+// here: black on the line, white where the model is, nothing elsewhere. With uOnlyLines (round 3E, the
+// Lines switch): the line alone, black, and nothing elsewhere - laid over the look's picture after.
 const char *kLineFragmentShader = R"(#version 330 core
 uniform sampler2D uAcross;
 uniform sampler2D uNormal;
 uniform vec2 uSize;
 uniform int uReach;
 uniform float uHalf; // half the line's width, in these pixels
+uniform int uOnlyLines;
 out vec4 fragColor;
 void main()
 {
@@ -264,6 +267,10 @@ void main()
         nearest = min(nearest, across * across + float(dy * dy));
     }
     float line = clamp(uHalf - sqrt(nearest), 0.0, 1.0);
+    if (uOnlyLines == 1) {
+        fragColor = vec4(0.0, 0.0, 0.0, line);
+        return;
+    }
     float model = texelFetch(uNormal, at, 0).a > 0.5 ? 1.0 : 0.0;
     fragColor = vec4(vec3(model * (1.0 - line)), max(model, line));
 }
@@ -319,7 +326,7 @@ struct ModelRenderer::Private
     GLint sPicture = -1, sToEye = -1, sBase = -1, sTexture = -1, sHasTexture = -1, sCutoff = -1;
     GLint eNormal = -1, eDistance = -1, eSize = -1, eRayAdd = -1, eRayTimes = -1, eCrease = -1, eJump = -1;
     GLint aSeed = -1, aSize = -1, aReach = -1;
-    GLint lAcross = -1, lNormal = -1, lSize = -1, lReach = -1, lHalf = -1;
+    GLint lAcross = -1, lNormal = -1, lSize = -1, lReach = -1, lHalf = -1, lOnlyLines = -1;
     GLint maxTexture = 0, maxSurface = 0, maxSamples = 0;
     int samplesWanted = 4;
     QHash<quint64, CardModel> models;
@@ -428,6 +435,7 @@ struct ModelRenderer::Private
         lSize = f->glGetUniformLocation(line, "uSize");
         lReach = f->glGetUniformLocation(line, "uReach");
         lHalf = f->glGetUniformLocation(line, "uHalf");
+        lOnlyLines = f->glGetUniformLocation(line, "uOnlyLines");
         f->glGenVertexArrays(1, &wholeVao);
         return true;
     }
@@ -803,6 +811,37 @@ QImage ModelRenderer::drawPart(const Model &model, const View &view, const QSize
 QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const QSize &frame, const QRectF &part,
                                     const QSize &size, QString *error)
 {
+    if (!view.lines || view.look == Look::Outline)
+        return drawOnce(model, view, frame, part, size, false, error);
+    // THE LINES OVER THE LOOK (round 3E): the look drawn as it is, then the Outline's lines alone - the same
+    // view, the same rectangle, the same size - laid over it. Both pictures are premultiplied; the lines
+    // are black, see-through where there is none.
+    View look = view;
+    look.lines = false;
+    QImage picture = drawOnce(model, look, frame, part, size, false, error);
+    if (picture.isNull())
+        return picture;
+    const Timing first = d->timing;
+    View ink = view;
+    ink.look = Look::Outline;
+    ink.lines = false;
+    const QImage lines = drawOnce(model, ink, frame, part, size, true, error);
+    if (lines.isNull())
+        return lines;
+    {
+        QPainter painter(&picture);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.drawImage(0, 0, lines);
+    }
+    d->timing.uploadMs += first.uploadMs;
+    d->timing.drawMs += first.drawMs;
+    d->timing.readMs += first.readMs;
+    return picture;
+}
+
+QImage ModelRenderer::drawOnce(const Model &model, const View &view, const QSize &frame, const QRectF &part,
+                               const QSize &size, bool onlyLines, QString *error)
+{
     auto fail = [&](const QString &why) {
         if (error)
             *error = why;
@@ -994,6 +1033,7 @@ QImage ModelRenderer::drawPartSized(const Model &model, const View &view, const 
         f->glUniform2f(d->lSize, w, h);
         f->glUniform1i(d->lReach, reach);
         f->glUniform1f(d->lHalf, half);
+        f->glUniform1i(d->lOnlyLines, onlyLines ? 1 : 0);
         f->glDrawArrays(GL_TRIANGLES, 0, 3);
         f->glBindTexture(GL_TEXTURE_2D, 0);
         f->glActiveTexture(GL_TEXTURE0);

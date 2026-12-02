@@ -1441,6 +1441,96 @@ void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
               halfLine.size() == size / 2 && halfInk > 0.7 && halfInk < 1.45,
               QStringLiteral("%1 px").arg(halfInk, 0, 'f', 2));
 
+        // (m3t) THE LINES OVER THE LOOK (round 3E, 2026-12-01; the user's answer 2 after hand test 3D: "A 'Lines'
+        // switch in the 3D bar that draws the Outline's black lines on top of Shaded, Clay or Flat").
+        {
+            auto withLook = [&](sanko3d::Look look, bool lines, float width = 2.0f) {
+                View w = o;
+                w.look = look;
+                w.lines = lines;
+                w.lineWidth = width;
+                return draw(m, w);
+            };
+            // How dark the row through `at` is made, `reach` pixels each way, against the same row of `plain`:
+            // 1 for a pixel made black, 0 for one left as it was.
+            auto darkened = [](const QImage &lined, const QImage &plain, const QPointF &at, int reach) {
+                double dark = 0.0;
+                const int y = qBound(0, int(std::floor(at.y())), lined.height() - 1);
+                const uchar *a = lined.constScanLine(y), *b = plain.constScanLine(y);
+                for (int x = int(std::floor(at.x())) - reach; x <= int(std::floor(at.x())) + reach; ++x) {
+                    if (x < 0 || x >= lined.width())
+                        continue;
+                    const int was = b[x * 4] + b[x * 4 + 1] + b[x * 4 + 2];
+                    if (was > 30)
+                        dark += 1.0 - double(a[x * 4] + a[x * 4 + 1] + a[x * 4 + 2]) / was;
+                }
+                return dark;
+            };
+            auto sameAt = [&](const QImage &a, const QImage &b, const QPointF &at) {
+                return closeTo(pixelAt(a, at), pixelAt(b, at), 1);
+            };
+            const QImage shadedPlain = withLook(sanko3d::Look::Shaded, false), shadedLined = withLook(sanko3d::Look::Shaded, true);
+            const QImage clayPlain = withLook(sanko3d::Look::Clay, false), clayLined = withLook(sanko3d::Look::Clay, true);
+            const QImage flatPlain = withLook(sanko3d::Look::Flat, false), flatLined = withLook(sanko3d::Look::Flat, true);
+            const QImage shaded6 = withLook(sanko3d::Look::Shaded, true, 6.0f);
+            auto faceKept = [&](const QImage &lined, const QImage &plain) {
+                return sameAt(lined, plain, frontAt) && sameAt(lined, plain, sideAt) && sameAt(lined, plain, topAt);
+            };
+            auto blackAt = [&](const QImage &image, const QPointF &at) {
+                const QColor c = pixelAt(image, at);
+                return c.alpha() == 255 && c.red() < 40 && c.green() < 40 && c.blue() < 40;
+            };
+            int colouredLined = 0;
+            for (int y = 0; y < shadedLined.height(); ++y) {
+                const uchar *row = shadedLined.constScanLine(y);
+                for (int x = 0; x < shadedLined.width(); ++x)
+                    if (row[x * 4] != row[x * 4 + 1] || row[x * 4 + 1] != row[x * 4 + 2])
+                        ++colouredLined;
+            }
+            const double dark2 = darkened(shadedLined, shadedPlain, crease, 14), dark6 = darkened(shaded6, shadedPlain, crease, 14);
+            const QColor outsideLined = pixelAt(shadedLined, outer - QPointF(4, 0));
+            check(QStringLiteral("(m3t) THE LINES OVER SHADED: the cube's faces keep their lit colours (the middle of each "
+                                 "face as in the plain Shaded picture, to 1 level), the sharp edge where its front meets "
+                                 "its side and its outer edge are black, nothing is drawn 4 px outside it - and the picture "
+                                 "keeps its colours (thousands of coloured pixels, where the Outline look has none)"),
+                  faceKept(shadedLined, shadedPlain) && blackAt(shadedLined, crease) && blackAt(shadedLined, outer)
+                      && outsideLined.alpha() == 0 && colouredLined > 20000,
+                  QStringLiteral("faces %1 %2 %3 (plain %4 %5 %6); sharp edge %7, outer edge %8, 4 px outside alpha %9; "
+                                 "%10 coloured pixels")
+                      .arg(hex(pixelAt(shadedLined, frontAt)), hex(pixelAt(shadedLined, sideAt)), hex(pixelAt(shadedLined, topAt)),
+                           hex(pixelAt(shadedPlain, frontAt)), hex(pixelAt(shadedPlain, sideAt)), hex(pixelAt(shadedPlain, topAt)),
+                           hex(pixelAt(shadedLined, crease)), hex(pixelAt(shadedLined, outer)))
+                      .arg(outsideLined.alpha()).arg(colouredLined));
+            check(QStringLiteral("(m3t) THE SAME LINES OVER CLAY AND OVER FLAT, AS WIDE AS SET: their faces kept, both edges "
+                                 "black; across the sharp edge the lines darken some 2 px at a width of 2 and some 6 px at "
+                                 "6, as the Outline look's own"),
+                  faceKept(clayLined, clayPlain) && blackAt(clayLined, crease) && blackAt(clayLined, outer)
+                      && faceKept(flatLined, flatPlain) && blackAt(flatLined, crease) && blackAt(flatLined, outer)
+                      && dark2 > 1.5 && dark2 < 2.6 && dark6 > 5.3 && dark6 < 6.9,
+                  QStringLiteral("clay: faces kept %1, edges %2 %3; flat: faces kept %4, edges %5 %6; darkened across the "
+                                 "sharp edge %7 px at 2, %8 px at 6")
+                      .arg(faceKept(clayLined, clayPlain)).arg(hex(pixelAt(clayLined, crease)), hex(pixelAt(clayLined, outer)))
+                      .arg(faceKept(flatLined, flatPlain)).arg(hex(pixelAt(flatLined, crease)), hex(pixelAt(flatLined, outer)))
+                      .arg(dark2, 0, 'f', 2).arg(dark6, 0, 'f', 2));
+            const QImage outlineLined = withLook(sanko3d::Look::Outline, true);
+            check(QStringLiteral("(m3t) control: the switch off is the look as it was, byte for byte, in Shaded, Clay and "
+                                 "Flat; and on, the Outline look is its own picture unchanged (it is lines already)"),
+                  shadedPlain == draw(m, [&] { View w = o; w.look = sanko3d::Look::Shaded; return w; }())
+                      && shadedPlain != shadedLined && clayPlain != clayLined && flatPlain != flatLined
+                      && outlineLined == line2,
+                  QStringLiteral("shaded off as before %1; lined differ %2 %3 %4; outline with the switch the same %5")
+                      .arg(shadedPlain == draw(m, [&] { View w = o; w.look = sanko3d::Look::Shaded; return w; }()))
+                      .arg(shadedPlain != shadedLined).arg(clayPlain != clayLined).arg(flatPlain != flatLined)
+                      .arg(outlineLined == line2));
+            // For looking at (never a check): SANKO_3D_PICTURES, as the cube's looks below.
+            const QString keepLines = qEnvironmentVariable("SANKO_3D_PICTURES");
+            if (!keepLines.isEmpty()) {
+                shadedLined.save(keepLines + QStringLiteral("/cube_shaded_lines.png"));
+                clayLined.save(keepLines + QStringLiteral("/cube_clay_lines.png"));
+                flatLined.save(keepLines + QStringLiteral("/cube_flat_lines.png"));
+            }
+        }
+
         // NO LINE WHERE A SURFACE MERELY GOES ON: a flat square is two triangles; the seam between them is no edge.
         const Model flatSquare = read(squareGlb);
         View sq = o;

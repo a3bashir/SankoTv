@@ -54,6 +54,9 @@ struct View
     float ambient = 0.35f;
     Look look = Look::Shaded;
     float lineWidth = 2.0f; // Outline: how wide a line is, in the pixels of the picture drawn
+    // The Outline's lines, `lineWidth` wide, drawn over a Shaded, Clay or Flat picture (round 3E: the 3D
+    // bar's Lines switch). Nothing in the Outline look, which is its lines.
+    bool lines = false;
 };
 
 // The grey a Clay model is, before the light.

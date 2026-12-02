@@ -47,6 +47,7 @@
 #include "SceneColors.h"
 #include <QColorDialog>
 #include <QScreen>
+#include <QCursor> // (uirules-d) opens its menus where the real pointer is not
 #include "PerspectiveTool.h"
 #include "LayerFolder.h"
 #include "Layer3D.h"       // the 3D layers' host (round 3B, the (l3) checks)
@@ -49788,7 +49789,9 @@ void run3dPass(const QString &scratch)
     QLineEdit *orbit = field("model3DOrbit"), *tilt = field("model3DTilt");
     QToolButton *lens = button("model3DLens"), *distance = button("model3DDistance"), *lookButton = button("model3DLook"),
                 *light = button("model3DLight"), *reset = button("model3DReset");
-    if (!imported || roomAt < 0 || !orbit || !tilt || !lens || !distance || !lookButton || !light || !reset) {
+    // Line: its own button from round 3E (round 3D's Line was Sun's button in the Outline look).
+    QToolButton *lineButton = button("model3DLine");
+    if (!imported || roomAt < 0 || !orbit || !tilt || !lens || !distance || !lookButton || !light || !reset || !lineButton) {
         check(QStringLiteral("(l3d) the fixture opens, the sample room is a 3D layer and the 3D bar has Look and Sun"),
               false, QStringLiteral("rig %1, imported %2, layer %3, bar %4, Look %5, Sun %6").arg(rp->ok).arg(imported)
                   .arg(roomAt).arg(bar != nullptr).arg(lookButton != nullptr).arg(light != nullptr));
@@ -50013,8 +50016,8 @@ void run3dPass(const QString &scratch)
         const Layer::Model3D lineModel = model();
         const QImage lines = pixels();
         const bool linePicture = isPictureOf(lineModel);
-        const QString lineWords = light->text();
-        const bool lineOn = light->isEnabled() && light->toolTip() == QLatin1String("Line");
+        const QString lineWords = lineButton->text();
+        const bool lineOn = lineButton->isEnabled() && lineButton->toolTip() == QLatin1String("Line");
         keepPicture(QStringLiteral("room_4_outline.png"));
         QPointer<QMenu> menu = lookMenu();
         const QString entries = entriesOf(menu);
@@ -50024,7 +50027,8 @@ void run3dPass(const QString &scratch)
         check(QStringLiteral("(l3d-c) FLAT, OUTLINE, AND THE BUTTON BESIDE LOOK: in Clay it is Sun and can be pressed; "
                              "Flat - the room's own colours with no light, its Flat picture - has it greyed (no light to "
                              "turn); Outline - black lines on white: not one pixel with a colour, thousands of pixels of "
-                             "ink - makes it Line (\"Line 2 px\", its tip \"Line\"); the menu then ticks Outline"),
+                             "ink - has Line (\"Line 2 px\", its tip \"Line\"; its own button from round 3E); the menu "
+                             "then ticks Outline"),
               claySun == QStringLiteral("Sun 318") + deg && claySunOn && flatPicked && flatModel.look == 2 && flatPicture
                   && flatSun == claySun && flatSunOff && outlinePicked && lineModel.look == 3 && linePicture
                   && l3d::coloured(lines) == 0 && l3d::ink(lines) > 2000.0 && lineWords == QLatin1String("Line 2 px") && lineOn
@@ -50041,7 +50045,7 @@ void run3dPass(const QString &scratch)
         toCanvas();
         const int stepsBefore = stack->index();
         const double inkAt2 = l3d::ink(pixels());
-        QPointer<QWidget> box = boxOpens(light);
+        QPointer<QWidget> box = boxOpens(lineButton);
         const bool boxWasUp = box != nullptr; // (asked now: once closed, the box is gone)
         auto *slider = box ? box->findChild<SankoStandardSlider *>() : nullptr;
         auto *boxField = box ? box->findChild<QLineEdit *>(QStringLiteral("model3DSlideField")) : nullptr;
@@ -50052,7 +50056,7 @@ void run3dPass(const QString &scratch)
         l3k::key(Qt::Key_Return);
         pump(250);
         const Layer::Model3D five = model();
-        const QString words5 = light->text();
+        const QString words5 = lineButton->text();
         const bool picture5 = isPictureOf(five);
         const double inkAt5 = l3d::ink(pixels());
         const bool oneStep = stack->index() == stepsBefore + 1 && stack->undoText() == QLatin1String("3D Model Line");
@@ -50165,9 +50169,9 @@ void run3dPass(const QString &scratch)
                              "degrees - Reset puts the view back (orbit 0, fitted, 35 mm) and leaves it an Outline with "
                              "4 px lines; and the two new buttons' tips are their names alone, \"Look\" and \"Line\""),
               after.orbit == 0.0 && after.look == 3 && after.line == 4.0 && isPictureOf(after)
-                  && lookButton->toolTip() == QLatin1String("Look") && light->toolTip() == QLatin1String("Line"),
+                  && lookButton->toolTip() == QLatin1String("Look") && lineButton->toolTip() == QLatin1String("Line"),
               QStringLiteral("after Reset: %1, look %2, line %3; tips '%4' '%5'").arg(l3c::text(after)).arg(after.look)
-                  .arg(after.line).arg(lookButton->toolTip(), light->toolTip()));
+                  .arg(after.line).arg(lookButton->toolTip(), lineButton->toolTip()));
         backTo(steps0);
         select();
     }
@@ -50657,6 +50661,889 @@ void run3dPass(const QString &scratch)
     finish();
 }
 
+namespace menuink {
+// HOW STRONGLY AN ENTRY'S WORDS ARE DRAWN in a menu's picture (hand test 3E, step 6: a switched-off entry looked
+// live, and the check had read only the action's state). `rect`: the entry's actionGeometry, in the menu's own
+// coordinates; the picture may hold more pixels than the menu has points (its devicePixelRatio). The ground is
+// read at the entry's left edge, where no words are; the ink is how far the words' strongest pixel is from it,
+// in the channel where it is farthest (0-255) - so it reads dark words on a light ground as well as light ones on
+// a dark ground. #cccccc words on #161616: 182; #5c5c62 ones: 76.
+struct Ink
+{
+    int ink = -1;
+    QColor ground;
+};
+inline Ink of(const QImage &picture, const QRect &rect)
+{
+    Ink r;
+    const qreal by = picture.devicePixelRatio() > 0 ? picture.devicePixelRatio() : 1.0;
+    auto px = [&](int x, int y) { return QColor(picture.pixel(qBound(0, int(x * by), picture.width() - 1),
+                                                              qBound(0, int(y * by), picture.height() - 1))); };
+    if (rect.isEmpty() || picture.isNull())
+        return r;
+    r.ground = px(rect.left() + 6, rect.center().y());
+    const QRect words = rect.adjusted(20, 2, -4, -2);
+    int best = 0;
+    for (int y = int(words.top() * by); y <= int(words.bottom() * by) && y < picture.height(); ++y)
+        for (int x = int(words.left() * by); x <= int(words.right() * by) && x < picture.width(); ++x) {
+            const QColor c(picture.pixel(x, y));
+            best = qMax(best, qMax(qAbs(c.red() - r.ground.red()),
+                                   qMax(qAbs(c.green() - r.ground.green()), qAbs(c.blue() - r.ground.blue()))));
+        }
+    r.ink = best;
+    return r;
+}
+// THE RULE (the sankotv-ui skill, "Menus"): an entry that is off is drawn grey - its words at most 0.6 of a live
+// entry's ink (the grey #5c5c62 is 0.42 of #cccccc on the layer menu's ground; the live colour drew 1.0) - and
+// still there to read (at least 0.2: not the ground's own colour).
+inline bool greyBeside(int off, int live)
+{
+    return live > 60 && off >= 0 && off <= live * 0.6 && off >= live * 0.2;
+}
+} // namespace menuink
+
+// ---- (l3e) ROUND 3E (2026-12-01; Figma C3-1 770:757 sections 2 and 6; the user's word after hand test 3D): each
+// panel its own 3D angle - Add Panel brings every 3D layer at its angle, the hidden ones too with their eyes as they
+// were (the user's change a, 2026-12-02), Duplicate Panel and a panel copied
+// and pasted keep it, Same Angle as Previous Panel in the 3D layer's menu; Replace Model...; Make into Drawing; the
+// 3D bar's Lines switch (the Outline's lines over Shaded, Clay or Flat). Every menu entry is picked the pen's way
+// (libbox::pickFromRowMenu: a right-click on the row's name, the entry pressed through the window system), every
+// button and the switch pressed through the window system (l3k::penClick), keys sent as the keyboard sends them.
+void run3ePass(const QString &scratch)
+{
+    using namespace workspace;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (l3e) round 3E: each panel its own 3D angle (Add Panel, Duplicate, Paste, Same Angle as Previous "
+             "Panel), Replace Model..., Make into Drawing, the Lines switch ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l3e");
+    const QString project = l3::writeProject(dir, QStringLiteral("Panels"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    const QString tableObj = l3::modelsDir() + QStringLiteral("/sanko_table_obj/sanko_table.obj");
+    const QString brokenGlb = dir + QStringLiteral("/broken.glb");
+    {
+        QFile f(brokenGlb);
+        if (f.open(QIODevice::WriteOnly))
+            f.write("this is not a model");
+    }
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok && !rp->window.scenesForTest().isEmpty() ? rp->window.scenesForTest().at(0) : nullptr;
+    auto panelAt = [&](int i) -> Panel * { return scene && i >= 0 && i < scene->panels.size() ? scene->panels.at(i) : nullptr; };
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                return i;
+        return -1;
+    };
+    auto names = [](const Panel *panel) {
+        QStringList list;
+        for (const Layer &l : panel ? panel->layers : QVector<Layer>())
+            list << (l.is3D() ? QStringLiteral("%1(3D)").arg(l.name) : l.name);
+        return list.join(QLatin1Char(' '));
+    };
+    auto fresh = [&](const Panel *panel, const Layer::Model3D &m) {
+        const QImage image = host.picture(m, panel->stage().frame, QRect(-panel->frameAt(), panel->canvasSize()));
+        host.rest();
+        return image;
+    };
+    auto isPictureOf = [&](const Panel *panel, int at, const Layer::Model3D &m) {
+        return panel && at >= 0 && at < panel->layers.size() && l3c::unlike(panel->layers.at(at).pixels(), fresh(panel, m), 2) == 0;
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+    };
+    auto noteText = [&] { return rp->storyboard->lastNoteForTest(); };
+    auto clearNote = [&] {
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+    };
+    // The row of layer `index` of the panel shown, scrolled into the Layers list's view: its name's label, where
+    // the artist's right-click lands.
+    auto rowName = [&](int index) -> QLabel * {
+        // The list rebuilt a moment ago: its old rows deleted and its new ones laid out first (a stale or unplaced
+        // row takes no click - the first runs' "picked 0" after a rebuild).
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0)
+                row = f;
+        if (!row)
+            return nullptr;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        return row->findChild<QLabel *>(QStringLiteral("layerName"));
+    };
+    // What layer `index`'s menu offers for an entry: present, on, and the tip (why it is off).
+    struct Entry
+    {
+        bool there = false, on = false;
+        QString tip;
+    };
+    auto entryOf = [&](int index, const QString &objectName) {
+        Entry e;
+        rp->storyboard->setClipMenuHookForTest([&](QMenu *m) {
+            for (QAction *a : m->actions())
+                if (a->objectName() == objectName) {
+                    e.there = true;
+                    e.on = a->isEnabled();
+                    e.tip = a->toolTip();
+                }
+        });
+        rp->storyboard->layerContextMenuForTest(index);
+        rp->storyboard->setClipMenuHookForTest({});
+        return e;
+    };
+    QString lastPick; // what the last pick saw (for a check's detail)
+    // An entry of layer `index`'s menu picked the pen's way: the row's name right-clicked through the window system
+    // (a Layers row opens its menu on the context-menu event Qt makes of a window-system right-click - one sent
+    // straight to the widget makes none), and, while the menu is up, the pointer moved onto the entry, pressed and
+    // let go there through the window system (libbox::pickFromRowMenu's way of picking).
+    auto pick = [&](int index, const QString &entry) {
+        QLabel *name = rowName(index);
+        if (!name)
+            return false;
+        bool menuSeen = false, entrySeen = false, looked = false;
+        QTimer::singleShot(150, name, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            menuSeen = menu != nullptr;
+            QAction *chosen = nullptr;
+            for (QAction *a : menu ? menu->actions() : QList<QAction *>())
+                if (a->text() == entry && a->isEnabled())
+                    chosen = a;
+            entrySeen = chosen != nullptr;
+            looked = true;
+            if (!chosen) {
+                if (menu) {
+                    menu->setAttribute(Qt::WA_NoMouseReplay);
+                    menu->close();
+                }
+                return;
+            }
+            const QPointF at = QPointF(menu->actionGeometry(chosen).center());
+            libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        });
+        // Read now: the pick may rebuild the Layers list, and the label goes with it (gate 3E's Debug run read it
+        // after a Replace Model... and crashed, 0xC0000005).
+        const QString nameText = name->text();
+        const QSize nameSize = name->size();
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        libbox::pointerTo(name, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton);
+        l3k::until([&] { return looked; }, 100);
+        pump(250);
+        lastPick = QStringLiteral("%1: menu %2, entry %3, on '%4' %5x%6").arg(entry).arg(menuSeen).arg(entrySeen)
+                       .arg(nameText).arg(nameSize.width()).arg(nameSize.height());
+        return menuSeen && entrySeen;
+    };
+    auto pressStrip = [&](const char *objectName) {
+        auto *b = rp->storyboard->findChild<QPushButton *>(QLatin1String(objectName));
+        if (!b || !b->isVisible() || !b->isEnabled())
+            return false;
+        l3k::penClick(b, QPointF(b->rect().center()));
+        pump(300);
+        return true;
+    };
+    // Layer `index`'s menu AS IT IS DRAWN (hand test 3E, step 6: the greyed Same Angle looked live, and (l3e-d) had
+    // read only the action's state): opened as `pick` opens it - the row's name right-clicked through the window
+    // system - and its picture grabbed; then Qt's pointer moved onto the entry `over` through the window system
+    // and the picture grabbed again; closed with no entry pressed, marked so that Qt replays no press. Each entry's
+    // words' ink (menuink::of) by its text, at rest and with the pointer on `over`, and whether it is on.
+    struct MenuLook
+    {
+        bool opened = false;
+        QMap<QString, int> ink, inkOver;
+        QMap<QString, bool> on;
+        QString text() const
+        {
+            QStringList s;
+            for (auto it = ink.constBegin(); it != ink.constEnd(); ++it)
+                s << QStringLiteral("%1 %2 %3%4").arg(it.key(), on.value(it.key()) ? QStringLiteral("on") : QStringLiteral("off"))
+                         .arg(it.value())
+                         .arg(inkOver.contains(it.key()) ? QStringLiteral(" (pointer on it: %1)").arg(inkOver.value(it.key()))
+                                                         : QString());
+            return opened ? s.join(QStringLiteral("; ")) : QStringLiteral("no menu");
+        }
+    };
+    auto lookOf = [&](int index, const QString &over) {
+        MenuLook look;
+        QLabel *name = rowName(index);
+        if (!name)
+            return look;
+        bool looked = false;
+        QTimer::singleShot(150, name, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            look.opened = menu != nullptr;
+            if (menu) {
+                const QImage rest = menu->grab().toImage();
+                QAction *target = nullptr;
+                for (QAction *a : menu->actions()) {
+                    if (a->isSeparator() || a->menu())
+                        continue;
+                    look.ink[a->text()] = menuink::of(rest, menu->actionGeometry(a)).ink;
+                    look.on[a->text()] = a->isEnabled();
+                    if (a->text() == over)
+                        target = a;
+                }
+                if (target) {
+                    const QPointF at = QPointF(menu->actionGeometry(target).center());
+                    libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                    QCoreApplication::processEvents();
+                    look.inkOver[over] = menuink::of(menu->grab().toImage(), menu->actionGeometry(target)).ink;
+                }
+                menu->setAttribute(Qt::WA_NoMouseReplay);
+                menu->close();
+            }
+            looked = true;
+        });
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        libbox::pointerTo(name, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton);
+        l3k::until([&] { return looked; }, 100);
+        pump(200);
+        return look;
+    };
+    const QString keep = qEnvironmentVariable("SANKO_3D_PICTURES");
+    if (!rp->ok || !stack || !scene || scene->panels.size() != 2) {
+        check(QStringLiteral("(l3e) the fixture opens with its two panels"), false,
+              QStringLiteral("rig %1, scene %2").arg(rp->ok).arg(scene != nullptr));
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+
+    // (l3e-a) control first: ADD PANEL AFTER A PANEL WITH NO 3D LAYER is the plain new panel it always was.
+    {
+        clickThumb(*rp, 0);
+        const int steps = stack->index();
+        clearNote();
+        const bool pressed = pressStrip("stripAddPanel");
+        const Panel *added = panelAt(1);
+        const bool plain = pressed && scene->panels.size() == 3 && added && names(added) == QLatin1String("Background Layer 1")
+            && added->activeLayerIndex == 1 && stack->index() == steps + 1 && stack->undoText() == QLatin1String("Add Panel")
+            && noteText().isEmpty();
+        check(QStringLiteral("(l3e-a) control: Add Panel - its strip button pressed - after a panel with no 3D layer makes "
+                             "the plain new panel (the paper and Layer 1, Layer 1 active), one undo step, no note"),
+              plain,
+              QStringLiteral("pressed %1, panels %2, new [%3] active %4, steps +%5 '%6', note '%7'").arg(pressed)
+                  .arg(scene->panels.size()).arg(names(added)).arg(added ? added->activeLayerIndex : -1)
+                  .arg(stack->index() - steps).arg(stack->undoText(), noteText()));
+        backTo(steps);
+    }
+
+    // The set: the room on panel 1 turned to an angle of its own, and the table there too, hidden.
+    Panel *p1 = panelAt(0);
+    clickThumb(*rp, 0);
+    const bool roomIn = rp->storyboard->importModelFile(roomGlb);
+    pump(200);
+    const bool tableIn = rp->storyboard->importModelFile(tableObj);
+    pump(200);
+    int room1 = layerNamed(p1, QStringLiteral("sanko_room")), table1 = layerNamed(p1, QStringLiteral("sanko_table"));
+    if (roomIn && tableIn && room1 >= 0 && table1 >= 0) {
+        p1->layers[table1].visible = false; // the fixture: a model kept on the panel, hidden
+        // ...and with a move of its own: two keys, 40 px to the right over 12 frames (Add Panel brings the
+        // layer without them - the user's change a, 2026-12-02).
+        shotcam::LayerKey from, to;
+        from.at = 0.0;
+        to.at = 12.0;
+        to.pose.dx = 40.0;
+        p1->layers[table1].animate = true;
+        p1->layers[table1].keys = {from, to};
+        rp->storyboard->rebuildLayerPanelForTest();
+        rp->storyboard->layerRowClickedForTest(room1);
+        pump(100);
+        rp->storyboard->setModelNumber(Number::Orbit, 30.0);
+        rp->storyboard->setModelNumber(Number::Tilt, 10.0);
+        rp->storyboard->setModelNumber(Number::Lens, 50.0);
+        pump(150);
+    }
+    const Layer::Model3D angle1 = room1 >= 0 ? p1->layers.at(room1).model : Layer::Model3D();
+    if (!roomIn || !tableIn || room1 < 0 || table1 < 0 || angle1.orbit != 30.0 || angle1.lens != 50.0) {
+        check(QStringLiteral("(l3e) the room and the table are 3D layers of panel 1, the room turned"), false,
+              QStringLiteral("room %1 (%2), table %3 (%4), %5").arg(roomIn).arg(room1).arg(tableIn).arg(table1)
+                  .arg(l3c::text(angle1)));
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+        return;
+    }
+    const int stepsSet = stack->index();
+
+    // (l3e-a) ADD PANEL BRINGS THE SET: every 3D layer of the panel before, the hidden ones too, each with its eye
+    // as it was, without their keys (the user's change a, 2026-12-02).
+    Panel *p2 = nullptr;
+    {
+        // Panel 1's 3D layers in their order, and what the note is to say of them.
+        QStringList set3D, says;
+        for (const Layer &l : p1->layers)
+            if (l.is3D()) {
+                set3D << QStringLiteral("%1(3D)").arg(l.name);
+                says << (l.visible ? l.name : QStringLiteral("%1 (hidden)").arg(l.name));
+            }
+        const bool tableMoves = p1->layers.at(table1).animate && p1->layers.at(table1).keys.size() == 2;
+        clickThumb(*rp, 0);
+        clearNote();
+        const bool pressed = pressStrip("stripAddPanel");
+        p2 = panelAt(1);
+        const int room2 = layerNamed(p2, QStringLiteral("sanko_room")), table2 = layerNamed(p2, QStringLiteral("sanko_table"));
+        const QString wantNames = QStringLiteral("Background %1 Layer 1").arg(set3D.join(QLatin1Char(' ')));
+        const bool order = p2 && names(p2) == wantNames && p2->activeLayerIndex == 1 + int(set3D.size());
+        const bool sameAngle = room2 >= 0 && p2->layers.at(room2).model == angle1;
+        const bool samePicture = room2 >= 0 && l3c::unlike(p2->layers.at(room2).pixels(), p1->layers.at(room1).pixels(), 0) == 0;
+        const bool roomShown = room2 >= 0 && p2->layers.at(room2).visible;
+        const bool tableCame = table2 >= 0 && p2->layers.at(table2).model == p1->layers.at(table1).model
+            && l3c::unlike(p2->layers.at(table2).pixels(), p1->layers.at(table1).pixels(), 0) == 0;
+        const bool tableHidden = table2 >= 0 && !p2->layers.at(table2).visible;
+        auto stillAndOwn = [&](int at2, int at1) {
+            return at2 >= 0 && !p2->layers.at(at2).animate && p2->layers.at(at2).keys.isEmpty()
+                && p2->layers.at(at2).id != p1->layers.at(at1).id;
+        };
+        const bool still = stillAndOwn(room2, room1) && stillAndOwn(table2, table1);
+        const bool p1Kept = p1->layers.at(table1).keys.size() == 2 && p1->layers.at(table1).animate
+            && !p1->layers.at(table1).visible;
+        const bool oneStep = stack->index() == stepsSet + 1 && stack->undoText() == QLatin1String("Add Panel");
+        const QString note = noteText();
+        const QString wantNote = QStringLiteral("The new panel has %1 at the same angle").arg(says.join(QStringLiteral(", ")));
+        stack->undo();
+        pump(200);
+        const bool undone = scene->panels.size() == 2 && panelAt(1) != p2;
+        stack->redo();
+        pump(200);
+        p2 = panelAt(1);
+        const int tableRedone = layerNamed(p2, QStringLiteral("sanko_table"));
+        const bool redone = p2 && layerNamed(p2, QStringLiteral("sanko_room")) == 1 && tableRedone >= 0
+            && !p2->layers.at(tableRedone).visible;
+        check(QStringLiteral("(l3e-a) ADD PANEL BRINGS EVERY 3D LAYER, THE HIDDEN ONES TOO (C3-1 section 6; the user's "
+                             "change a, 2026-12-02: \"Add Panel brings ALL the 3D layers of the panel before, hidden ones "
+                             "too, each keeping its visibility (its eye) as it was, and without their animation keys\"): "
+                             "after panel 1 - the room turned to orbit 30, tilt 10, 50 mm, shown; the table hidden, with "
+                             "two keys of its own - the strip's Add Panel makes a panel with both over its paper and under "
+                             "its Layer 1, in panel 1's order (Layer 1 active): the room shown, at the same angle, its "
+                             "picture the same; the table hidden, its model and picture panel 1's; neither with keys, each "
+                             "a layer of its own; panel 1's table still hidden with its two keys; one undo step, undone and "
+                             "redone (the table hidden again); the note \"The new panel has sanko_room, sanko_table "
+                             "(hidden) at the same angle\""),
+              pressed && tableMoves && order && sameAngle && samePicture && roomShown && tableCame && tableHidden && still
+                  && p1Kept && oneStep && undone && redone && note == wantNote,
+              QStringLiteral("pressed %1; panel 1's table moving before %2; new [%3] (wanted [%4]) active %5; room: angle "
+                             "%6 (%7), picture the same %8, shown %9; table: came %10, hidden %11; still and their own %12; "
+                             "panel 1 kept %13; one step %14; undone %15, redone %16; note '%17' (wanted '%18')")
+                  .arg(pressed).arg(tableMoves).arg(names(p2), wantNames).arg(p2 ? p2->activeLayerIndex : -1).arg(sameAngle)
+                  .arg(room2 >= 0 && room2 < p2->layers.size() ? l3c::text(p2->layers.at(room2).model) : QString())
+                  .arg(samePicture).arg(roomShown).arg(tableCame).arg(tableHidden).arg(still).arg(p1Kept).arg(oneStep)
+                  .arg(undone).arg(redone).arg(note, wantNote));
+    }
+
+    // (l3e-a) A 3D LAYER IN A HIDDEN FOLDER: its own eye on, its folder's off - not shown on panel 1, so it comes
+    // hidden (out of its folder, as every carried layer: on the new panel its eye is all that can hide it).
+    if (p2) {
+        const int steps = stack->index();
+        const int activeWas = p1->activeLayerIndex;
+        Layer folder;
+        folder.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        folder.type = QStringLiteral("group");
+        folder.image = QImage(); // folders own no pixels
+        folder.name = QStringLiteral("Props");
+        folder.visible = false;
+        // (The fixture, on panel 1's layers themselves - the folder directly above its member, as Group Layers
+        // places it - and put back after: not a step of the history.)
+        p1->layers.insert(table1 + 1, folder);
+        if (p1->activeLayerIndex > table1)
+            ++p1->activeLayerIndex;
+        p1->layers[table1].visible = true;
+        p1->layers[table1].groupId = folder.id;
+        const bool hiddenByFolder = !p1->layerEffectivelyVisible(p1->layers.at(table1)) && p1->layers.at(table1).visible;
+        clickThumb(*rp, 0);
+        clearNote();
+        const bool pressed = pressStrip("stripAddPanel");
+        const Panel *added = panelAt(1);
+        const int tableAt = layerNamed(added, QStringLiteral("sanko_table"));
+        const bool hiddenOut = pressed && added && added != p2 && tableAt >= 0 && !added->layers.at(tableAt).visible
+            && added->layers.at(tableAt).groupId.isEmpty() && layerNamed(added, QStringLiteral("Props")) < 0;
+        const QString note = noteText();
+        backTo(steps);
+        p1->layers.removeAt(table1 + 1);
+        p1->activeLayerIndex = activeWas;
+        p1->layers[table1].visible = false;
+        p1->layers[table1].groupId.clear();
+        rp->storyboard->rebuildLayerPanelForTest();
+        pump(100);
+        check(QStringLiteral("(l3e-a) A 3D LAYER IN A HIDDEN FOLDER - its own eye on, the folder's off, so not shown on "
+                             "panel 1 - comes to the new panel hidden, out of the folder (the folder does not come); the "
+                             "note names it \"(hidden)\""),
+              hiddenByFolder && hiddenOut && note.contains(QLatin1String("sanko_table (hidden)")) && panelAt(1) == p2,
+              QStringLiteral("hidden by its folder before %1; pressed %2; on the new panel: table at %3, hidden and out of "
+                             "the folder %4; note '%5'; panel 2 again after the undo %6")
+                  .arg(hiddenByFolder).arg(pressed).arg(tableAt).arg(hiddenOut).arg(note).arg(panelAt(1) == p2));
+    }
+    const int room2 = layerNamed(p2, QStringLiteral("sanko_room"));
+    if (!p2 || room2 < 0) {
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+        return;
+    }
+
+    // (l3e-b) EACH PANEL ITS OWN ANGLE: the new panel's room turned leaves panel 1's as it was.
+    {
+        clickThumb(*rp, 1);
+        rp->storyboard->layerRowClickedForTest(room2);
+        pump(100);
+        const QImage p1Before = p1->layers.at(room1).pixels();
+        const QImage thumb1 = rp->storyboard->stripThumbForTest(p1, 1.0).toImage();
+        const QImage thumb2Before = rp->storyboard->stripThumbForTest(p2, 1.0).toImage();
+        const int alikeBefore = l3c::unlike(thumb1, thumb2Before, 2);
+        rp->storyboard->setModelNumber(Number::Orbit, 80.0);
+        pump(250);
+        const QImage thumb2 = rp->storyboard->stripThumbForTest(p2, 1.0).toImage();
+        const bool turned = p2->layers.at(room2).model.orbit == 80.0 && isPictureOf(p2, room2, p2->layers.at(room2).model);
+        const bool p1Kept = p1->layers.at(room1).model == angle1 && l3c::unlike(p1->layers.at(room1).pixels(), p1Before, 0) == 0;
+        const int differ = l3c::unlike(thumb1, thumb2, 2);
+        check(QStringLiteral("(l3e-b) EACH PANEL ITS OWN ANGLE: the new panel's room turned to orbit 80 - its picture drawn "
+                             "for it - leaves panel 1's room at orbit 30 with the very picture it had; the strip's "
+                             "thumbnails, alike before, differ after"),
+              turned && p1Kept && differ > 500,
+              QStringLiteral("turned %1; panel 1 kept %2 (%3); thumbnails unlike in %4 pixels after, %5 before")
+                  .arg(turned).arg(p1Kept).arg(l3c::text(p1->layers.at(room1).model)).arg(differ).arg(alikeBefore));
+        check(QStringLiteral("(l3e-b) control: before the turn the two thumbnails were alike (the panels differ only in "
+                             "their drawing layers, empty on the new one)"),
+              alikeBefore < differ / 4, QStringLiteral("%1 pixels unlike before, %2 after").arg(alikeBefore).arg(differ));
+        if (!keep.isEmpty() && QDir().mkpath(keep)) {
+            QImage strip(thumb1.width() * 2 + 8, thumb1.height(), QImage::Format_ARGB32_Premultiplied);
+            strip.fill(Qt::black);
+            QPainter painter(&strip);
+            painter.drawImage(0, 0, thumb1);
+            painter.drawImage(thumb1.width() + 8, 0, thumb2);
+            painter.end();
+            strip.save(keep + QStringLiteral("/panels_own_angles.png"));
+        }
+    }
+    const Layer::Model3D angle2 = p2->layers.at(room2).model;
+
+    // (l3e-c) DUPLICATE PANEL AND A PANEL COPIED AND PASTED KEEP THE ANGLE.
+    {
+        const int steps = stack->index();
+        clickThumb(*rp, 1);
+        const bool pressed = pressStrip("stripDuplicatePanel");
+        const Panel *dup = panelAt(2);
+        const int dupRoom = layerNamed(dup, QStringLiteral("sanko_room"));
+        const bool dupKept = pressed && dup && dupRoom >= 0 && dup->layers.at(dupRoom).model == angle2
+            && l3c::unlike(dup->layers.at(dupRoom).pixels(), p2->layers.at(room2).pixels(), 0) == 0
+            && stack->undoText() == QLatin1String("Duplicate Panel");
+        const QString dupText = dupRoom >= 0 ? l3c::text(dup->layers.at(dupRoom).model) : QString(); // (it goes below)
+        backTo(steps);
+        clickThumb(*rp, 0);
+        rp->storyboard->copySelectedPanel();
+        rp->storyboard->pastePanelAfterSelected();
+        pump(250);
+        const Panel *pasted = panelAt(1);
+        const int pastedRoom = layerNamed(pasted, QStringLiteral("sanko_room")),
+                  pastedTable = layerNamed(pasted, QStringLiteral("sanko_table"));
+        const bool pasteKept = pasted && pasted != p2 && pastedRoom >= 0 && pasted->layers.at(pastedRoom).model == angle1
+            && l3c::unlike(pasted->layers.at(pastedRoom).pixels(), p1->layers.at(room1).pixels(), 0) == 0 && pastedTable >= 0
+            && !pasted->layers.at(pastedTable).visible;
+        check(QStringLiteral("(l3e-c) DUPLICATE AND PASTE KEEP THE ANGLE: the strip's Duplicate Panel on the new panel gives "
+                             "a panel whose room is at orbit 80 with the same picture; panel 1 copied and pasted gives one "
+                             "whose room is at orbit 30, its picture panel 1's - every layer as it was, the hidden table "
+                             "too"),
+              dupKept && pasteKept,
+              QStringLiteral("duplicate: pressed %1, kept %2 (%3); paste: kept %4 (%5), table %6")
+                  .arg(pressed).arg(dupKept).arg(dupText)
+                  .arg(pasteKept).arg(pastedRoom >= 0 ? l3c::text(pasted->layers.at(pastedRoom).model) : QString())
+                  .arg(pastedTable));
+        backTo(steps);
+    }
+
+    // (l3e-d) SAME ANGLE AS PREVIOUS PANEL, from the 3D layer's menu.
+    {
+        // The new panel's room: turned (orbit 80, above), made larger and in Clay - its place, size and look its own.
+        clickThumb(*rp, 1);
+        rp->storyboard->layerRowClickedForTest(room2);
+        pump(100);
+        Layer::Model3D own = p2->layers.at(room2).model;
+        own.scale = 1.3;
+        own.x = 40.0;
+        own.look = 1;
+        // (The fixture: its size, its place and its look set on the layer itself, its picture drawn for them - not
+        // a step of the history; each section below goes back only to its own start.)
+        p2->layers[room2].model = own;
+        host.draw(&p2->layers[room2], *p2);
+        host.rest();
+        rp->storyboard->rebuildLayerPanelForTest();
+        const int steps = stack->index();
+        clearNote();
+        const Entry here = entryOf(room2, QStringLiteral("layerMenuSameAngle"));
+        const MenuLook liveLook = lookOf(room2, QString()); // the entry on: its picture (the control below)
+        const bool picked = pick(room2, QStringLiteral("Same Angle as Previous Panel"));
+        const QString sawPick = lastPick;
+        const Layer::Model3D after = p2->layers.at(room2).model;
+        const bool angleTaken = after.orbit == angle1.orbit && after.tilt == angle1.tilt && after.roll == angle1.roll
+            && after.lens == angle1.lens && after.distance == angle1.distance;
+        const bool ownKept = after.scale == 1.3 && after.x == 40.0 && after.look == 1 && after.file == own.file;
+        const bool drawn = isPictureOf(p2, room2, after);
+        const bool oneStep = stack->index() == steps + 1 && stack->undoText() == QLatin1String("Same Angle as Previous Panel");
+        const QString note = noteText();
+        clickThumb(*rp, 0);
+        const Entry onFirst = entryOf(room1, QStringLiteral("layerMenuSameAngle"));
+        check(QStringLiteral("(l3e-d) SAME ANGLE AS PREVIOUS PANEL (in the 3D layer's menu, C3-1 section 2): on the new "
+                             "panel's room - orbit 80, made larger, moved, in Clay - picked from its row's menu the pen's "
+                             "way, it takes panel 1's angle (orbit 30, tilt 10, roll 0, 50 mm, its distance) and keeps its "
+                             "own place, size and look; its picture drawn for it; one undo step; the grey note says so"),
+              here.there && here.on && picked && angleTaken && ownKept && drawn && oneStep
+                  && note == QStringLiteral("sanko_room has the panel before's angle: orbit 30%1, tilt 10%1, roll 0%1, lens 50 mm")
+                                 .arg(QChar(0x00B0)),
+              QStringLiteral("entry %1 on %2; picked %3; after %4: angle %5, own kept %6, drawn %7; one step %8; note '%9'")
+                  .arg(here.there).arg(here.on).arg(picked).arg(l3c::text(after)).arg(angleTaken).arg(ownKept).arg(drawn)
+                  .arg(oneStep).arg(note) + QStringLiteral(" | ") + sawPick);
+        check(QStringLiteral("(l3e-d) control: on panel 1, the film's first panel, the entry is there but greyed, its tip "
+                             "saying why: \"This is the film's first panel: none comes before it\""),
+              onFirst.there && !onFirst.on && onFirst.tip == QLatin1String("This is the film's first panel: none comes before it"),
+              QStringLiteral("there %1, on %2, tip '%3'").arg(onFirst.there).arg(onFirst.on).arg(onFirst.tip));
+        // THE GREYED ENTRIES ARE DRAWN GREY (hand test 3E, step 6): read from the menu's picture, not from the
+        // action's state. Panel 1's room (Same Angle off: the first panel) and panel 1's paper (Depth... and
+        // Duplicate to Another Panel off), each beside the live Rename Layer of the same menu.
+        {
+            const QString same = QStringLiteral("Same Angle as Previous Panel"), rename = QStringLiteral("Rename Layer"),
+                          depth = QStringLiteral("Depth..."), dupTo = QStringLiteral("Duplicate to Another Panel");
+            const MenuLook firstLook = lookOf(room1, same);
+            const MenuLook paperLook = lookOf(0, depth);
+            const int roomLive = firstLook.ink.value(rename, -1), paperLive = paperLook.ink.value(rename, -1);
+            const bool roomGrey = firstLook.opened && !firstLook.on.value(same, true)
+                && menuink::greyBeside(firstLook.ink.value(same, -1), roomLive)
+                && menuink::greyBeside(firstLook.inkOver.value(same, -1), roomLive);
+            const bool paperGrey = paperLook.opened && !paperLook.on.value(depth, true) && !paperLook.on.value(dupTo, true)
+                && menuink::greyBeside(paperLook.ink.value(depth, -1), paperLive)
+                && menuink::greyBeside(paperLook.inkOver.value(depth, -1), paperLive)
+                && menuink::greyBeside(paperLook.ink.value(dupTo, -1), paperLive);
+            check(QStringLiteral("(l3e-d) THE GREYED ENTRIES ARE DRAWN GREY (hand test 3E, step 6; the sankotv-ui skill, "
+                                 "\"Menus\"): the layer menu opened the pen's way and its picture read - on panel 1's "
+                                 "room, Same Angle as Previous Panel (off) is drawn at most 0.6 of the live Rename "
+                                 "Layer's ink, and so with the pointer on it; on panel 1's paper, Depth... and "
+                                 "Duplicate to Another Panel (both off) likewise"),
+                  roomGrey && paperGrey,
+                  QStringLiteral("room's menu: %1 | paper's menu: %2").arg(firstLook.text(), paperLook.text()));
+            const int ownLive = liveLook.ink.value(rename, -1), sameLive = liveLook.ink.value(same, -1);
+            check(QStringLiteral("(l3e-d) control: on the new panel's room, where Same Angle as Previous Panel is on, its "
+                                 "words are drawn as strongly as Rename Layer's (0.85 to 1.15 of its ink) - the reading "
+                                 "tells a live entry from an off one"),
+                  liveLook.opened && liveLook.on.value(same, false) && ownLive > 60 && sameLive >= ownLive * 0.85
+                      && sameLive <= ownLive * 1.15,
+                  liveLook.text());
+        }
+        backTo(steps);
+        // A model the panel before has no layer of: greyed, with why. The table imported on the THIRD panel, once the
+        // new panel's own table (hidden: it came along, the user's change a) is made into a drawing - a step of the
+        // history, undone below with the import.
+        const int stepsTable = stack->index();
+        clickThumb(*rp, 1);
+        const int table2 = layerNamed(p2, QStringLiteral("sanko_table"));
+        const bool tableDrawn = table2 >= 0 && rp->storyboard->makeIntoDrawing(table2);
+        pump(150);
+        clickThumb(*rp, 2);
+        Panel *p3 = panelAt(2);
+        rp->storyboard->importModelFile(tableObj);
+        pump(200);
+        const int table3 = layerNamed(p3, QStringLiteral("sanko_table"));
+        const Entry none = table3 >= 0 ? entryOf(table3, QStringLiteral("layerMenuSameAngle")) : Entry();
+        check(QStringLiteral("(l3e-d) control: a 3D layer whose model the panel before has no layer of (the table, on the "
+                             "panel after the new one, whose own table was made into a drawing) has the entry greyed: "
+                             "\"The panel before has no 3D layer of sanko_table's model\""),
+              tableDrawn && none.there && !none.on
+                  && none.tip == QLatin1String("The panel before has no 3D layer of sanko_table's model"),
+              QStringLiteral("panel 2's table made a drawing %1; table at %2; there %3, on %4, tip '%5'").arg(tableDrawn)
+                  .arg(table3).arg(none.there).arg(none.on).arg(none.tip));
+        backTo(stepsTable);
+        clickThumb(*rp, 1);
+    }
+
+    // (l3e-e) REPLACE MODEL...: another file in the same layer, its angle, place, size and look kept.
+    {
+        rp->storyboard->layerRowClickedForTest(room2);
+        pump(100);
+        rp->storyboard->setModelNumber(Number::Distance, 150.0); // a distance of its own: 150 % of fitted
+        pump(200);
+        const Layer::Model3D was = p2->layers.at(room2).model;
+        const double percentWas = rp->storyboard->modelNumber(Number::Distance);
+        const int steps = stack->index();
+        clearNote();
+        rp->storyboard->setModelPickerForTest([&] { return tableObj; });
+        const bool picked = pick(room2, QStringLiteral("Replace Model..."));
+        rp->storyboard->setModelPickerForTest({});
+        const Layer &now = p2->layers.at(room2);
+        const Layer::Model3D m = now.model;
+        const bool inProject = ProjectMedia::isInModels(m.file, project)
+            && QFileInfo(m.file).fileName() == QLatin1String("sanko_table.obj");
+        const bool kept = m.orbit == was.orbit && m.tilt == was.tilt && m.roll == was.roll && m.lens == was.lens
+            && m.x == was.x && m.y == was.y && m.scale == was.scale && m.look == was.look && m.ground == 0.0;
+        const double percentNow = rp->storyboard->modelNumber(Number::Distance);
+        const bool drawn = isPictureOf(p2, room2, m);
+        const QString nowName = now.name; // (copied: the undo below replaces the layer `now` names)
+        const bool renamed = nowName == QLatin1String("sanko_table");
+        const bool oneStep = stack->index() == steps + 1 && stack->undoText() == QLatin1String("Replace 3D Model");
+        const QString note = noteText();
+        stack->undo();
+        pump(200);
+        const bool undone = p2->layers.at(room2).model == was && p2->layers.at(room2).name == QLatin1String("sanko_room");
+        check(QStringLiteral("(l3e-e) REPLACE MODEL... (the 3D layer's menu): the new panel's room - orbit 30, larger, "
+                             "moved, in Clay, at 150 % of fitted - picked from its row's menu, the table's .obj chosen: the "
+                             "layer shows the table, copied into the project, at the same angle, place, size and look, "
+                             "the distance still 150 % of fitted (the new model's), its ground the new model's own; named "
+                             "after its new file (it had its old file's name); one undo step, which gives the room back"),
+              picked && inProject && kept && qAbs(percentNow - percentWas) < 0.5 && drawn && renamed && oneStep && undone
+                  && note == QLatin1String("sanko_room shows sanko_table.obj now: its angle, place, size and look are kept"),
+              QStringLiteral("picked %1; file in the project %2 (%3); kept %4 (%5); distance %6 %% -> %7 %%; drawn %8; "
+                             "named '%9'; one step %10; note '%11'; undone %12")
+                  .arg(picked).arg(inProject).arg(m.file).arg(kept).arg(l3c::text(m)).arg(percentWas, 0, 'f', 1)
+                  .arg(percentNow, 0, 'f', 1).arg(drawn).arg(nowName).arg(oneStep).arg(note).arg(undone));
+        // Control: a name the artist gave stays.
+        p2->layers[room2].name = QStringLiteral("Set");
+        rp->storyboard->rebuildLayerPanelForTest();
+        rp->storyboard->setModelPickerForTest([&] { return tableObj; });
+        const bool picked2 = pick(room2, QStringLiteral("Replace Model..."));
+        rp->storyboard->setModelPickerForTest({});
+        const bool nameStays = picked2 && p2->layers.at(room2).name == QLatin1String("Set")
+            && QFileInfo(p2->layers.at(room2).model.file).fileName() == QLatin1String("sanko_table.obj");
+        check(QStringLiteral("(l3e-e) control: a layer the artist named (\"Set\") keeps its name when its model is "
+                             "replaced"),
+              nameStays, QStringLiteral("picked %1, name '%2' | ").arg(picked2).arg(p2->layers.at(room2).name) + lastPick);
+        backTo(steps);
+        p2->layers[room2].name = QStringLiteral("sanko_room");
+        rp->storyboard->rebuildLayerPanelForTest();
+        // Control: a file that is no model replaces nothing and says so in amber.
+        clearNote();
+        rp->storyboard->setModelPickerForTest([&] { return brokenGlb; });
+        const bool picked3 = pick(room2, QStringLiteral("Replace Model..."));
+        rp->storyboard->setModelPickerForTest({});
+        const bool nothing = picked3 && stack->index() == steps && p2->layers.at(room2).model == was && barWarns(*rp);
+        check(QStringLiteral("(l3e-e) control: a file that is not a model (broken.glb) replaces nothing - the layer, its "
+                             "picture and the history as they were - and the note says why in amber"),
+              nothing, QStringLiteral("picked %1, steps %2 (was %3), the same %4, amber %5 '%6'").arg(picked3)
+                           .arg(stack->index()).arg(steps).arg(p2->layers.at(room2).model == was).arg(barWarns(*rp))
+                           .arg(barNote(*rp)) + QStringLiteral(" | ") + lastPick);
+        backTo(steps);
+    }
+
+    // (l3e-f) MAKE INTO DRAWING: the picture as it is, an ordinary layer to paint on.
+    {
+        rp->storyboard->layerRowClickedForTest(room2);
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        // Control first: on the 3D layer the Brush draws nothing.
+        const QImage before = p2->layers.at(room2).pixels();
+        const int steps = stack->index();
+        stroke(rp->canvas, 1);
+        pump(200);
+        const bool refused = l3c::unlike(p2->layers.at(room2).pixels(), before, 0) == 0 && stack->index() == steps;
+        clearNote();
+        const Entry entry = entryOf(room2, QStringLiteral("layerMenuMakeDrawing"));
+        const bool picked = pick(room2, QStringLiteral("Make into Drawing"));
+        const Layer &made = p2->layers.at(room2);
+        const bool drawing = !made.is3D() && made.type == QLatin1String("raster") && made.model == Layer::Model3D()
+            && made.name == QLatin1String("sanko_room") && l3c::unlike(made.pixels(), before, 0) == 0;
+        const bool oneStep = stack->index() == steps + 1 && stack->undoText() == QLatin1String("Make into Drawing");
+        const QString note = noteText();
+        rp->storyboard->layerRowClickedForTest(room2);
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        stroke(rp->canvas, 1);
+        pump(250);
+        const bool painted = l3c::unlike(p2->layers.at(room2).pixels(), before, 0) > 50 && stack->index() == steps + 2;
+        check(QStringLiteral("(l3e-f) MAKE INTO DRAWING (the 3D layer's menu): picked the pen's way, the room is an "
+                             "ordinary drawing layer - its name and its picture as they were, no model - one undo step "
+                             "with the note; then the Brush paints on it"),
+              entry.there && entry.on && picked && drawing && oneStep && painted
+                  && note == QLatin1String("sanko_room is a drawing layer now: its picture as it was, to paint on"),
+              QStringLiteral("entry %1 on %2; picked %3; a drawing %4; one step %5; note '%6'; painted %7")
+                  .arg(entry.there).arg(entry.on).arg(picked).arg(drawing).arg(oneStep).arg(note).arg(painted));
+        check(QStringLiteral("(l3e-f) control: before it, the same Brush stroke on the 3D layer changed nothing"), refused,
+              QStringLiteral("refused %1").arg(refused));
+        backTo(steps);
+        const bool back3D = p2->layers.at(room2).is3D() && p2->layers.at(room2).model.file == angle1.file;
+        check(QStringLiteral("(l3e-f) undo gives the 3D layer back, its model and its picture"),
+              back3D && l3c::unlike(p2->layers.at(room2).pixels(), before, 0) == 0, QStringLiteral("3D again %1").arg(back3D));
+    }
+
+    // (l3e-g) THE LINES SWITCH in the 3D bar.
+    QWidget *bar = rp->storyboard->model3DBarForTest();
+    auto *linesSwitch = bar ? bar->findChild<QWidget *>(QStringLiteral("model3DLines")) : nullptr;
+    auto *linesLabel = bar ? bar->findChild<QLabel *>(QStringLiteral("model3DLinesLabel")) : nullptr;
+    auto *sunButton = bar ? bar->findChild<QToolButton *>(QStringLiteral("model3DLight")) : nullptr;
+    auto *lineButton = bar ? bar->findChild<QToolButton *>(QStringLiteral("model3DLine")) : nullptr;
+    {
+        clickThumb(*rp, 0);
+        keyClaimed(&rp->window, Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(room1);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(200);
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        l3k::until([&] { return QApplication::focusWidget() == rp->canvas; });
+        const bool shown = bar && bar->isVisible() && linesSwitch && linesLabel && sunButton && lineButton;
+        // Between Sun and Line, left to right.
+        const bool between = shown && sunButton->geometry().right() < linesLabel->geometry().left()
+            && linesLabel->geometry().right() < linesSwitch->geometry().left()
+            && linesSwitch->geometry().right() < lineButton->geometry().left();
+        const bool offAtFirst = shown && linesSwitch->isEnabled() && !lineButton->isEnabled()
+            && linesSwitch->toolTip() == QLatin1String("Lines") && !p1->layers.at(room1).model.lines;
+        const QImage plain = p1->layers.at(room1).pixels();
+        const int steps = stack->index();
+        clearNote();
+        if (shown)
+            l3k::penClick(linesSwitch, QPointF(linesSwitch->rect().center()));
+        pump(300);
+        const Layer::Model3D on = p1->layers.at(room1).model;
+        const bool switched = on.lines && isPictureOf(p1, room1, on) && l3c::unlike(p1->layers.at(room1).pixels(), plain, 4) > 2000
+            && l3d::coloured(p1->layers.at(room1).pixels()) > 10000;
+        const bool oneStep = stack->index() == steps + 1 && stack->undoText() == QLatin1String("3D Model Lines");
+        const bool keysStay = QApplication::focusWidget() == rp->canvas;
+        const bool lineOn = lineButton && lineButton->isEnabled();
+        const QString note = noteText();
+        const QString resting = rp->canvas->toolNoteText();
+        if (!keep.isEmpty() && QDir().mkpath(keep))
+            p1->flattenedImage().save(keep + QStringLiteral("/room_shaded_lines.png"));
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        pump(250);
+        const bool undone = !p1->layers.at(room1).model.lines && l3c::unlike(p1->layers.at(room1).pixels(), plain, 0) == 0;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        pump(250);
+        const bool redone = p1->layers.at(room1).model.lines && isPictureOf(p1, room1, p1->layers.at(room1).model);
+        check(QStringLiteral("(l3e-g) THE LINES SWITCH (the user's answer 2: \"draws the Outline's black lines on top of "
+                             "Shaded, Clay or Flat\"): the 3D bar has \"Lines\" and its switch between Sun and Line - off, "
+                             "Line greyed; pressed the pen's way, the room in Shaded gets its lines - its picture drawn "
+                             "with them, thousands of pixels darker, its colours kept - one undo step (\"3D Model Lines\"), "
+                             "the keyboard still at the canvas, Line no longer greyed, the note and the resting note say "
+                             "so; Ctrl+Z takes them off, Ctrl+Shift+Z puts them back"),
+              shown && between && offAtFirst && switched && oneStep && keysStay && lineOn && undone && redone
+                  && note == QLatin1String("sanko_room's lines are drawn over its Shaded look")
+                  && resting.endsWith(QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  lines")),
+              QStringLiteral("shown %1, between %2, off at first %3; switched %4 (%5 pixels changed, %6 coloured); one step "
+                             "%7; keys at the canvas %8; Line on %9; note '%10'; resting '%11'; undone %12, redone %13")
+                  .arg(shown).arg(between).arg(offAtFirst).arg(switched).arg(l3c::unlike(p1->layers.at(room1).pixels(), plain, 4))
+                  .arg(l3d::coloured(p1->layers.at(room1).pixels())).arg(oneStep).arg(keysStay).arg(lineOn).arg(note)
+                  .arg(resting).arg(undone).arg(redone));
+        // Their width: the Line box (the standard slider), 6 typed.
+        const QImage at2 = p1->layers.at(room1).pixels();
+        const int darker2 = l3c::unlike(at2, plain, 4);
+        int darker6 = 0;
+        bool widened = false;
+        if (lineButton && lineButton->isEnabled()) {
+            l3k::penClick(lineButton, QPointF(lineButton->rect().center()));
+            l3k::until([] { return QApplication::activePopupWidget() != nullptr; }, 60);
+            l3k::type(QStringLiteral("6"));
+            l3k::key(Qt::Key_Return);
+            pump(250);
+            l3k::key(Qt::Key_Escape);
+            l3k::until([] { return QApplication::activePopupWidget() == nullptr; }, 60);
+            widened = p1->layers.at(room1).model.line == 6.0 && isPictureOf(p1, room1, p1->layers.at(room1).model);
+            darker6 = l3c::unlike(p1->layers.at(room1).pixels(), plain, 4);
+        }
+        // Clay with lines; then Outline - the switch on and greyed, Sun greyed, Line on.
+        rp->storyboard->setModelLook(1);
+        pump(200);
+        const bool clayLined = isPictureOf(p1, room1, p1->layers.at(room1).model) && p1->layers.at(room1).model.lines;
+        if (!keep.isEmpty())
+            p1->flattenedImage().save(keep + QStringLiteral("/room_clay_lines.png"));
+        rp->storyboard->setModelLook(3);
+        pump(200);
+        const bool outlineState = linesSwitch && !linesSwitch->isEnabled() && !linesLabel->isEnabled()
+            && !sunButton->isEnabled() && lineButton->isEnabled();
+        // The Outline's picture is its own, the switch on or off.
+        Layer::Model3D outlineOff = p1->layers.at(room1).model;
+        outlineOff.lines = false;
+        const bool outlineSame = l3c::unlike(fresh(p1, outlineOff), fresh(p1, p1->layers.at(room1).model), 0) == 0;
+        check(QStringLiteral("(l3e-g) THE LINES' WIDTH AND THE OTHER LOOKS: Line's box, \"6\" and Enter, makes the lines 6 "
+                             "px (more pixels darkened than at 2); in Clay the lines stay over the grey; in Outline - which "
+                             "is lines - the switch and its label are greyed, Sun is greyed and Line is on, and the picture "
+                             "is the Outline's own whether the switch was on or off"),
+              widened && darker6 > darker2 * 2 && clayLined && outlineState && outlineSame,
+              QStringLiteral("6 px %1 (%2 pixels darkened, %3 at 2); clay lined %4; outline: switch greyed, Sun greyed, Line "
+                             "on %5; picture the same either way %6")
+                  .arg(widened).arg(darker6).arg(darker2).arg(clayLined).arg(outlineState).arg(outlineSame));
+        // Control: the switch off is the look's own picture.
+        backTo(steps);
+        const bool offPlain = !p1->layers.at(room1).model.lines && l3c::unlike(p1->layers.at(room1).pixels(), plain, 0) == 0
+            && linesSwitch && linesSwitch->isEnabled() && !lineButton->isEnabled();
+        check(QStringLiteral("(l3e-g) control: undone back to before the switch, the room's picture is the plain Shaded one "
+                             "again, the switch off and Line greyed"),
+              offPlain, QStringLiteral("off and plain %1").arg(offPlain));
+    }
+
+    // (l3e-h) SAVED AND OPENED: the lines and each panel's own angle come back; a layer made into a drawing is one.
+    {
+        clickThumb(*rp, 0);
+        rp->storyboard->layerRowClickedForTest(room1);
+        pump(100);
+        rp->storyboard->setModelLines(true);
+        pump(200);
+        clickThumb(*rp, 1);
+        rp->storyboard->makeIntoDrawing(room2);
+        pump(200);
+        const QImage drawingPixels = p2->layers.at(room2).pixels();
+        const QString saved = dir + QStringLiteral("/saved/PanelsSaved.sankotv");
+        QDir().mkpath(dir + QStringLiteral("/saved"));
+        const bool wrote = rp->window.saveProjectForTest(saved);
+        QString fileText;
+        {
+            QFile f(saved);
+            if (f.open(QIODevice::ReadOnly))
+                fileText = QString::fromUtf8(f.readAll());
+        }
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        auto again = std::make_unique<Rig>(saved);
+        Scene *s = again->ok && !again->window.scenesForTest().isEmpty() ? again->window.scenesForTest().at(0) : nullptr;
+        const Panel *a = s && s->panels.size() >= 2 ? s->panels.at(0) : nullptr;
+        const Panel *b = s && s->panels.size() >= 2 ? s->panels.at(1) : nullptr;
+        const int ra = layerNamed(a, QStringLiteral("sanko_room")), rb = layerNamed(b, QStringLiteral("sanko_room"));
+        const bool linesBack = ra >= 0 && a->layers.at(ra).model.lines && a->layers.at(ra).model.orbit == 30.0;
+        const bool drawingBack = rb >= 0 && !b->layers.at(rb).is3D() && l3c::unlike(b->layers.at(rb).pixels(), drawingPixels, 0) == 0;
+        const int tb = layerNamed(b, QStringLiteral("sanko_table"));
+        const bool hiddenBack = tb >= 0 && b->layers.at(tb).is3D() && !b->layers.at(tb).visible && b->layers.at(tb).keys.isEmpty();
+        check(QStringLiteral("(l3e-h) SAVED AND OPENED: panel 1's room comes back with its lines (\"lines\": true in the "
+                             "file) at its own angle (orbit 30); the new panel's room made into a drawing comes back a "
+                             "drawing with its pixels; the new panel's table, brought hidden by Add Panel (change a), "
+                             "comes back a hidden 3D layer with no keys"),
+              wrote && (fileText.contains(QStringLiteral("\"lines\": true")) || fileText.contains(QStringLiteral("\"lines\":true")))
+                  && linesBack && drawingBack && hiddenBack,
+              QStringLiteral("wrote %1, \"lines\" in the file %2; panel 1: %3 lines %4; panel 2: [%5] a drawing %6, the "
+                             "table hidden %7")
+                  .arg(wrote).arg(fileText.contains(QStringLiteral("\"lines\"")))
+                  .arg(ra >= 0 ? l3c::text(a->layers.at(ra).model) : QString()).arg(linesBack).arg(names(b)).arg(drawingBack)
+                  .arg(hiddenBack));
+        if (again->ok)
+            again->window.markCleanForTest();
+        again.reset();
+        host.close();
+    }
+    host.setLiveSlowForTest(-1);
+}
+
 namespace uirules {
 // A source's text with its comments taken out and the insides of its strings emptied: what is left is code.
 QString codeOf(const QString &source)
@@ -50729,19 +51616,102 @@ QMap<QString, int> slidersIn(const QString &code)
         ++found[QStringLiteral("class ") + it.next().captured(1)];
     return found;
 }
+
+// THE MENU STYLE SHEETS in a source (the sankotv-ui skill, "Menus": a switched-off entry is grey in every menu).
+// Each statement - its text up to the ';' that ends it, comments left out - whose strings style a QMenu ("QMenu {",
+// "QMenu{" or "QMenu::" in them), as the sheet it gives: its strings joined, after
+// SankoTimelineTheme::kSpeedMenuSheet when the statement adds to that one (not where that one is defined).
+struct MenuSheet
+{
+    int line = 0; // the line of the statement's first string
+    QString sheet;
+};
+QVector<MenuSheet> menuSheetsIn(const QString &source)
+{
+    QVector<MenuSheet> found;
+    static const QRegularExpression styles(QStringLiteral(R"(QMenu\s*\{|QMenu::)"));
+    static const QRegularExpression defines(QStringLiteral(R"(kSpeedMenuSheet\s*=)"));
+    QString code, text;
+    int line = 1, firstLine = 0;
+    enum { Code, Line, Block, Text, Char } in = Code;
+    auto finish = [&] {
+        if (styles.match(text).hasMatch()) {
+            const bool adds = code.contains(QLatin1String("kSpeedMenuSheet")) && !defines.match(code).hasMatch();
+            found.append({firstLine, (adds ? SankoTimelineTheme::kSpeedMenuSheet : QString()) + text});
+        }
+        code.clear();
+        text.clear();
+        firstLine = 0;
+    };
+    for (int i = 0; i < source.size(); ++i) {
+        const QChar c = source.at(i), n = i + 1 < source.size() ? source.at(i + 1) : QChar();
+        if (c == QLatin1Char('\n'))
+            ++line;
+        switch (in) {
+        case Code:
+            if (c == QLatin1Char('/') && n == QLatin1Char('/')) {
+                in = Line;
+                ++i;
+            } else if (c == QLatin1Char('/') && n == QLatin1Char('*')) {
+                in = Block;
+                ++i;
+            } else if (c == QLatin1Char('"')) {
+                in = Text;
+                if (!firstLine)
+                    firstLine = line;
+            } else if (c == QLatin1Char('\'')) {
+                in = Char;
+            } else if (c == QLatin1Char(';')) {
+                finish();
+            } else {
+                code += c;
+            }
+            break;
+        case Line:
+            if (c == QLatin1Char('\n'))
+                in = Code;
+            break;
+        case Block:
+            if (c == QLatin1Char('*') && n == QLatin1Char('/')) {
+                in = Code;
+                ++i;
+            }
+            break;
+        case Text:
+            if (c == QLatin1Char('\\')) {
+                text += n == QLatin1Char('n') ? QChar(QLatin1Char('\n')) : n;
+                ++i;
+            } else if (c == QLatin1Char('"')) {
+                in = Code;
+            } else {
+                text += c;
+            }
+            break;
+        case Char:
+            if (c == QLatin1Char('\\'))
+                ++i;
+            else if (c == QLatin1Char('\''))
+                in = Code;
+            break;
+        }
+    }
+    return found;
+}
 } // namespace uirules
 
 void runUiRulesPass(const QString &scratch)
 {
     using namespace workspace;
     out() << "--- (uirules) the UI rules the gate checks by itself (.claude/skills/sankotv-ui): no slider that is not "
-             "the standard one, no Windows colour picker, no field in a window that refuses the keyboard ---"
+             "the standard one, no Windows colour picker, no field in a window that refuses the keyboard, a "
+             "switched-off entry grey in every menu ---"
           << Qt::endl;
     // The application's own sources, without the backups kept beside them.
     const QDir src(QStringLiteral(SANKO_APP_SRC_DIR));
     QMap<QString, int> sliders; // "file | new XSlider" -> how many
     int files = 0, windowsPickers = 0, sankoPickers = 0;
     QStringList windowsPickerFiles;
+    QVector<QPair<QString, QString>> menuSheets; // "file:line" -> the menu style sheet given there
     for (QDirIterator it(src.absolutePath(), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files,
                          QDirIterator::Subdirectories);
          it.hasNext();) {
@@ -50753,7 +51723,10 @@ void runUiRulesPass(const QString &scratch)
         if (!f.open(QIODevice::ReadOnly))
             continue;
         ++files;
-        const QString code = uirules::codeOf(QString::fromUtf8(f.readAll()));
+        const QString source = QString::fromUtf8(f.readAll());
+        for (const uirules::MenuSheet &s : uirules::menuSheetsIn(source))
+            menuSheets.append({QStringLiteral("%1:%2").arg(rel).arg(s.line), s.sheet});
+        const QString code = uirules::codeOf(source);
         const QMap<QString, int> here = uirules::slidersIn(code);
         for (auto s = here.constBegin(); s != here.constEnd(); ++s)
             sliders[rel + QStringLiteral(" | ") + s.key()] += s.value();
@@ -50929,6 +51902,116 @@ void runUiRulesPass(const QString &scratch)
         }
         if (r.ok)
             r.window.markCleanForTest();
+    }
+
+    // (uirules-d) A SWITCHED-OFF ENTRY IS GREY IN EVERY MENU (hand test 3E, step 6: the layer menu's sheet coloured
+    // every entry alike, and the greyed Same Angle as Previous Panel looked live). Each menu style sheet SankoTV's
+    // sources give, and the style's own drawing (the menus that wear none: the menu bar's, the canvas's), worn by a
+    // menu of three entries - the second off - opened where the real pointer is not (it is never moved), its picture
+    // read; then Qt's pointer moved onto the off entry through the window system and the picture read again.
+    {
+        struct Probe
+        {
+            bool shown = false;
+            int live = -1, off = -1, offOver = -1;
+            bool grey() const
+            {
+                return shown && menuink::greyBeside(off, live) && menuink::greyBeside(offOver, live);
+            }
+            QString text() const
+            {
+                return shown ? QStringLiteral("live %1, off %2, off with the pointer on it %3").arg(live).arg(off).arg(offOver)
+                             : QStringLiteral("not shown");
+            }
+        };
+        const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+        const QPoint cursor = QCursor::pos();
+        QPoint place = screen.topLeft() + QPoint(40, 40);
+        if (QRect(place, QSize(560, 320)).contains(cursor))
+            place = QPoint(screen.right() - 600, screen.bottom() - 360);
+        auto probe = [&](const QString &sheet) {
+            Probe p;
+            QMenu menu;
+            if (!sheet.isEmpty())
+                menu.setStyleSheet(SankoTheme::themed(sheet.toUtf8().constData()));
+            QAction *live = menu.addAction(QStringLiteral("Rename Layer"));
+            QAction *off = menu.addAction(QStringLiteral("Same Angle as Previous Panel"));
+            off->setEnabled(false);
+            menu.addAction(QStringLiteral("Make into Drawing"));
+            menu.popup(place);
+            l3k::until([&] { return menu.isVisible() && menu.windowHandle() && menu.windowHandle()->isExposed(); }, 100);
+            pump(60);
+            p.shown = menu.isVisible();
+            if (p.shown) {
+                const QImage rest = menu.grab().toImage();
+                p.live = menuink::of(rest, menu.actionGeometry(live)).ink;
+                p.off = menuink::of(rest, menu.actionGeometry(off)).ink;
+                libbox::pointerTo(&menu, QPointF(menu.actionGeometry(off).center()), QEvent::MouseMove, Qt::NoButton,
+                                  Qt::NoButton);
+                pump(40);
+                p.offOver = menuink::of(menu.grab().toImage(), menu.actionGeometry(off)).ink;
+            }
+            menu.setAttribute(Qt::WA_NoMouseReplay);
+            menu.close();
+            pump(40);
+            return p;
+        };
+        QStringList notGrey, seenFiles;
+        for (const auto &s : menuSheets) {
+            const Probe p = probe(s.second);
+            if (!p.grey())
+                notGrey << s.first + QStringLiteral(" (") + p.text() + QLatin1Char(')');
+            const QString file = s.first.section(QLatin1Char(':'), 0, 0);
+            if (!seenFiles.contains(file))
+                seenFiles << file;
+        }
+        const Probe styleOwn = probe(QString());
+        const QStringList wantFiles{QStringLiteral("AnimaticPage.cpp"), QStringLiteral("SankoTimelineTheme.h"),
+                                    QStringLiteral("StoryboardPage.cpp"), QStringLiteral("brushlib/BrushSettingsStudio.cpp")};
+        bool filesSeen = true;
+        for (const QString &want : wantFiles)
+            filesSeen = filesSeen && seenFiles.contains(want);
+        check(QStringLiteral("(uirules-d) A SWITCHED-OFF ENTRY IS DRAWN GREY IN EVERY MENU (hand test 3E, step 6; the "
+                             "sankotv-ui skill, \"Menus\"): every menu style sheet in SankoTV's sources (comments left "
+                             "out), and the style's own drawing for the menus that wear none, worn by a menu with a live "
+                             "and an off entry, opened, its picture read - the off entry's words at most 0.6 of the live "
+                             "one's ink and at least 0.2 (still there to read), also with the pointer on it"),
+              menuSheets.size() >= 13 && filesSeen && notGrey.isEmpty() && styleOwn.grey(),
+              QStringLiteral("%1 menu style sheets read (in %2); not grey: %3; the style's own drawing: %4")
+                  .arg(menuSheets.size()).arg(seenFiles.join(QStringLiteral(", ")))
+                  .arg(notGrey.isEmpty() ? QStringLiteral("none") : notGrey.join(QStringLiteral("; ")), styleOwn.text()));
+        {
+            // Control: the reading, on a text of its own; and the picture, on the layer menu's sheet as it was before
+            // the hand test (every entry in the menu's colour) and as it is.
+            const QString planted = QStringLiteral(
+                "// QMenu { color: red; } in a comment\n"
+                "menu.setStyleSheet(QStringLiteral(\"QMenu { color: #cccccc; }\"\n"
+                "                                  \"QMenu::item:selected { color: #ffffff; }\")); /* QMenu{} */\n"
+                "other.setStyleSheet(SankoTimelineTheme::kSpeedMenuSheet + QStringLiteral(\"QMenu::separator { height: 1px; }\"));\n"
+                "button.setStyleSheet(QStringLiteral(\"QToolButton { color: #cccccc; }\"));\n");
+            const QVector<uirules::MenuSheet> read = uirules::menuSheetsIn(planted);
+            const bool readRight = read.size() == 2 && read.at(0).line == 2
+                && read.at(0).sheet == QLatin1String("QMenu { color: #cccccc; }QMenu::item:selected { color: #ffffff; }")
+                && read.at(1).line == 4
+                && read.at(1).sheet == SankoTimelineTheme::kSpeedMenuSheet + QStringLiteral("QMenu::separator { height: 1px; }");
+            const QString before = QStringLiteral(
+                "QMenu { background: #161616; color: #cccccc; border: 1px solid #2a2a2a; }"
+                "QMenu::item { padding: 4px 18px; font-size: 11px; }"
+                "QMenu::item:selected { background: #262626; color: #ffffff; }");
+            const Probe was = probe(before);
+            const Probe now = probe(before + QStringLiteral("QMenu::item:disabled { color: #5c5c62; }"
+                                                            "QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }"));
+            QStringList readText;
+            for (const uirules::MenuSheet &m : read)
+                readText << QStringLiteral("line %1 '%2'").arg(m.line).arg(m.sheet.left(60));
+            check(QStringLiteral("(uirules-d) control: the reading finds the two menu sheets of a text of its own - not the "
+                                 "one in a comment nor a button's - the second after kSpeedMenuSheet; the picture tells: "
+                                 "the layer menu's sheet as hand test 3E had it draws the off entry like the live one "
+                                 "(judged not grey), with the two rules for a switched-off entry it is grey"),
+                  readRight && was.shown && !was.grey() && now.grey(),
+                  QStringLiteral("read %1: %2; the sheet before: %3; with the rules: %4")
+                      .arg(read.size()).arg(readText.join(QStringLiteral("; ")), was.text(), now.text()));
+        }
     }
 }
 
@@ -53704,6 +54787,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3e")) {
+        run3ePass(scratch); // round 3E: each panel its own angle, Replace Model..., Make into Drawing, the Lines switch
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3d")) {
         run3dPass(scratch); // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -54088,6 +55179,7 @@ int main(int argc, char **argv)
     run3kPass(scratch);           // round 3C's fix: fields typed the user's way, the standard slider, the answers
     runUiRulesPass(scratch);      // the UI rules the gate checks by itself (.claude/skills/sankotv-ui)
     run3dPass(scratch);           // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
+    run3ePass(scratch);           // round 3E: each panel its own angle, Replace Model..., Make into Drawing, Lines
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

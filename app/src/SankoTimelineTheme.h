@@ -110,6 +110,9 @@ inline const QString kSpeedMenuSheet = QStringLiteral(
     "QMenu::item { padding: 4px 18px 4px 24px; font-size: 11px; }"
     "QMenu::item:selected { background: #262626; color: #ffffff; }"
     "QMenu::item:checked { color: #7c6ef6; }"
+    // A switched-off entry is grey in every menu (the sankotv-ui skill, "Menus"; hand test 3E):
+    "QMenu::item:disabled { color: #5c5c62; }"
+    "QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }"
     "QMenu::indicator { width: 12px; height: 12px; left: 6px; }"
     "QMenu::indicator:checked { image: url(:/icons/timeline/speed_tick.svg); }");
 // Fit / - / +: text only; hover = accent text on the highlight.

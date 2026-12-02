@@ -394,6 +394,9 @@ QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
         model[QStringLiteral("sun")] = layer.model.sun;
     if (layer.model.line != plain.line)
         model[QStringLiteral("line")] = layer.model.line;
+    // THE LINES OVER THE LOOK (round 3E), only when they are on: an older layer is stored as it was.
+    if (layer.model.lines)
+        model[QStringLiteral("lines")] = true;
     return model;
 }
 
@@ -442,6 +445,13 @@ int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *l
     if (layer->model.sun >= 360.0)
         layer->model.sun = 0.0;
     layer->model.line = number("line", plain.line, 0.5, 20.0);
+    // Round 3E: the Outline's lines over the look (absent: off). Anything but true or false is counted.
+    const QJsonValue lines = model.value(QStringLiteral("lines"));
+    if (!lines.isUndefined()) {
+        if (!lines.isBool())
+            ++repaired;
+        layer->model.lines = lines.isBool() && lines.toBool();
+    }
     return repaired;
 }
 

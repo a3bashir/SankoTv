@@ -175,6 +175,8 @@ sanko3d::View viewOf(const Layer::Model3D &model, double lineTimes = 1.0)
     if (model.sun >= 0.0)
         view.sun = sanko3d::sunFrom(float(model.sun));
     view.lineWidth = float(qBound(kLineLeast, model.line, kLineMost) * qMax(lineTimes, 1e-3));
+    // THE LINES OVER THE LOOK (round 3E): the Outline's own lines on a Shaded, Clay or Flat picture.
+    view.lines = model.lines && view.look != sanko3d::Look::Outline;
     return view;
 }
 

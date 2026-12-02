@@ -97,6 +97,22 @@ and do not copy them into new work.
 - An entry is its short name, its key at the right (the action's shortcut).
 - A greyed-out entry keeps its name; why it is off is its tooltip (`sankoGreyWithReason`, the
   user's rule of 2026-11-13).
+- **A switched-off entry is drawn grey, `#5c5c62`, in every menu** (the user's word, 2026-12-02,
+  after hand test 3E step 6: the layer menu's greyed "Same Angle as Previous Panel" looked live).
+  A menu style sheet that gives `QMenu` its own `color` colours EVERY entry, the off ones too,
+  unless it also has both of these - copy them into every new menu sheet:
+  ```css
+  QMenu::item:disabled { color: #5c5c62; }
+  QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }
+  ```
+  `SankoTimelineTheme::kSpeedMenuSheet` has them. A menu with no style sheet is drawn grey by the
+  style itself.
+- **"Greyed" is checked from the picture, never only from the action's state**: `isEnabled()`
+  and the tip say nothing of what the user sees. Grab the menu (opened the user's way) and compare
+  the off entry's words with a live entry's of the same menu, at rest and with the pointer on the
+  off entry: `menuink::of` and `menuink::greyBeside` in `ProjectLifecycleTest.cpp` (the off entry
+  at most 0.6 of the live one's ink, at least 0.2). The gate holds every menu sheet in the
+  sources to this by itself (rule-breaks.md, "Checked in the gate", 5).
 - The click that closes a menu never reaches the canvas under it (the check "(ct)").
 
 ## 5. Notes
@@ -173,13 +189,13 @@ and do not copy them into new work.
 | Colour | `SankoColorPicker::getColor` | `src/SankoColorPicker.h` |
 | Note, refusal | `sayNote`, `sayWarning`, `toolNoteText` | `StoryboardPage`, `DrawingCanvas` |
 | Tooltip | `setToolTip("Name (Key)")` | style: `src/SankoNoteStyle.h` |
-| Greyed menu entry with its reason | `sankoGreyWithReason` | `src/SankoNoteStyle.h` |
+| Greyed menu entry with its reason | `sankoGreyWithReason`; the menu's sheet with the two `:disabled` rules (section 4, "Menus") | `src/SankoNoteStyle.h` |
 | Floating bar over the canvas | `SelModBar`; with fields: `setTakesKeyboardForFields(true)` (as `Model3DBar`) | `StoryboardPage.cpp`, `src/FloatingToolWindow.h` |
 | Popover | as `EasePopover` / `QuickPopover`; with a slider and a field: `Model3DSlideBox` | `StoryboardPage.cpp` |
 | Where a popover or a menu opened from a bar goes | `sankopop::fromBar` (above the bar, clear of the timeline) | `src/SankoPopoverPlace.h` |
 | A menu of choices from a bar's button, the one in use ticked | the Camera bar's Ease menu (its style sheet and drawn tick; the 3D bar's Look menu copies it) | `StoryboardPage.cpp` |
 | Field | `StageField`; in dialogs `StudioTextField` | `StoryboardPage.cpp`, `src/brushlib/StudioControls.h` |
-| Small on/off switch (26 x 14) | `CamSwitch` | `StoryboardPage.cpp` |
+| Small on/off switch (26 x 14) | `CamSwitch`; in a bar with its label before it (the Camera bar's `addSwitch`: Animate, Safe Area; the 3D bar's Lines), the label greyed with it (`#666666`) | `StoryboardPage.cpp` |
 | Tools-bar icon | `figIconPixmap`; strip: `stripIconPixmap` | `StoryboardPage.cpp` |
 | Colours | `SankoTheme.h` (`kAccent` and friends); the timeline: `SankoTimelineTheme.h` | `src/` |
 
@@ -192,6 +208,7 @@ and do not copy them into new work.
 | Hover of a flat button | accent at 14 %; pressed 26 % |
 | Note grey / amber | `#999999` / `#f5a623` |
 | Bar and popover text | `#cccccc`, `#dddddd`; titles `#e5e5ed`; labels `#9a9aa2`; off `#666666` |
+| A switched-off menu entry | `#5c5c62`, also with the pointer on it (no highlight) |
 | Popover, Stage bar ground / edge | `#161616` / 1 px `#2a2a2a` |
 | Floating bar ground | `rgba(33,33,33,0.65)`, radius 8, no border (solid `#212121` over a bright picture) |
 | Field | `#dddddd` on `#111111`, 1 px `#2a2a2a`, radius 3 |
@@ -215,6 +232,9 @@ Do not add a colour literal when `SankoTheme.h` has the colour (`SankoTheme::the
   `key(...)`, `type("45")`, `until(...)`. Copy the (l3k-a) to (l3k-l) checks for a new field,
   button or popover. Also check where the keyboard is AFTERWARDS (`QApplication::focusWidget()`
   and `QGuiApplication::focusWindow()`): two real faults were found only that way.
+- **A look is checked from the picture** of the control as it is drawn - greyed, on and off, a
+  colour - not from its state alone (hand test 3E, step 6: an entry that was off, with the right
+  tip, was drawn like a live one, and its check had read only `isEnabled()`).
 - A `...ForTest` hook may cover the many value cases only after that one real check exists.
 - Never name a variable `small`, `near` or `far` in a check (windows.h).
 - Each check has a control and a red run; none is judged by the clock.

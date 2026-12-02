@@ -3226,9 +3226,13 @@ QString DrawingCanvas::modelRestNoteText() const
               .arg(qRound(m.lens));
     if (qAbs(m.scale - 1.0) > 0.005)
         text += QStringLiteral(", size %1 %").arg(qRound(m.scale * 100.0));
-    // Its look when it is not the plain one (round 3D): "... lens 35 mm  ·  Outline look".
+    // Its look when it is not the plain one (round 3D): "... lens 35 mm  ·  Outline look"; and its lines over
+    // the look (round 3E): "...  ·  Clay look with lines", "...  ·  lines".
+    const bool lines = m.lines && m.look != 3;
     if (m.look != 0)
-        text += dot + layer3d::lookName(m.look) + QStringLiteral(" look");
+        text += dot + layer3d::lookName(m.look) + QStringLiteral(" look") + (lines ? QStringLiteral(" with lines") : QString());
+    else if (lines)
+        text += dot + QStringLiteral("lines");
     return text;
 }
 

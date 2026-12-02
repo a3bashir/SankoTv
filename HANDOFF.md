@@ -1,5 +1,265 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-02 (15:55): ROUND 3E COMMITTED (THIS COMMIT) ON THE USER'S WORD WITHOUT ITS RETEST (THE USER'S DECISION), ON THE STRENGTH OF GATE 3E3 (GREEN IN BOTH BUILDS); CAMERA PHASE 3 COMPLETE - ITS ACCEPTANCE TEST PASSED (HAND TEST 3E, PART C); FIGMA C3-1 (770:757) MARKED BUILT AFTER THE PUSH; FIGMA PG-1 (798:757) APPROVED WITH THE USER'S NINE ANSWERS. NEXT: ROUND PG (PERSPECTIVE GUIDES FROM A 3D LAYER)
+THE USER'S WORD (pasted 2026-12-02 about 15:50, verbatim):
+"I'm skipping the retest of 3E this time. Commit 3E on my word, on the strength of gate 3E3 (green in both builds).
+Record in HANDOFF that the retest was skipped by my decision, and list the parts it would have covered as not
+hand-tested: the grey switched-off menu entries, Add Panel with hidden 3D layers, and steps 12, 13 and 14 of hand test
+3E. Add them as optional steps at the end of the next hand-test list.
+
+Your decision on a 3D layer in a hidden folder (it arrives hidden) is fine.
+
+Figma PG-1 (798:757) is approved with my answers. Record them in HANDOFF now:
+1. Both: the guides linked to the room by the Guides switch, and a "Copy as Ordinary Guides" entry in the 3D layer's
+menu that copies them once into the Perspective tool's ordinary guides.
+2. The Guides switch in the 3D bar only, after Line.
+3. A vanishing point counts within 20 paper widths of the picture's centre.
+4. A far vanishing point's lines are spread evenly over the paper, for the room's guides AND for guides placed by hand.
+5. Dragging a linked vanishing point is refused with the amber note (it should also mention Copy as Ordinary Guides).
+6. A hidden 3D layer with Guides on keeps showing its guides.
+7. A panel without a room's guides shows the project's own guides, as today.
+8. Colours: the Perspective tool's, as today.
+9. Two 3D layers with Guides on one panel: one at a time, the last switched on wins.
+
+Then:
+1. Commit and push 3E with its HANDOFF notes, matching its hash list, git status clean. Camera Phase 3 is then
+complete: mark Figma C3-1 (770:757) BUILT, and record in HANDOFF that the acceptance test passed (hand test 3E, Part C).
+2. Then build the Perspective guides round (PG), as in PG-1 section 8 with my answers above, following the UI skill. If
+a change to the hand-placed guides (answer 4) changes older Perspective checks, report them old and new.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY with a 3D room in it, the exe stamp and a short hand-test list (with the
+optional 3E steps at its end). Don't commit until my hand test passes. Mark PG-1 BUILT only after it is committed.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+THE RETEST OF 3E WAS SKIPPED BY THE USER'S DECISION. NOT HAND-TESTED - held only by the gate's checks, which press and
+ type the user's way - and carried as OPTIONAL steps at the end of the next hand-test list (round PG's):
+ - the grey switched-off menu entries (the room's Same Angle as Previous Panel on the film's first panel; the paper's
+   Depth... and Duplicate to Another Panel; at rest and under the pointer) - (l3e-d), (uirules-d);
+ - Add Panel with hidden 3D layers (they come hidden, each keeping its eye, no keys; the note marks them "(hidden)") -
+   (l3e-a), (l3e-h);
+ - steps 12, 13 and 14 of hand test 3E: Ctrl+Z with the Lens box open; a click on the Tilt number after Orbit's Enter;
+   a drag inside the circle but outside a small room's box.
+THE USER'S ANSWER ON MY DECISION: a 3D layer inside a hidden folder arrives hidden - it stays.
+CAMERA PHASE 3 IS COMPLETE: rounds 3A d6767dfef, 3B 54e973b51, 3C 570db9c54, 3D 0780fc9ba, 3E this commit. ITS ACCEPTANCE
+ TEST PASSED - hand test 3E, Part C (the concept PDF's: import a room, find an angle, draw a character over it, on more
+ than one panel), steps 17-20 in session 20261202-113315: TEMPLE ENTRANCE panel 1, the room imported over the paper, an
+ angle found (orbit 26.5, larger, moved, Clay with lines), a figure drawn; Add Panel twice, the room at the same angle
+ under each panel's own Layer 1, figures drawn; played, saved, closed, opened again as left. Step 19's turn of the room
+ for the next shot was not done (each panel's own angle passed in steps 4 and 5). Figma C3-1 (770:757) is marked BUILT
+ after the push.
+PG-1 (Figma 798:757) APPROVED WITH THE USER'S ANSWERS (the section below has the proposal):
+ 1 BOTH: the guides linked to the room by the Guides switch, AND a "Copy as Ordinary Guides" entry in the 3D layer's
+   menu that copies them once into the Perspective tool's ordinary guides.
+ 2 The Guides switch in the 3D bar ONLY, after Line (no menu entry for the switch).
+ 3 A vanishing point counts within 20 paper widths of the picture's centre.
+ 4 A far vanishing point's lines are spread evenly over the paper, for the room's guides AND for guides placed by hand.
+ 5 Dragging a linked vanishing point is refused with the amber note, which also mentions Copy as Ordinary Guides.
+ 6 A hidden 3D layer with Guides on keeps showing its guides.
+ 7 A panel without a room's guides shows the project's own guides, as today.
+ 8 Colours: the Perspective tool's, as today.
+ 9 Two 3D layers with Guides on one panel: one at a time, the last switched on wins.
+THIS COMMIT: the 16 files of sha_3E3_gate.txt besides HANDOFF (they match it; HANDOFF differs only by its notes written
+ after the gate) and this HANDOFF. No "// RED RUN" line in the tree.
+
+## STATUS 2026-12-02 (14:55, the gate's end): ROUND 3E FIXED AFTER HAND TEST 3E - EVERY SWITCHED-OFF MENU ENTRY DRAWN GREY (EVERY MENU SHEET, CHECKED FROM THE PICTURE, ALSO BY THE GATE) AND THE USER'S CHANGE a (ADD PANEL BRINGS EVERY 3D LAYER, THE HIDDEN ONES TOO); FULL GATE GREEN IN BOTH BUILDS; NOT COMMITTED (WAITS FOR THE RETEST); THE PERSPECTIVE-FROM-3D PROPOSAL PG-1 IN FIGMA, WAITING FOR APPROVAL
+THE USER'S WORD (2026-12-02, after the reading below): in round 3E the grey for switched-off entries in the layer menu
+ and any other menu with the same gap, change a, a check that reads the menu's picture with its red run, the rule in the
+ UI skill and in the gate; checks, quick check, full gate, a fresh TEST COPY, the exe stamp, a short retest list (step 6,
+ change a, steps 12, 13 and 14 written so they cannot be done another way); then the Perspective proposal in Figma and
+ a stop. 3E is not committed until the retest passes.
+THE MENUS (a sheet with "QMenu { color: ... }" and no :disabled rule draws an off entry in the live colour): added
+ QMenu::item:disabled { color: #5c5c62; } and QMenu::item:disabled:selected { background: transparent; color: #5c5c62; }
+ to layerContextMenu (StoryboardPage.cpp), camEaseMenu, stagePresetMenu, model3DLookMenu, SankoTimelineTheme.h's
+ kSpeedMenuSheet (the speed menu, artExitMenu and the others built on it) and the Brush Settings Studio's sheet
+ (brushlib/BrushSettingsStudio.cpp). LEFT AS THEY ARE: the AnimaticPage audio menu and the timeline panel menu (their
+ own #555555, already grey - the tidy-up may make it #5c5c62) and the menus with no sheet (the style's own grey).
+ NOT FIXED: "Duplicate to Another Panel" on the paper has no tip saying why it is off (rule-breaks.md, TIDY-UP).
+ Measured: live #cccccc on #161616 reads ink 182, #5c5c62 reads 76; the style's own drawing 225 and 82. Qt here does
+ not light an off entry under the pointer.
+CHANGE a (carry3DLayers): Add Panel brings EVERY 3D layer of the panel before, hidden ones too, each with its eye as it
+ was, no keys, no pivot, out of any folder. MY DECISION (the user may change it): a 3D layer inside a hidden folder -
+ its own eye on - comes HIDDEN (it leaves the folder, so it keeps how it looked, not its own eye). The grey note marks
+ hidden ones: "The new panel has sanko_room, sanko_table (hidden) at the same angle".
+CHECKS (tests/ProjectLifecycleTest.cpp; slices l3e 21 checks, uirules 6):
+ (l3e-a) rewritten: every 3D layer, the hidden table comes hidden with its model and picture, still, own ids, panel 1
+   keeps its keys, one undo step, the note word for word; NEW folder case (hidden folder "Props", the table's eye on).
+ (l3e-d) NEW "THE GREYED ENTRIES ARE DRAWN GREY": the layer menu opened the pen's way, its picture grabbed
+   (menuink::of / greyBeside: off at most 0.6 and at least 0.2 of the live Rename Layer's ink) - the room's Same Angle,
+   the paper's Depth... and Duplicate to Another Panel, at rest and with the pointer on them; control: a live Same
+   Angle reads 0.85-1.15 of Rename Layer.
+ (l3e-h) the hidden table comes back from the file a hidden 3D layer with no keys.
+ (uirules-d) NEW, in the gate: every menu style sheet in app/src (statements whose strings style a QMenu, comments
+   left out, kSpeedMenuSheet where it is added to) worn by a probe menu with a live and an off entry, its picture read;
+   a sheet without the rules fails naming file:line; control: a planted text read right, the old layer sheet judged
+   not grey, with the rules grey.
+ RED RUN A (the grey taken out + Add Panel the shown ones only, as before): l3e 5 failures (l3e-a x2, l3e-d x2, l3e-h),
+   uirules 1 ((uirules-d)). RED RUN B (every one shown, with its keys): l3e 4 failures (l3e-a x2, l3e-b's control,
+   l3e-h). Both restored by Edit; no "RED RUN" left. QUICK CHECK green: l3e 21/21, uirules 6/6.
+FULL GATE 3E3 (13:42-14:55, 4394 s), every family green in both builds: Release - QuickShapeGeometryLock 19,
+ DevRecorder 46, CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3,
+ ProjectLifecycle 2269, Camera 420; Debug the same counts; 0 failures. The 17 changed files match sha_3E3_gate.txt
+ after the gate. Logs: app/build/_probe/split/fullgate_3E3.log and fullgate_3E3\; copies (and the exes' hashes) in
+ Documents\SankoTV-Design\batch-3E-2026-12-01\gate_3E3\, the quick check and red runs in quick_3E2\.
+THE SKILL (.claude/skills/sankotv-ui): Menus - "A switched-off entry is drawn grey, #5c5c62, in every menu" and
+ "'Greyed' is checked from the picture"; section 12 "A look is checked from the picture"; the widget table and the
+ numbers table; rule-breaks.md "## Round 3E" (the menus fixed and left) and "Checked in the gate" item 5 (uirules-d).
+RETEST: Documents\SankoTV-Design\handtest_3E_retest.md, on "TEST COPY - small pirate, 3E retest" in
+ C:\SankoTV-TestCopies (sources hashed before and after, the same); exe built Dec  2 2026 13:44:31, git
+ 0beef256b+dirty. Steps: the room's and the paper's menus grey; Add Panel with the hidden statue and stump; their
+ eyes; Ctrl+Z x3; (12) Ctrl+Z with the Lens box open; (13) Tilt clicked after Orbit 45 + Enter; (14) the drag from the
+ middle of the circle's upper-left quarter, outside a shrunk box.
+THE PROPOSAL PG-1 (Figma 798:757, under C3-2 at y 41997, 1660 x 3450, in the area "Claude Code please Start new
+ design here 002", whose rectangle 571:698 now ends at 45647; screenshot Documents\SankoTV-Design\
+ PG-1_perspective_from_3D_798-757.png; its pictures drawn from one small 3D view, scripts in the session's scratchpad
+ pg1\geo.js / hdr.js / common.js / bodyA-C.js, the VPs checked against the room's own projected edges): Perspective guides
+ from a 3D layer - linked to the room (a Guides switch in the 3D bar after Line), worked out from orbit, tilt, roll,
+ lens, place and size; one to three vanishing points (a VP beyond 20 paper widths counts as parallel); far VPs' lines
+ spread over the paper (today's fan: 3 of VP1's 80 and 1 of VP3's 40 cross the paper at the test copy's angle); each
+ panel its own; the look, undo, saving ("guides": true, version stays 9); nine questions. Waits for the user's
+ approval; nothing of it built.
+
+## STATUS 2026-12-02 (12:20): HAND TEST 3E READ - STEP 6 FAILED (THE GREYED "SAME ANGLE AS PREVIOUS PANEL" IS NOT DRAWN GREY); NOTHING COMMITTED, NOTHING BUILT; THE USER'S ANSWERS ON 3E'S DECISIONS AND A NEW SMALL FIX RECORDED; WAITS FOR THE USER'S WORD
+THE READING (sessions 20261202-113315, 26.9 min, ended by the window's X, and 20261202-120027, 18.5 s, after the
+ restart; both built Dec  2 2026 00:24:07, git 0beef256b+dirty; the title bar "TEST COPY - small pirate, 3E" in both):
+ steps 0-5, 7-11, 15-18 and 20 passed; 19 passed in part. Per step: Documents\SankoTV-Design\batch-3E-2026-12-01\
+ handtest\reading_3E.md (crops, event lists, scripts beside it).
+ STEP 6 FAILED: on OCEAN panel 1 the entry is switched off (a press on it did nothing) and its tip says "This is the
+ film's first panel: none comes before it", but it is drawn in the live entries' colour. layerContextMenu's sheet has
+ no QMenu::item:disabled colour, so Qt draws an off entry in the sheet's #cccccc (its text peaks at luminance 171,
+ the live entries beside it 172-184; #5c5c62 would be about 93). Every off entry of that menu is the same: Depth... on
+ the paper or in a folder, Duplicate to Another Panel on the paper, Replace Model... and Make into Drawing when locked.
+ MY SLIP: (l3e-d)'s control read isEnabled() and the tip, not the picture - against my own note from hand test I1b-3.
+ NOT TESTED (again): step 12's Ctrl+Z with the Lens box open (the box was closed by Esc - the lens stayed 50 mm; Esc
+ passed); step 13's click on Tilt after Orbit's Enter (Orbit was not left lit after the Enter); step 14's drag inside
+ the circle but outside the room's box (all three drags started inside the box); step 19's turn of the room for the
+ next shot (each panel's own angle passed in steps 4 and 5).
+THE USER'S ANSWERS (2026-12-02 12:00): round 3E's decisions b to g stay. a CHANGES: Add Panel brings ALL the 3D layers
+ of the panel before, hidden ones too, each keeping its visibility (its eye) as it was, and without their animation keys.
+THE ROADMAP, point 7 (small fixes) gets a new item: "CLEAN UP UNUSED ASSETS" - an option that lists the files in the
+ project's folder that nothing uses any more (for example a 3D model no layer uses after Replace Model... or Make into
+ Drawing), shows them to the user and removes only what the user confirms. It never removes a file that undo, the
+ recovery copy or the previous saved version may still need, and nothing is ever deleted automatically. A Figma
+ proposal first if it needs a new dialog. (The rest of the roadmap: the round 3D commit section below.)
+THE USER'S ORDER IF NOTHING HAD FAILED (held, since step 6 failed): 1 change a in round 3E following the UI skill -
+ checks with controls and a red run, quick check, full gate (every family green in both builds), a fresh TEST COPY, the
+ exe stamp, a short retest list (Add Panel with a hidden 3D layer, and anything else the change touches); 3E not
+ committed until the retest passes. 2 After the gate: the Perspective-guides-from-3D proposal in a Figma frame, in the
+ area labelled "Claude Code please Start new design here 002" (horizon and vanishing points from a 3D layer's angle and
+ lens; how they are made; linked or copied once; one, two or three points and one far off the canvas; each panel its
+ own angle, Add Panel / Duplicate Panel; the Perspective tool's look; undo and saving; its size and questions);
+ screenshot it and stop for approval.
+
+## STATUS 2026-12-02 (01:37): ROUND 3E BUILT, NOT COMMITTED (WAITS FOR HAND TEST 3E) - THE LAST ROUND OF CAMERA PHASE 3: EACH PANEL ITS OWN 3D ANGLE (ADD PANEL BRINGS THE SHOWN 3D LAYERS AT THEIR ANGLE; DUPLICATE AND PASTE KEEP IT; SAME ANGLE AS PREVIOUS PANEL), REPLACE MODEL..., MAKE INTO DRAWING, AND THE 3D BAR'S LINES SWITCH
+THE USER'S WORD: the round 3D commit section below (2026-12-01 about 22:00), point 3, and answer 2 (the Lines switch).
+NO NEW CONTROL (the UI skill read first): Lines is the Camera bar's switch with its label (CamSwitch, as its Animate and
+ Safe Area - createCameraBar's addSwitch); Line is the button-with-a-box round 3D made (Model3DSlideBox); the three
+ new entries are entries of the 3D layer's row menu, greyed with why as their tip (sankoGreyWithReason). Nothing went
+ to Figma first; no new dependency, no new file shipped.
+WHAT CHANGED (uncommitted; hash list app/build/_probe/split/sha_3E_gate.txt): src/StoryboardModel.h (Model3D::lines),
+ src/scene3d/View3D.h (View::lines), src/scene3d/ModelRenderer.cpp / .h (the lines alone, laid over the look),
+ src/Layer3D.cpp (viewOf), src/ProjectIO.cpp ("lines"), src/StoryboardPage.cpp / .h, src/DrawingCanvas.cpp (the resting
+ note), tests/Model3DChecks.cpp, tests/ProjectLifecycleTest.cpp; beside them .claude/skills/sankotv-ui (SKILL.md's widget
+ table, pictures/3d-bar-x2.png drawn again).
+ 1 THE LINES SWITCH (Layer::Model3D::lines; the user's answer 2): the Outline's black lines, Line's width, drawn over
+   Shaded, Clay or Flat. The renderer draws the look, then the Outline's lines alone (the line program's new
+   uOnlyLines: black, see-through elsewhere), and lays the one over the other (ModelRenderer::drawPartSized ->
+   drawOnce twice). One undo step "3D Model Lines" and a grey note ("sanko_room's lines are drawn over its Shaded
+   look"); the resting note ends "... Clay look with lines" / "... lines". In Outline - which is lines - the switch
+   shows on and is greyed with its label. Reset keeps it (it is not the view).
+ 2 SUN AND LINE ARE TWO BUTTONS (round 3D's decision c changed): with lines over a lit look both are wanted at once.
+   The bar: Look, Sun (greyed where there is no light: Flat, Outline) | Lines + switch, Line (greyed while there are
+   no lines) | Ground, Reset - about 1111 px wide (945 before; the Camera bar is 1204).
+ 3 ADD PANEL BRINGS THE SET (C3-1 section 6; carry3DLayers): a panel added after another (the strip's +, Add Panel
+   After, a scene's Add Panel) gets a copy of each of that panel's SHOWN 3D layers - its model, angle, place, size,
+   look, lines, opacity and depth - over its paper and under its Layer 1 (Layer 1 stays active); no keys (the angle
+   comes, not the move); drawn again for its stage when that is another; the grey note "The new panel has sanko_room
+   at the same angle". One undo step, as before.
+ 4 EACH PANEL ITS OWN ANGLE: a 3D layer's numbers were each layer's already; Duplicate Panel and a panel copied and
+   pasted copy every layer as it is (clonePanel). Checked now.
+ 5 SAME ANGLE AS PREVIOUS PANEL (the 3D layer's menu): the angle - orbit, tilt, roll, lens, distance - of the same
+   model's 3D layer on the film's panel before (across a scene's start too; of several, the one of the same name);
+   its place, size, look and ground stay. One undo step, a grey note. Greyed, with why: the film's first panel; no 3D
+   layer of its model on the panel before; locked; hidden.
+ 6 REPLACE MODEL... (the 3D layer's menu): another model file in the same layer, read and drawn before anything is
+   copied, then copied into the project as Import 3D Model... copies one; its angle, place, size and look kept; the
+   distance as the same share of fitted (what the bar shows); its ground the new model's own; renamed after the new
+   file only when it had its old file's name. One undo step "Replace 3D Model", a grey note. A file that is no model:
+   amber, nothing changes. Greyed when the layer is locked.
+ 7 MAKE INTO DRAWING (the 3D layer's menu): the layer's picture, as it is, an ordinary drawing layer - its name,
+   opacity, depth, folder and keys kept, its model let go. One undo step, a grey note. Greyed when locked.
+ 8 SAVED (file version 9 unchanged): "lines": true, only when on. The strip's + and Duplicate buttons got object names
+   (stripAddPanel, stripDuplicatePanel) for the checks.
+DECISIONS I MADE WITHOUT ASKING (to tell the user):
+ a Add Panel brings only the SHOWN 3D layers (the hidden statue and stump of OCEAN panel 1 stay behind), and no keys.
+ b They go over the paper, under the new panel's Layer 1 - so Layer 1 is drawn over the set.
+ c "Angle" for Same Angle = orbit, tilt, roll, lens and distance; place and size stay (the user's own words for
+   Replace Model... part angle from place and size).
+ d "The panel before" is the film's: the first panel of a scene takes the angle of the last panel of the scene before.
+ e Replace Model... keeps the distance as a share of fitted and takes the new model's own ground.
+ f Sun and Line split into two buttons (above).
+ g A model file no layer uses any more (after Make into Drawing or Replace Model...) stays in the project's folder, as
+   an imported model left unused always has.
+CHECKS:
+ - Camera family (m3t), 3 new in tests/Model3DChecks.cpp (m3 66): the lines over Shaded - faces kept to 1 level, the
+   sharp and the outer edge black, nothing outside, its colours kept; the same over Clay and Flat, 2 px and 6 px wide;
+   control: off is the look as it was, and the Outline unchanged by the switch.
+ - Lifecycle slice "l3e" (SANKO_LIFECYCLE_ONLY=l3e, run3ePass, 18 checks, after run3dPass in the full run): (l3e-a)
+   control: Add Panel after a panel with no 3D layer is the plain new panel; (l3e-a) Add Panel brings the shown room
+   at its angle, its picture, not the hidden table, no keys, one step undone / redone, the note; (l3e-b) each panel its
+   own angle + control (thumbnails alike before); (l3e-c) Duplicate (the strip button pressed) and Paste keep it;
+   (l3e-d) Same Angle picked from the row's menu the pen's way + controls (greyed on the first panel with its tip;
+   greyed for a model the panel before has none of); (l3e-e) Replace Model... + controls (a name given stays; a broken
+   file replaces nothing, amber); (l3e-f) Make into Drawing, then the Brush paints + control (before, it did not) +
+   undo; (l3e-g) the Lines switch pressed the pen's way, Ctrl+Z / Ctrl+Shift+Z as keys, its width in the Line box, Clay,
+   Outline + control; (l3e-h) saved and opened. Every menu entry picked the pen's way: a window-system right-click on
+   the row's name, the entry pressed through the window system while the menu is up.
+ - OLDER CHECKS CHANGED (round 3D's, mine): (l3d-c), (l3d-d), (l3d-f) read Line from its own button (model3DLine)
+   instead of Sun's - old and new verbatim: Documents\SankoTV-Design\batch-3E-2026-12-01\changed_checks_3E_diff.txt;
+   positive control: red run B made (l3d-d) fail through the new button.
+WHAT THE FIRST RUNS FOUND (my slips in the new checks, the code was right): (1) a Layers row opens its menu on the
+ context-menu event Qt makes of a WINDOW-SYSTEM right-click; libbox::pickFromRowMenu sends the right-click straight to
+ the widget, which makes none - every pick read "picked 0" (the pass has its own pick now); (2) a pick right after
+ the Layers list was rebuilt missed its row (the old rows not yet deleted, the new not laid out): the pick waits for
+ them.
+RED RUNS (each with "// RED RUN" lines, all taken out again; the files matched sha_3E_prered.txt after each):
+ A1 (Add Panel carries nothing) -> (l3e-a) (the pass stops there).
+ A2 (Same Angle copies no orbit; Make into Drawing leaves the type; the renderer ignores the lines; "lines" not
+   saved) -> (l3e-d), (l3e-f), (l3e-g) x2, (l3e-h); and in the Camera family the three (m3t).
+ B (Replace keeps the old name and the raw distance; viewOf drops the lines; Line never greyed and its text never
+   synced; the first panel not refused) -> (l3e-d) control, (l3e-e), (l3e-g) x3, (l3d-d).
+ Green after: l3e 18, l3d 20, l3c 41, l3k 14, l3 40, uirules 4, libbox 14, playback 35, m3 66.
+QUICK CHECK (22:57 to 23:25): every target built in Release, 0 errors; Camera 420 / 420 (417 + the 3 (m3t));
+ Lifecycle 2264 / 2264 (2246 + the 18 (l3e)) - (ps1) and (ps3) green with the pointer resting on the Cintiq. Three
+ TESTWINDOW lines: 213.6 s the libbox check's own witness window ("SankoTV check - another program's window"); 935.4
+ and 942.1 s another program, no title, activated from outside the test - no check failed. Outputs:
+ batch-3E-2026-12-01\quick\.
+FULL GATE (3E2, 2026-12-02 00:22 to 01:35): every family green in both builds - Lifecycle 2264, Camera 420,
+ BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShapeGeometryLock 19, PaintPixelLock 13,
+ CanvasBrushLock 3. The exes: git 0beef256b+dirty, Release built Dec  2 2026 00:24:07, Debug 00:26:17 (hashes:
+ batch-3E-2026-12-01\sha_3E_exes.txt). One TESTWINDOW line in each build: the libbox check's own witness window. After
+ it the 12 hashed files matched sha_3E_gate.txt, no "// RED RUN" line, 17 DLLs. Outputs: batch-3E-2026-12-01\gate\.
+ THE FIRST GATE (3E, 23:25 to 00:20) WAS NOT GREEN: Release all green, but the Debug Lifecycle stopped after 708 checks
+ (0xC0000005, exit 139) inside the l3e pass - MY CHECK'S SLIP: its pick read the row's name label after Replace
+ Model... had rebuilt the Layers list and deleted that label (Release ran on over the freed memory, Debug did not).
+ Fixed in the check: the label's text and size are read before the right-click. Debug l3e 18 / 18 after, then the
+ whole gate again (3E2, above). Its outputs: batch-3E-2026-12-01\gate_first_debug_crash\.
+THE TEST COPY (C:\SankoTV-TestCopies): "TEST COPY - small pirate, 3E", made from the user's saved "TEST COPY - small
+ pirate, 3D" (read only: its 142 files hashed before and after, the same): 142 files, version 9, 111 named, 0 missing.
+ The folder "3D models to drop" (room .glb, table .obj) as before.
+THE HAND-TEST LIST: Documents\SankoTV-Design\handtest_3E.md (steps 0-20): Part A the new things; Part B the parts
+ earlier hand tests left untested; Part C the concept PDF's acceptance test on TEMPLE ENTRANCE (import the room, find an
+ angle, draw a character over it, on more than one panel), with the recorder restarted before it (its size cap).
+PICTURES: Documents\SankoTV-Design\batch-3E-2026-12-01\looks\ (cube_lines_three.png, room_lines_shaded_clay.png,
+ panels_own_angles.png, the cube's and the room's pictures), drawn by the engine through the checks.
+KNOWN LIMITS: with Lines on, each picture is drawn twice (the look, then its lines), turning included - a slow computer
+ reaches half-size pictures sooner while turning; Add Panel after a panel with its own margin draws the copies again
+ for the new stage (the path Duplicate to Another Panel uses) - not checked by a check of this round; Same Angle takes
+ the angle of the same model only.
+
 ## 2026-12-01 (22:30): (ps1) AND (ps3) NO LONGER DEPEND ON WHERE THE POINTER RESTS (THIS COMMIT, ON ITS OWN - THE USER'S ANSWER 1 AFTER HAND TEST 3D). TEST CODE ONLY. NEXT: ROUND 3E
 THE USER'S WORD: "The two playback checks, (ps1) and (ps3): make them ignore the real pointer, so where my pen rests can
 never fail them. Its own small commit, with a control and a red run; run the playback slice with the pointer on the
