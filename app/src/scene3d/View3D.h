@@ -204,6 +204,66 @@ inline QPointF pictureOf(const Model &model, const View &view, const QSize &pict
                    (1.0 - (clip.y() / clip.w() * 0.5 + 0.5)) * picture.height());
 }
 
+// WHERE THE MODEL'S OWN LINES MEET (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers):
+// the vanishing points of its three directions - X (left-right), Z (front-back) and Y (up-down) - and the
+// horizon, the line the floor's directions meet on, in a picture of this size (pixels from its top left, y
+// down). Only the angle and the lens decide them: the eye's distance and the model's centre do not, so no
+// model is needed. A direction lying across the picture (parallel to it) has no vanishing point: its lines
+// stay parallel, running `dir` across the picture; looking straight down or up there is no horizon. Worked
+// out with the same turn as eyeMatrix and the same lens as lensMatrix, so they are where the drawn edges
+// meet (pinned by the Camera family's (m3v) checks against the drawn picture).
+struct Vanishing
+{
+    bool has[3] = {false, false, false}; // X, Z, Y
+    QPointF at[3];
+    QPointF dir[3];                      // each direction's way across the picture, a unit vector
+    bool hasHorizon = false;
+    QPointF horizonAt;                   // the horizon's point nearest the picture's centre
+    QPointF horizonDir;                  // along it, a unit vector: the model's +X side's way at roll 0
+    double lensPx = 0.0;                 // the lens's length in the picture's pixels
+};
+
+inline Vanishing vanishingOf(const View &view, const QSize &picture)
+{
+    Vanishing out;
+    if (picture.isEmpty())
+        return out;
+    float across = 0.0f, up = 0.0f;
+    halfAngles(view, picture, &across, &up);
+    const double f = picture.width() * 0.5 / std::tan(double(across));
+    out.lensPx = f;
+    const QPointF c(picture.width() * 0.5, picture.height() * 0.5);
+    QMatrix4x4 turn; // eyeMatrix's turn: the roll, the tilt, then the orbit
+    turn.rotate(view.rollDeg, 0.0f, 0.0f, 1.0f);
+    turn.rotate(view.tiltDeg, 1.0f, 0.0f, 0.0f);
+    turn.rotate(-view.orbitDeg, 0.0f, 1.0f, 0.0f);
+    const QVector3D dirs[3] = {QVector3D(1.0f, 0.0f, 0.0f), QVector3D(0.0f, 0.0f, 1.0f), QVector3D(0.0f, 1.0f, 0.0f)};
+    for (int i = 0; i < 3; ++i) {
+        const QVector3D v = turn.mapVector(dirs[i]);
+        const double side = std::hypot(double(v.x()), double(v.y()));
+        out.dir[i] = side > 1e-12 ? QPointF(v.x() / side, -v.y() / side) : QPointF(1.0, 0.0);
+        // Seen end on, a direction's lines meet where the lens puts it; across the picture they never do.
+        // (A line runs both ways, so +d and -d meet at the same point.)
+        if (std::abs(double(v.z())) > 1e-9) {
+            const double k = f / -double(v.z());
+            out.has[i] = true;
+            out.at[i] = c + QPointF(double(v.x()) * k, -double(v.y()) * k);
+        }
+    }
+    // The horizon: the picture's points whose ray from the eye runs level, (X, -Y, -f) . n = 0 for the floor's
+    // normal n in the eye's space, with X, Y from the picture's centre (Y down).
+    const QVector3D n = turn.mapVector(QVector3D(0.0f, 1.0f, 0.0f));
+    const double nn = double(n.x()) * n.x() + double(n.y()) * n.y();
+    if (nn > 1e-12) {
+        const double s = double(n.z()) * f / nn;
+        out.hasHorizon = true;
+        out.horizonAt = c + QPointF(s * n.x(), -s * n.y());
+        const double len = std::sqrt(nn);
+        out.horizonDir = QPointF(n.y() / len, n.x() / len);
+    }
+    return out;
+}
+
 // How bright a surface facing `normal` is under the view's light, 0..1: the even light, plus the sun's
 // share by how squarely it is faced. The drawing side's shader does the same sum (ModelRenderer.cpp).
 inline float lightOn(const View &view, const QVector3D &normal)

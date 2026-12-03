@@ -14899,6 +14899,127 @@ bool StoryboardPage::setModelLines(bool on)
     return true;
 }
 
+// ---- ROUND PG: A ROOM'S PERSPECTIVE GUIDES (2026-12-02; Figma PG-1 798:757 with the user's nine answers) -------
+// The guides themselves are the canvas's (DrawingCanvas::roomGuides); here are the switch and the copy.
+
+bool StoryboardPage::setModelGuides(bool on)
+{
+    Panel *panel = currentPanel();
+    const Layer *now = activeModelLayer();
+    if (!panel || !now || !m_undoStack || !m_canvas || m_modelLiveOpen)
+        return false;
+    const int index = panel->activeLayerIndex;
+    const QString name = now->name;
+    // On: this layer's alone - another's on this panel go off (answer 9: one at a time, the last switched on
+    // wins). Off: this layer's.
+    QVector<bool> wanted;
+    bool change = false;
+    for (int i = 0; i < panel->layers.size(); ++i) {
+        const Layer &l = panel->layers.at(i);
+        const bool want = l.is3D() && (i == index ? on : (!on && l.model.guides));
+        wanted.append(want);
+        change = change || (l.is3D() && want != l.model.guides);
+    }
+    QString other; // whose guides these replace
+    if (const int was = DrawingCanvas::guidesLayerIndex(*panel); on && was >= 0 && was != index)
+        other = panel->layers.at(was).name;
+    PerspectiveTool *persp = m_canvas->perspective();
+    // Switching them on shows them: Show Guides is turned on with it, in the same step (PG-1 section 2).
+    const bool showToo = on && !persp->guidesVisible();
+    if (!change && !showToo)
+        return false;
+    m_canvas->commitQuickShape();
+    m_undoStack->beginMacro(QStringLiteral("3D Model Guides"));
+    if (change) {
+        const QVector<Layer> before = panel->layers;
+        const int beforeActive = panel->activeLayerIndex;
+        // Written through the list itself, after the copy (it parts from "before" here: the 3C undo slip).
+        for (int i = 0; i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).is3D() && panel->layers.at(i).model.guides != wanted.at(i))
+                panel->layers[i].model.guides = wanted.at(i);
+        pushLayerCommand(panel, before, beforeActive, QStringLiteral("3D Model Guides"));
+    }
+    if (showToo) {
+        m_canvas->beginPerspectiveEdit();
+        persp->setGuidesVisible(true);
+        m_canvas->endPerspectiveEdit(QStringLiteral("Show Guides"));
+    }
+    m_undoStack->endMacro();
+    m_canvas->syncRoomGuides();
+    m_canvas->update();
+    if (m_syncPerspective)
+        m_syncPerspective();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    m_canvas->refreshNoteBar();
+    if (on) {
+        QString note = QStringLiteral("Perspective guides from %1: %2. They follow its angle")
+                           .arg(name, DrawingCanvas::roomGuidesWords(m_canvas->roomGuides()));
+        if (!other.isEmpty())
+            note += QStringLiteral(" (%1's are off)").arg(other);
+        sayNote(note);
+    } else {
+        sayNote(QStringLiteral("%1's perspective guides are off: the project's own guides are shown").arg(name));
+    }
+    return true;
+}
+
+QString StoryboardPage::copyGuidesRefusal(int index) const
+{
+    const Panel *panel = currentPanel();
+    if (!panel || !m_canvas || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
+        return QStringLiteral("Not a 3D layer");
+    const Layer &layer = panel->layers.at(index);
+    if (layer.locked)
+        return QStringLiteral("%1 is locked").arg(layer.name);
+    if (m_canvas->roomGuidesOf(index).horizon.isNull())
+        return QStringLiteral("%1 is seen from straight above or below: it has no horizon").arg(layer.name);
+    return QString();
+}
+
+bool StoryboardPage::copyRoomGuides(int index)
+{
+    const QString why = copyGuidesRefusal(index);
+    if (!why.isEmpty()) { // (the entry is greyed then: this is for a check)
+        sayWarning(why);
+        return false;
+    }
+    Panel *panel = currentPanel();
+    if (!panel || !m_undoStack)
+        return false;
+    m_canvas->commitQuickShape();
+    const QString name = panel->layers.at(index).name;
+    const bool linked = panel->layers.at(index).model.guides;
+    // ONE STEP: the project's own vanishing points become the room's as shown, and - when this layer's guides
+    // were the ones shown - its Guides switch goes off, so the copies are what is seen and moved by hand.
+    m_undoStack->beginMacro(QStringLiteral("Copy as Ordinary Guides"));
+    int had = 0;
+    const QString words = m_canvas->copyRoomAsOrdinary(index, &had);
+    if (linked && !words.isEmpty()) {
+        const QVector<Layer> before = panel->layers;
+        const int beforeActive = panel->activeLayerIndex;
+        panel->layers[index].model.guides = false;
+        pushLayerCommand(panel, before, beforeActive, QStringLiteral("3D Model Guides"));
+    }
+    m_undoStack->endMacro();
+    if (words.isEmpty())
+        return false;
+    m_canvas->syncRoomGuides();
+    m_canvas->update();
+    if (m_syncPerspective)
+        m_syncPerspective();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    m_canvas->refreshNoteBar();
+    QString note = QStringLiteral("%1's guides are the project's own now: %2").arg(name, words);
+    if (had > 0)
+        note += QStringLiteral(", replacing the %1 placed by hand").arg(had);
+    note += linked ? QStringLiteral(". Its Guides switch is off; move them with the Perspective tool")
+                   : QStringLiteral(". Move them with the Perspective tool");
+    sayNote(note);
+    return true;
+}
+
 // ---- ROUND 3E: EACH PANEL ITS OWN ANGLE, AND THE 3D LAYER'S MENU (2026-12-01; Figma C3-1 770:757 sections 2
 // and 6; the user's word after hand test 3D) ------------------------------------------------------------------
 
@@ -15432,7 +15553,22 @@ void StoryboardPage::createModel3DBar()
     row->addWidget(linesSwitch, 0, Qt::AlignVCenter);
     QToolButton *line = button(QStringLiteral("Line 2 px"), "model3DLine", QStringLiteral("Line"), 80);
     divider();
-    QToolButton *ground = button(QStringLiteral("Ground"), "model3DGround", QStringLiteral("Ground"), 0);
+    // THE GUIDES SWITCH (round PG, 2026-12-02; Figma PG-1 798:757 section 2 and the user's answer 2: "The
+    // Guides switch in the 3D bar only, after Line"): the same label and CamSwitch as Lines. On: this 3D
+    // layer gives its panel's perspective guides, worked out from its angle and lens (DrawingCanvas::
+    // roomGuides); off: the project's own guides again. Nothing here is a control SankoTV did not have.
+    auto *guidesLabel = new QLabel(QStringLiteral("Guides"), bar);
+    guidesLabel->setObjectName(QStringLiteral("model3DGuidesLabel"));
+    guidesLabel->setFont(cameraBarFont());
+    guidesLabel->setStyleSheet(
+        QStringLiteral("QLabel{color:#cccccc;background:transparent;}QLabel:disabled{color:#666666;}"));
+    row->addWidget(guidesLabel, 0, Qt::AlignVCenter);
+    auto *guidesSwitch = new CamSwitch(bar);
+    guidesSwitch->setObjectName(QStringLiteral("model3DGuides"));
+    guidesSwitch->setToolTip(QStringLiteral("Guides"));
+    row->addWidget(guidesSwitch, 0, Qt::AlignVCenter);
+    divider();
+    QToolButton *ground =button(QStringLiteral("Ground"), "model3DGround", QStringLiteral("Ground"), 0);
     QToolButton *reset = button(QStringLiteral("Reset"), "model3DReset", QStringLiteral("Reset"), 0);
     connect(ground, &QToolButton::clicked, this, [this, backToCanvas] {
         backToCanvas();
@@ -15590,6 +15726,13 @@ void StoryboardPage::createModel3DBar()
         if (m_syncModel3DBar)
             m_syncModel3DBar();
     };
+    // GUIDES: one undo step (with Show Guides, when it was off); the bar is synced after it.
+    guidesSwitch->onToggled = [this, backToCanvas](bool on) {
+        backToCanvas();
+        setModelGuides(on);
+        if (m_syncModel3DBar)
+            m_syncModel3DBar();
+    };
     // LOOK: a menu of the four, the one the layer has ticked, standing above the bar. Not exec(): the
     // menu is left to itself, and a pick is one undo step (setModelLook).
     connect(lookButton, &QToolButton::clicked, this, [this, lookButton, placeOver] {
@@ -15640,8 +15783,8 @@ void StoryboardPage::createModel3DBar()
         });
     });
 
-    m_syncModel3DBar = [this, fields, lens, distance, lookButton, light, linesLabel, linesSwitch, line, ground, reset,
-                        wordsOf, valueOf, box, boxWhich] {
+    m_syncModel3DBar = [this, fields, lens, distance, lookButton, light, linesLabel, linesSwitch, line, guidesLabel,
+                        guidesSwitch, ground, reset, wordsOf, valueOf, box, boxWhich] {
         const Layer *layer = activeModelLayer();
         for (auto it = fields->constBegin(); it != fields->constEnd(); ++it) {
             StageField *field = it.value();
@@ -15674,6 +15817,11 @@ void StoryboardPage::createModel3DBar()
         linesSwitch->setEnabled(layer != nullptr && !outline);
         linesLabel->setEnabled(layer != nullptr && !outline);
         line->setEnabled(lines);
+        // Guides: on only for the layer whose guides the panel shows (answer 9: one at a time).
+        const Panel *panel = currentPanel();
+        guidesSwitch->setOn(layer && panel && DrawingCanvas::guidesLayerIndex(*panel) == panel->activeLayerIndex);
+        guidesSwitch->setEnabled(layer != nullptr);
+        guidesLabel->setEnabled(layer != nullptr);
         if (*box && layer)
             (*box)->showValue(valueOf(*boxWhich), wordsOf(*boxWhich, false));
     };
@@ -16683,6 +16831,12 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
         const QString angleWhy = sameAngleRefusal(index);
         sankoGreyWithReason(&menu, sameAngle, angleWhy, !angleWhy.isEmpty());
         connect(sameAngle, &QAction::triggered, this, [this, index] { sameAngleAsPrevious(index); });
+        // Round PG (answer 1): its perspective guides, copied once into the Perspective tool's own.
+        QAction *copyGuides = menu.addAction(QStringLiteral("Copy as Ordinary Guides"));
+        copyGuides->setObjectName(QStringLiteral("layerMenuCopyGuides"));
+        const QString guidesWhy = copyGuidesRefusal(index);
+        sankoGreyWithReason(&menu, copyGuides, guidesWhy, !guidesWhy.isEmpty());
+        connect(copyGuides, &QAction::triggered, this, [this, index] { copyRoomGuides(index); });
         QAction *replace = menu.addAction(QStringLiteral("Replace Model..."));
         replace->setObjectName(QStringLiteral("layerMenuReplaceModel"));
         QAction *drawing = menu.addAction(QStringLiteral("Make into Drawing"));

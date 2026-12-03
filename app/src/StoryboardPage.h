@@ -517,6 +517,15 @@ public:
     // (Layer::Model3D::lines); one undo step. Greyed in Outline, which is lines already. The bar's Sun
     // and Line are two buttons from this round: Sun where the look has light, Line where there are lines.
     bool setModelLines(bool on);
+    // ROUND PG (2026-12-02; Figma PG-1 798:757 with the user's nine answers). THE GUIDES SWITCH of the 3D
+    // bar, after Line: on, this 3D layer gives its panel's perspective guides (DrawingCanvas::roomGuides) and
+    // any other's on the panel go off (answer 9); Show Guides is turned on with it; one undo step. A grey note
+    // says where they come from. COPY AS ORDINARY GUIDES, the 3D layer's menu (answer 1): its guides, as
+    // shown, made the project's own vanishing points in place of those, and its switch off; one undo step.
+    // Greyed, with why, when the layer is locked or seen from straight above or below (copyGuidesRefusal).
+    bool setModelGuides(bool on);
+    QString copyGuidesRefusal(int index) const; // empty: it can
+    bool copyRoomGuides(int index);
     // THE 3D LAYER'S MENU (its row's right-click), each one undo step:
     //   Same Angle as Previous Panel - the angle (orbit, tilt, roll, lens, distance) of the same model's
     //     3D layer on the film's panel before this one; its place, size and look stay;

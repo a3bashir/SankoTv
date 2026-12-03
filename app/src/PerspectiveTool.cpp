@@ -31,6 +31,10 @@ void PerspectiveTool::reset()
 {
     m_vps.clear();
     m_selected = -1;
+    // The room's colours are the tool's (saved with it); the room itself is the canvas's and stays.
+    for (QColor &c : m_roomColors)
+        c = QColor();
+    m_roomSelected = -1;
     m_snap = false;
     m_guidesVisible = true;
     m_density = 40;
@@ -39,6 +43,101 @@ void PerspectiveTool::reset()
     m_defaultColor = QColor(0x4d, 0x9f, 0xff);
     m_defaultOpacity = 0.45;
     m_dirLocked = false;
+}
+
+// --- A ROOM'S GUIDES (round PG) ---------------------------------------------------------------------
+
+void PerspectiveTool::setRoom(const Room &room)
+{
+    m_room = room;
+    if (!m_room.on) {
+        m_room.floor.clear();
+        m_room.hasUpright = false;
+    }
+    if (!m_room.on || m_roomSelected >= shownCount())
+        m_roomSelected = -1;
+}
+
+QVector<PerspectiveTool::Shown> PerspectiveTool::shown() const
+{
+    QVector<Shown> out;
+    if (!m_room.on) {
+        for (int i = 0; i < m_vps.size(); ++i) {
+            const VanishingPoint &vp = m_vps.at(i);
+            out.append({vp.pos, vp.color, vp.opacity, i == 2, i});
+        }
+        return out;
+    }
+    auto colourOf = [this](int slot) {
+        return m_roomColors[slot].isValid() ? m_roomColors[slot] : m_defaultColor;
+    };
+    for (int i = 0; i < m_room.floor.size() && i < 2; ++i)
+        out.append({m_room.floor.at(i), colourOf(i), m_defaultOpacity, false, i});
+    if (m_room.hasUpright)
+        out.append({m_room.upright, colourOf(2), m_defaultOpacity, true, 2});
+    return out;
+}
+
+int PerspectiveTool::shownCount() const
+{
+    if (!m_room.on)
+        return m_vps.size();
+    return qMin(int(m_room.floor.size()), 2) + (m_room.hasUpright ? 1 : 0);
+}
+
+QPointF PerspectiveTool::shownPoint(int index) const
+{
+    const QVector<Shown> list = shown();
+    return index >= 0 && index < list.size() ? list.at(index).pos : QPointF();
+}
+
+bool PerspectiveTool::shownUpright(int index) const
+{
+    const QVector<Shown> list = shown();
+    return index >= 0 && index < list.size() && list.at(index).upright;
+}
+
+QLineF PerspectiveTool::shownHorizon() const
+{
+    return m_room.on ? m_room.horizon : horizonLine();
+}
+
+QVector<qreal> PerspectiveTool::guideAngles(const QPointF &vp, const QRectF &paper, qreal baseAngle, int rays,
+                                            int least)
+{
+    QVector<qreal> out;
+    if (least > 0 && !paper.isEmpty() && !paper.contains(vp)) {
+        // The angle the paper takes up, seen from the point (less than half a turn from outside it).
+        const QPointF mid = paper.center() - vp;
+        const qreal toMid = qAtan2(mid.y(), mid.x());
+        qreal lo = 0.0, hi = 0.0;
+        for (const QPointF &corner : {paper.topLeft(), paper.topRight(), paper.bottomRight(), paper.bottomLeft()}) {
+            qreal a = qAtan2(corner.y() - vp.y(), corner.x() - vp.x()) - toMid;
+            while (a > M_PI)
+                a -= 2.0 * M_PI;
+            while (a < -M_PI)
+                a += 2.0 * M_PI;
+            lo = qMin(lo, a);
+            hi = qMax(hi, a);
+        }
+        // The fan's lines that cross it: those whose angle, half a turn either way, falls inside it.
+        int crossing = 0;
+        for (int i = 0; i < rays; ++i) {
+            qreal a = std::fmod(baseAngle + M_PI * i / rays - (toMid + lo), M_PI);
+            if (a < 0.0)
+                a += M_PI;
+            if (a <= hi - lo)
+                ++crossing;
+        }
+        if (crossing < least) {
+            for (int i = 0; i < least; ++i)
+                out.append(toMid + lo + (hi - lo) * (i + 0.5) / least);
+            return out;
+        }
+    }
+    for (int i = 0; i < rays; ++i)
+        out.append(baseAngle + M_PI * i / rays);
+    return out;
 }
 
 QPointF PerspectiveTool::vanishingPoint(int index) const
@@ -105,11 +204,19 @@ qreal PerspectiveTool::vpOpacity(int index) const
 
 void PerspectiveTool::setSelected(int index)
 {
+    if (m_room.on) {
+        m_roomSelected = (index >= 0 && index < shownCount()) ? index : -1;
+        return;
+    }
     m_selected = (index >= 0 && index < m_vps.size()) ? index : -1;
 }
 
 QColor PerspectiveTool::selectedColor() const
 {
+    if (m_room.on) {
+        const QVector<Shown> list = shown();
+        return m_roomSelected >= 0 && m_roomSelected < list.size() ? list.at(m_roomSelected).color : m_defaultColor;
+    }
     if (m_selected >= 0 && m_selected < m_vps.size())
         return m_vps.at(m_selected).color;
     return m_defaultColor;
@@ -119,6 +226,14 @@ void PerspectiveTool::setSelectedColor(const QColor &color)
 {
     if (!color.isValid())
         return;
+    if (m_room.on) { // the room's selected vanishing point: its own colour, kept for its place (VP1, VP2, VP3)
+        const QVector<Shown> list = shown();
+        if (m_roomSelected >= 0 && m_roomSelected < list.size())
+            m_roomColors[list.at(m_roomSelected).slot] = color;
+        else
+            m_defaultColor = color;
+        return;
+    }
     if (m_selected >= 0 && m_selected < m_vps.size())
         m_vps[m_selected].color = color;
     else
@@ -127,6 +242,8 @@ void PerspectiveTool::setSelectedColor(const QColor &color)
 
 qreal PerspectiveTool::selectedOpacity() const
 {
+    if (m_room.on)
+        return m_defaultOpacity; // the room's are all at the shared opacity
     if (m_selected >= 0 && m_selected < m_vps.size())
         return m_vps.at(m_selected).opacity;
     return m_defaultOpacity;
@@ -172,15 +289,21 @@ QLineF PerspectiveTool::horizonLine() const
 // the horizon line. VP3's vertical-family guides never fade (always fully
 // visible). Plus the derived horizon at a fixed slim 1px. Cosmetic pens keep
 // the on-screen thickness constant at any zoom/rotation.
+//
+// ROUND PG (2026-12-02): what is SHOWN - a room's guides or the hand-placed ones - is drawn the one way,
+// VP3 (the uprights') by what it is rather than by being the third; a room's horizon is its own (with a
+// roll it tilts though there be one vanishing point); and a vanishing point off the paper whose fan would
+// put few lines across it spreads them evenly over the paper instead (guideAngles; the user's answer 4).
 void PerspectiveTool::paintGuides(QPainter &p, const QRectF &canvasRect) const
 {
-    if (m_vps.isEmpty())
+    const QVector<Shown> list = shown();
+    if (list.isEmpty())
         return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(Qt::NoBrush);
 
-    const QLineF h = horizonLine();
+    const QLineF h = shownHorizon();
     const qreal horizonAngle = qAtan2(h.dy(), h.dx());
     const QPointF hDir(qCos(horizonAngle), qSin(horizonAngle));
     const QPointF hNormal(-hDir.y(), hDir.x());
@@ -194,8 +317,8 @@ void PerspectiveTool::paintGuides(QPainter &p, const QRectF &canvasRect) const
     const qreal fadeSpan = qMax(canvasRect.width(), canvasRect.height()) * 0.5;
     const qreal fadeBase = qMax(canvasRect.width(), canvasRect.height()) * 0.9;
 
-    for (int v = 0; v < m_vps.size(); ++v) {
-        const VanishingPoint &vp = m_vps.at(v);
+    for (int v = 0; v < list.size(); ++v) {
+        const Shown &vp = list.at(v);
         p.setOpacity(vp.opacity);
 
         // Reach far enough that spokes cross the WHOLE canvas even from a
@@ -209,7 +332,7 @@ void PerspectiveTool::paintGuides(QPainter &p, const QRectF &canvasRect) const
         const qreal reach = qMax(fadeBase, farCorner * 1.15);
 
         QPen pen;
-        if (v == 2) {
+        if (vp.upright) {
             // VP3: always fully visible — no depth fade.
             pen = QPen(vp.color, m_thickness);
         } else {
@@ -226,10 +349,10 @@ void PerspectiveTool::paintGuides(QPainter &p, const QRectF &canvasRect) const
         p.setPen(pen);
 
         // Double density for the horizon VPs: enough lines that the grid
-        // keeps reading right up to the horizon.
-        const int rays = (v == 2) ? m_density : m_density * 2;
-        for (int i = 0; i < rays; ++i) {
-            const qreal a = horizonAngle + M_PI * i / rays;
+        // keeps reading right up to the horizon. A far one's spread over
+        // the paper (guideAngles).
+        const int rays = vp.upright ? m_density : m_density * 2;
+        for (const qreal a : guideAngles(vp.pos, canvasRect, horizonAngle, rays, spreadLeast())) {
             const QPointF dir(qCos(a), qSin(a));
             p.drawLine(vp.pos - dir * reach, vp.pos + dir * reach);
         }
@@ -260,9 +383,10 @@ void PerspectiveTool::paintGuides(QPainter &p, const QRectF &canvasRect) const
 void PerspectiveTool::paintEdgeIndicator(QPainter &p, const QRectF &canvasRect,
                                          int index) const
 {
-    if (index < 0 || index >= m_vps.size())
+    const QVector<Shown> list = shown(); // (round PG: a room's, or the hand-placed)
+    if (index < 0 || index >= list.size())
         return;
-    const VanishingPoint &vp = m_vps.at(index);
+    const Shown &vp = list.at(index);
     if (canvasRect.contains(vp.pos))
         return; // beacons exist only for off-canvas VPs
 
@@ -310,15 +434,16 @@ void PerspectiveTool::paintHandles(QPainter &p, const QTransform &canvasToWidget
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
-    for (int v = 0; v < m_vps.size(); ++v) {
-        const QPointF w = canvasToWidget.map(m_vps.at(v).pos);
+    const QVector<Shown> list = shown(); // (round PG: a room's, or the hand-placed)
+    for (int v = 0; v < list.size(); ++v) {
+        const QPointF w = canvasToWidget.map(list.at(v).pos);
         const qreal r = (v == hoveredIndex) ? 9.5 : 7.0;
         p.setPen(QPen(QColor(0, 0, 0, 150), 3.5));
-        p.setBrush(m_vps.at(v).color);
+        p.setBrush(list.at(v).color);
         p.drawEllipse(w, r, r);
         p.setPen(QPen(Qt::white, 1.8));
         p.drawEllipse(w, r, r);
-        if (v == m_selected) {
+        if (v == selected()) {
             p.setPen(QPen(SankoTheme::kPurple, 2.0));
             p.setBrush(Qt::NoBrush);
             p.drawEllipse(w, r + 4.0, r + 4.0);
@@ -330,8 +455,9 @@ void PerspectiveTool::paintHandles(QPainter &p, const QTransform &canvasToWidget
 int PerspectiveTool::hitTest(const QPointF &widgetPos,
                              const QTransform &canvasToWidget) const
 {
-    for (int v = 0; v < m_vps.size(); ++v) {
-        const QPointF w = canvasToWidget.map(m_vps.at(v).pos);
+    const QVector<Shown> list = shown(); // (round PG: a room's, or the hand-placed)
+    for (int v = 0; v < list.size(); ++v) {
+        const QPointF w = canvasToWidget.map(list.at(v).pos);
         if (QLineF(w, widgetPos).length() <= 11.0)
             return v;
     }
@@ -346,7 +472,7 @@ void PerspectiveTool::beginStroke(const QPointF &anchorCanvas)
 
 QPointF PerspectiveTool::snapPoint(const QPointF &canvasPos)
 {
-    if (!m_snap || m_vps.isEmpty())
+    if (!m_snap || shownCount() == 0)
         return canvasPos;
     if (!m_dirLocked) {
         // Lock the direction once the stroke has one (Procreate-style drawing
@@ -363,7 +489,7 @@ QPointF PerspectiveTool::snapPoint(const QPointF &canvasPos)
 QPointF PerspectiveTool::snapToRay(const QPointF &anchorCanvas,
                                    const QPointF &canvasPos) const
 {
-    if (!m_snap || m_vps.isEmpty())
+    if (!m_snap || shownCount() == 0)
         return canvasPos;
     QPointF dir;
     if (!bestDirection(anchorCanvas, canvasPos, &dir))
@@ -404,19 +530,22 @@ bool PerspectiveTool::bestDirection(const QPointF &anchor, const QPointF &pos,
             found = true;
         }
     };
-    for (const VanishingPoint &vp : m_vps) {
+    for (const Shown &vp : shown()) {
         if (QLineF(anchor, vp.pos).length() < 4.0)
             continue; // anchor on the VP: the ray is undefined
         consider(vp.pos - anchor);
     }
-    const QLineF horizon = horizonLine();
+    const QLineF horizon = shownHorizon();
     if (horizon.length() > 1e-6)
         consider(horizon.p2() - horizon.p1()); // along the (possibly tilted)
                                                // horizon; sign is irrelevant
                                                // because projection is onto
                                                // the infinite line
     consider(QPointF(1.0, 0.0)); // true screen-horizontal
-    consider(QPointF(0.0, 1.0)); // perfectly vertical stays available
+    // Perfectly vertical stays available - but a room whose uprights do not
+    // meet (no VP3) gives their own way instead: with a roll they lean, and
+    // an upright stroke leans with them (round PG, Figma PG-1 section 7).
+    consider(m_room.on && !m_room.hasUpright ? m_room.uprightDir : QPointF(0.0, 1.0));
     return found;
 }
 
@@ -448,6 +577,14 @@ QJsonObject PerspectiveTool::toJson() const
         vps.append(v);
     }
     o[QStringLiteral("vps")] = vps;
+    // A ROOM'S GUIDES' OWN COLOURS (round PG), only when one was given: a project that never changed one is
+    // written as before. "" for a place keeping the default colour.
+    if (m_roomColors[0].isValid() || m_roomColors[1].isValid() || m_roomColors[2].isValid()) {
+        QJsonArray room;
+        for (const QColor &c : m_roomColors)
+            room.append(c.isValid() ? c.name(QColor::HexArgb) : QString());
+        o[QStringLiteral("roomColors")] = room;
+    }
     return o;
 }
 
@@ -523,6 +660,11 @@ void PerspectiveTool::fromJson(const QJsonObject &o, const QSize &canvasSize)
             m_vps.append(vp);
         }
     }
+    const QJsonArray room = o.value(QStringLiteral("roomColors")).toArray();
+    for (int i = 0; i < 3 && i < room.size(); ++i) {
+        const QColor c(room.at(i).toString());
+        m_roomColors[i] = c.isValid() ? c : QColor();
+    }
     const int sel = o.value(QStringLiteral("selected")).toInt(m_vps.size() - 1);
-    setSelected(sel);
+    m_selected = (sel >= 0 && sel < m_vps.size()) ? sel : -1; // the hand-placed (setSelected: what is shown)
 }

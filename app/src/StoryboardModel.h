@@ -251,12 +251,18 @@ struct Layer : LayerPixels
         // on, the picture is the look with the Outline's lines, `line` wide, drawn over it. The Outline look
         // is lines already: there it changes nothing.
         bool lines = false;
+        // ITS PERSPECTIVE GUIDES (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers): on,
+        // the panel's Perspective guides - its horizon and vanishing points - are worked out from this
+        // layer's view and follow it (DrawingCanvas::roomGuides). One 3D layer of a panel at a time: the
+        // last switched on wins (answer 9). A hidden layer keeps giving them (answer 6).
+        bool guides = false;
 
         friend bool operator==(const Model3D &a, const Model3D &b)
         {
             return a.file == b.file && a.orbit == b.orbit && a.tilt == b.tilt && a.roll == b.roll && a.lens == b.lens
                 && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground
-                && a.look == b.look && a.sun == b.sun && a.line == b.line && a.lines == b.lines;
+                && a.look == b.look && a.sun == b.sun && a.line == b.line && a.lines == b.lines
+                && a.guides == b.guides;
         }
         friend bool operator!=(const Model3D &a, const Model3D &b) { return !(a == b); }
     };

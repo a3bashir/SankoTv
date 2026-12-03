@@ -397,6 +397,9 @@ QJsonObject layerModelJson(const Layer &layer, const QString &storedFile)
     // THE LINES OVER THE LOOK (round 3E), only when they are on: an older layer is stored as it was.
     if (layer.model.lines)
         model[QStringLiteral("lines")] = true;
+    // ITS PERSPECTIVE GUIDES (round PG), the same way: only when they are on. The file version stays 9.
+    if (layer.model.guides)
+        model[QStringLiteral("guides")] = true;
     return model;
 }
 
@@ -451,6 +454,13 @@ int layerModelFromJson(const QJsonObject &model, const QString &folder, Layer *l
         if (!lines.isBool())
             ++repaired;
         layer->model.lines = lines.isBool() && lines.toBool();
+    }
+    // Round PG: its perspective guides (absent: off), read as the lines are.
+    const QJsonValue guides = model.value(QStringLiteral("guides"));
+    if (!guides.isUndefined()) {
+        if (!guides.isBool())
+            ++repaired;
+        layer->model.guides = guides.isBool() && guides.toBool();
     }
     return repaired;
 }

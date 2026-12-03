@@ -42,6 +42,50 @@ public:
 
     void reset(); // removes every VP; keeps density/thickness/snap defaults
 
+    // --- A ROOM'S GUIDES (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers) ----------
+    // A 3D layer with its Guides switch on gives its panel's guides: its horizon and vanishing points,
+    // worked out from its view (DrawingCanvas::roomGuides), not placed by hand. While a room is set (`on`)
+    // its guides are what is SHOWN - drawn, snapped to, their handles drawn and hit, and the bar's colour
+    // edits the selected one of them. The project's own vanishing points, placed by hand and saved at the
+    // file's root, stay untouched underneath and come back on a panel without a room's guides (answer 7).
+    // A room's vanishing points are never added, moved or removed by hand (answer 5: the canvas refuses,
+    // with a note). Density, thickness, opacity, the horizon's colour, Show Guides and Support Drawing are
+    // the tool's own, one set for both (answer 8: the Perspective tool's colours, as today); each of the
+    // room's three vanishing points keeps its own colour (roomColor), saved with the tool.
+    struct Room {
+        bool on = false;
+        QString name;                 // the 3D layer's, for the notes
+        QVector<QPointF> floor;       // VP1, VP2: on the horizon, left then right (none to two)
+        bool hasUpright = false;      // VP3: where the uprights meet
+        QPointF upright;
+        QLineF horizon;               // null: none (the room seen straight from above or below)
+        QPointF uprightDir{0.0, 1.0}; // the uprights' way down the paper when they do not meet (a roll leans them)
+        QPointF middle;               // the placed picture's centre, and how far from it a vanishing point
+        qreal reach = 0.0;            // still counts (DrawingCanvas::kGuidesFarthest frame widths)
+    };
+    void setRoom(const Room &room);
+    const Room &room() const { return m_room; }
+    // The colour the room's VP1, VP2 or VP3 (slot 0, 1, 2) is drawn in.
+    QColor roomColor(int slot) const
+    {
+        return slot >= 0 && slot < 3 && m_roomColors[slot].isValid() ? m_roomColors[slot] : m_defaultColor;
+    }
+    bool linked() const { return m_room.on; }
+    // What is SHOWN, the room's or the hand-placed: how many vanishing points, where each is, and whether
+    // it is the uprights' (VP3: drawn without the fade, with the single density).
+    int shownCount() const;
+    QPointF shownPoint(int index) const;
+    bool shownUpright(int index) const;
+    QLineF shownHorizon() const; // the room's, or horizonLine(); null when there is none
+    // A FAR VANISHING POINT'S LINES (round PG; the user's answer 4): how many lines at least cross the
+    // paper from a vanishing point off it, spread evenly over the angle the paper takes up from it.
+    int spreadLeast() const { return qMax(2, qRound(m_density * 0.4)); }
+    // The angles (radians) of the lines through `vp` paintGuides draws: the fan of `rays` lines from
+    // `baseAngle` over half a turn, as it always was - unless fewer than `least` of them would cross
+    // `paper`, when `least` lines are spread evenly over the angle the paper takes up from the point.
+    static QVector<qreal> guideAngles(const QPointF &vp, const QRectF &paper, qreal baseAngle, int rays,
+                                      int least);
+
     // --- Support Drawing (stroke snapping) ------------------------------------
     bool snapEnabled() const { return m_snap; }
     void setSnapEnabled(bool on) { m_snap = on; }
@@ -75,7 +119,9 @@ public:
     QColor vpColor(int index) const;
     qreal vpOpacity(int index) const;
 
-    int selected() const { return m_selected; }
+    // While a room's guides are shown these are of the shown vanishing points (round PG): the bar's colour
+    // edits the selected one of the room's.
+    int selected() const { return m_room.on ? m_roomSelected : m_selected; }
     void setSelected(int index);
     QColor selectedColor() const;    // falls back to the new-VP default
     void setSelectedColor(const QColor &color);
@@ -89,7 +135,7 @@ public:
     // this is on AND at least one VP exists.
     bool guidesVisible() const { return m_guidesVisible; }
     void setGuidesVisible(bool on) { m_guidesVisible = on; }
-    bool isVisible() const { return m_guidesVisible && !m_vps.isEmpty(); }
+    bool isVisible() const { return m_guidesVisible && shownCount() > 0; }
     // The derived horizon: horizontal through VP1 alone, through VP1 and VP2
     // when both exist (so it tilts with them). Null when no VPs exist.
     QLineF horizonLine() const;
@@ -142,6 +188,15 @@ public:
                   const QSize &canvasSize = QSize());
 
 private:
+    // One vanishing point as shown: the hand-placed one, or the room's.
+    struct Shown {
+        QPointF pos;
+        QColor color;
+        qreal opacity = 0.45;
+        bool upright = false; // VP3
+        int slot = 0;         // the room's: 0 VP1, 1 VP2, 2 VP3 (its colour's place in m_roomColors)
+    };
+    QVector<Shown> shown() const;
     // Best guide direction through `anchor` for a stroke heading toward
     // `pos`; false when none applies (no VPs / anchor on a VP with no
     // alternative).
@@ -158,6 +213,12 @@ private:
     QColor m_horizonColor{0x31, 0x1d, 0xe2}; // #311DE2 by default
     QColor m_defaultColor{0x4d, 0x9f, 0xff}; // colour given to new VPs
     qreal m_defaultOpacity = 0.45;
+
+    // A room's guides (round PG): set by the canvas from the panel, never saved; their colours (invalid:
+    // the default colour) are saved with the tool, and which of them is selected is not.
+    Room m_room;
+    QColor m_roomColors[3];
+    int m_roomSelected = -1;
 
     // Stroke-assist state.
     QPointF m_strokeAnchor;

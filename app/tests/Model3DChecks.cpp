@@ -1649,4 +1649,273 @@ void runModel3DChecks(const QString &scratch, const Model3DCheck &check)
                   .arg(shadedOnly));
         renderer.rest();
     }
+
+    // (m3v) WHERE THE MODEL'S LINES MEET (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers):
+    // sanko3d::vanishingOf - the vanishing points and the horizon a 3D layer's perspective guides are made from -
+    // against the engine itself: its own maths for many views, and the edges it draws for some.
+    {
+        const Model m = read(cubeGltf);
+        // How far an edge from a to b strays from its guide: the line from the vanishing point through the edge's
+        // end farther from it (or, with none, the line through a running `dir`) - the distance of the other end
+        // from it. An edge drawn along its guide strays 0. -1: not measured (the edge seen end on).
+        auto strays = [](const QPointF &a, const QPointF &b, bool hasVp, const QPointF &vp, const QPointF &dir) {
+            const bool fromB = hasVp && QLineF(vp, a).length() < QLineF(vp, b).length();
+            const QPointF anchor = fromB ? b : a, other = fromB ? a : b;
+            QPointF way = hasVp ? vp - anchor : dir;
+            const double len = std::hypot(way.x(), way.y());
+            if (len < 1e-9 || QLineF(a, b).length() < 1.0)
+                return -1.0;
+            way /= len;
+            const QPointF rel = other - anchor;
+            return std::abs(rel.x() * way.y() - rel.y() * way.x());
+        };
+        auto distanceToLine = [](const QPointF &p, const QPointF &at, const QPointF &dir) {
+            const QPointF rel = p - at;
+            return std::abs(rel.x() * dir.y() - rel.y() * dir.x()) / qMax(1e-12, std::hypot(dir.x(), dir.y()));
+        };
+        // The cube's twelve edges: along X, Z and Y (vanishingOf's order), each at the four corners across.
+        struct Edge
+        {
+            int axis;
+            QVector3D a, b;
+        };
+        QVector<Edge> edges;
+        for (int axis = 0; axis < 3; ++axis)
+            for (const float s : {-0.5f, 0.5f})
+                for (const float t : {-0.5f, 0.5f}) {
+                    const QVector3D a = axis == 0 ? QVector3D(-0.5f, s, t) : axis == 1 ? QVector3D(s, t, -0.5f)
+                                                                                      : QVector3D(s, -0.5f, t);
+                    const QVector3D b = axis == 0 ? QVector3D(0.5f, s, t) : axis == 1 ? QVector3D(s, t, 0.5f)
+                                                                                     : QVector3D(s, 0.5f, t);
+                    edges.append({axis, a, b});
+                }
+        auto viewOf = [](float orbit, float tilt, float roll, float lens) {
+            View v;
+            v.orbitDeg = orbit;
+            v.tiltDeg = tilt;
+            v.rollDeg = roll;
+            v.lensMm = lens;
+            v.ambient = 1.0f;
+            return v;
+        };
+        // The most any edge strays from the guides `guides` gives, over the views `views` at the picture size `at`,
+        // counting the edges measured and those straying more than half a pixel; and how far from the horizon the
+        // level ground's distant points land (each within 20 picture widths of the centre).
+        struct Sweep
+        {
+            double most = 0.0, horizonMost = 0.0;
+            int measured = 0, over = 0, horizonPoints = 0;
+            QString worst;
+        };
+        auto sweep = [&](const QVector<View> &views, const QSize &at, float orbitOff, float tiltOff) {
+            Sweep s;
+            for (const View &v : views) {
+                View g = v;
+                g.orbitDeg += orbitOff;
+                g.tiltDeg += tiltOff;
+                const sanko3d::Vanishing vp = sanko3d::vanishingOf(g, at);
+                for (const Edge &e : edges) {
+                    bool behindA = false, behindB = false;
+                    const QPointF a = sanko3d::pictureOf(m, v, at, e.a, &behindA), b = sanko3d::pictureOf(m, v, at, e.b, &behindB);
+                    if (behindA || behindB)
+                        continue;
+                    const double d = strays(a, b, vp.has[e.axis], vp.at[e.axis], vp.dir[e.axis]);
+                    if (d < 0.0)
+                        continue;
+                    ++s.measured;
+                    if (d > 0.5)
+                        ++s.over;
+                    if (d > s.most) {
+                        s.most = d;
+                        s.worst = QStringLiteral("orbit %1 tilt %2 roll %3 lens %4, axis %5: %6 px").arg(v.orbitDeg)
+                                      .arg(v.tiltDeg).arg(v.rollDeg).arg(v.lensMm).arg(e.axis).arg(d, 0, 'f', 4);
+                    }
+                }
+                if (orbitOff != 0.0f || tiltOff != 0.0f || !vp.hasHorizon)
+                    continue;
+                const QPointF c(at.width() * 0.5, at.height() * 0.5);
+                // (10^9 units out: at 10^6 a level direction nearly across the picture is still so little ahead of
+                // the eye that the eye's height above the ground shows - 1.6 px with the 200 mm lens - the first run.)
+                for (int deg = 0; deg < 360; deg += 30) {
+                    const float r = qDegreesToRadians(float(deg));
+                    bool behind = false;
+                    const QPointF p = sanko3d::pictureOf(m, v, at, QVector3D(std::cos(r), 0.0f, std::sin(r)) * 1.0e9f, &behind);
+                    if (behind || QLineF(c, p).length() > 20.0 * at.width())
+                        continue;
+                    ++s.horizonPoints;
+                    s.horizonMost = qMax(s.horizonMost, distanceToLine(p, vp.horizonAt, vp.horizonDir));
+                }
+                for (int i = 0; i < 2; ++i)
+                    if (vp.has[i] && QLineF(c, vp.at[i]).length() <= 20.0 * at.width()) {
+                        ++s.horizonPoints;
+                        s.horizonMost = qMax(s.horizonMost, distanceToLine(vp.at[i], vp.horizonAt, vp.horizonDir));
+                    }
+            }
+            return s;
+        };
+        QVector<View> views;
+        for (const float orbit : {0.0f, 11.4f, 30.0f, 45.0f, 63.0f, 90.0f, 135.0f, 200.0f, 300.0f})
+            for (const float tilt : {-60.0f, -25.0f, -5.0f, 0.0f, 3.2f, 20.0f, 45.0f, 80.0f})
+                for (const float roll : {0.0f, 15.0f, -40.0f, 170.0f})
+                    for (const float lens : {18.0f, 35.0f, 85.0f, 200.0f})
+                        views.append(viewOf(orbit, tilt, roll, lens));
+        const Sweep sd = sweep(views, QSize(400, 300), 0.0f, 0.0f), hd = sweep(views, QSize(1920, 1080), 0.0f, 0.0f);
+        check(QStringLiteral("(m3v) THE VANISHING POINTS ARE WHERE THE ENGINE'S OWN EDGES MEET: for 1152 views - nine orbits, "
+                             "eight tilts (-60 to 80), four rolls (0, 15, -40, 170) and four lenses (18 to 200 mm) - in a "
+                             "400 x 300 picture and a 1920 x 1080 one, every edge of the cube, where the engine's maths "
+                             "puts it, runs along its vanishing point's guide (or, with none, the way its lines run) to "
+                             "half a pixel; the level ground's distant points and the floor's two vanishing points lie on "
+                             "the horizon to half a pixel"),
+              !m.indices.isEmpty() && sd.measured > 10000 && hd.measured > 10000 && sd.most <= 0.5
+                  && hd.most <= 0.5 && sd.horizonPoints > 2000 && hd.horizonPoints > 2000
+                  && sd.horizonMost <= 0.5 && hd.horizonMost <= 0.5,
+              QStringLiteral("400 x 300: %1 edges, the most %2 (%3), horizon %4 points, the most %5 px | 1920 x 1080: %6 "
+                             "edges, the most %7 (%8), horizon %9 points, the most %10 px")
+                  .arg(sd.measured).arg(sd.most, 0, 'f', 4).arg(sd.worst).arg(sd.horizonPoints)
+                  .arg(sd.horizonMost, 0, 'f', 4).arg(hd.measured).arg(hd.most, 0, 'f', 4).arg(hd.worst)
+                  .arg(hd.horizonPoints).arg(hd.horizonMost, 0, 'f', 4));
+        const Sweep off = sweep(views, QSize(1920, 1080), 10.0f, 10.0f);
+        check(QStringLiteral("(m3v) control: the guides of a view 10 degrees off in orbit and in tilt miss the same edges - "
+                             "most of them by more than half a pixel, the worst by more than 20 px"),
+              off.measured == hd.measured && off.over * 2 > off.measured && off.most > 20.0,
+              QStringLiteral("%1 of %2 edges more than half a pixel off, the most %3 px").arg(off.over).arg(off.measured)
+                  .arg(off.most, 0, 'f', 1));
+
+        // THE EDGES AS DRAWN: where the picture's solid part ends, read across the edge from a to b on each row (a
+        // steep edge) or column between 15 % and 85 % of its length, from how solid the pixels are (an edge's pixel
+        // is as solid as it is covered), where the pixels 6 px either side are empty and solid. The line through what
+        // was read, fitted by least squares, from its first point to its last.
+        struct Drawn
+        {
+            bool ok = false;
+            QPointF p1, p2;
+            int read = 0;
+        };
+        auto drawnEdge = [](const QImage &picture, const QPointF &a, const QPointF &b) {
+            Drawn out;
+            const QImage img = picture.convertToFormat(QImage::Format_ARGB32);
+            auto alpha = [&](int x, int y) {
+                return x < 0 || y < 0 || x >= img.width() || y >= img.height() ? -1 : qAlpha(img.pixel(x, y));
+            };
+            const QPointF d = b - a;
+            const bool steep = std::abs(d.y()) > std::abs(d.x());
+            const double along = steep ? d.y() : d.x();
+            if (std::abs(along) < 30.0)
+                return out;
+            QVector<QPointF> pts;
+            const double from = (steep ? a.y() : a.x()) + 0.15 * along, to = (steep ? a.y() : a.x()) + 0.85 * along;
+            for (int line = int(std::floor(qMin(from, to))); line <= int(std::ceil(qMax(from, to))); ++line) {
+                const double mid = line + 0.5;
+                const double t = ((mid) - (steep ? a.y() : a.x())) / along;
+                if (t < 0.15 || t > 0.85)
+                    continue;
+                const double across = (steep ? a.x() + t * d.x() : a.y() + t * d.y());
+                const int start = int(std::floor(across)) - 6;
+                auto at = [&](int i) { return steep ? alpha(start + i, line) : alpha(line, start + i); };
+                const int first = at(0), last = at(12);
+                if (first < 0 || last < 0)
+                    continue;
+                double sum = 0.0;
+                for (int i = 0; i <= 12; ++i)
+                    sum += at(i) / 255.0;
+                double crossing = 0.0;
+                if (first <= 3 && last >= 252)
+                    crossing = start + 13 - sum; // solid after the edge
+                else if (first >= 252 && last <= 3)
+                    crossing = start + sum; // solid before it
+                else
+                    continue;
+                pts.append(steep ? QPointF(crossing, mid) : QPointF(mid, crossing));
+            }
+            out.read = pts.size();
+            if (pts.size() < 20)
+                return out;
+            double mx = 0.0, my = 0.0;
+            for (const QPointF &p : pts) {
+                mx += p.x();
+                my += p.y();
+            }
+            mx /= pts.size();
+            my /= pts.size();
+            double sxx = 0.0, syy = 0.0, sxy = 0.0;
+            for (const QPointF &p : pts) {
+                sxx += (p.x() - mx) * (p.x() - mx);
+                syy += (p.y() - my) * (p.y() - my);
+                sxy += (p.x() - mx) * (p.y() - my);
+            }
+            const double angle = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+            const QPointF dir(std::cos(angle), std::sin(angle)), centre(mx, my);
+            auto onLine = [&](const QPointF &p) { return centre + dir * QPointF::dotProduct(p - centre, dir); };
+            out.p1 = onLine(pts.constFirst());
+            out.p2 = onLine(pts.constLast());
+            out.ok = true;
+            return out;
+        };
+        const QSize big(800, 600);
+        const QVector<View> drawnViews{viewOf(11.4f, 3.2f, 0.0f, 35.0f), viewOf(45.0f, 25.0f, 0.0f, 35.0f),
+                                       viewOf(30.0f, -30.0f, 15.0f, 24.0f), viewOf(120.0f, 40.0f, -30.0f, 50.0f),
+                                       viewOf(200.0f, 15.0f, 170.0f, 85.0f), viewOf(300.0f, 60.0f, 5.0f, 18.0f),
+                                       viewOf(63.0f, -10.0f, 0.0f, 200.0f), viewOf(10.0f, 80.0f, 0.0f, 35.0f)};
+        int measuredEdges = 0, viewsMeasured = 0, controlViewsOff = 0;
+        double mostDrawn = 0.0;
+        QStringList perView;
+        for (const View &v : drawnViews) {
+            const QImage picture = draw(m, v, big);
+            const sanko3d::Vanishing vp = sanko3d::vanishingOf(v, big);
+            View tilted = v;
+            tilted.orbitDeg += 3.0f;
+            const sanko3d::Vanishing wrong = sanko3d::vanishingOf(tilted, big);
+            // The eye in the model's space: a face of the cube faces it when the eye is on its outer side, and its
+            // edges with a face that does not are the outline the picture's solid part ends at.
+            const QVector3D eye = sanko3d::eyeMatrix(m, v, big).inverted().map(QVector3D(0.0f, 0.0f, 0.0f));
+            auto facing = [&](const QVector3D &n) { return QVector3D::dotProduct(n, eye - n * 0.5f) > 0.0f; };
+            int here = 0;
+            double hereMost = 0.0, wrongMost = 0.0;
+            for (const Edge &e : edges) {
+                // Its two faces: the two axes across it, each on the side the edge is.
+                const QVector3D mid = (e.a + e.b) * 0.5f;
+                QVector3D n1, n2;
+                for (int k = 0; k < 3; ++k) {
+                    const float c = k == 0 ? mid.x() : k == 1 ? mid.y() : mid.z();
+                    if (qFuzzyIsNull(c))
+                        continue;
+                    const QVector3D n(k == 0 ? (c > 0 ? 1.0f : -1.0f) : 0.0f, k == 1 ? (c > 0 ? 1.0f : -1.0f) : 0.0f,
+                                      k == 2 ? (c > 0 ? 1.0f : -1.0f) : 0.0f);
+                    (n1.isNull() ? n1 : n2) = n;
+                }
+                if (facing(n1) == facing(n2))
+                    continue;
+                const Drawn seen = drawnEdge(picture, sanko3d::pictureOf(m, v, big, e.a), sanko3d::pictureOf(m, v, big, e.b));
+                if (!seen.ok)
+                    continue;
+                const double d = strays(seen.p1, seen.p2, vp.has[e.axis], vp.at[e.axis], vp.dir[e.axis]);
+                const double dw = strays(seen.p1, seen.p2, wrong.has[e.axis], wrong.at[e.axis], wrong.dir[e.axis]);
+                if (d < 0.0)
+                    continue;
+                ++here;
+                hereMost = qMax(hereMost, d);
+                wrongMost = qMax(wrongMost, dw);
+            }
+            measuredEdges += here;
+            if (here >= 3)
+                ++viewsMeasured;
+            if (wrongMost > 0.5)
+                ++controlViewsOff;
+            mostDrawn = qMax(mostDrawn, hereMost);
+            perView << QStringLiteral("(%1, %2, %3, %4 mm) %5 edges, the most %6 px, 3 degrees off %7 px")
+                           .arg(v.orbitDeg).arg(v.tiltDeg).arg(v.rollDeg).arg(v.lensMm).arg(here).arg(hereMost, 0, 'f', 3)
+                           .arg(wrongMost, 0, 'f', 2);
+        }
+        check(QStringLiteral("(m3v) THE CUBE'S EDGES AS DRAWN MEET AT THEM: in eight views (orbits 10 to 300, tilts -30 to "
+                             "80, rolls 0 to 170, lenses 18 to 200 mm) drawn 800 x 600, each outline edge of the cube - "
+                             "read from the drawn picture's pixels, how solid they are, along its length - runs along its "
+                             "vanishing point's guide to half a pixel, at least three edges read in every view"),
+              viewsMeasured == drawnViews.size() && mostDrawn <= 0.5,
+              QStringLiteral("%1 edges in %2 views, the most %3 px: %4").arg(measuredEdges).arg(viewsMeasured)
+                  .arg(mostDrawn, 0, 'f', 3).arg(perView.join(QStringLiteral("; "))));
+        check(QStringLiteral("(m3v) control: the same drawn edges miss the guides of a view 3 degrees more in orbit by more "
+                             "than half a pixel, in every view"),
+              controlViewsOff == drawnViews.size(), QStringLiteral("%1 of %2 views").arg(controlViewsOff).arg(drawnViews.size()));
+        renderer.rest();
+    }
 }

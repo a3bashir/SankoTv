@@ -195,7 +195,7 @@ and do not copy them into new work.
 | Where a popover or a menu opened from a bar goes | `sankopop::fromBar` (above the bar, clear of the timeline) | `src/SankoPopoverPlace.h` |
 | A menu of choices from a bar's button, the one in use ticked | the Camera bar's Ease menu (its style sheet and drawn tick; the 3D bar's Look menu copies it) | `StoryboardPage.cpp` |
 | Field | `StageField`; in dialogs `StudioTextField` | `StoryboardPage.cpp`, `src/brushlib/StudioControls.h` |
-| Small on/off switch (26 x 14) | `CamSwitch`; in a bar with its label before it (the Camera bar's `addSwitch`: Animate, Safe Area; the 3D bar's Lines), the label greyed with it (`#666666`) | `StoryboardPage.cpp` |
+| Small on/off switch (26 x 14) | `CamSwitch`; in a bar with its label before it (the Camera bar's `addSwitch`: Animate, Safe Area; the 3D bar's Lines and Guides), the label greyed with it (`#666666`) | `StoryboardPage.cpp` |
 | Tools-bar icon | `figIconPixmap`; strip: `stripIconPixmap` | `StoryboardPage.cpp` |
 | Colours | `SankoTheme.h` (`kAccent` and friends); the timeline: `SankoTimelineTheme.h` | `src/` |
 

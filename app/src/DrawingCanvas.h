@@ -459,6 +459,33 @@ public:
     void perspectiveFollowPanel(); // that panel's stage changed, or the panel did
     void perspectiveLoaded();      // the tool was just given the keys' space
 
+    // A ROOM'S PERSPECTIVE GUIDES (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers).
+    // The panel's 3D layer with its Guides switch on - the topmost, if a copy brought a second
+    // (guidesLayerIndex; switching one on switches the others off, answer 9), hidden or not (answer 6) -
+    // gives the panel's guides: its horizon and vanishing points worked out from its view
+    // (sanko3d::vanishingOf), live while the Move tool turns it, where its picture is on the stage, as its
+    // keys pose it at the playhead. A vanishing point more than kGuidesFarthest frame widths from the
+    // picture's centre counts as none (answer 3: its lines are parallel to within 3 degrees). `on` false:
+    // the panel has none, and the project's own guides are shown (answer 7). roomGuidesOf: any 3D layer's
+    // (Copy as Ordinary Guides).
+    static constexpr double kGuidesFarthest = 20.0;
+    static int guidesLayerIndex(const Panel &panel);
+    PerspectiveTool::Room roomGuides() const;
+    PerspectiveTool::Room roomGuidesOf(int layerIndex) const;
+    // The words that name them ("VP1 and VP2 on its horizon and VP3 below it"), and the refusal a hand
+    // edit of them gets (answer 5).
+    static QString roomGuidesWords(const PerspectiveTool::Room &room);
+    static QString roomGuidesRefusal(const QString &layerName);
+    // The tool is given the panel's room before it is drawn, hit or snapped to - and by the page after a
+    // Guides switch, so the Perspective bar reads the room's selected colour at once.
+    void syncRoomGuides();
+    // COPY AS ORDINARY GUIDES (answer 1): the layer's room's guides, as they are shown, made the project's
+    // own vanishing points in place of those (one perspective undo step; Show Guides on). A floor vanishing
+    // point the room has not is put on its horizon kGuidesFarthest frame widths out. Returns the words for
+    // the note ("VP1, VP2 and VP3"), or nothing when the room has no horizon (seen from straight above or
+    // below). *had: how many the project had.
+    QString copyRoomAsOrdinary(int layerIndex, int *had = nullptr);
+
     // QuickShape: hold-to-shape assist for the Brush tool. The session sees
     // the same canvas-space samples the brush engine paints; a recognized
     // shape becomes a temporary vector overlay that is only rasterized by
@@ -1641,6 +1668,7 @@ private:
     // Perspective guides (display-only; geometry in canvas coords).
     PerspectiveTool m_perspective;
     QPoint m_perspShift;    // the keyShift it holds them at (batch 6c)
+    bool m_perspRefused = false; // this press's drag on a room's vanishing point was refused (said once)
 
     // STAGE MODE (batch 6c): the drag is an overlay; nothing changes until Apply.
     bool m_stageMode = false;

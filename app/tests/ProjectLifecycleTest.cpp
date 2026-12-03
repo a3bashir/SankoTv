@@ -51544,6 +51544,1313 @@ void run3ePass(const QString &scratch)
     host.setLiveSlowForTest(-1);
 }
 
+// ---- ROUND PG: A ROOM'S PERSPECTIVE GUIDES (2026-12-02; Figma PG-1 798:757 with the user's nine answers) -------
+// The Lifecycle slice "lpg": the 3D bar's Guides switch pressed the pen's way, the guides read from the canvas's
+// picture and from the room's drawn edges at several angles, places and sizes, following a turn in its undo step,
+// saved and opened, carried by Add Panel and Duplicate Panel, kept by a hidden layer, one at a time, refused by
+// hand, Copy as Ordinary Guides, and a far vanishing point's lines spread over the paper.
+namespace lpg {
+// What the Perspective tool shows: its vanishing points (VP3 marked), its horizon, whether they are a room's.
+struct Shown
+{
+    QVector<QPointF> at;
+    QVector<bool> upright;
+    QLineF horizon;
+    bool room = false;
+    QString name;
+    QString text() const
+    {
+        QStringList s;
+        for (int i = 0; i < at.size(); ++i)
+            s << QStringLiteral("%1%2").arg(l3c::at(at.at(i)), upright.at(i) ? QStringLiteral(" up") : QString());
+        return QStringLiteral("%1 [%2]").arg(room ? QStringLiteral("room ") + name : QStringLiteral("hand"),
+                                             s.join(QStringLiteral(", ")));
+    }
+};
+Shown shownOf(DrawingCanvas *canvas)
+{
+    // Painted first, so what is read is what the canvas's own paint worked out. (At first this called
+    // syncRoomGuides() itself - and a red run that took the sync out of the paint passed every check.)
+    canvas->repaint();
+    const PerspectiveTool *p = canvas->perspective();
+    Shown s;
+    for (int i = 0; i < p->shownCount(); ++i) {
+        s.at << p->shownPoint(i);
+        s.upright << p->shownUpright(i);
+    }
+    s.horizon = p->shownHorizon();
+    s.room = p->linked();
+    s.name = p->room().name;
+    return s;
+}
+bool same(const Shown &a, const Shown &b, double within)
+{
+    if (a.at.size() != b.at.size() || a.room != b.room || a.upright != b.upright)
+        return false;
+    for (int i = 0; i < a.at.size(); ++i)
+        if (QLineF(a.at.at(i), b.at.at(i)).length() > within)
+            return false;
+    return true;
+}
+
+// How far an edge from a to b strays from its guide: the line from the vanishing point through the edge's end farther
+// from it (with none, the line through a running `dir`) - the distance of the other end from it. -1: not measured.
+double strays(const QPointF &a, const QPointF &b, bool hasVp, const QPointF &vp, const QPointF &dir)
+{
+    const bool fromB = hasVp && QLineF(vp, a).length() < QLineF(vp, b).length();
+    const QPointF anchor = fromB ? b : a, other = fromB ? a : b;
+    QPointF way = hasVp ? vp - anchor : dir;
+    const double len = std::hypot(way.x(), way.y());
+    if (len < 1e-9 || QLineF(a, b).length() < 1.0)
+        return -1.0;
+    way /= len;
+    const QPointF rel = other - anchor;
+    return std::abs(rel.x() * way.y() - rel.y() * way.x());
+}
+
+// THE EDGE AS DRAWN (as the Camera family's (m3v)): where a picture's solid part ends, read across the edge from a to
+// b on each row (a steep edge) or column between 15 % and 85 % of its length, from how solid its pixels are, where the
+// pixels 6 px either side are empty and solid; the line through what was read, fitted by least squares.
+struct Drawn
+{
+    bool ok = false;
+    QPointF p1, p2;
+    int read = 0;
+};
+// `skipFrom` .. `skipTo`: a part of a to b (as fractions of it) not read - where the room's door stands in its edge.
+Drawn drawnEdge(const QImage &picture, const QPointF &a, const QPointF &b, double skipFrom = 2.0, double skipTo = -1.0)
+{
+    Drawn out;
+    const QImage img = picture.convertToFormat(QImage::Format_ARGB32);
+    auto alpha = [&](int x, int y) {
+        return x < 0 || y < 0 || x >= img.width() || y >= img.height() ? -1 : qAlpha(img.pixel(x, y));
+    };
+    const QPointF d = b - a;
+    const bool steep = std::abs(d.y()) > std::abs(d.x());
+    const double along = steep ? d.y() : d.x();
+    if (std::abs(along) < 30.0)
+        return out;
+    QVector<QPointF> pts;
+    const double from = (steep ? a.y() : a.x()) + 0.15 * along, to = (steep ? a.y() : a.x()) + 0.85 * along;
+    for (int line = int(std::floor(qMin(from, to))); line <= int(std::ceil(qMax(from, to))); ++line) {
+        const double mid = line + 0.5;
+        const double t = (mid - (steep ? a.y() : a.x())) / along;
+        if (t < 0.15 || t > 0.85 || (t >= skipFrom && t <= skipTo))
+            continue;
+        const double across = steep ? a.x() + t * d.x() : a.y() + t * d.y();
+        const int start = int(std::floor(across)) - 6;
+        auto at = [&](int i) { return steep ? alpha(start + i, line) : alpha(line, start + i); };
+        const int first = at(0), last = at(12);
+        if (first < 0 || last < 0)
+            continue;
+        double sum = 0.0;
+        for (int i = 0; i <= 12; ++i)
+            sum += at(i) / 255.0;
+        double crossing = 0.0;
+        if (first <= 3 && last >= 252)
+            crossing = start + 13 - sum;
+        else if (first >= 252 && last <= 3)
+            crossing = start + sum;
+        else
+            continue;
+        pts.append(steep ? QPointF(crossing, mid) : QPointF(mid, crossing));
+    }
+    out.read = pts.size();
+    if (pts.size() < 20)
+        return out;
+    double mx = 0.0, my = 0.0;
+    for (const QPointF &p : pts) {
+        mx += p.x();
+        my += p.y();
+    }
+    mx /= pts.size();
+    my /= pts.size();
+    double sxx = 0.0, syy = 0.0, sxy = 0.0;
+    for (const QPointF &p : pts) {
+        sxx += (p.x() - mx) * (p.x() - mx);
+        syy += (p.y() - my) * (p.y() - my);
+        sxy += (p.x() - mx) * (p.y() - my);
+    }
+    const double angle = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+    const QPointF dir(std::cos(angle), std::sin(angle)), centre(mx, my);
+    auto onLine = [&](const QPointF &p) { return centre + dir * QPointF::dotProduct(p - centre, dir); };
+    out.p1 = onLine(pts.constFirst());
+    out.p2 = onLine(pts.constLast());
+    out.ok = true;
+    return out;
+}
+
+// A grab's pixel at a widget point (its device pixels); invalid outside it.
+QColor pixel(const QImage &img, const QPointF &w)
+{
+    const qreal dpr = img.devicePixelRatio();
+    const int x = int(std::floor(w.x() * dpr)), y = int(std::floor(w.y() * dpr));
+    if (x < 0 || y < 0 || x >= img.width() || y >= img.height())
+        return QColor();
+    return img.pixelColor(x, y);
+}
+// INK: the most a colour channel differs between the canvas with its guides and without, at widget point `w` and one
+// device pixel either side across a line running `dir` there. -1 outside the grab.
+int inkAt(const QImage &on, const QImage &off, const QPointF &w, const QPointF &dir)
+{
+    const QPointF across(-dir.y(), dir.x());
+    const qreal dpr = on.devicePixelRatio();
+    int most = 0;
+    for (const qreal s : {-1.0, 0.0, 1.0}) {
+        const QPointF p = w + across * (s / dpr);
+        const QColor a = pixel(on, p), b = pixel(off, p);
+        if (!a.isValid() || !b.isValid())
+            return -1;
+        most = qMax(most, qMax(qAbs(a.red() - b.red()), qMax(qAbs(a.green() - b.green()), qAbs(a.blue() - b.blue()))));
+    }
+    return most;
+}
+// How much of the canvas line through `c` running `dir` (canvas px) has ink: points every 5 widget px over the paper
+// `paper` (shrunk by 3 px), those `keep` lets through, more than 16 levels counted.
+struct Share
+{
+    int points = 0, inked = 0;
+    double share() const { return points ? double(inked) / points : 0.0; }
+};
+Share shareAlong(const QImage &on, const QImage &off, const QTransform &T, const QPointF &c, const QPointF &dir,
+                 const QRectF &paper, const std::function<bool(const QPointF &)> &keep)
+{
+    Share s;
+    const double len = std::hypot(dir.x(), dir.y());
+    if (len < 1e-12)
+        return s;
+    const QPointF u = dir / len;
+    const double zoom = qMax(1e-6, std::hypot(T.m11(), T.m12()));
+    const double step = 5.0 / zoom, reach = std::hypot(paper.width(), paper.height()) + QLineF(c, paper.center()).length();
+    const QRectF inside = paper.adjusted(3, 3, -3, -3);
+    for (double t = -reach; t <= reach; t += step) {
+        const QPointF q = c + u * t;
+        if (!inside.contains(q) || (keep && !keep(q)))
+            continue;
+        const QPointF w = T.map(q);
+        QPointF wd = T.map(q + u) - w;
+        wd /= qMax(1e-12, std::hypot(wd.x(), wd.y()));
+        const int ink = inkAt(on, off, w, wd);
+        if (ink < 0)
+            continue;
+        ++s.points;
+        if (ink > 16)
+            ++s.inked;
+    }
+    return s;
+}
+double distanceTo(const QLineF &line, const QPointF &p)
+{
+    const QPointF d(line.dx(), line.dy());
+    const double len = std::hypot(d.x(), d.y());
+    if (len < 1e-12)
+        return 1e18;
+    const QPointF rel = p - line.p1();
+    return std::abs(rel.x() * d.y() - rel.y() * d.x()) / len;
+}
+// The 3D bar's small switch is on when its knob is at the right: white there, not at the left.
+bool switchOn(QWidget *w)
+{
+    if (!w)
+        return false;
+    const QImage img = w->grab().toImage();
+    const QColor right = pixel(img, QPointF(19, 7)), left = pixel(img, QPointF(5, 7));
+    return right.isValid() && right.red() > 200 && right.green() > 200 && right.blue() > 200
+        && !(left.red() > 200 && left.green() > 200 && left.blue() > 200);
+}
+// THE ROOM'S BOX (make_room_model.py: 6 wide, 2.8 high, 5 deep, its floor at y = 0, its middle over the origin):
+// its twelve edges along X, Z and Y, and the two faces each lies between, by their outward normals. The back wall's
+// floor edge has the door in it (x 1.0 to 1.9, its frame 0.06 either side, the door standing open into the room within
+// them): there, seen from below, the door's own lower edge is the picture's edge, so x 0.84 to 2.06 of it is not read
+// (`skipFrom` .. `skipTo`, as fractions of a to b). Found when the room seen from below (orbit 300, tilt -15) read
+// that edge 1.97 px off its guide - the door's edge pulling its line over.
+struct BoxEdge
+{
+    int axis; // 0 X, 1 Z, 2 Y (sanko3d::vanishingOf's order)
+    QVector3D a, b, n1, n2;
+    double skipFrom = 2.0, skipTo = -1.0;
+};
+QVector<BoxEdge> roomEdges()
+{
+    QVector<BoxEdge> edges;
+    for (const float y : {0.0f, 2.8f})
+        for (const float z : {-2.5f, 2.5f}) {
+            edges.append({0, QVector3D(-3.0f, y, z), QVector3D(3.0f, y, z), QVector3D(0, y > 0 ? 1 : -1, 0),
+                          QVector3D(0, 0, z > 0 ? 1 : -1)});
+            if (y == 0.0f && z < 0.0f) {
+                edges.last().skipFrom = (0.84 + 3.0) / 6.0;
+                edges.last().skipTo = (2.06 + 3.0) / 6.0;
+            }
+        }
+    for (const float x : {-3.0f, 3.0f})
+        for (const float y : {0.0f, 2.8f})
+            edges.append({1, QVector3D(x, y, -2.5f), QVector3D(x, y, 2.5f), QVector3D(x > 0 ? 1 : -1, 0, 0),
+                          QVector3D(0, y > 0 ? 1 : -1, 0)});
+    for (const float x : {-3.0f, 3.0f})
+        for (const float z : {-2.5f, 2.5f})
+            edges.append({2, QVector3D(x, 0.0f, z), QVector3D(x, 2.8f, z), QVector3D(x > 0 ? 1 : -1, 0, 0),
+                          QVector3D(0, 0, z > 0 ? 1 : -1)});
+    return edges;
+}
+// The eye is on a face's outer side: x = +-3, y = 0 or 2.8, z = +-2.5.
+bool faces(const QVector3D &eye, const QVector3D &n)
+{
+    if (n.x() != 0.0f)
+        return n.x() > 0 ? eye.x() > 3.0f : eye.x() < -3.0f;
+    if (n.y() != 0.0f)
+        return n.y() > 0 ? eye.y() > 2.8f : eye.y() < 0.0f;
+    return n.z() > 0 ? eye.z() > 2.5f : eye.z() < -2.5f;
+}
+// An edge's part not read, carried to its picture: the fractions of A to B (its ends on the canvas) where the 3D ends of
+// that part land - perspective does not keep them where they were. None: 2 to -1.
+std::pair<double, double> skipOnPicture(const BoxEdge &e, const std::function<QPointF(const QVector3D &)> &onCanvas)
+{
+    if (e.skipTo < e.skipFrom)
+        return {2.0, -1.0};
+    const QPointF A = onCanvas(e.a), d = onCanvas(e.b) - A;
+    const double dd = QPointF::dotProduct(d, d);
+    if (dd < 1e-9)
+        return {2.0, -1.0};
+    auto fraction = [&](double s) { return QPointF::dotProduct(onCanvas(e.a + (e.b - e.a) * float(s)) - A, d) / dd; };
+    const double f1 = fraction(e.skipFrom), f2 = fraction(e.skipTo);
+    return {qMin(f1, f2), qMax(f1, f2)};
+}
+} // namespace lpg
+
+void runPgPass(const QString &scratch)
+{
+    using namespace workspace;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (lpg) round PG: a room's perspective guides - the 3D bar's Guides switch, read from the canvas and from "
+             "the room's drawn edges, following its turn, saved, carried by Add Panel and Duplicate Panel, kept hidden, one "
+             "at a time, refused by hand, Copy as Ordinary Guides, a far vanishing point's lines spread ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/lpg");
+    const QString project = l3::writeProject(dir, QStringLiteral("Panels"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    const QString tableObj = l3::modelsDir() + QStringLiteral("/sanko_table_obj/sanko_table.obj");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok && !rp->window.scenesForTest().isEmpty() ? rp->window.scenesForTest().at(0) : nullptr;
+    auto finish = [&] {
+        if (rig && rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+    };
+    if (!rp->ok || !stack || !scene || scene->panels.size() != 2) {
+        check(QStringLiteral("(lpg) the fixture opens with its two panels"), false,
+              QStringLiteral("rig %1, scene %2").arg(rp->ok).arg(scene != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    PerspectiveTool *persp = rp->canvas->perspective();
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                return i;
+        return -1;
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+    };
+    auto clearNote = [&] {
+        rp->canvas->expireNoteForTest();
+        rp->storyboard->clearNoteForTest();
+    };
+    auto keysToCanvas = [&] {
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        l3k::until([&] { return QApplication::focusWidget() == rp->canvas; });
+    };
+    auto pressStrip = [&](const char *objectName) {
+        auto *b = rp->storyboard->findChild<QPushButton *>(QLatin1String(objectName));
+        if (!b || !b->isVisible() || !b->isEnabled())
+            return false;
+        l3k::penClick(b, QPointF(b->rect().center()));
+        pump(300);
+        return true;
+    };
+    // The row of layer `index`, scrolled into view: its name's label (as (l3e)'s rowName).
+    auto rowName = [&](int index) -> QLabel * {
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0)
+                row = f;
+        if (!row)
+            return nullptr;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        return row->findChild<QLabel *>(QStringLiteral("layerName"));
+    };
+    // An entry of layer `index`'s menu picked the pen's way (as (l3e)'s pick).
+    auto pick = [&](int index, const QString &entry) {
+        QLabel *name = rowName(index);
+        if (!name)
+            return false;
+        bool menuSeen = false, entrySeen = false, looked = false;
+        QTimer::singleShot(150, name, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            menuSeen = menu != nullptr;
+            QAction *chosen = nullptr;
+            for (QAction *a : menu ? menu->actions() : QList<QAction *>())
+                if (a->text() == entry && a->isEnabled())
+                    chosen = a;
+            entrySeen = chosen != nullptr;
+            looked = true;
+            if (!chosen) {
+                if (menu) {
+                    menu->setAttribute(Qt::WA_NoMouseReplay);
+                    menu->close();
+                }
+                return;
+            }
+            const QPointF at = QPointF(menu->actionGeometry(chosen).center());
+            libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        });
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        libbox::pointerTo(name, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton);
+        l3k::until([&] { return looked; }, 100);
+        pump(250);
+        return menuSeen && entrySeen;
+    };
+    struct Entry
+    {
+        bool there = false, on = false;
+        QString tip;
+    };
+    auto entryOf = [&](int index, const QString &objectName) {
+        Entry e;
+        rp->storyboard->setClipMenuHookForTest([&](QMenu *m) {
+            for (QAction *a : m->actions())
+                if (a->objectName() == objectName) {
+                    e.there = true;
+                    e.on = a->isEnabled();
+                    e.tip = a->toolTip();
+                }
+        });
+        rp->storyboard->layerContextMenuForTest(index);
+        rp->storyboard->setClipMenuHookForTest({});
+        return e;
+    };
+    // A press, a drag of `by` (widget px, in steps) and a release on the canvas at canvas point `c`, the pen's way.
+    auto dragOnCanvas = [&](const QPointF &c, const QPointF &by) {
+        const QPointF w = rp->canvas->viewTransformForTest().map(c);
+        libbox::pointerTo(rp->canvas, w, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(rp->canvas, w, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 8; ++i) {
+            libbox::pointerTo(rp->canvas, w + by * (i / 8.0), QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+            pump(10);
+        }
+        libbox::pointerTo(rp->canvas, w + by, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        pump(150);
+    };
+    auto grab = [&] { return camtool::grabCanvas(rp->canvas); };
+    // The canvas with the guides and without them (Show Guides off for the grab only: no step).
+    auto grabOff = [&] {
+        const bool was = persp->guidesVisible();
+        persp->setGuidesVisible(false);
+        const QImage img = grab();
+        persp->setGuidesVisible(was);
+        rp->canvas->update();
+        return img;
+    };
+
+    // THE SET: the room on panel 1 at the test copy's angle (orbit 11.4, tilt 3.2, 35 mm: PG-1 section 4 - VP2 on the
+    // paper, VP1 4.8 widths to the left, VP3 17 below), and two vanishing points of the project's own, placed by hand.
+    Panel *p1 = scene->panels.at(0);
+    clickThumb(*rp, 0);
+    const bool roomIn = rp->storyboard->importModelFile(roomGlb);
+    pump(200);
+    const int room = layerNamed(p1, QStringLiteral("sanko_room"));
+    if (roomIn && room >= 0) {
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(100);
+        rp->storyboard->setModelNumber(Number::Orbit, 11.4);
+        rp->storyboard->setModelNumber(Number::Tilt, 3.2);
+        pump(150);
+    }
+    persp->reset();
+    persp->addVanishingPoint(QPointF(200, 300));
+    persp->addVanishingPoint(QPointF(1500, 320));
+    persp->setSelected(-1);
+    const QVector<QPointF> hand{persp->vanishingPoint(0), persp->vanishingPoint(1)};
+    const QRectF paper(QPointF(0, 0), QSizeF(p1->canvasSize()));
+    if (!roomIn || room < 0 || p1->layers.at(room).model.orbit != 11.4 || p1->layers.at(room).model.tilt != 3.2
+        || persp->count() != 2) {
+        check(QStringLiteral("(lpg) the room is a 3D layer of panel 1 at orbit 11.4, tilt 3.2, two hand-placed vanishing "
+                             "points"),
+              false, QStringLiteral("room %1 (%2), %3 vanishing points").arg(roomIn).arg(room).arg(persp->count()));
+        finish();
+        return;
+    }
+    keyClaimed(&rp->window, Qt::Key_V); // the Move tool: the 3D bar
+    pump(200);
+    QWidget *bar = rp->storyboard->model3DBarForTest();
+    QWidget *guidesSwitch = bar ? bar->findChild<QWidget *>(QStringLiteral("model3DGuides")) : nullptr;
+    auto *guidesLabel = bar ? bar->findChild<QLabel *>(QStringLiteral("model3DGuidesLabel")) : nullptr;
+    auto *lineButton = bar ? bar->findChild<QToolButton *>(QStringLiteral("model3DLine")) : nullptr;
+    auto *groundButton = bar ? bar->findChild<QToolButton *>(QStringLiteral("model3DGround")) : nullptr;
+    auto xIn = [&](QWidget *w) { return w ? w->mapTo(bar, QPoint(0, 0)).x() : -1; };
+    const QString words = QStringLiteral("VP1 and VP2 on its horizon and VP3 below it");
+    const QString onNote = QStringLiteral("Perspective guides from sanko_room: %1. They follow its angle").arg(words);
+
+    // (lpg-a) THE GUIDES SWITCH, pressed the pen's way, with Show Guides off.
+    {
+        persp->setGuidesVisible(false);
+        keysToCanvas();
+        const bool shown = bar && bar->isVisible() && guidesSwitch && guidesLabel && lineButton && groundButton;
+        const bool afterLine = shown && xIn(lineButton) + lineButton->width() < xIn(guidesLabel)
+            && xIn(guidesLabel) + guidesLabel->width() < xIn(guidesSwitch)
+            && xIn(guidesSwitch) + guidesSwitch->width() < xIn(groundButton);
+        const bool offAtFirst = shown && guidesSwitch->isEnabled() && !lpg::switchOn(guidesSwitch)
+            && guidesSwitch->toolTip() == QLatin1String("Guides") && !p1->layers.at(room).model.guides
+            && !lpg::shownOf(rp->canvas).room;
+        const int steps = stack->index();
+        clearNote();
+        if (shown)
+            l3k::penClick(guidesSwitch, QPointF(guidesSwitch->rect().center()));
+        pump(300);
+        const lpg::Shown s = lpg::shownOf(rp->canvas);
+        const bool switched = p1->layers.at(room).model.guides && persp->guidesVisible() && s.room
+            && s.name == QLatin1String("sanko_room") && s.at.size() == 3 && lpg::switchOn(guidesSwitch);
+        const bool oneStep = stack->index() == steps + 1 && stack->undoText() == QLatin1String("3D Model Guides");
+        const bool keysStay = QApplication::focusWidget() == rp->canvas;
+        const QString note = barNote(*rp);
+        const bool grey = !barWarns(*rp);
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        pump(250);
+        const bool undone = !p1->layers.at(room).model.guides && !persp->guidesVisible() && !lpg::shownOf(rp->canvas).room
+            && stack->index() == steps;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        pump(250);
+        const bool redone = p1->layers.at(room).model.guides && persp->guidesVisible() && lpg::shownOf(rp->canvas).room;
+        check(QStringLiteral("(lpg-a) THE GUIDES SWITCH (the user's answer 2: \"in the 3D bar only, after Line\"): \"Guides\" "
+                             "and its switch stand after Line, before Ground - off, its tip \"Guides\"; pressed the pen's way "
+                             "with Show Guides off, the room gives the panel's guides (VP1, VP2, VP3) and Show Guides comes "
+                             "on, in ONE undo step (\"3D Model Guides\"), the switch drawn on, the keyboard still at the "
+                             "canvas, the status bar's grey note \"Perspective guides from sanko_room: VP1 and VP2 on its "
+                             "horizon and VP3 below it. They follow its angle\"; Ctrl+Z takes both back, Ctrl+Shift+Z puts "
+                             "both back"),
+              shown && afterLine && offAtFirst && switched && oneStep && keysStay && note == onNote && grey && undone
+                  && redone,
+              QStringLiteral("shown %1, after Line %2, off at first %3; switched %4 (%5); one step %6 '%7'; keys at the "
+                             "canvas %8; note '%9' grey %10; undone %11, redone %12")
+                  .arg(shown).arg(afterLine).arg(offAtFirst).arg(switched).arg(s.text()).arg(oneStep)
+                  .arg(stack->undoText()).arg(keysStay).arg(note).arg(grey).arg(undone).arg(redone));
+    }
+    const lpg::Shown roomShown = lpg::shownOf(rp->canvas);
+
+    // (lpg-b) READ FROM THE CANVAS'S PICTURE: the horizon and every vanishing point's lines are drawn where the room's
+    // guides are.
+    {
+        // (The Brush tool: nothing of the Move tool's own drawn over the room's - its box, its rings.)
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(150);
+        rp->canvas->update();
+        const QImage on = grab(), off = grabOff();
+        const QTransform T = rp->canvas->viewTransformForTest();
+        const QLineF h = roomShown.horizon;
+        const QPointF hd(h.dx(), h.dy());
+        const double zoom = qMax(1e-6, std::hypot(T.m11(), T.m12()));
+        auto clearOfVps = [&](const QPointF &q) {
+            for (const QPointF &v : roomShown.at)
+                if (QLineF(q, v).length() * zoom < 14.0)
+                    return false;
+            return true;
+        };
+        const lpg::Share horizon = lpg::shareAlong(on, off, T, h.p1(), hd, paper, clearOfVps);
+        const QPointF normal = QPointF(-hd.y(), hd.x()) / qMax(1e-12, std::hypot(hd.x(), hd.y()));
+        const lpg::Share beside = lpg::shareAlong(on, off, T, h.p1() + normal * (8.0 / zoom), hd, paper, clearOfVps);
+        // Each vanishing point's lines, as the tool draws them; and the lines half-way between them.
+        const double fadeSpan = qMax(paper.width(), paper.height()) * 0.5;
+        const double hAngle = qAtan2(h.dy(), h.dx());
+        QStringList perVp;
+        bool linesDrawn = true, between = true;
+        for (int v = 0; v < roomShown.at.size(); ++v) {
+            const QPointF vp = roomShown.at.at(v);
+            const bool up = roomShown.upright.at(v);
+            const QVector<qreal> angles = PerspectiveTool::guideAngles(vp, paper, hAngle, up ? persp->density()
+                                                                                              : persp->density() * 2,
+                                                                       persp->spreadLeast());
+            auto strong = [&](const QPointF &q) { // where a floor point's lines are drawn strong: away from the horizon
+                return clearOfVps(q) && (up || lpg::distanceTo(h, q) >= 0.5 * fadeSpan);
+            };
+            int rays = 0, good = 0, betweenRays = 0;
+            double sumShare = 0.0, sumBetween = 0.0;
+            for (int i = 0; i < angles.size(); ++i) {
+                const lpg::Share s = lpg::shareAlong(on, off, T, vp, QPointF(qCos(angles.at(i)), qSin(angles.at(i))), paper, strong);
+                if (s.points >= 8) {
+                    ++rays;
+                    sumShare += s.share();
+                    if (s.share() >= 0.6)
+                        ++good;
+                }
+                if (i + 1 < angles.size()) {
+                    const qreal mid = (angles.at(i) + angles.at(i + 1)) * 0.5;
+                    const lpg::Share b = lpg::shareAlong(on, off, T, vp, QPointF(qCos(mid), qSin(mid)), paper, strong);
+                    if (b.points >= 8) {
+                        ++betweenRays;
+                        sumBetween += b.share();
+                    }
+                }
+            }
+            const double mean = rays ? sumShare / rays : 0.0, meanBetween = betweenRays ? sumBetween / betweenRays : 1.0;
+            linesDrawn = linesDrawn && rays >= 3 && good == rays && mean >= 0.85;
+            between = between && meanBetween <= 0.35;
+            perVp << QStringLiteral("VP%1 %2: %3 of %4 lines drawn (%5 %), half-way %6 %").arg(v + 1)
+                         .arg(l3c::at(vp)).arg(good).arg(rays).arg(qRound(mean * 100)).arg(qRound(meanBetween * 100));
+        }
+        check(QStringLiteral("(lpg-b) THE ROOM'S GUIDES ARE DRAWN WHERE THEY ARE, read from the canvas's picture (with them "
+                             "and without them): along the room's horizon nine points in ten have the guides' ink, and "
+                             "along each of its three vanishing points' lines - as many as the tool draws, away from the "
+                             "faint band at the horizon - nearly every point has it"),
+              horizon.points >= 40 && horizon.share() >= 0.9 && linesDrawn,
+              QStringLiteral("horizon %1 % of %2 points; %3").arg(qRound(horizon.share() * 100)).arg(horizon.points)
+                  .arg(perVp.join(QStringLiteral("; "))));
+        check(QStringLiteral("(lpg-b) control: a line 8 px beside the horizon, and the lines half-way between each vanishing "
+                             "point's, have little of it"),
+              beside.points >= 40 && beside.share() <= 0.3 && between,
+              QStringLiteral("beside the horizon %1 % of %2 points; %3").arg(qRound(beside.share() * 100)).arg(beside.points)
+                  .arg(perVp.join(QStringLiteral("; "))));
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(150);
+    }
+
+    // (lpg-c) THE ROOM'S EDGES AS DRAWN MEET AT ITS GUIDES, at several angles, places and sizes - its box's outline read
+    // from the layer's drawn pixels, each edge along the guide of its vanishing point to half a pixel; the horizon is the
+    // one the Move tool's ground (Host::sight) has; and a pose of its keys moves the guides as it moves the picture.
+    {
+        sanko3d::Model model;
+        QString why;
+        const bool readOk = sanko3d::readModel(roomGlb, &model, &why);
+        struct Config
+        {
+            double orbit, tilt, roll, lens, x, y, scale;
+        };
+        const QVector<Config> configs{{11.4, 3.2, 0, 35, 0, 0, 1.0},     {40, 20, 0, 24, 120, -60, 0.7},
+                                      {300, -15, 12, 50, -80, 40, 1.4}, {150, 35, -25, 85, 0, 0, 0.5},
+                                      {70, 60, 5, 18, 30, 30, 1.0}};
+        const Layer::Model3D kept = p1->layers.at(room).model;
+        const QSize frame = p1->stage().frame;
+        const QPointF frameAt(p1->frameAt());
+        const QVector<lpg::BoxEdge> edges = lpg::roomEdges();
+        QStringList perConfig;
+        bool all = readOk, control = true, horizons = true;
+        for (const Config &c : configs) {
+            Layer::Model3D m = kept;
+            m.orbit = c.orbit;
+            m.tilt = c.tilt;
+            m.roll = c.roll;
+            m.lens = c.lens;
+            m.x = c.x;
+            m.y = c.y;
+            m.scale = c.scale;
+            p1->layers[room].model = m;
+            host.draw(&p1->layers[room], *p1);
+            const QImage pixels = p1->layers.at(room).pixels();
+            const PerspectiveTool::Room guides = rp->canvas->roomGuides();
+            // Where the engine puts the box's corners: only to find the edges in the picture.
+            sanko3d::View view;
+            view.orbitDeg = float(c.orbit);
+            view.tiltDeg = float(c.tilt);
+            view.rollDeg = float(c.roll);
+            view.lensMm = float(c.lens);
+            const QVector3D eye = sanko3d::eyeMatrix(model, view, frame).inverted().map(QVector3D(0, 0, 0));
+            auto onCanvas = [&](const QVector3D &p) {
+                return sanko3d::placedPoint(frame, sanko3d::pictureOf(model, view, frame, p), QPointF(c.x, c.y), c.scale)
+                    + frameAt;
+            };
+            // The guides of the room 3 degrees more in orbit, against the same drawn edges (the control).
+            p1->layers[room].model.orbit = c.orbit + 3.0;
+            const PerspectiveTool::Room wrong = rp->canvas->roomGuides();
+            p1->layers[room].model.orbit = c.orbit;
+            auto strayFrom = [](const PerspectiveTool::Room &g, const lpg::Drawn &d, int axis) {
+                if (axis == 2)
+                    return lpg::strays(d.p1, d.p2, g.hasUpright, g.upright, g.uprightDir);
+                double least = -1.0;
+                for (const QPointF &vp : g.floor) {
+                    const double s = lpg::strays(d.p1, d.p2, true, vp, QPointF());
+                    if (s >= 0.0 && (least < 0.0 || s < least))
+                        least = s;
+                }
+                return least;
+            };
+            int read = 0;
+            double most = 0.0, wrongMost = 0.0;
+            for (const lpg::BoxEdge &e : edges) {
+                if (lpg::faces(eye, e.n1) == lpg::faces(eye, e.n2))
+                    continue;
+                const std::pair<double, double> skip = lpg::skipOnPicture(e, onCanvas);
+                const lpg::Drawn d = lpg::drawnEdge(pixels, onCanvas(e.a), onCanvas(e.b), skip.first, skip.second);
+                if (!d.ok)
+                    continue;
+                const double s = strayFrom(guides, d, e.axis);
+                if (s < 0.0)
+                    continue;
+                ++read;
+                most = qMax(most, s);
+                wrongMost = qMax(wrongMost, strayFrom(wrong, d, e.axis));
+            }
+            const layer3d::Sight sight = host.sight(m, frame);
+            const QLineF sh = sight.horizon.translated(frameAt);
+            const double hOff = guides.horizon.isNull() || sh.isNull()
+                ? 1e9
+                : qMax(lpg::distanceTo(guides.horizon, sh.p1()), lpg::distanceTo(guides.horizon, sh.p2()));
+            all = all && read >= 3 && most <= 0.5 && guides.floor.size() == 2 && guides.hasUpright;
+            control = control && wrongMost > 0.5;
+            horizons = horizons && hOff <= 0.5;
+            perConfig << QStringLiteral("(orbit %1 tilt %2 roll %3 %4 mm, at %5 %6 x%7) %8 edges, the most %9 px, 3 degrees "
+                                        "off %10 px, horizon %11 px from the ground's")
+                             .arg(c.orbit).arg(c.tilt).arg(c.roll).arg(c.lens).arg(c.x).arg(c.y).arg(c.scale).arg(read)
+                             .arg(most, 0, 'f', 3).arg(wrongMost, 0, 'f', 2).arg(hOff, 0, 'f', 3);
+        }
+        host.rest();
+        // A pose: two keys holding the layer 40 px right and 20 px up - the guides move with it.
+        Layer::Model3D first = kept;
+        first.orbit = configs.first().orbit;
+        p1->layers[room].model = first;
+        host.draw(&p1->layers[room], *p1);
+        host.rest();
+        const PerspectiveTool::Room still = rp->canvas->roomGuides();
+        shotcam::LayerKey k0, k1;
+        k0.at = 0.0;
+        k1.at = 1.0;
+        k0.pose.dx = k1.pose.dx = 40.0;
+        k0.pose.dy = k1.pose.dy = -20.0;
+        p1->layers[room].animate = true;
+        p1->layers[room].keys = {k0, k1};
+        const PerspectiveTool::Room posed = rp->canvas->roomGuides();
+        bool moved = posed.floor.size() == still.floor.size() && posed.hasUpright == still.hasUpright;
+        for (int i = 0; moved && i < posed.floor.size(); ++i)
+            moved = QLineF(posed.floor.at(i), still.floor.at(i) + QPointF(40, -20)).length() < 1e-6;
+        moved = moved && QLineF(posed.upright, still.upright + QPointF(40, -20)).length() < 1e-6
+            && lpg::distanceTo(posed.horizon, still.horizon.p1() + QPointF(40, -20)) < 1e-6;
+        p1->layers[room].animate = false;
+        p1->layers[room].keys.clear();
+        p1->layers[room].model = kept;
+        host.draw(&p1->layers[room], *p1);
+        host.rest();
+        rp->canvas->update();
+        check(QStringLiteral("(lpg-c) THE ROOM'S EDGES AS DRAWN MEET AT ITS GUIDES: at five angles, places and sizes (orbits "
+                             "11.4 to 300, tilts -15 to 60, rolls -25 to 12, lenses 18 to 85 mm, moved up to 120 px, 0.5 to "
+                             "1.4 times as large) the room's box outline - read from the layer's drawn pixels, how solid they "
+                             "are - runs along the guides of VP1, VP2 and VP3 to half a pixel, at least three edges each; "
+                             "the guides' horizon is the Move tool's ground's to half a pixel; keys holding the layer 40 px "
+                             "right and 20 up move every guide 40 px right and 20 up"),
+              all && horizons && moved,
+              QStringLiteral("read %1 %2; posed %3: %4").arg(readOk).arg(why).arg(moved).arg(perConfig.join(QStringLiteral("; "))));
+        check(QStringLiteral("(lpg-c) control: the guides of the room 3 degrees more in orbit miss the same drawn edges by more "
+                             "than half a pixel, at every one of the five"),
+              control, perConfig.join(QStringLiteral("; ")));
+    }
+
+    // (lpg-d) A TURN OF THE ROOM MOVES THE GUIDES IN THE SAME UNDO STEP.
+    {
+        keysToCanvas();
+        const lpg::Shown before = lpg::shownOf(rp->canvas);
+        const int steps = stack->index();
+        rp->storyboard->setModelNumber(Number::Orbit, 30.0);
+        pump(200);
+        const lpg::Shown turned = lpg::shownOf(rp->canvas);
+        // The turned room's drawn edges run along the turned guides.
+        sanko3d::Model model;
+        sanko3d::readModel(roomGlb, &model, nullptr);
+        const Layer::Model3D m = p1->layers.at(room).model;
+        sanko3d::View view;
+        view.orbitDeg = float(m.orbit);
+        view.tiltDeg = float(m.tilt);
+        view.rollDeg = float(m.roll);
+        view.lensMm = float(m.lens);
+        const QSize frame = p1->stage().frame;
+        const QVector3D eye = sanko3d::eyeMatrix(model, view, frame).inverted().map(QVector3D(0, 0, 0));
+        const PerspectiveTool::Room g = rp->canvas->roomGuides();
+        int read = 0;
+        double most = 0.0;
+        for (const lpg::BoxEdge &e : lpg::roomEdges()) {
+            if (lpg::faces(eye, e.n1) == lpg::faces(eye, e.n2))
+                continue;
+            auto onCanvas = [&](const QVector3D &p) {
+                return sanko3d::placedPoint(frame, sanko3d::pictureOf(model, view, frame, p), QPointF(m.x, m.y), m.scale)
+                    + QPointF(p1->frameAt());
+            };
+            const std::pair<double, double> skip = lpg::skipOnPicture(e, onCanvas);
+            const lpg::Drawn d = lpg::drawnEdge(p1->layers.at(room).pixels(), onCanvas(e.a), onCanvas(e.b), skip.first,
+                                                skip.second);
+            if (!d.ok)
+                continue;
+            double s = -1.0;
+            if (e.axis == 2) {
+                s = lpg::strays(d.p1, d.p2, g.hasUpright, g.upright, g.uprightDir);
+            } else {
+                for (const QPointF &vp : g.floor) {
+                    const double t = lpg::strays(d.p1, d.p2, true, vp, QPointF());
+                    if (t >= 0.0 && (s < 0.0 || t < s))
+                        s = t;
+                }
+            }
+            if (s < 0.0)
+                continue;
+            ++read;
+            most = qMax(most, s);
+        }
+        const bool oneStep = stack->index() == steps + 1;
+        const QString stepText = stack->undoText();
+        double shift = 0.0;
+        for (int i = 0; i < qMin(before.at.size(), turned.at.size()); ++i)
+            shift = qMax(shift, QLineF(before.at.at(i), turned.at.at(i)).length());
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        pump(250);
+        const bool undone = stack->index() == steps && lpg::same(lpg::shownOf(rp->canvas), before, 1e-9);
+        l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        pump(250);
+        const bool redone = lpg::same(lpg::shownOf(rp->canvas), turned, 1e-9);
+        check(QStringLiteral("(lpg-d) A TURN OF THE ROOM MOVES ITS GUIDES IN THE SAME UNDO STEP: Orbit 11.4 to 30 is one step, "
+                             "the guides move with it (their vanishing points by tens of pixels) and the turned room's drawn "
+                             "edges run along the new guides to half a pixel; Ctrl+Z puts room and guides back exactly, "
+                             "Ctrl+Shift+Z turns both again"),
+              oneStep && shift > 20.0 && read >= 3 && most <= 0.5 && undone && redone,
+              QStringLiteral("one step %1 '%2'; moved up to %3 px; %4 edges, the most %5 px; undone %6, redone %7; %8 -> %9")
+                  .arg(oneStep).arg(stepText).arg(shift, 0, 'f', 1).arg(read).arg(most, 0, 'f', 3).arg(undone).arg(redone)
+                  .arg(before.text(), turned.text()));
+        backTo(steps);
+    }
+
+    // (lpg-e) A HIDDEN 3D LAYER KEEPS SHOWING ITS GUIDES (the user's answer 6).
+    {
+        p1->layers[room].visible = false;
+        rp->storyboard->rebuildLayerPanelForTest();
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(150);
+        const bool greyed = guidesSwitch && !guidesSwitch->isEnabled(); // (read with the Move tool's bar)
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(150);
+        const lpg::Shown s = lpg::shownOf(rp->canvas);
+        const QImage on = grab(), off = grabOff();
+        const QTransform T = rp->canvas->viewTransformForTest();
+        const QLineF h = s.horizon;
+        const lpg::Share horizon = lpg::shareAlong(on, off, T, h.p1(), QPointF(h.dx(), h.dy()), paper, {});
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(150);
+        check(QStringLiteral("(lpg-e) A HIDDEN 3D LAYER KEEPS SHOWING ITS GUIDES (the user's answer 6): the room hidden, the "
+                             "panel's guides are still the room's, its horizon drawn; the 3D bar's switch is greyed, as the "
+                             "bar is for a hidden layer"),
+              lpg::same(s, roomShown, 1e-9) && horizon.share() >= 0.9 && greyed,
+              QStringLiteral("%1; horizon %2 % of %3; switch greyed %4").arg(s.text()).arg(qRound(horizon.share() * 100))
+                  .arg(horizon.points).arg(greyed));
+        p1->layers[room].visible = true;
+        rp->storyboard->rebuildLayerPanelForTest();
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(150);
+    }
+
+    // (lpg-f) THE PROJECT'S OWN GUIDES COME BACK (answer 7) AND ARE UNTOUCHED UNDERNEATH.
+    {
+        keysToCanvas();
+        const int steps = stack->index();
+        if (guidesSwitch)
+            l3k::penClick(guidesSwitch, QPointF(guidesSwitch->rect().center()));
+        pump(250);
+        const lpg::Shown off = lpg::shownOf(rp->canvas);
+        const bool handBack = !off.room && off.at.size() == 2 && QLineF(off.at.at(0), hand.at(0)).length() < 1e-9
+            && QLineF(off.at.at(1), hand.at(1)).length() < 1e-9 && !p1->layers.at(room).model.guides;
+        const QString note = barNote(*rp);
+        check(QStringLiteral("(lpg-f) THE GUIDES SWITCHED OFF (the user's answer 7): the panel shows the project's own two "
+                             "vanishing points again, exactly where they were placed by hand, the note \"sanko_room's "
+                             "perspective guides are off: the project's own guides are shown\""),
+              handBack && note == QLatin1String("sanko_room's perspective guides are off: the project's own guides are shown")
+                  && stack->index() == steps + 1,
+              QStringLiteral("%1; note '%2'; steps +%3").arg(off.text(), note).arg(stack->index() - steps));
+        backTo(steps);
+        const bool untouched = persp->count() == 2 && persp->vanishingPoint(0) == hand.at(0)
+            && persp->vanishingPoint(1) == hand.at(1) && lpg::shownOf(rp->canvas).room;
+        check(QStringLiteral("(lpg-f) control: with the room's guides on again, the project's own vanishing points are kept "
+                             "underneath, untouched"),
+              untouched, lpg::shownOf(rp->canvas).text());
+    }
+
+    // (lpg-g) ONE AT A TIME (the user's answer 9: the last switched on wins).
+    {
+        const int steps = stack->index();
+        const bool tableIn = rp->storyboard->importModelFile(tableObj);
+        pump(200);
+        const int table = layerNamed(p1, QStringLiteral("sanko_table"));
+        const int roomNow = layerNamed(p1, QStringLiteral("sanko_room"));
+        bool tableOn = false, roomOff = false, oneStep = false, tableSwitch = false, roomSwitchOff = false;
+        QString note;
+        if (tableIn && table >= 0) {
+            rp->storyboard->layerRowClickedForTest(table);
+            pump(150);
+            keysToCanvas();
+            const int before = stack->index();
+            clearNote();
+            if (guidesSwitch)
+                l3k::penClick(guidesSwitch, QPointF(guidesSwitch->rect().center()));
+            pump(250);
+            note = barNote(*rp);
+            const lpg::Shown s = lpg::shownOf(rp->canvas);
+            tableOn = p1->layers.at(table).model.guides && s.room && s.name == QLatin1String("sanko_table");
+            roomOff = roomNow >= 0 && !p1->layers.at(roomNow).model.guides;
+            oneStep = stack->index() == before + 1;
+            tableSwitch = lpg::switchOn(guidesSwitch);
+            rp->storyboard->layerRowClickedForTest(roomNow);
+            pump(150);
+            roomSwitchOff = !lpg::switchOn(guidesSwitch);
+            l3k::key(Qt::Key_Z, Qt::ControlModifier);
+            pump(250);
+        }
+        const bool roomBack = roomNow >= 0 && p1->layers.at(roomNow).model.guides && table >= 0
+            && !p1->layers.at(table).model.guides && lpg::shownOf(rp->canvas).name == QLatin1String("sanko_room");
+        check(QStringLiteral("(lpg-g) ONE AT A TIME (the user's answer 9): with a second 3D layer (the table) active, its "
+                             "Guides switch pressed the pen's way gives the panel the table's guides and switches the "
+                             "room's off, in one step, the note saying so (\"... (sanko_room's are off)\"); the switch is "
+                             "on for the table and off for the room; Ctrl+Z gives the room's guides back"),
+              tableOn && roomOff && oneStep && tableSwitch && roomSwitchOff && roomBack
+                  && note.startsWith(QLatin1String("Perspective guides from sanko_table: "))
+                  && note.endsWith(QLatin1String(". They follow its angle (sanko_room's are off)")),
+              QStringLiteral("table in %1 (%2); table's on %3, room's off %4, one step %5, switch on for the table %6, off "
+                             "for the room %7; note '%8'; room's back %9")
+                  .arg(tableIn).arg(table).arg(tableOn).arg(roomOff).arg(oneStep).arg(tableSwitch).arg(roomSwitchOff)
+                  .arg(note).arg(roomBack));
+        backTo(steps);
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(150);
+    }
+
+    // (lpg-h) ADD PANEL AND DUPLICATE PANEL CARRY THE SWITCH.
+    {
+        clickThumb(*rp, 0);
+        const int steps = stack->index();
+        const bool added = pressStrip("stripAddPanel");
+        const Panel *pa = scene->panels.size() == 3 ? scene->panels.at(1) : nullptr;
+        const int ra = layerNamed(pa, QStringLiteral("sanko_room"));
+        const lpg::Shown sa = lpg::shownOf(rp->canvas);
+        // (Where they are on its frame: the new panel's stage may have a margin of its own.)
+        auto onFrame = [](lpg::Shown s, const QPoint &frameAt) {
+            for (QPointF &p : s.at)
+                p -= QPointF(frameAt);
+            return s;
+        };
+        const lpg::Shown roomOnFrame = onFrame(roomShown, p1->frameAt());
+        const bool addCarries = added && ra >= 0 && pa->layers.at(ra).model.guides && sa.room
+            && lpg::same(onFrame(sa, pa->frameAt()), roomOnFrame, 1e-6);
+        backTo(steps);
+        clickThumb(*rp, 0);
+        const bool duplicated = pressStrip("stripDuplicatePanel");
+        const Panel *pd = scene->panels.size() == 3 ? scene->panels.at(1) : nullptr;
+        const int rd = layerNamed(pd, QStringLiteral("sanko_room"));
+        const lpg::Shown sd = lpg::shownOf(rp->canvas);
+        const bool duplicateCarries = duplicated && rd >= 0 && pd->layers.at(rd).model.guides && sd.room
+            && lpg::same(onFrame(sd, pd->frameAt()), roomOnFrame, 1e-6);
+        backTo(steps);
+        clickThumb(*rp, 1); // the panel with no 3D layer
+        const lpg::Shown plain = lpg::shownOf(rp->canvas);
+        const bool plainHand = !plain.room && plain.at.size() == 2;
+        check(QStringLiteral("(lpg-h) ADD PANEL AND DUPLICATE PANEL CARRY THE SWITCH: each - its strip button pressed - "
+                             "makes a panel whose room has Guides on, and that panel shows the room's guides, the same "
+                             "vanishing points"),
+              addCarries && duplicateCarries,
+              QStringLiteral("added %1: %2; duplicated %3: %4").arg(added).arg(sa.text()).arg(duplicated).arg(sd.text()));
+        check(QStringLiteral("(lpg-h) control: panel 2, with no 3D layer, shows the project's own two vanishing points"),
+              plainHand, plain.text());
+        clickThumb(*rp, 0);
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(150);
+    }
+
+    // (lpg-i) A HAND EDIT OF THE ROOM'S GUIDES IS REFUSED (the user's answer 5), with the Perspective tool.
+    QAbstractButton *perspButton = nullptr;
+    for (QAbstractButton *b : rp->storyboard->findChildren<QAbstractButton *>())
+        if (b->toolTip().startsWith(QLatin1String("<b>Perspective</b>")) && b->isVisible())
+            perspButton = b;
+    {
+        if (perspButton)
+            l3k::penClick(perspButton, QPointF(perspButton->rect().center()));
+        pump(250);
+        keysToCanvas();
+        const bool chosen = rp->canvas->tool() == DrawingCanvas::Perspective;
+        const QString resting = rp->canvas->toolNoteText();
+        const lpg::Shown s = lpg::shownOf(rp->canvas);
+        // VP2, on the paper.
+        int onPaper = -1;
+        for (int i = 0; i < s.at.size(); ++i)
+            if (!s.upright.at(i) && paper.contains(s.at.at(i)))
+                onPaper = i;
+        const int steps = stack->index();
+        clearNote();
+        if (onPaper >= 0)
+            dragOnCanvas(s.at.at(onPaper), QPointF(40, 25));
+        const QString dragNote = barNote(*rp);
+        const bool dragAmber = barWarns(*rp);
+        const bool still = lpg::same(lpg::shownOf(rp->canvas), s, 1e-9) && stack->index() == steps
+            && persp->count() == 2 && persp->vanishingPoint(0) == hand.at(0) && persp->vanishingPoint(1) == hand.at(1);
+        const bool selected = onPaper >= 0 && persp->selected() == onPaper;
+        // A tap on the paper away from them: no vanishing point is added.
+        clearNote();
+        dragOnCanvas(QPointF(paper.width() * 0.3, paper.height() * 0.85), QPointF());
+        const bool noneAdded = persp->count() == 2 && stack->index() == steps && lpg::same(lpg::shownOf(rp->canvas), s, 1e-9);
+        const QString tapNote = barNote(*rp);
+        const QString refusal = DrawingCanvas::roomGuidesRefusal(QStringLiteral("sanko_room"));
+        check(QStringLiteral("(lpg-i) A ROOM'S VANISHING POINT IS NOT MOVED BY HAND (the user's answer 5): the Perspective "
+                             "tool chosen from its button, its resting note names where the guides come from; a press and "
+                             "drag on VP2's handle, the pen's way, selects it and moves nothing - no step, the project's own "
+                             "untouched - and the status bar says in amber \"These guides follow sanko_room's angle: turn "
+                             "the room with the Move tool, or choose Copy as Ordinary Guides in its layer menu to place "
+                             "them by hand\"; a tap on the paper adds no vanishing point"),
+              chosen && resting == onNote && onPaper >= 0 && still && selected && dragNote == refusal && dragAmber
+                  && noneAdded && tapNote == refusal,
+              QStringLiteral("chosen %1; resting '%2'; VP on the paper %3; still %4, selected %5 (%6); note '%7' amber %8; "
+                             "none added %9, tap note '%10'")
+                  .arg(chosen).arg(resting).arg(onPaper).arg(still).arg(selected).arg(persp->selected()).arg(dragNote)
+                  .arg(dragAmber).arg(noneAdded).arg(tapNote));
+        // Control: the room's guides off, the same drag on a hand-placed vanishing point moves it, one step.
+        if (guidesSwitch)
+            rp->storyboard->setModelGuides(false);
+        pump(150);
+        const int beforeHand = stack->index();
+        dragOnCanvas(hand.at(0), QPointF(40, 25));
+        const bool handMoved = stack->index() == beforeHand + 1 && persp->vanishingPoint(0) != hand.at(0);
+        check(QStringLiteral("(lpg-i) control: with the room's guides off, the same drag on a vanishing point placed by hand "
+                             "moves it, one step"),
+              handMoved,
+              QStringLiteral("steps +%1, VP1 %2 -> %3").arg(stack->index() - beforeHand).arg(l3c::at(hand.at(0)))
+                  .arg(l3c::at(persp->vanishingPoint(0))));
+        backTo(steps);
+        keyClaimed(&rp->window, Qt::Key_V);
+        rp->storyboard->layerRowClickedForTest(room);
+        pump(150);
+    }
+
+    // (lpg-j) COPY AS ORDINARY GUIDES (the user's answer 1), from the 3D layer's menu.
+    {
+        const lpg::Shown before = lpg::shownOf(rp->canvas);
+        const int steps = stack->index();
+        clearNote();
+        const Entry entry = entryOf(room, QStringLiteral("layerMenuCopyGuides"));
+        const bool picked = pick(room, QStringLiteral("Copy as Ordinary Guides"));
+        pump(200);
+        const lpg::Shown after = lpg::shownOf(rp->canvas);
+        bool copied = !after.room && after.at.size() == before.at.size() && persp->count() == before.at.size();
+        for (int i = 0; copied && i < before.at.size(); ++i)
+            copied = QLineF(persp->vanishingPoint(i), before.at.at(i)).length() < 1e-6;
+        const bool switchedOff = !p1->layers.at(room).model.guides;
+        // The step's name read here, right after the pick: the detail prints this one, not the undo text after
+        // going back (which named "3D Model Guides" - the slip noted in HANDOFF, mended with PG's commit).
+        const QString stepText = stack->undoText();
+        const bool oneStep = stack->index() == steps + 1 && stepText == QLatin1String("Copy as Ordinary Guides");
+        const QString note = barNote(*rp);
+        const QString want = QStringLiteral("sanko_room's guides are the project's own now: VP1, VP2 and VP3, replacing the "
+                                            "2 placed by hand. Its Guides switch is off; move them with the Perspective tool");
+        // ...and they are ordinary: the Perspective tool moves one.
+        if (perspButton)
+            l3k::penClick(perspButton, QPointF(perspButton->rect().center()));
+        pump(200);
+        const int beforeDrag = stack->index();
+        dragOnCanvas(persp->vanishingPoint(1), QPointF(30, 20));
+        const bool movable = stack->index() == beforeDrag + 1 && QLineF(persp->vanishingPoint(1), before.at.at(1)).length() > 5.0;
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(100);
+        backTo(steps);
+        const bool undone = lpg::same(lpg::shownOf(rp->canvas), before, 1e-9) && persp->count() == 2
+            && persp->vanishingPoint(0) == hand.at(0) && p1->layers.at(room).model.guides;
+        check(QStringLiteral("(lpg-j) COPY AS ORDINARY GUIDES (the user's answer 1): the entry, on, in the room's menu, "
+                             "picked the pen's way, makes the room's three vanishing points the project's own where they "
+                             "were, switches the room's Guides off, one step (\"Copy as Ordinary Guides\"), the note \"")
+                  + want
+                  + QStringLiteral("\"; the Perspective tool then moves one by hand; undo gives the room's guides and the "
+                                   "project's two back"),
+              entry.there && entry.on && picked && copied && switchedOff && oneStep && note == want && !barWarns(*rp)
+                  && movable && undone,
+              QStringLiteral("entry %1 on %2, picked %3; copied %4 (%5), switched off %6, one step %7 '%8'; note '%9'; "
+                             "moved by hand %10; undone %11")
+                  .arg(entry.there).arg(entry.on).arg(picked).arg(copied).arg(after.text()).arg(switchedOff).arg(oneStep)
+                  .arg(stepText).arg(note).arg(movable).arg(undone));
+        // Control: seen from straight above there is no horizon - the entry is greyed and says why.
+        const Layer::Model3D kept = p1->layers.at(room).model;
+        p1->layers[room].model.tilt = 90.0;
+        const Entry above = entryOf(room, QStringLiteral("layerMenuCopyGuides"));
+        p1->layers[room].model = kept;
+        check(QStringLiteral("(lpg-j) control: the room seen from straight above has no horizon - the entry is greyed, its "
+                             "tip \"sanko_room is seen from straight above or below: it has no horizon\""),
+              above.there && !above.on
+                  && above.tip == QLatin1String("sanko_room is seen from straight above or below: it has no horizon"),
+              QStringLiteral("there %1 on %2 tip '%3'").arg(above.there).arg(above.on).arg(above.tip));
+    }
+
+    // (lpg-k) A FAR VANISHING POINT'S LINES ARE SPREAD OVER THE PAPER (the user's answer 4), for the room's guides AND for
+    // ones placed by hand: VP1, 4.8 widths to the left, coloured red, its lines counted where they cross three lines down
+    // the paper (at 55, 75 and 95 % of its width), away from the faint band at the horizon.
+    {
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(150);
+        rp->canvas->update();
+        const lpg::Shown s = lpg::shownOf(rp->canvas);
+        persp->setSelected(0);
+        persp->setSelectedColor(QColor(255, 0, 0));
+        persp->setSelected(-1);
+        const double fadeSpan = qMax(paper.width(), paper.height()) * 0.5;
+        // The lines down the paper the red lines are read on. (One, at 75 %, at first: a vanishing point on the paper -
+        // the control - crosses it with only some 6 of its 80 lines clear of the band.)
+        const double columns[] = {0.55, 0.75, 0.95};
+        const double xMid = paper.width() * 0.75;
+        // THE RED LINES READ FROM THE PICTURE down the line x = xs: the middles (canvas y) of the runs of red ink - the
+        // change to red against the canvas without guides - away from the horizon's faint band.
+        const QTransform T0 = rp->canvas->viewTransformForTest();
+        const double zoom = qMax(1e-6, std::hypot(T0.m11(), T0.m12()));
+        // The band: where the floor's lines are faint, at the horizon (their colour's 10 % there, rising to full over
+        // half the paper): a fifth of that way out they are at a quarter. (0.4 at first: on this 1280 x 720 paper it hid
+        // 13 of the 16 lines - the first run.)
+        const double band = 0.2 * fadeSpan, slack = 3.0 / zoom; // 3 widget px
+        auto redRuns = [&](const QImage &on, const QImage &off, const QLineF &h, double xs) {
+            const QTransform T = rp->canvas->viewTransformForTest();
+            const double dpr = on.devicePixelRatio();
+            QVector<double> middles;
+            double runStart = -1.0, last = -1.0;
+            int gap = 0;
+            auto close = [&] {
+                if (runStart >= 0.0)
+                    middles << (runStart + last) * 0.5;
+                runStart = -1.0;
+            };
+            for (double y = 2.0; y <= paper.height() - 2.0; y += 0.5 / (zoom * dpr)) {
+                const QPointF q(xs, y);
+                if (lpg::distanceTo(h, q) < band) {
+                    close();
+                    continue;
+                }
+                // The reddest of the device pixel there and the ones either side of it: where a blue guide crosses a red
+                // line on the pixel itself, it is red beside it. (One pixel at first: a guide of VP3, near upright, crossed
+                // a red line on it - 6 there, 20 and 29 either side.)
+                int reddish = -1000;
+                bool inside = false;
+                for (const int k : {-1, 0, 1}) {
+                    const QPointF w = T.map(q) + QPointF(k / dpr, 0.0);
+                    const QColor a = lpg::pixel(on, w), b = lpg::pixel(off, w);
+                    if (!a.isValid() || !b.isValid())
+                        continue;
+                    inside = true;
+                    // (Only a red line makes this positive: the blue guides and the horizon make it negative. 8: a line
+                    // at the band's edge, its colour at some 13 % there, half on a pixel, makes about 16; 14 at first,
+                    // with the band twice as wide.)
+                    reddish = qMax(reddish, (a.red() - b.red()) - ((a.green() - b.green()) + (a.blue() - b.blue())) / 2);
+                }
+                if (!inside)
+                    continue;
+                if (reddish > 8) {
+                    if (runStart < 0.0)
+                        runStart = y;
+                    last = y;
+                    gap = 0;
+                } else if (++gap >= 2) {
+                    close();
+                }
+            }
+            close();
+            return middles;
+        };
+        // THE RED LINES THE TOOL DRAWS there: where each line of `angles` through `vp` crosses x = xs on the paper.
+        auto crossings = [&](const QPointF &vp, const QVector<qreal> &angles, double xs) {
+            QVector<double> ys;
+            for (const qreal a : angles) {
+                const double c = qCos(a);
+                if (std::abs(c) < 1e-9)
+                    continue;
+                // (Those just beyond the paper's ends too, by the slack: their edge shows on its first row. At first only
+                // those on it: the control's line at y -1.2 read as red where none is.)
+                const double y = vp.y() + (xs - vp.x()) / c * qSin(a);
+                if (y >= -slack && y <= paper.height() + slack)
+                    ys << y;
+            }
+            return ys;
+        };
+        // Read against drawn: every line the tool draws clear of the band and the paper's ends (by 3 px) is read there,
+        // and nothing red is read where no line is drawn. `want`: how many lines must be read.
+        struct Tally
+        {
+            int want = 0, found = 0, stray = 0;
+            QStringList missed; // where a line drawn was not read, and where red was read with no line
+            bool ok() const { return want >= 8 && found == want && stray == 0; }
+            QString text() const
+            {
+                return QStringLiteral("%1 of %2 lines read, %3 red where none is").arg(found).arg(want).arg(stray)
+                    + (missed.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(missed.join(QStringLiteral(", "))));
+            }
+        };
+        auto tally = [&](const QVector<double> &runs, const QVector<double> &lines, const QLineF &h, double xs) {
+            Tally t;
+            for (const double y : lines) {
+                const double d = lpg::distanceTo(h, QPointF(xs, y));
+                if (d < band + slack || y < 2.0 + slack || y > paper.height() - 2.0 - slack)
+                    continue;
+                ++t.want;
+                bool seen = false;
+                for (const double r : runs)
+                    seen = seen || std::abs(r - y) <= slack;
+                if (seen)
+                    ++t.found;
+                else
+                    t.missed << QStringLiteral("not read at x %1 y %2, %3 px from the horizon")
+                                    .arg(xs, 0, 'f', 1).arg(y, 0, 'f', 1).arg(d, 0, 'f', 1);
+            }
+            for (const double r : runs) {
+                bool any = false;
+                for (const double y : lines)
+                    any = any || std::abs(r - y) <= slack;
+                if (!any) {
+                    ++t.stray;
+                    t.missed << QStringLiteral("red at x %1 y %2").arg(xs, 0, 'f', 1).arg(r, 0, 'f', 1);
+                }
+            }
+            return t;
+        };
+        // The three lines down the paper, added up.
+        auto tallyAll = [&](const QImage &on, const QImage &off, const QPointF &vp, const QVector<qreal> &angles,
+                            const QLineF &h) {
+            Tally t;
+            for (const double f : columns) {
+                const double xs = paper.width() * f;
+                const Tally c = tally(redRuns(on, off, h, xs), crossings(vp, angles, xs), h, xs);
+                t.want += c.want;
+                t.found += c.found;
+                t.stray += c.stray;
+                t.missed << c.missed;
+            }
+            return t;
+        };
+        const QLineF h = s.horizon;
+        const double hAngle = qAtan2(h.dy(), h.dx());
+        const QPointF vp1 = s.at.isEmpty() ? QPointF() : s.at.at(0);
+        const bool vp1Far = !paper.contains(vp1) && vp1.x() < -3.0 * p1->stage().frame.width();
+        const QVector<qreal> spread = PerspectiveTool::guideAngles(vp1, paper, hAngle, persp->density() * 2, persp->spreadLeast());
+        const QVector<qreal> fan = PerspectiveTool::guideAngles(vp1, paper, hAngle, persp->density() * 2, 0);
+        int fanAcross = 0;
+        for (const qreal a : fan) { // the old fan's lines across the paper at all
+            const double c = qCos(a);
+            const QPointF q(xMid, std::abs(c) < 1e-9 ? -1e9 : vp1.y() + (xMid - vp1.x()) / c * qSin(a));
+            if (q.y() >= 0.0 && q.y() <= paper.height())
+                ++fanAcross;
+        }
+        const QImage onRoom = grab(), offRoom = grabOff();
+        const Tally roomT = tallyAll(onRoom, offRoom, vp1, spread, h);
+        // The same, placed by hand: Copy as Ordinary Guides (its colours come along), then read again.
+        const int steps = stack->index();
+        rp->storyboard->copyRoomGuides(room);
+        pump(200);
+        const lpg::Shown handS = lpg::shownOf(rp->canvas);
+        const QLineF hh = handS.horizon;
+        const QImage onHand = grab(), offHand = grabOff();
+        const QVector<qreal> handSpread = PerspectiveTool::guideAngles(handS.at.value(0), paper, qAtan2(hh.dy(), hh.dx()),
+                                                                       persp->density() * 2, persp->spreadLeast());
+        const Tally handT = tallyAll(onHand, offHand, handS.at.value(0), handSpread, hh);
+        check(QStringLiteral("(lpg-k) A FAR VANISHING POINT'S LINES ARE SPREAD OVER THE PAPER (the user's answer 4): the "
+                             "room's VP1, 4.8 widths to the left, draws its lines evenly over the paper - 16 at the default "
+                             "density where today's fan put only a few across it - each read from the canvas's picture down "
+                             "three lines across it where the tool draws it, and no red where it does not; the same for the same "
+                             "vanishing point placed by hand (Copy as Ordinary Guides)"),
+              vp1Far && spread.size() == persp->spreadLeast() && fanAcross < persp->spreadLeast() && roomT.ok() && !handS.room
+                  && handSpread.size() == persp->spreadLeast() && handT.ok(),
+              QStringLiteral("VP1 %1 (far %2); spread %3 lines, today's fan %4 across the paper; the room's: %5; by hand: %6")
+                  .arg(l3c::at(vp1)).arg(vp1Far).arg(spread.size()).arg(fanAcross).arg(roomT.text(), handT.text()));
+        // Control: a vanishing point on the paper keeps today's fan - the hand-placed VP1 moved onto it.
+        persp->moveVanishingPoint(0, QPointF(paper.width() * 0.2, hh.p1().y() + (paper.width() * 0.2 - hh.p1().x())
+                                                                                     * (hh.dy() / (hh.dx() == 0 ? 1 : hh.dx()))));
+        const lpg::Shown moved = lpg::shownOf(rp->canvas);
+        const QLineF mh = moved.horizon;
+        const QVector<qreal> nearAngles = PerspectiveTool::guideAngles(moved.at.value(0), paper, qAtan2(mh.dy(), mh.dx()),
+                                                                       persp->density() * 2, persp->spreadLeast());
+        const QVector<qreal> nearFan = PerspectiveTool::guideAngles(moved.at.value(0), paper, qAtan2(mh.dy(), mh.dx()),
+                                                                    persp->density() * 2, 0);
+        const QImage onNear = grab(), offNear = grabOff();
+        const Tally nearT = tallyAll(onNear, offNear, moved.at.value(0), nearFan, mh);
+        check(QStringLiteral("(lpg-k) control: a vanishing point on the paper keeps today's fan - its 80 lines, read from "
+                             "the picture the same way"),
+              paper.contains(moved.at.value(0)) && nearAngles == nearFan && nearAngles.size() == persp->density() * 2
+                  && nearT.ok(),
+              QStringLiteral("VP1 %1; %2 lines; %3").arg(l3c::at(moved.at.value(0))).arg(nearAngles.size()).arg(nearT.text()));
+        backTo(steps);
+        persp->reset();
+        persp->addVanishingPoint(hand.at(0));
+        persp->addVanishingPoint(hand.at(1));
+        persp->setSelected(-1);
+        rp->canvas->update();
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(150);
+    }
+
+    // (lpg-l) SAVED AND OPENED: "guides": true in the 3D layer's entry (the file still version 9), the room's colours
+    // with the tool; opened again, the panel shows the room's guides where they were.
+    {
+        const lpg::Shown s = lpg::shownOf(rp->canvas);
+        persp->setSelected(0);
+        persp->setSelectedColor(QColor(255, 0, 0));
+        persp->setSelected(-1);
+        const QString saved = dir + QStringLiteral("/saved/PanelsSaved.sankotv");
+        QDir().mkpath(dir + QStringLiteral("/saved"));
+        const bool wrote = rp->window.saveProjectForTest(saved);
+        QString fileText;
+        {
+            QFile f(saved);
+            if (f.open(QIODevice::ReadOnly))
+                fileText = QString::fromUtf8(f.readAll());
+        }
+        const QJsonObject root = QJsonDocument::fromJson(fileText.toUtf8()).object();
+        const int version = root.value(QStringLiteral("version")).toInt();
+        rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        auto again = std::make_unique<Rig>(saved);
+        Scene *sc = again->ok && !again->window.scenesForTest().isEmpty() ? again->window.scenesForTest().at(0) : nullptr;
+        const Panel *a = sc && !sc->panels.isEmpty() ? sc->panels.at(0) : nullptr;
+        const int ra = layerNamed(a, QStringLiteral("sanko_room"));
+        bool back = false;
+        lpg::Shown s2;
+        QColor colour;
+        if (again->ok && ra >= 0) {
+            clickThumb(*again, 0);
+            pump(200);
+            s2 = lpg::shownOf(again->canvas);
+            colour = again->canvas->perspective()->roomColor(0);
+            back = a->layers.at(ra).model.guides && lpg::same(s2, s, 1e-6);
+        }
+        check(QStringLiteral("(lpg-l) SAVED AND OPENED: the file - still version 9 - has \"guides\": true in the room's entry "
+                             "and the room's VP1 colour with the Perspective tool; opened again, panel 1 shows the room's "
+                             "guides where they were, VP1 red"),
+              wrote && version == ProjectIO::kFileVersion3DLayers
+                  && (fileText.contains(QStringLiteral("\"guides\": true")) || fileText.contains(QStringLiteral("\"guides\":true")))
+                  && fileText.contains(QStringLiteral("roomColors")) && back && colour == QColor(255, 0, 0),
+              QStringLiteral("wrote %1, version %2, \"guides\" in the file %3, roomColors %4; opened: %5, VP1 %6")
+                  .arg(wrote).arg(version).arg(fileText.contains(QStringLiteral("\"guides\"")))
+                  .arg(fileText.contains(QStringLiteral("roomColors"))).arg(s2.text(), colour.name()));
+        if (again->ok)
+            again->window.markCleanForTest();
+        again.reset();
+        host.close();
+    }
+    host.setLiveSlowForTest(-1);
+}
+
 namespace uirules {
 // A source's text with its comments taken out and the insides of its strings emptied: what is left is code.
 QString codeOf(const QString &source)
@@ -54787,6 +56094,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("lpg")) {
+        runPgPass(scratch); // round PG: a room's perspective guides
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3e")) {
         run3ePass(scratch); // round 3E: each panel its own angle, Replace Model..., Make into Drawing, the Lines switch
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -55180,6 +56495,7 @@ int main(int argc, char **argv)
     runUiRulesPass(scratch);      // the UI rules the gate checks by itself (.claude/skills/sankotv-ui)
     run3dPass(scratch);           // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
     run3ePass(scratch);           // round 3E: each panel its own angle, Replace Model..., Make into Drawing, Lines
+    runPgPass(scratch);           // round PG: a room's perspective guides (the Guides switch, Copy as Ordinary Guides)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

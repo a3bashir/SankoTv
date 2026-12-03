@@ -7,6 +7,7 @@
 
 #include "StageMarginDialog.h" // stagemargin::kMaxSide
 #include "Layer3D.h" // the 3D view's angles, wrapped and stepped (round 3C; its header-only part)
+#include "scene3d/View3D.h" // where a room's lines meet (round PG; header-only: sanko3d::vanishingOf)
 #include "StoryboardModel.h"
 #include "camera/ShotCamera.h"
 
@@ -1454,7 +1455,7 @@ QFont DrawingCanvas::perspectivePromptFont()
 // Where the chip is painted (widget px), or a null rect when it is not.
 QRectF DrawingCanvas::perspectivePromptRect() const
 {
-    if (m_tool != Perspective || !m_panel || m_perspective.count() != 0)
+    if (m_tool != Perspective || !m_panel || m_perspective.count() != 0 || roomGuides().on)
         return QRectF();
     const QFontMetricsF fm(perspectivePromptFont());
     QRectF chip(0, 0, fm.horizontalAdvance(perspectivePromptText()) + 28, fm.height() + 16);
@@ -1468,6 +1469,14 @@ QString DrawingCanvas::toolNoteText() const
         return QString();
     if (const QString camera = shotCameraChipForTest(); !camera.isEmpty())
         return camera;
+    // A ROOM'S GUIDES WITH THE PERSPECTIVE TOOL (round PG; Figma PG-1 section 2's grey note): where they
+    // come from and that they follow it - and so why a tap adds no vanishing point.
+    if (m_tool == Perspective && m_panel) {
+        const PerspectiveTool::Room room = roomGuides();
+        if (room.on)
+            return QStringLiteral("Perspective guides from %1: %2. They follow its angle")
+                .arg(room.name, roomGuidesWords(room));
+    }
     // A 3D LAYER WITH THE MOVE TOOL (round 3C): Gizmo Resize mode, or the ring under the pen or in
     // hand, says what it does; else an animated layer's keys speak as on any layer, and a 3D layer at
     // rest names its view ("sanko_room · 3D view · orbit 30°, tilt 15°, roll 0°, lens 35 mm").
@@ -5124,6 +5133,195 @@ void DrawingCanvas::perspectiveLoaded()
     perspectiveFollowPanel();
 }
 
+// --- A ROOM'S PERSPECTIVE GUIDES (round PG, 2026-12-02; Figma PG-1 798:757 with the user's nine answers) ----
+
+int DrawingCanvas::guidesLayerIndex(const Panel &panel)
+{
+    for (int i = panel.layers.size() - 1; i >= 0; --i) // the topmost: a copy may bring a second one
+        if (panel.layers.at(i).is3D() && panel.layers.at(i).model.guides)
+            return i;
+    return -1;
+}
+
+PerspectiveTool::Room DrawingCanvas::roomGuides() const
+{
+    return m_panel ? roomGuidesOf(guidesLayerIndex(*m_panel)) : PerspectiveTool::Room();
+}
+
+PerspectiveTool::Room DrawingCanvas::roomGuidesOf(int index) const
+{
+    PerspectiveTool::Room room;
+    if (!m_panel || index < 0 || index >= m_panel->layers.size() || !m_panel->layers.at(index).is3D())
+        return room;
+    const Layer &layer = m_panel->layers.at(index);
+    const shotcam::Stage st = stage();
+    if (st.frame.isEmpty())
+        return room;
+    // Live while the Move tool turns or moves it; else as it is kept.
+    const Layer::Model3D m = modelLayer() == &layer ? modelNow() : layer.model;
+    sanko3d::View view;
+    view.orbitDeg = float(m.orbit);
+    view.tiltDeg = float(m.tilt);
+    view.rollDeg = float(m.roll);
+    view.lensMm = float(m.lens);
+    const sanko3d::Vanishing v = sanko3d::vanishingOf(view, st.frame);
+    // The plain picture's pixels to the canvas's: enlarged about the picture's centre and moved, as the
+    // model is placed (sanko3d::placedPoint), from the frame's place on the stage; then posed as its keys
+    // pose it at the playhead (live while the Move tool drags it), as the canvas draws it.
+    const double s = m.scale > 0.0 ? m.scale : 1.0;
+    const QPointF centre = st.frameCentre() + QPointF(m.x, m.y);
+    QTransform place;
+    place.translate(centre.x(), centre.y());
+    place.scale(s, s);
+    place.translate(-st.frame.width() * 0.5, -st.frame.height() * 0.5);
+    QTransform pose;
+    if (poseLayer() == &layer)
+        pose = layerPoseTransform(posePivot(), poseNow());
+    else if (motionView().valid)
+        pose = m_panel->motionAt(layer, motionView().at);
+    const QTransform t = place * pose;
+    const QPointF middle = t.map(QPointF(st.frame.width() * 0.5, st.frame.height() * 0.5));
+    const double farthest = kGuidesFarthest * st.frame.width();
+    auto counts = [&](const QPointF &at) { return QLineF(middle, at).length() <= farthest; };
+    auto way = [&](const QPointF &from, const QPointF &dir) { // a direction carried through the placing
+        const QPointF d = t.map(from + dir) - t.map(from);
+        const double len = std::hypot(d.x(), d.y());
+        return len > 1e-12 ? d / len : QPointF(1.0, 0.0);
+    };
+    room.on = true;
+    room.name = layer.name;
+    room.middle = middle;
+    room.reach = farthest;
+    if (v.hasHorizon) {
+        const QPointF a = t.map(v.horizonAt);
+        room.horizon = QLineF(a, a + way(v.horizonAt, v.horizonDir));
+    }
+    // VP1 and VP2: the floor's two directions (the model's X and Z), left then right along the horizon.
+    QVector<QPointF> floor;
+    for (int i = 0; i < 2; ++i)
+        if (v.has[i] && counts(t.map(v.at[i])))
+            floor.append(t.map(v.at[i]));
+    if (floor.size() == 2) {
+        QPointF along = room.horizon.isNull() ? QPointF(1.0, 0.0) : QPointF(room.horizon.dx(), room.horizon.dy());
+        if (along.x() < 0.0 || (qFuzzyIsNull(along.x()) && along.y() < 0.0)) // as the paper is seen, rolled or not
+            along = -along;
+        if (QPointF::dotProduct(floor.at(1) - floor.at(0), along) < 0.0)
+            std::swap(floor[0], floor[1]);
+    }
+    room.floor = floor;
+    if (v.has[2] && counts(t.map(v.at[2]))) {
+        room.hasUpright = true;
+        room.upright = t.map(v.at[2]);
+    }
+    // The uprights' way down the paper (with a roll they lean), for Support Drawing when they do not meet.
+    QPointF down = way(QPointF(st.frame.width() * 0.5, st.frame.height() * 0.5), v.dir[2]);
+    if (down.y() < 0.0 || (qFuzzyIsNull(down.y()) && down.x() < 0.0))
+        down = -down;
+    room.uprightDir = down;
+    return room;
+}
+
+QString DrawingCanvas::roomGuidesWords(const PerspectiveTool::Room &room)
+{
+    QStringList parts;
+    if (room.floor.size() >= 2)
+        parts << QStringLiteral("VP1 and VP2 on its horizon");
+    else if (room.floor.size() == 1)
+        parts << QStringLiteral("VP1 on its horizon");
+    if (room.hasUpright) {
+        QString where;
+        if (!room.horizon.isNull()) {
+            QPointF d(room.horizon.dx(), room.horizon.dy());
+            if (d.x() < 0.0) // as the paper is seen: left to right
+                d = -d;
+            const QPointF rel = room.upright - room.horizon.p1();
+            // Below the horizon on the paper (y down), or above it.
+            const double side = d.x() * rel.y() - d.y() * rel.x();
+            where = side > 0.0 ? QStringLiteral(" below it") : QStringLiteral(" above it");
+        }
+        parts << QStringLiteral("VP3") + where;
+    }
+    return parts.isEmpty() ? QStringLiteral("no vanishing point") : parts.join(QStringLiteral(" and "));
+}
+
+QString DrawingCanvas::roomGuidesRefusal(const QString &layerName)
+{
+    return QStringLiteral("These guides follow %1's angle: turn the room with the Move tool, or choose Copy as "
+                          "Ordinary Guides in its layer menu to place them by hand")
+        .arg(layerName);
+}
+
+void DrawingCanvas::syncRoomGuides()
+{
+    m_perspective.setRoom(roomGuides());
+}
+
+QString DrawingCanvas::copyRoomAsOrdinary(int layerIndex, int *had)
+{
+    const PerspectiveTool::Room room = roomGuidesOf(layerIndex);
+    if (!room.on || room.horizon.isNull())
+        return QString();
+    QPointF d(room.horizon.dx(), room.horizon.dy());
+    const double len = std::hypot(d.x(), d.y());
+    if (len < 1e-12)
+        return QString();
+    d /= len;
+    if (d.x() < 0.0 || (qFuzzyIsNull(d.x()) && d.y() < 0.0)) // left to right as the paper is seen
+        d = -d;
+    // The hand-placed horizon runs through VP1 and VP2, so both are wanted where the room's horizon is: a
+    // floor vanishing point the room has not (farther than kGuidesFarthest widths, or its lines parallel
+    // to the paper) is put on the horizon that far along from the point of it nearest the picture's centre.
+    const QPointF foot = room.horizon.p1() + d * QPointF::dotProduct(room.middle - room.horizon.p1(), d);
+    QVector<QPointF> floor = room.floor; // left then right already (roomGuidesOf)
+    QStringList placed;
+    if (floor.isEmpty()) {
+        floor = {foot - d * room.reach, foot + d * room.reach};
+        placed << QStringLiteral("VP1") << QStringLiteral("VP2");
+    } else if (floor.size() == 1) {
+        if (QPointF::dotProduct(floor.at(0) - foot, d) >= 0.0) {
+            floor.prepend(foot - d * room.reach);
+            placed << QStringLiteral("VP1");
+        } else {
+            floor.append(foot + d * room.reach);
+            placed << QStringLiteral("VP2");
+        }
+    }
+    if (had)
+        *had = m_perspective.count();
+    const QColor colours[3] = {m_perspective.roomColor(0), m_perspective.roomColor(1), m_perspective.roomColor(2)};
+    beginPerspectiveEdit();
+    m_perspective.setRoom(PerspectiveTool::Room()); // the hand-placed ones are what is edited now
+    while (m_perspective.count() > 0)
+        m_perspective.removeVanishingPoint(m_perspective.count() - 1);
+    QStringList made;
+    for (int i = 0; i < 2; ++i)
+        if (const int at = m_perspective.addVanishingPoint(floor.at(i)); at >= 0) {
+            m_perspective.setSelected(at);
+            m_perspective.setSelectedColor(colours[i]);
+            made << QStringLiteral("VP%1").arg(i + 1);
+        }
+    if (room.hasUpright)
+        if (const int at = m_perspective.addVanishingPoint(room.upright); at >= 0) {
+            m_perspective.setSelected(at);
+            m_perspective.setSelectedColor(colours[2]);
+            made << QStringLiteral("VP3");
+        }
+    m_perspective.setSelected(-1);
+    m_perspective.setGuidesVisible(true);
+    endPerspectiveEdit(QStringLiteral("Copy as Ordinary Guides"));
+    syncRoomGuides(); // the room's own, until the page switches its Guides off in the same step
+    emit perspectiveEdited();
+    update();
+    QString words = made.size() > 1 ? made.mid(0, made.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" and ")
+                                          + made.constLast()
+                                    : made.join(QString());
+    if (!placed.isEmpty())
+        words += QStringLiteral(" (%1 put on its horizon %2 frame widths out: the room's is farther)")
+                     .arg(placed.join(QStringLiteral(" and ")))
+                     .arg(kGuidesFarthest, 0, 'f', 0);
+    return words;
+}
+
 // --- The frame in its place on screen (batch 6c) ---------------------------------
 
 void DrawingCanvas::viewHoldBegin()
@@ -7807,6 +8005,7 @@ void DrawingCanvas::beginBrushStroke(const QPointF &canvasPt, qreal pressure,
                                      quint64 timestamp, quint64 seed,
                                      bool rasterizePreview)
 {
+    syncRoomGuides(); // (round PG: a room's guides are snapped to while they are shown)
     m_perspective.beginStroke(canvasPt); // snap assist anchors at stroke start
     Layer *layer = editableActiveLayer();
     if (!layer || !m_panel)
@@ -10099,7 +10298,9 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
 
     // Perspective guides: DISPLAY-ONLY overlay — never written into a layer,
     // never in flattenedPixmap() or exports. Canvas space through T, clipped
-    // to the canvas so the "infinite" rays stop at its edges.
+    // to the canvas so the "infinite" rays stop at its edges. Round PG: a
+    // room's, worked out now, when the panel has a 3D layer with Guides on.
+    syncRoomGuides();
     if (m_perspective.isVisible()) {
         painter.save();
         painter.setClipRect(canvasR);
@@ -10120,7 +10321,7 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         QPainterPath canvasPath;
         canvasPath.addRect(canvasR);
         painter.setClipPath(outside.subtracted(canvasPath));
-        for (int v = 0; v < m_perspective.count(); ++v)
+        for (int v = 0; v < m_perspective.shownCount(); ++v)
             m_perspective.paintEdgeIndicator(painter, canvasR, v);
         painter.restore();
     }
@@ -11316,6 +11517,25 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
     // tap clearly off the horizon adds VP3). Runs BEFORE the on-canvas and
     // editable-layer gates — guide editing never touches pixels.
     if (m_tool == Perspective) {
+        // A ROOM'S GUIDES (round PG; the user's answer 5): its vanishing points are worked out from its
+        // view - a press on one selects it (the bar's colour is then its own), and nothing is added,
+        // moved or removed by hand: a tap elsewhere, and a drag (mouseMoveEvent), are refused with the
+        // note that says how they are changed.
+        syncRoomGuides();
+        if (m_perspective.linked()) {
+            m_perspRefused = false;
+            m_perspGesture = false;
+            m_perspHandle = m_perspective.hitTest(event->position(), viewTransform());
+            if (m_perspHandle >= 0) {
+                m_perspective.setSelected(m_perspHandle);
+                emit perspectiveEdited();
+                update();
+            } else {
+                m_perspRefused = true;
+                showNote(roomGuidesRefusal(m_perspective.room().name), kNoteMs, true);
+            }
+            return;
+        }
         // Snapshot BEFORE the gesture mutates anything; the matching command
         // is pushed on release (create+place or move = one undo entry).
         m_perspBefore = perspectiveInKeySpace();
@@ -11532,7 +11752,17 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     if (m_tool == Perspective) {
-        if ((event->buttons() & Qt::LeftButton) && m_perspHandle >= 0) {
+        syncRoomGuides(); // (round PG: a room's guides are what is hit)
+        if (m_perspective.linked() && (event->buttons() & Qt::LeftButton) && m_perspHandle >= 0) {
+            // A room's vanishing point is never dragged by hand (answer 5): said once, nothing moves.
+            const QPointF held = viewTransform().map(m_perspective.shownPoint(m_perspHandle));
+            if (!m_perspRefused && QLineF(held, event->position()).length() > 4.0) {
+                m_perspRefused = true;
+                showNote(roomGuidesRefusal(m_perspective.room().name), kNoteMs, true);
+            }
+        } else if (m_perspective.linked() && (event->buttons() & Qt::LeftButton)) {
+            // (a press that missed every handle: refused at the press)
+        } else if ((event->buttons() & Qt::LeftButton) && m_perspHandle >= 0) {
             m_perspective.moveVanishingPoint(m_perspHandle,
                                              toCanvasF(event->position()));
             update();
@@ -11876,6 +12106,12 @@ void DrawingCanvas::mouseDoubleClickEvent(QMouseEvent *event)
     // Perspective: double-clicking a VP handle removes that vanishing point
     // (the horizon and guide fans re-derive from the survivors).
     if (m_tool == Perspective && event->button() == Qt::LeftButton) {
+        syncRoomGuides();
+        if (m_perspective.linked()) { // a room's vanishing point is not removed by hand (round PG, answer 5)
+            if (m_perspective.hitTest(event->position(), viewTransform()) >= 0)
+                showNote(roomGuidesRefusal(m_perspective.room().name), kNoteMs, true);
+            return;
+        }
         const int hit = m_perspective.hitTest(event->position(), viewTransform());
         if (hit >= 0) {
             const QJsonObject before = m_perspective.toJson();

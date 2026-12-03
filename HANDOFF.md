@@ -1,5 +1,156 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-03 (10:40): ROUND PG COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST PG - NOTHING FAILED; STEP 5 AND OPTIONAL STEP 15 NOT TESTED (CARRIED INTO THE NEXT HAND TEST); FIGMA PG-1 (798:757) MARKED BUILT AFTER THE PUSH; THE 3E PARTS NOW HAND-TESTED EXCEPT 3E's STEP 14. NEXT: THE UI TIDY-UP ROUND
+THE USER'S WORD (pasted 2026-12-03 about 10:25, verbatim):
+"Hand test PG done: all steps looked right. Read every Dev Recorder session made after 16:57 on 2 December, oldest first
+(more than one, because of the restart in step 10). Confirm from system.txt that it ran the Dec 2 2026 16:57:02 build
+(git 7bc93a0f2+dirty) and that the title bar named "TEST COPY - small pirate, PG", then report pass, fail or "not
+tested" per step of handtest_PG.md, the optional steps 11 to 15 included.
+
+Your decisions 1, 3, 4 and 5 in round PG are fine. Change decision 2, in the UI tidy-up round below: when the project
+already has vanishing points placed by hand, Copy as Ordinary Guides first asks whether to replace them (they are one
+set for every panel without a room's guides), in SankoTV's existing question box, as Delete Panel's. With none placed,
+it copies at once, as now. Ctrl+Z still undoes it.
+
+Two things I noticed on the 3D layer's Move box (my pictures: Documents\SankoTV-Design\reference\
+corner_scale_cursor_expected.gif and corner_cursor_not_this_rotate.jpg):
+A. The corner's cursor: over a corner handle, and all through a drag that shrinks or enlarges the model, the cursor
+stays a straight diagonal resize arrow, pointing along that corner's diagonal, as on a drawing's Move box. It never
+turns into a curved turning arrow or anything else while I drag.
+B. Shift + drag on a corner scales from the model's centre: it grows or shrinks evenly towards its centre point, instead
+of towards the opposite corner. Without Shift, it stays as now. Tell me in the report what Shift and Alt do on a
+drawing's Move box corners today; don't change the drawing's box.
+
+If it ran the right build and nothing failed:
+1. Commit and push PG with its HANDOFF notes, matching its hash list, git status clean, with the fix to (lpg-j)'s detail
+wording. Mark Figma PG-1 (798:757) BUILT. If optional steps 11 to 15 passed, record that the 3E parts are now
+hand-tested.
+2. Then the next point on the roadmap: the UI tidy-up round, following the UI skill:
+   - every rule-break marked TIDY-UP in .claude/skills/sankotv-ui/rule-breaks.md (the horizontal older sliders to
+SankoStandardSlider; older descriptive tooltips shortened to the name and key; 8 px corners on every popover, Ease
+included; refusals over the timeline moved to the status bar; Ctrl+Z closing and undoing in the Ease, Quick Move, Depth
+and Repeat popovers; "Inter" dropped for Segoe UI);
+   - the Ease and Stage presets menus opening above their buttons, never over the timeline;
+   - the audio menu's and timeline panel menu's off-entry grey matched to #5c5c62;
+   - a tip on the paper's greyed "Duplicate to Another Panel" saying why it is off;
+   - decision 2 above (the question before replacing hand-placed guides);
+   - A and B above (the corner cursor, and Shift scaling from the centre on a 3D layer).
+   Add to the UI skill: a corner handle always shows the straight diagonal resize cursor for its direction, while
+hovering and while dragging.
+   If anything needs a control SankoTV does not have, propose it in Figma first and stop, as the skill says. List every
+change in the report, with before and after pictures for the ones I will see.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list. Don't commit until my hand test
+passes.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+THE READING (Documents\SankoTV-Design\batch-PG-2026-12-02\handtest\reading_PG.md, with its pictures): three sessions,
+ 20261203-095119 (on the Dell), -095625 and -100051 (on the Cintiq), every one Release, git 7bc93a0f2+dirty, built
+ Dec  2 2026 16:57:02, the title bar "SANKO TV — TEST COPY - small pirate, PG". The copy was saved once (09:56:10, step
+ 10); sessions 2 and 3 closed with Discard. NOTHING FAILED.
+ PASS: 1, 2, 3, 4 (the eye back by Ctrl+Z), 6 in part (the new panel's switch not looked at), 7, 8, 9, 10, 11, 12 in
+ part, 13 (the second try: 35 + Enter, Ctrl+Z with the box open closed it and undid the edit; the first try closed by
+ Esc, which keeps the value), 14 by the events (Orbit lost the keyboard and Tilt took it at the press; the recorder
+ takes no picture while the bar has the keyboard).
+ NOT TESTED: 5 (the statue's guides, "one at a time" by hand - held by (lpg-g)); 15 (= 3E's step 14: every press after
+ shrinking the box was inside it or on a corner); in 12, the look at panel 1's statue and the third Ctrl+Z.
+THE 3E PARTS ARE NOW HAND-TESTED (steps 11-14 above: the grey entries, Add Panel with hidden 3D layers, 3E's steps 12
+ and 13), EXCEPT 3E's step 14 (a drag inside the circle but outside a small room's box) - carried, with PG's step 5,
+ into the next hand-test list (the UI tidy-up round's).
+THE USER'S ANSWERS: decisions 1, 3, 4 and 5 of round PG stay; decision 2 CHANGES in the UI tidy-up round (Copy as
+ Ordinary Guides asks first, in the existing question box as Delete Panel's, when hand-placed vanishing points exist;
+ none placed: copies at once; Ctrl+Z undoes it). A and B (the 3D Move box's corner cursor; Shift scales from the
+ centre) go into the tidy-up round.
+(lpg-j)'s DETAIL FIXED (tests only): the step's name is read right after the pick (stepText) and printed; it read
+ '3D Model Guides' (the undo text after going back). lpg 19/19 after it (scratchpad pg\lpg_run7.txt: "one step 1
+ 'Copy as Ordinary Guides'").
+THIS COMMIT: the 13 files of batch-PG-2026-12-02\gate_PG1\sha_PG1_gate.txt (they match it, but
+ app/tests/ProjectLifecycleTest.cpp, changed since only by the (lpg-j) detail fix above) and this HANDOFF. No "// RED
+ RUN" line in the tree.
+
+## STATUS 2026-12-02 (18:15, the gate's end): ROUND PG BUILT (PERSPECTIVE GUIDES FROM A 3D LAYER, FIGMA PG-1 798:757 WITH THE USER'S NINE ANSWERS, FOLLOWING THE UI SKILL); FULL GATE PG1 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST PG; PG-1 IS MARKED BUILT ONLY AFTER PG IS COMMITTED
+WHAT WAS BUILT (13 files, +2322 -34; no new dependency, project version stays 9):
+ - A ROOM'S GUIDES (DrawingCanvas roomGuidesOf / syncRoomGuides; sanko3d::vanishingOf in View3D.h): worked out from the
+   model's orbit, tilt, roll, lens, place and size (its pose x the layer's place), one to three vanishing points (VP1,
+   VP2 on its horizon; VP3 the uprights'); a VP farther than 20 frame widths from the picture's middle counts as parallel
+   (answer 3); the horizon is the room's own (it tilts with a roll). Worked out again in the canvas's paint, on a press,
+   a move, a brush stroke's start, and when the switch or Copy changes them. A brush stroke snaps to them as to the
+   hand-placed ones; with no VP3 an upright stroke leans with the room's uprights.
+ - THE GUIDES SWITCH (answer 2): a CamSwitch "Guides" with its label after Lines and Line in the 3D bar, tip "Guides";
+   no menu entry. On: the panel shows the room's guides and Show Guides comes on, ONE undo step ("3D Model Guides");
+   grey note "Perspective guides from <layer>: VP1 and VP2 on its horizon and VP3 below it. They follow its angle".
+   Off: "<layer>'s perspective guides are off: the project's own guides are shown" (answer 7: the project's own VPs are
+   kept untouched underneath).
+ - ONE AT A TIME (answer 9): switching one layer on switches the others on the panel off, in the same step, the note
+   adding " (<other>'s are off)". A HIDDEN layer keeps showing its guides (answer 6); its 3D bar is greyed as before.
+ - REFUSED BY HAND (answer 5): with a room's guides shown, the Perspective tool's drag on a VP selects it and moves
+   nothing, a tap adds nothing; amber "These guides follow <layer>'s angle: turn the room with the Move tool, or choose
+   Copy as Ordinary Guides in its layer menu to place them by hand". Its resting note names where the guides come from,
+   and the "place a vanishing point" prompt is not drawn.
+ - COPY AS ORDINARY GUIDES (answer 1): a layer-menu entry (layerMenuCopyGuides, after Same Angle as Previous Panel);
+   makes the room's VPs the project's own where they are (a VP beyond 20 widths is put on its horizon 20 frame widths
+   out, named in the note), replacing the hand-placed ones, switches the room's Guides off - one step ("Copy as Ordinary
+   Guides"). Greyed with its reason when it cannot: not a 3D layer, locked, or "<layer> is seen from straight above or
+   below: it has no horizon".
+ - A FAR VP's LINES SPREAD OVER THE PAPER (answer 4), for the room's AND the hand-placed guides (PerspectiveTool
+   guideAngles): today's fan unless fewer than spreadLeast() = max(2, round(density x 0.4)) = 16 of its lines (default
+   density) would cross the paper; then that many, evenly over the paper's angle. The faint band at the horizon is kept.
+ - COLOURS (answer 8): the Perspective tool's; a room VP's colour changed in the tool is kept by the tool and saved
+   ("roomColors", written only when one was changed).
+ - CARRIED: Add Panel and Duplicate Panel keep a layer's Guides switch; the file writes "guides": true in the model's
+   entry (ProjectIO), read back.
+ - THE SKILL: SKILL.md's widget table row now "the 3D bar's Lines and Guides"; pictures/3d-bar-x2.png saved again
+   (uirules, with the Guides switch).
+CHECKS (tests/ProjectLifecycleTest.cpp, slice lpg, 19 checks; tests/Model3DChecks.cpp (m3v), 4 checks):
+ (lpg-a) the switch pressed the pen's way: its place, one step, note, Ctrl+Z / Ctrl+Shift+Z, the keyboard at the canvas.
+ (lpg-b) the guides read from the canvas's picture (with / without), control beside them.
+ (lpg-c) the room's drawn edges (alpha-coverage line fit) meet its guides to 0.5 px at five angles/places/sizes; keys
+   moving the layer move the guides; control: 3 degrees more in orbit misses.
+ (lpg-d) a turn moves the guides in the same step; undo / redo exact.
+ (lpg-e) hidden keeps them; (lpg-f) off shows the project's own, control: kept underneath; (lpg-g) one at a time;
+ (lpg-h) Add / Duplicate Panel carry the switch, control: a panel without a 3D layer; (lpg-i) the drag and tap refused
+ with the amber note, control: off, the hand-placed VP moves; (lpg-j) Copy as Ordinary Guides, control: from straight
+ above it is greyed with its tip; (lpg-k) a far VP's lines spread (room's and hand-placed), read from the picture down
+ three columns, control: a VP on the paper keeps today's fan; (lpg-l) saved and opened.
+ (m3v) the engine's edges (25 views) and the drawn cube's edges (8 views) meet the vanishing points to 0.5 px; controls:
+   a view 10 degrees off in orbit and tilt, and 3 degrees more in orbit, miss.
+CHANGED CHECKS (all my own new ones, changed while building; old -> new):
+ - (m3v) the level ground's distant points 1.0e6f -> 1.0e9f units out (at 10^6 a direction nearly across the picture is
+   so little ahead of the eye that the eye's height shows - 1.6 px off the horizon with the 200 mm lens, the first run).
+ - (lpg-k) the band skipped at the horizon 0.4 -> 0.2 x the fade's span; the red threshold 14 -> 8 (a line at the band's
+   edge reads ~16); one column -> three (0.55, 0.75, 0.95 of the width; the control had only ~6 lines clear of the
+   band); the reddest of +-1 device pixel (a blue VP3 line covered the red one on the exact column); crossings counted
+   to 3/zoom px beyond the paper's ends (a line at y -1.2 was read as a stray).
+ - (lpg-c) the back wall's floor edge skips the open door's span (seen from below, the door's lower edge lies in it:
+   1.968 px -> 0.011 px; the red run still fails it, 12-18 px).
+ - the checks' reader shownOf: syncRoomGuides() -> repaint() (see red run 3).
+OLDER CHECKS: none changed. Answer 4 changes no older Perspective check: their 23 lines in Lifecycle, 1 in
+ CanvasSizeLock and 3 in Camera read word for word the same in gates 3E3 and PG1, details included. Only the details of
+ (l3h), (l3n) and (l3e-d) differ: the room's menu they list now has Copy as Ordinary Guides (read "on 182" in (l3e-d)).
+RED RUNS (Documents\SankoTV-Design\batch-PG-2026-12-02\red_runs\README.md; each restored by Edit, no "RED RUN" left):
+ 1 scale ignored -> (lpg-c); hidden skipped -> (lpg-e); drag note gone -> (lpg-i); others left on -> (lpg-g); not saved
+ -> (lpg-l). 2 no spread -> (lpg-b), (lpg-k); Copy leaves VP3 -> (lpg-j); Add Panel guides off -> (lpg-h). 3 the paint's
+ sync taken out -> NOTHING failed: the checks' reader synced itself; it now paints the canvas and the same break fails
+ 11 checks. 4 Show Guides not switched on -> (lpg-a) (and b, e, k). (m3v): VP y sign and horizon swapped -> 236-804 px.
+QUICK CHECK green (Release, all targets built): Camera m3 71/71 (m3v x4), lpg 19, l3 40, l3c 41, l3d 20, l3e 21, l3k 14,
+ uirules 6.
+FULL GATE PG1 (16:55-18:09, 4474 s), every family green in both builds: Release - QuickShapeGeometryLock 19, DevRecorder
+ 46, CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle
+ 2288 (3E3: 2269, +19 lpg), Camera 424 (420, +4 m3v); Debug the same counts; 0 failures. Logs app/build/_probe/split/
+ fullgate_PG1.log and fullgate_PG1\; copies and the exes' hashes in Documents\SankoTV-Design\batch-PG-2026-12-02\gate_PG1\.
+EXE: Release built Dec  2 2026 16:57:02, git 7bc93a0f2+dirty, sha256 a0df1993...0f0c.
+HAND TEST PG: Documents\SankoTV-Design\handtest_PG.md (steps 0-10; optional 11-15: the parts of 3E not hand-tested), on
+ "TEST COPY - small pirate, PG" in C:\SankoTV-TestCopies, made from the user's "TEST COPY - small pirate, 3E" (158 files
+ hashed before and after, the same): OCEAN panel 1 the room shown (statue and stump hidden), panel 2 the room from the
+ front, TEMPLE ENTRANCE three panels; no hand-placed VPs.
+KNOWN SLIP (test text only, not fixed - the source was frozen for the gate): (lpg-j)'s detail prints the undo text after
+ going back, so it shows '3D Model Guides'; its verdict reads the text right after the pick.
+NOT COMMITTED. Commit on the user's word after hand test PG; then mark PG-1 (798:757) BUILT.
+
 ## 2026-12-02 (15:55): ROUND 3E COMMITTED (THIS COMMIT) ON THE USER'S WORD WITHOUT ITS RETEST (THE USER'S DECISION), ON THE STRENGTH OF GATE 3E3 (GREEN IN BOTH BUILDS); CAMERA PHASE 3 COMPLETE - ITS ACCEPTANCE TEST PASSED (HAND TEST 3E, PART C); FIGMA C3-1 (770:757) MARKED BUILT AFTER THE PUSH; FIGMA PG-1 (798:757) APPROVED WITH THE USER'S NINE ANSWERS. NEXT: ROUND PG (PERSPECTIVE GUIDES FROM A 3D LAYER)
 THE USER'S WORD (pasted 2026-12-02 about 15:50, verbatim):
 "I'm skipping the retest of 3E this time. Commit 3E on my word, on the strength of gate 3E3 (green in both builds).
