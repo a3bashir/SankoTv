@@ -1703,6 +1703,9 @@ private:
     void reportModelEdit(const QString &what); // to the Dev Recorder: what was done and the view it left
     // `then` once the canvas's window is the active one (the keyboard taken back from a floating bar first).
     void afterKeyboardBack(const std::function<void()> &then, int tries = 0);
+    // Where a box or a menu of `size` opened from `anchor`, one of `bar`'s buttons, goes: above the bar, clear
+    // of the timeline and its playback controls (sankopop::fromBar; the UI rules, section 7).
+    QPoint aboveBar(const QWidget *bar, const QWidget *anchor, const QSize &size) const;
     double modelDistancePercent(const Layer::Model3D &model) const;
     Layer::Model3D modelWith(Layer::Model3D model, ModelNumber which, double value) const;
     QWidget *m_bottomBar = nullptr;      // status bar; both mod bars sit 10px above

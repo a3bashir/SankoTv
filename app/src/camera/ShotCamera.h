@@ -361,9 +361,8 @@ void remapForResize(SceneCamera &camera, const Stage &oldStage,
 // the Turn. Pure: the workspace puts START and END on the span's two keys.
 // (QuickMove, QuickAmounts and QuickFrames are in CameraModel.h.)
 QString quickMoveLabel(QuickMove move); // "Push In" .. "Rotate Right"
-// What a Rotate names (the user's choice, 2026-11-07, Figma CAM-3: the drag,
-// the names and the curved arrow all describe the FRAME). Empty for the rest.
-QString quickMoveTooltip(QuickMove move);
+// (quickMoveTooltip, the Rotates' sentence "the frame turns clockwise, the picture the other
+// way", went in the UI tidy-up round: a tooltip is a name, and a tile shows its name already.)
 // With STAY INSIDE ARTWORK on, END is clamped onto the artwork, and when
 // that would leave less than the whole move the START gives way just
 // enough (the user's decisions 3 and 4, 2026-10-29): a Pan or Tilt first

@@ -37,8 +37,8 @@ inline const QColor kDragger(0xb3, 0xb3, 0xb3);
 inline const QColor kCapsuleBg(0x11, 0x11, 0x12);
 inline const QColor kTextDim(0x96, 0x96, 0x9b);
 
-QFont labelFont();   // Inter Medium 14 (row labels, #96969b)
-QFont capsuleFont(); // Inter Medium 12 (value capsules)
+QFont labelFont();   // Segoe UI Medium 14 (row labels, #96969b; Figma: Inter)
+QFont capsuleFont(); // Segoe UI Medium 12 (value capsules; Figma: Inter)
 
 // Draw the 55x23 value-capsule pill used on every property row.
 void paintCapsule(QPainter &p, const QRect &r, const QString &text);
@@ -58,8 +58,8 @@ inline const QColor kFieldBorder(0x33, 0x33, 0x33);
 inline const QColor kFieldBorderHover(0x4a, 0x4a, 0x4a);
 inline const QColor kFieldText(0xcc, 0xcc, 0xcc);
 inline const QColor kFieldLabel(0x99, 0x99, 0x99);
-QFont fieldFont();      // Inter Regular 11 (input values)
-QFont fieldLabelFont(); // Inter Medium 10 (field labels)
+QFont fieldFont();      // Segoe UI Regular 11 (input values; Figma: Inter)
+QFont fieldLabelFont(); // Segoe UI Medium 10 (field labels; Figma: Inter)
 } // namespace studio
 
 // The custom slider row (Figma 273:30 inside 274:72..104): label + value

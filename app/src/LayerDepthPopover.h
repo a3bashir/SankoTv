@@ -22,10 +22,11 @@ class QLineEdit;
 namespace layerdepth {
 // The words the Layers panel and the popover use, one place.
 QString percentText(double parallax);  // "50 %"
-QString badgeTooltip(double parallax); // the badge's hover
+// (badgeTooltip, the badge's hover "Depth 50 % · moves half as far as ...", went in the UI tidy-up
+// round: the badge's tip is its name, "Depth"; what a depth does is the popover's readout.)
 QString readout(double parallax);      // the popover's line
-QString memberTooltip(const QString &folderName);
-QString paperTooltip();
+QString memberTooltip(const QString &folderName); // why a member's badge is not its own
+QString paperTooltip();                           // why the paper's Depth... is off
 // A slider value snapped to a named stop within 3 % (the field never is).
 int snapPercent(int percent);
 } // namespace layerdepth

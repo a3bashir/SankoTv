@@ -1084,8 +1084,8 @@ void AnimaticPage::setCollapsed(bool collapsed)
                                : QStringLiteral("collapse_down")),
             QSize(10, 9)));
         m_collapseButton->setToolTip(collapsed
-                                         ? QStringLiteral("Show the timeline")
-                                         : QStringLiteral("Hide the timeline"));
+                                         ? QStringLiteral("Show Timeline")
+                                         : QStringLiteral("Hide Timeline"));
     }
     // The zoom and view controls go with the body (the user's decision
     // 2026-10-18: the design shows no collapsed state).
@@ -1177,7 +1177,7 @@ QWidget *AnimaticPage::createCompactBar()
     m_compactSpeed->setObjectName(QStringLiteral("compactSpeed"));
     m_compactSpeed->setCursor(Qt::PointingHandCursor);
     m_compactSpeed->setFocusPolicy(Qt::NoFocus);
-    m_compactSpeed->setToolTip(QStringLiteral("Playback speed (takes effect on the next panel)"));
+    m_compactSpeed->setToolTip(QStringLiteral("Playback Speed"));
     m_compactSpeed->setFixedSize(60, 28);
     m_compactSpeed->setPopupMode(QToolButton::InstantPopup);
     m_compactSpeed->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -1186,7 +1186,7 @@ QWidget *AnimaticPage::createCompactBar()
     layout->addWidget(m_compactSpeed, 0, Qt::AlignVCenter);
     m_compactMute = new QPushButton;
     m_compactMute->setObjectName(QStringLiteral("compactMute"));
-    m_compactMute->setToolTip(QStringLiteral("Mute / unmute the sound"));
+    m_compactMute->setToolTip(QStringLiteral("Mute"));
     m_compactMute->setCursor(Qt::PointingHandCursor);
     m_compactMute->setFocusPolicy(Qt::NoFocus);
     m_compactMute->setFixedSize(28, 28);
@@ -1204,7 +1204,7 @@ QWidget *AnimaticPage::createCompactBar()
     layout->addWidget(m_compactMute, 0, Qt::AlignVCenter);
     auto *expand = new QPushButton;
     expand->setObjectName(QStringLiteral("compactExpand"));
-    expand->setToolTip(QStringLiteral("Show the timeline (the film keeps playing)"));
+    expand->setToolTip(QStringLiteral("Show Timeline"));
     expand->setCursor(Qt::PointingHandCursor);
     expand->setFocusPolicy(Qt::NoFocus);
     expand->setFixedSize(26, 26);
@@ -1475,17 +1475,9 @@ void AnimaticPage::updateLoopUi()
 {
     if (m_clearLoopButton)
         m_clearLoopButton->setVisible(loopActive());
-    // One point set: that button's tooltip carries the hint (the note at the
-    // pointer is said where the point is set - setLoopStart / setLoopEnd).
-    const bool onlyOne = ((m_loopStartIndex >= 0) != (m_loopEndIndex >= 0));
-    if (m_loopStartButton)
-        m_loopStartButton->setToolTip(onlyOne && m_loopStartIndex >= 0
-                                          ? QString::fromLatin1(kLoopHint)
-                                          : QStringLiteral("Set loop start to the selected panel"));
-    if (m_loopEndButton)
-        m_loopEndButton->setToolTip(onlyOne && m_loopEndIndex >= 0
-                                        ? QString::fromLatin1(kLoopHint)
-                                        : QStringLiteral("Set loop end to the selected panel"));
+    // One point set: the hint is the status bar's note, said where the point is set (setLoopStart /
+    // setLoopEnd). Until the UI tidy-up round it was also that button's tooltip; a tooltip is the
+    // button's name now, in every state (the sankotv-ui skill, section 4).
     layoutHeader(); // the loop group's width changed
 }
 
@@ -1544,7 +1536,7 @@ QWidget *AnimaticPage::createHeader()
     m_collapseButton->setIconSize(QSize(10, 9));
     m_collapseButton->setIcon(SankoIcons::icon(
         QStringLiteral(":/icons/timeline/collapse_down.svg"), QSize(10, 9)));
-    m_collapseButton->setToolTip(QStringLiteral("Hide the timeline"));
+    m_collapseButton->setToolTip(QStringLiteral("Hide Timeline"));
     m_collapseButton->setStyleSheet(kCollapseSheet);
     connect(m_collapseButton, &QPushButton::clicked, this,
             [this] { setCollapsed(!m_collapsed); });
@@ -1603,8 +1595,8 @@ QWidget *AnimaticPage::createHeader()
     loopLayout->setSpacing(6);
 
     const struct { const char *file; const char *tip; const char *name; void (AnimaticPage::*slot)(); } loops[] = {
-        {"loop_start", "Set loop start to the selected panel", "animaticLoopStart", &AnimaticPage::setLoopStart},
-        {"loop_end", "Set loop end to the selected panel", "animaticLoopEnd", &AnimaticPage::setLoopEnd},
+        {"loop_start", "Loop Start", "animaticLoopStart", &AnimaticPage::setLoopStart},
+        {"loop_end", "Loop End", "animaticLoopEnd", &AnimaticPage::setLoopEnd},
     };
     for (const auto &l : loops) {
         QPushButton *b = new QPushButton;
@@ -1623,7 +1615,7 @@ QWidget *AnimaticPage::createHeader()
     m_clearLoopButton = new QPushButton(QString::fromUtf8("\xE2\x9C\x95"));
     m_clearLoopButton->setObjectName(QStringLiteral("animaticLoopClear"));
     m_clearLoopButton->setCursor(Qt::PointingHandCursor);
-    m_clearLoopButton->setToolTip(QStringLiteral("Clear the loop region"));
+    m_clearLoopButton->setToolTip(QStringLiteral("Clear Loop"));
     m_clearLoopButton->setFixedSize(36, 32);
     m_clearLoopButton->setStyleSheet(QStringLiteral(
         "QPushButton { background: #292b35; color: #cccccc; border: 1px solid #2a2a2a;"
@@ -1739,7 +1731,7 @@ QWidget *AnimaticPage::createHeader()
     m_speedButton->setObjectName(QStringLiteral("animaticSpeed"));
     m_speedButton->setCursor(Qt::PointingHandCursor);
     m_speedButton->setFocusPolicy(Qt::NoFocus);
-    m_speedButton->setToolTip(QStringLiteral("Playback speed (takes effect on the next panel)"));
+    m_speedButton->setToolTip(QStringLiteral("Playback Speed"));
     m_speedButton->setFixedSize(60, 28);
     m_speedButton->setPopupMode(QToolButton::InstantPopup);
     m_speedButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -1905,16 +1897,14 @@ void AnimaticPage::applyHeaderSpacing(bool compact)
         m_totalLabel->setText(compact ? m_totalTime : QStringLiteral("Total: ") + m_totalTime);
 }
 
-// The note, in the workspace's note (batch I-1b; the status bar since round 1); with no
-// workspace, the dark note at the pointer - under the gate the pointer is the real one, so
-// then it is only recorded.
+// The note, in the workspace's note (batch I-1b; the status bar since round 1). With no
+// workspace it is only recorded: nothing is said at the pointer over the timeline any more
+// (the UI rules, section 5; the UI tidy-up round took out the dark note at the pointer).
 void AnimaticPage::sayNote(const QString &message)
 {
     m_lastNote = message;
     if (m_noteSink)
         m_noteSink(message, false); // a hint, not a refusal: grey
-    else if (m_notesAtPointer)
-        QToolTip::showText(QCursor::pos(), message, this);
 }
 
 void AnimaticPage::setNoteSink(std::function<void(const QString &, bool)> sink)
@@ -2291,12 +2281,12 @@ void AnimaticPage::updateTotalLabel()
     else if (m_playbackSpeed > 1.01f)
         text += QStringLiteral(" (2x)");
     // The compact header shows the time alone; the word is always in the
-    // tooltip (BEFORE SELLING 13).
+    // tooltip (BEFORE SELLING 13) - the word alone since the UI tidy-up round (a tooltip is a name).
     m_totalTime = text;
     m_totalLabel->setText(m_headerCompact ? text : QStringLiteral("Total: ") + text);
     if (m_compactTotal)
         m_compactTotal->setText(QStringLiteral("/ ") + text);
-    m_totalLabel->setToolTip(QStringLiteral("Total: ") + text);
+    m_totalLabel->setToolTip(QStringLiteral("Total"));
 }
 
 QString AnimaticPage::formatTime(int seconds) const
@@ -2952,8 +2942,9 @@ void AnimaticPage::updateAudioUi()
                          "through. Connect speakers or headphones and SankoTV "
                          "will use them.")
         : QStringLiteral("Playing through: %1").arg(audioOutputName());
+    // One line, the data alone (the UI tidy-up round: until then "Audio volume" above it).
     if (m_timeline)
-        m_timeline->setVolumeTooltip(QStringLiteral("Audio volume\n") + playingThrough);
+        m_timeline->setVolumeTooltip(m_noAudioOutput ? QStringLiteral("No audio output device") : playingThrough);
 
     // THE WARNING ICON (Part D, the user's rule): shown only while the
     // track is MISSING, CANNOT BE PLAYED, or there is NO AUDIO OUTPUT -
@@ -3071,7 +3062,7 @@ void AnimaticPage::showAudioMenu(const QPoint &globalPos)
         "QMenu { background: #161616; color: #cccccc; border: 1px solid #2a2a2a; }"
         "QMenu::item { padding: 4px 18px; font-size: 11px; }"
         "QMenu::item:selected { background: #262626; color: #ffffff; }"
-        "QMenu::item:disabled { color: #555555; }"));
+        "QMenu::item:disabled { color: #5c5c62; }")); // every menu's off grey (the UI tidy-up round; was #555555)
     if (m_audioMissing) {
         // Offered only while there is something to locate.
         QAction *locate = menu.addAction(QStringLiteral("Locate Audio File..."));

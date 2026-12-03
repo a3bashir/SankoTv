@@ -1,5 +1,195 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-03 (16:55): UI TIDY-UP ROUND COMMITTED (THIS COMMIT) ON THE USER'S WORD ON THE STRENGTH OF GATE UT1 - HAND TEST UT SKIPPED BY THE USER'S DECISION (NONE OF ITS STEPS HAND-TESTED; CARRIED INTO ROUND UT2'S LIST); THE USER'S ANSWERS 1-6 WRITTEN INTO THE UI SKILL AS RULES; FIGMA UT-1 (809:757) MARKED BUILT ONLY AFTER ROUND UT2 IS COMMITTED. NEXT: ROUND UT2 (ANSWERS 1, 3, 4, 5), THEN GROUP ANIMATION (GA-1)
+THE USER'S WORD (pasted 2026-12-03 about 16:45, verbatim):
+"I'm skipping hand test UT this time. Commit the UI tidy-up round on my word, on the strength of gate UT1 (green in
+both builds). Record in HANDOFF that hand test UT was skipped by my decision, and list its steps as not hand-tested.
+Carry them into round UT2's hand-test list: UT's steps 1 to 3 (the corner arrow and Shift scaling from the centre) as
+regular steps, since UT2 changes the same corner arrows; steps 4 to 17 as optional steps at the end.
+
+My answers. Write them into the UI skill and rule-breaks.md as rules, and record them in HANDOFF:
+1. Figma UT-1 (809:757): option A, the standard slider with the five stops as ticks and their names under it; keep the
+snap to a named stop within 3 %; the popover's ground becomes #161616.
+2. The Select and Shapes flyouts keep their 4 px corners (my own design; the 8 px rule is for popovers).
+3. A drawing's Move box follows the corner rule too: each corner shows the straight diagonal arrow along that corner as
+seen on screen, with the view turned or flipped and the box turned; and an animated drawing's keys' box shows the
+diagonal arrows on its corners instead of the four arrows.
+4. Selected text in every SankoTV field is highlighted in SankoTV's purple, whatever Windows' accent colour is (it is
+red on my PC).
+5. The Stage bar follows the UI rule as the 3D bar does: it takes the keyboard only when a field is pressed, and Ctrl+Z
+while typing drops the typing and undoes.
+6. Keep unchanged, designs and behaviour: the 3D mark's file tip, the Colors panel's H, S and B sliders, the Zoom
+Toolbar's and the Perspective bar's own sliders, and the timeline's "?" help tip.
+
+Then:
+1. Commit and push the UI tidy-up round with its HANDOFF notes, matching its hash list, git status clean. Mark Figma
+UT-1 BUILT only after round UT2 is committed.
+2. Then a short round UT2 with my answers 1, 3, 4 and 5, following the UI skill. Checks with controls and red runs,
+none judged by the clock, quick check, full gate before stopping (every family green in both builds), a fresh TEST
+COPY, the exe stamp, before and after pictures, and a short hand-test list (with UT's steps carried over as above).
+Don't commit until my hand test passes.
+After UT2, the next point on the roadmap is group animation (GA-1); don't start it in this run.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+HAND TEST UT: SKIPPED BY THE USER'S DECISION. NOT HAND-TESTED - every step of Documents\SankoTV-Design\handtest_UT.md:
+ 1 the corner arrow on sanko_room's Move box, hovering and all through a drag; 2 the arrow with the view turned about
+ 90°; 3 Shift + corner drag scales about the model's centre, without Shift about the opposite corner; 4 the question
+ before Copy as Ordinary Guides replaces a hand-placed vanishing point (No, Yes, Ctrl+Z); 5 the paper's greyed
+ Duplicate to Another Panel and its tip; 6 the camera's Ease menu above its button; 7 the camera Ease popover's
+ Ctrl+Z / Ctrl+Shift+Z and its 8 px corners; 8 Ctrl+Z in the Quick Move popover; 9 the Stage Presets menu above its
+ button; 10 the Depth popover in Segoe UI and Ctrl+Z with it open; 11 a layer's Ease popover and the Repeat popover's
+ Ctrl+Z / Ctrl+Shift+Z, Esc only closing; 12 the Layers Opacity standard slider, one Ctrl+Z per drag; 13 the tips
+ "Hide Layer", "Hide Track", "Quick Move"; 14 Delete Panel grey in a one-panel scene's clip menu; optional 15 (PG's
+ step 5, the statue's guides one at a time), 16 (PG step 12's missing parts), 17 (3E's step 14, a press inside the
+ circle outside a shrunk box). Held by gate UT1's checks only. Carried into round UT2's hand-test list: 1 to 3 as
+ regular steps (UT2 changes the same corner arrows), 4 to 17 as optional steps at the end.
+THE USER'S ANSWERS (written as rules into .claude/skills/sankotv-ui: SKILL.md sections 1, 4, 7, 9, 11, 14; rule-breaks.md,
+ a new table "The user's answers of 2026-12-03" and every row they settle, marked UT2 or STAYS):
+ 1. Figma UT-1, option A: the Depth popover's slider = the standard slider, the five stops as ticks with their names
+    under the track, the snap within 3 % of a named stop kept; the popover's ground #1e1e1e -> #161616. (UT2)
+ 2. The Select and Shapes flyouts keep their 4 px corners (the user's design; 8 px is for popovers). (STAYS)
+ 3. A drawing's Move box: each corner the straight diagonal arrow along that corner as seen on screen (view turned or
+    flipped, box turned); an animated drawing's keys' box: the diagonal arrows on its corners, not the four arrows. (UT2)
+ 4. Selected text in every field is SankoTV's purple whatever Windows' accent (red on the user's PC). (UT2: a check of
+    every field of the running app)
+ 5. The Stage bar as the 3D bar: the keyboard only when a field is pressed; Ctrl+Z while typing drops it and undoes. (UT2)
+ 6. Kept unchanged, design and behaviour: the 3D mark's file tip, the Colors panel's H / S / B sliders, the Zoom Toolbar's
+    and the Perspective bar's sliders, the timeline's "?" help tip. (STAYS)
+A CORRECTION TO THE TIDY-UP ROUND'S REPORT: its CONFIRM item "the red selection highlight in the Depth popover's field
+ (both builds: the Windows accent)" described the report's PICTURE, not the app. The pictures pass (slice tidypics)
+ ran without the app's style sheet; main.cpp installs sankoAppStyle(), whose sankoSelectionStyle() has made every
+ field select white on #7c6ef6 since 2026-11-01, and (dp) holds the Depth popover's field to it. The skill's section 9
+ now says to install sankoAppStyle() before judging or photographing a selection; UT2 checks every field of the
+ running app and takes its pictures with the app's style.
+THIS COMMIT: the 32 compiled files of app/build/_probe/split/sha_UT1_gate.txt (copy in Documents\SankoTV-Design\
+ batch-UT-2026-12-03; written after the gate from the working tree, each file's last write listed - every one before
+ the gate's start, 12:28:10, so the list is what gate UT1 built; they match it), the two skill files (the tidy-up
+ round's marks and the answers above) and this HANDOFF. No "// RED RUN" line in the tree.
+
+## STATUS 2026-12-03 (13:43, the gate's end): UI TIDY-UP ROUND BUILT (THE TIDY-UP MARKS OF THE UI SKILL'S rule-breaks.md, THE USER'S A, B AND CHANGED DECISION 2); FULL GATE UT1 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST UT; FIGMA UT-1 (809:757, THE DEPTH POPOVER'S SLIDER) WAITS FOR THE USER'S ANSWERS
+WHAT WAS BUILT (33 files changed +2060 -796, and the new app/src/SankoPopoverUndo.h; no new dependency, project version
+stays 9):
+ - A. THE CORNER'S POINTER on a 3D layer's Move box (and its keys' box when animated): over a corner handle the straight
+   two-headed arrow along that corner's diagonal AS SEEN ON SCREEN (DrawingCanvas::modelCornerCursorAt: the corner's
+   direction from the box's middle; same signs -> SizeFDiag, else SizeBDiag - so a turned or flipped view or box still
+   points along the corner); held from the press to the release (m_cornerShapeHeld, read first by toolCursorKind() as
+   "corner-fdiag"/"corner-bdiag"), never the turning arrow or the four arrows; cleared on release and Esc.
+ - B. SHIFT + A CORNER DRAG on a 3D layer scales about the model's centre (modelCentreC of the pose at the press),
+   read on every move (Shift pressed or let go mid-drag switches); without Shift, about the opposite corner as before.
+ - THE DRAWING'S MOVE BOX (reported, not changed): Shift on a corner keeps the proportions, about the opposite corner
+   (or the Pivot Point when one is placed); Alt does nothing on a corner; its corner arrows are chosen by the handle's
+   NAME (top-left/bottom-right "\", the other two "/"), not by where the corner is on screen; held through the drag.
+ - DECISION 2 CHANGED (the user's word after hand test PG): Copy as Ordinary Guides, with vanishing points placed by
+   hand, first asks in SankoTV's question box (QMessageBox::question, as Delete Panel): title "Replace the vanishing
+   points?", text "Replace the <vanishing point | N vanishing points> placed by hand with <layer>'s guides? They are
+   shared by every panel without a room's guides. (Undo restores them.)", Yes / No, No by default. No: nothing
+   changes, no step. None placed: copies at once, as before. Ctrl+Z undoes it either way.
+ - CTRL+Z, CTRL+Y, CTRL+SHIFT+Z IN THE OLDER POPOVERS (the camera's and a layer's Ease, Quick Move, Depth, Repeat):
+   close the popover (WA_NoMouseReplay, then close) and undo / redo the page's history (sankopop::UndoKeys in the new
+   SankoPopoverUndo.h, watched on the popover and every widget in it). Esc only closes.
+ - THE EASE AND STAGE PRESETS MENUS open above their buttons (sankopop::fromBar), never over the timeline.
+ - 8 PX CORNERS on the Ease popover (was 6).
+ - ONE OFF GREY: the audio menu's and the timeline panel (clip) menu's :disabled colour #555555 -> #5c5c62.
+ - THE PAPER'S GREYED "Duplicate to Another Panel" has its reason as its tip: "Every panel has its own paper"
+   (sankoGreyWithReason).
+ - SLIDERS: the Layers panel's Opacity is SankoStandardSlider (LayerOpacitySlider gone), one undo step per drag; the
+   Shapes flyout's Stroke too (the flyout is never shown today); the canvas's dead view bar (buildViewToolbar, never
+   called, two QSliders) taken out. The Depth popover's slider WAITS (Figma UT-1, below); the Colors panel's H, S, B
+   and the Zoom Toolbar's / Perspective bar's sliders are CONFIRM items.
+ - TOOLTIPS shortened to the name and key (22 rich-text "<b>Name</b> | description" tips, e.g. the tools bar's, the
+   strip's Add / Duplicate / Delete Panel, Color, Eyedropper (I), Symmetry (Shift+S); and about 60 descriptive ones:
+   Playback Speed, Mute, Show Timeline, Hide Timeline, Clear Loop, Total, Zoom, Frames, Timecode, Volume, Lock Track /
+   Unlock Track, Hide Track / Show Track, Animate, Current and Previous Color, Palette, Delete Entry, Depth, Resize
+   Project, Stage Margin, Eyedropper, Previous Key, Add Key, Delete Key, Pin, Next Key, Quick Move, Stage, "<side>
+   Margin", Same on All Sides, Presets, Reset, Cancel (Esc), Apply (Enter), Import Image (Ctrl+I), Import 3D Model,
+   Hide Layer / Show Layer, Collapse Group / Expand Group, Lock Layer / Unlock Layer, the brush marks Modified /
+   Modified, Stock Changed / Modified, Stock Unknown, Dev Recorder (Ctrl+Shift+R), Close Panel). Removed: the loop
+   buttons' hint tips (the hint is the status bar's note alone), the Quick Move tiles' and menu's Rotate sentences
+   (the tiles show their names), the Stage bar's info readout tip, File > Export > Stills Show Full Artwork's tip,
+   the dead view bar's. Kept (the three kinds): greyed reasons, notes cut short, data tips (sankoDataTip: the volume's
+   "Playing through ..." / "No audio output device", an Open Recent path, the 3D mark's file - CONFIRM).
+ - REFUSALS OVER THE TIMELINE: the tooltip path (QToolTip at the pointer, used only with no status bar to say it in)
+   taken out of AnimaticPage and AnimaticTimeline; in the workspace they were already the status bar's since batch
+   I-1b, so the user sees no change.
+ - FONTS: "Inter" gone from every font list (58 places, 15 files) for Segoe UI. VISIBLE: Qt drew TAHOMA for the
+   missing Inter (measured), so the Layers rows, the Colors title, the Depth popover, the New Project, Project
+   Settings, Resize and Stage Margin dialogs, the brush library and Studio now read in Segoe UI; the Layers panel's
+   narrowest width 220 -> 209 px.
+ - THE UI SKILL: SKILL.md section 14 (a corner handle always shows the straight diagonal resize cursor for its
+   direction, hovering and dragging) and the tidy-up marks; rule-breaks.md: every TIDY-UP row DONE / WAITS / CONFIRM,
+   the Inter correction (Tahoma), section 10 (the corner pointer), the gate list 6, 10, 12, 13, 14.
+NEW CHECKS: (ut-a1) to (ut-a4) the corner's pointer hovering, dragging (every move), on a turned / flipped view, on the
+ keys' box; (ut-b) Shift scales about the centre (centre moved < 0.5 px, scale as asked), control: without Shift the
+ opposite corner stays; (lpg-m) the question with hand-placed VPs (No: nothing; Yes: copied; Ctrl+Z: back), control:
+ none placed copies at once; (lpg-n) the paper's Duplicate tip shown the user's way (QHelpEvent on the menu, read from
+ SankoTip's frame); (ea.z) (lm.z) (qm.z) (dp.z) (fb.z) real Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y with each popover up,
+ control: Esc only closes; (ea.r) the Ease popover's own drawing against 8 px and 6 px corners; (ea.m) the Ease menu
+ above the bar, control: the same menu placed under the button would cover the timeline; (ea.n) no tooltip refusal
+ over the timeline; (uirules-e) every tip of the running app is a name (shape rule: <= 48 characters, <= 5 words,
+ no . : ; | ! ? ( ) in the name, a capital or digit first, optional "(Key)"; it does not judge Title Case: "Hide the
+ timeline" passes it, and a greyed widget's tip is skipped as a reason); (uirules-f) no "Inter" in the sources and
+ Qt draws Segoe UI for "Segoe UI" (it drew 'Tahoma' for Inter); (uirules-g) every menu sheet's :disabled is #5c5c62.
+ Slice "popz": the passes that open the five popovers. Slice "tidypics" (no checks): the before / after pictures.
+CHANGED OLDER CHECKS (old -> new, each with its control):
+ (aw) the loop hint was the note AND the set button's tooltip -> the note alone; the tips "Loop Start" / "Loop End" in
+   every state. (qm.tip) x4: the Rotate tiles' and menu entries' sentences, control "the others have none" -> names only,
+   no tooltip; control: the reading tells Push In / Pan Right apart. (dp) the badges' hovers "Depth 0 % · fixed to the
+   camera (the sky)" ... -> "Depth"; a folder member's reason kept. (cp0) "Colors" in Inter Extra Bold 22 -> Segoe UI
+   Extra Bold 22. (tt8) Stills Show Full Artwork's explaining tip shown -> none shown (its tip is its text); an Open
+   Recent path still shown. (lt5) control: Duplicate Panel's describing tip -> its name "Duplicate Panel (Ctrl+Shift+D)",
+   read the same way, unlike the bulbs'. (ct) "Previous camera key" -> "Previous Key". (tt) / (tt2) found by "Show /
+   hide layer", "<b>Layers</b>", "Total: ", "Import a reference image", "<b>Add Panel</b>" -> "Hide Layer", "Layers",
+   "Total", "Import Image (Ctrl+I)", "Add Panel". (sy2), (ax), the trial-fixes, track-locks, FC, FB and PG passes find
+   their buttons by the new tips ("Symmetry (Shift+S)", "New Layer (Ctrl+Shift+N)", "Delete Layer", "Add Panel",
+   "Duplicate Panel (Ctrl+Shift+D)", "Delete Panel", "Perspective"). (uirules-a) the slider list: sixteen entries ->
+   twelve (the view bar's two QSliders, the Shapes SankoSlider and LayerOpacitySlider's two lines went), standard
+   sliders made >= 7 -> >= 9. (lpg-j) the copy is answered Yes in the question (two VPs are placed by hand there);
+   (lpg-k) its copy answered Yes the same way. (rp) the window was 1880 + 12 px and 1880 px -> sized so the timeline is
+   the 1669 px the pins were recorded at (the Layers panel's narrowest went 220 -> 209 px with Segoe UI), then 12 px
+   narrower and back; the control adds "the timeline is 1669 px". (uirules-f) its comment corrected (Qt drew Tahoma,
+   not Segoe UI) and it now also reads what Qt draws. (ea.m) the playhead at frame 12 (at frame 0 the Ease field is
+   off: before the first key), the field must be live, and the control's placement uses the menu's own size.
+RED RUNS (each restored by Edit, no "RED RUN" left, the exe's time checked before each run):
+ R1 (12:13:37): UndoKeys off -> (ea.z) (qm.z) (dp.z) (lm.z) (fb.z) FAIL (closed 0, marker done 1); the Ease popover's
+ radius 6 -> (ea.r) FAIL (68 px unlike 8) and its control; the Ease menu under its button -> (ea.m) FAIL (y 625); the
+ refusal tooltip back -> (ea.n) FAIL; the Duplicate tip removed -> (lpg-n) FAIL; the question removed -> (lpg-m) and
+ (lpg-j) FAIL; the Shift anchor reverted -> (ut-b) FAIL (centre moved 37.85 px); #555555 in the audio menu ->
+ (uirules-g) FAIL; an "Inter" string -> (uirules-f) FAIL. R2 (12:16:51): the held cursor off -> (ut-a2) FAIL (46 moves,
+ 46 wrong: four arrows), (ut-a4) FAIL. R3 (12:17:44): the hover cursor off -> (ut-a1), (ut-a3) and its control, (ut-a4)
+ FAIL; (uirules-e) FAIL with "Playback speed (takes effect on the next panel)" (with "Clear the loop region" it did
+ not fail: that button is greyed there, its tip counted as a reason; with "Hide the timeline" it did not fail: a short
+ sentence-case phrase passes the shape rule - see above).
+QUICK CHECK (Release, restored build 12:18): ut 9, uirules 10, lpg 23, popz 145, keysview 73, panels 57 - all PASS.
+FULL GATE UT1 (12:28 to 13:43, 4501 s; app/build/_probe/split/fullgate_UT1.log): GREEN IN BOTH BUILDS, no family
+ failing; Release / Debug: QuickShapeGeometryLock 19 / 19, DevRecorder 46 / 46, CanvasEdgeLock 74 / 74, CanvasSizeLock
+ 170 / 170, BrushLibrary 187 / 187, PaintPixelLock 13 / 13, CanvasBrushLock 3 / 3, ProjectLifecycle 2321 / 2321 (PG1:
+ 2288), Camera 424 / 424; 0 failures. Line endings: 21 files CRLF, 12 LF (SankoPopoverUndo.h new, LF), none mixed;
+ git diff --stat and --ignore-cr-at-eol --stat agree (33 files, +2060 -796).
+PICTURES (before = a scratch worktree at 8f02b9113, after = this build; app/build/_probe/tidyup_pictures/, copied to
+ Documents\SankoTV-Design\batch-UT-2026-12-03\pictures\): compare_layers_panel, compare_depth_popover,
+ compare_colors_panel, compare_audio_menu_x3, compare_new_project_dialog, compare_ease_popover,
+ compare_ease_popover_corner_x8, compare_ease_menu, compare_stage_menu; tooltips_after (12 tips before / after);
+ question_box_after; duplicate_tip_after; figma_UT-1.
+FIGMA UT-1 (809:757, x 14670, y 45607, 1660 x 1562; area rectangle 571:698 lengthened to 47369): the Depth popover's
+ slider as the standard slider with its five stops kept - A (recommended: ticks across the track, the stop names under
+ it) or B (ticks only); questions: A or B or keep today's; keep the snap within 3 %; the popover's ground #1e1e1e ->
+ #161616 with it or not. NOTHING OF IT BUILT.
+CONFIRM (asked in the report): the 3D mark's file tip (a data tip); the Depth popover's ground; the flyouts' radius;
+ the Colors panel's H, S, B sliders; the Zoom Toolbar's and Perspective bar's sliders; the Stage bar's fields; the
+ "?" help; the drawing box's corner arrows chosen by name; an animated drawing's keys' box corners (four arrows); the
+ red selection highlight in the Depth popover's field (both builds: the Windows accent).
+EXE: Release built Dec  3 2026 12:30:20 (the gate's build; file time 12:30:41), git 8f02b9113+dirty, sha256
+ 817e830dfd6cb0d560bc1662e449143ff2737e00ac3aa6789fdaf28bcf3ff860.
+HAND TEST UT: Documents\SankoTV-Design\handtest_UT.md (steps 0-14; optional 15-17 carried from PG: its step 5, step
+ 12's missing parts, 3E's step 14), on "TEST COPY - small pirate, UT" in C:\SankoTV-TestCopies, made from the user's
+ "TEST COPY - small pirate, PG" as saved in hand test PG (288 files hashed before and after, the same; the copy has
+ 159 files, 130 paths rewritten, none missing).
+NOT COMMITTED. Commit on the user's word after hand test UT.
+
 ## 2026-12-03 (10:40): ROUND PG COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST PG - NOTHING FAILED; STEP 5 AND OPTIONAL STEP 15 NOT TESTED (CARRIED INTO THE NEXT HAND TEST); FIGMA PG-1 (798:757) MARKED BUILT AFTER THE PUSH; THE 3E PARTS NOW HAND-TESTED EXCEPT 3E's STEP 14. NEXT: THE UI TIDY-UP ROUND
 THE USER'S WORD (pasted 2026-12-03 about 10:25, verbatim):
 "Hand test PG done: all steps looked right. Read every Dev Recorder session made after 16:57 on 2 December, oldest first

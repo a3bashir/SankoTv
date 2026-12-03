@@ -1607,18 +1607,6 @@ QString quickMoveLabel(QuickMove move)
     return QString();
 }
 
-QString quickMoveTooltip(QuickMove move)
-{
-    switch (move) {
-    case QuickMove::RotateLeft:
-        return QStringLiteral("Rotate Left: the frame turns counterclockwise, the picture the other way");
-    case QuickMove::RotateRight:
-        return QStringLiteral("Rotate Right: the frame turns clockwise, the picture the other way");
-    default:
-        return QString();
-    }
-}
-
 namespace {
 
 bool sameFraming(const CameraState &a, const CameraState &b)

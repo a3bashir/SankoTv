@@ -84,7 +84,7 @@ protected:
         p.setBrush(m_active ? kAccent : kRowIdle);
         p.drawRoundedRect(rect(), 6, 6);
         QFont f = font();
-        f.setFamily(QStringLiteral("Inter"));
+        f.setFamily(QStringLiteral("Segoe UI"));
         f.setPixelSize(12);
         f.setWeight(m_active ? QFont::Bold : QFont::Medium);
         p.setFont(f);
@@ -251,21 +251,16 @@ public:
         if (m_overrideMark != mark) {
             m_overrideMark = mark;
             switch (mark) {
+            // The mark's tip is what it marks, in a few words (the UI tidy-up round; until then
+            // each explained itself and pointed to the right-click's Reset to Stock).
             case 1:
-                setToolTip(QStringLiteral(
-                    "Modified: this built-in is overridden by your "
-                    "tuning. Right-click for Reset to Stock."));
+                setToolTip(QStringLiteral("Modified"));
                 break;
             case 2:
-                setToolTip(QStringLiteral(
-                    "The built-in recipe CHANGED since your override was "
-                    "saved - your tuning is shadowing the newer stock "
-                    "brush. Right-click for Reset to Stock."));
+                setToolTip(QStringLiteral("Modified, Stock Changed"));
                 break;
             case 3:
-                setToolTip(QStringLiteral(
-                    "Overridden, but saved before fingerprinting: whether "
-                    "stock has changed underneath cannot be determined."));
+                setToolTip(QStringLiteral("Modified, Stock Unknown"));
                 break;
             default:
                 setToolTip(QString());
@@ -288,7 +283,7 @@ public:
         m_editor = new NameEditor(this);
         m_editor->setObjectName(QStringLiteral("brushNameEditor"));
         QFont f = font();
-        f.setFamily(QStringLiteral("Inter"));
+        f.setFamily(QStringLiteral("Segoe UI"));
         f.setPixelSize(13);
         f.setWeight(QFont::Bold);
         m_editor->setFont(f);
@@ -325,7 +320,7 @@ protected:
         p.setBrush(m_selected ? kAccent : (m_hover ? kRowHover : kRowBg));
         p.drawRoundedRect(rect(), 10, 10);
         QFont f = font();
-        f.setFamily(QStringLiteral("Inter"));
+        f.setFamily(QStringLiteral("Segoe UI"));
         f.setPixelSize(13);
         f.setWeight(QFont::Bold);
         p.setFont(f);
@@ -570,7 +565,7 @@ void BrushLibraryPanel::buildUi()
     header->setContentsMargins(24, 20, 24, 16);
     header->setSpacing(8);
     m_titleLabel = new QLabel(m_model->libraryName(), m_headerWidget);
-    QFont titleFont(QStringLiteral("Inter"));
+    QFont titleFont(QStringLiteral("Segoe UI"));
     titleFont.setPixelSize(22);
     titleFont.setWeight(QFont::ExtraBold);
     m_titleLabel->setFont(titleFont);
@@ -593,7 +588,7 @@ void BrushLibraryPanel::buildUi()
     auto *importBtn = new QPushButton(QStringLiteral("Import"),
                                       m_headerWidget);
     importBtn->setCursor(Qt::PointingHandCursor);
-    QFont importFont(QStringLiteral("Inter"));
+    QFont importFont(QStringLiteral("Segoe UI"));
     importFont.setPixelSize(14);
     importFont.setWeight(QFont::DemiBold);
     importBtn->setFont(importFont);

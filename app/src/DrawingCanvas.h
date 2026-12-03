@@ -1651,19 +1651,6 @@ private:
     // QTransform in paintEvent; mouse coords invert it (see viewTransform()).
     double m_viewRotation = 0.0; // degrees, -180..180
     bool m_viewFlipH = false;    // horizontal flip
-    // Canvas View Controls toolbar (grip, zoom slider, flip, rotate slider,
-    // reset rotation), floating over the canvas.
-    QWidget *m_viewToolbar = nullptr;
-    QWidget *m_viewGrip = nullptr;
-    QSlider *m_zoomSlider = nullptr;
-    QSlider *m_rotateSlider = nullptr;
-    bool m_syncingViewUi = false; // guards slider<->engine feedback
-    bool m_viewDragging = false;  // dragging the toolbar by its grip
-    QPoint m_viewDragStart;       // global cursor at grip press
-    QPoint m_viewToolbarStart;    // toolbar pos at grip press
-    void buildViewToolbar();
-    void positionViewToolbar();
-    void syncViewToolbar();       // push engine state into the sliders
 
     // Perspective guides (display-only; geometry in canvas coords).
     PerspectiveTool m_perspective;
@@ -1866,6 +1853,9 @@ private:
     void modelPress(const QPointF &widgetPos, ModelPart part, int corner, bool backHalf, double grabAt);
     void modelMove(const QPointF &widgetPos, Qt::KeyboardModifiers mods);
     void modelRelease(bool cancelled);
+    // The straight diagonal resize arrow for the corner handle of a 3D layer's Move box under the pen - the
+    // one that would take a press there - for that corner's direction on screen; Qt::ArrowCursor: none.
+    Qt::CursorShape modelCornerCursorAt(const QPointF &widgetPos) const;
     void paintModelGizmo(QPainter &painter) const;
     QString modelNoteText() const;    // the bar's words for a ring under the pen, a turn, Gizmo Resize ("" none)
     QString modelRestNoteText() const; // "sanko_room · 3D view · orbit 30°, tilt 15°, roll 0°, lens 35 mm"
@@ -1877,6 +1867,9 @@ private:
     QPointF m_modelPointerW;      // the pointer now, widget px (the readout's place)
     QRectF m_modelBoxStart;       // the box at the press, stage px
     int m_modelCorner = -1;
+    // The corner's arrow, taken at the press of a drag that sizes a 3D layer (its box's, or its keys' box's
+    // when animated) and held until the pen lifts, wherever the pen goes (the user's A, 2026-12-03).
+    Qt::CursorShape m_cornerShapeHeld = Qt::ArrowCursor;
     bool m_modelBack = false;     // the green ring was taken by its far half
     double m_modelGrabAt = 0.0;   // where on the ring: radians round it
     double m_modelSwept = 0.0;    // degrees the ring has been turned since the press, as applied

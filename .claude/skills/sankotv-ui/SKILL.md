@@ -9,9 +9,9 @@ The user's decisions, gathered from the code, HANDOFF.md and their answers (writ
 reviewed by the user the same day, their eight answers written in).
 A rule here is the user's word: do not bend it for convenience. Where the code today disagrees
 with a rule, the rule wins for new work; the known breaks are in [rule-breaks.md](rule-breaks.md).
-Those marked TIDY-UP there are mended in the **UI tidy-up round** (after Camera Phase 3's round
-3E, before group animation) and not before; those marked STAYS are the user's word: leave them,
-and do not copy them into new work.
+Those marked TIDY-UP there were mended in the **UI tidy-up round** (2026-12-03, after round PG,
+before group animation), unless rule-breaks.md says what they wait for; those marked STAYS are
+the user's word: leave them, and do not copy them into new work.
 
 ## 0. Before adding any control
 
@@ -28,8 +28,15 @@ and do not copy them into new work.
 - **Every slider is `SankoStandardSlider`** (`app/src/SankoStandardSlider.h/.cpp`), the Zoom
   Toolbar's slider as a widget. For a colour: its hue variant, `Kind::Hue`.
 - **Never** `SankoSlider` (the older one with a round knob), `QSlider`, or a new slider class.
-- **The older horizontal sliders become `SankoStandardSlider`** in the UI tidy-up round (Layers
-  Opacity, the Depth popover, Shapes' Stroke and the like: rule-breaks.md, section 1).
+- **The older horizontal sliders become `SankoStandardSlider`**: Layers Opacity and Shapes'
+  Stroke did in the UI tidy-up round; the Depth popover's in round UT2 (below).
+- **A slider with named stops is the standard slider with its stops shown** (the user's answer
+  to Figma UT-1, 809:757, option A, 2026-12-03; the Depth popover's, built in round UT2): each
+  stop a tick across the track and its name under it, and a drag let go within 3 % of a named
+  stop snaps to it. Never a slider of its own for stops.
+- **Kept as they are, design and behaviour** (the user's word, 2026-12-03): the Colors panel's
+  H, S and B sliders (S and B show the colour in their track), and the Zoom Toolbar's and the
+  Perspective bar's own sliders (below). Do not copy their code into new work.
 - **Three stay as they are** (the user's word): the vertical Brush size and Brush opacity, the
   vertical audio volume, and the Brush Settings Studio's own `StudioSlider` (inside the Studio,
   use `StudioSlider`, as CLAUDE.md says). The standard slider is horizontal only: a NEW vertical
@@ -86,9 +93,15 @@ and do not copy them into new work.
 - What a control does or why it refused goes to the status bar's note (section 5).
 - **Three kinds of tooltip are not a name, and stay** (the user's word): (a) a greyed-out
   entry's tooltip says why it is off; (b) a note cut short with "..." shows whole as its tooltip;
-  (c) the timeline's data tips ("Key 3 · pinned to ...", "24 frames").
-- The older tooltips that describe (rule-breaks.md, section 4) are shortened to the name and key
-  in the UI tidy-up round. Never write a new one.
+  (c) the timeline's data tips ("Key 3 · pinned to ...", "24 frames"). Two more stay as they
+  are (the user's word, 2026-12-03): the 3D mark's file tip on a Layers row (a data tip: its
+  file, or why it is missing) and the timeline's "?" help tip.
+- The older tooltips that described were shortened to the name and key in the UI tidy-up round
+  (the list: rule-breaks.md, section 4). Never write a new one: the gate reads every widget's and
+  action's tip ((uirules-e)) and fails one that is not `Name` or `Name (Key)`.
+- A data tip of kind (c) set outside the timeline's own drawing (the volume's "Playing through:
+  ...") is marked so the gate knows it: `w->setProperty("sankoDataTip", true);`. Only a tip that
+  reads out data changing with the project or the computer - never a description.
 - Never style a tooltip yourself: all are drawn in the one tooltip style (`SankoNoteStyle.h`,
   `SankoTip`).
 
@@ -124,7 +137,7 @@ and do not copy them into new work.
   The two exceptions the user named: **the readout at the pointer** during a drag, and **the
   Perspective tool's vanishing-point prompt** (never move it).
 - **Over the timeline too**: a refusal goes to the status bar, never to a tooltip at the pointer
-  (the ones shown there today move in the UI tidy-up round). A drag's chip at the pointer is a
+  (the ones shown there moved in the UI tidy-up round). A drag's chip at the pointer is a
   readout and stays there.
 - Picture: `pictures/note-grey.png`, `pictures/note-amber.png`.
 
@@ -134,20 +147,28 @@ and do not copy them into new work.
   (`AnimaticTimeline::kDrawingSelectionW`).
 - The selected panel thumbnail, layer row and clip, and the Move tool's box, **stay purple**
   (the user's word). A new kind of selected thing is shown in its Figma proposal first.
+- A box's corner handles: their pointer is section 14.
 
 ## 7. Popovers
 
 - **In the look of the Ease and Camera popovers**: a `Qt::Popup | Qt::FramelessWindowHint`
   window, ground `#161616`, a 1 px `#2a2a2a` edge, **corners of 8 px for every popover** (the
-  Ease popover's 6 becomes 8 in the UI tidy-up round); titles `#e5e5ed` 12 px, labels `#9a9aa2`
-  11 px; buttons `#1f1f22` with a 1 px `#2a2a2a` edge, radius 6, hover = accent at 14 % with an
-  accent edge.
+  Ease popover's were 6 until the UI tidy-up round; the Depth popover's ground `#1e1e1e` becomes
+  `#161616` in round UT2, the user's answer of 2026-12-03); titles `#e5e5ed` 12 px, labels
+  `#9a9aa2` 11 px; buttons `#1f1f22` with a 1 px `#2a2a2a` edge, radius 6, hover = accent at 14 %
+  with an accent edge.
+- **The Select and Shapes flyouts are not popovers in this sense**: they keep their own design,
+  ground `#212121` and **4 px corners** (the user's Figma 128:374; their word of 2026-12-03: the
+  8 px rule is for popovers).
 - It opens beside what opened it, never over it; closes on Esc, on a press elsewhere, and after
   a pick. Code: `EasePopover`, `QuickPopover` (`StoryboardPage.cpp`).
 - **A popover opened from a bar opens ABOVE the bar** - below it only when there is no room
   above - and **never covers the timeline or its playback controls**.
-- **Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z close it and undo / redo** (section 9). The older popovers
-  (Ease, Quick Move, Depth, Repeat) get this in the UI tidy-up round.
+- **Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z close it and undo / redo** (section 9). A popover gets it with
+  one line where it is built, after its widgets: `sankopop::UndoKeys::watch(popover, [this](bool
+  redo) { redo ? editRedo() : editUndo(); });` (`src/SankoPopoverUndo.h`; the Ease, Quick Move,
+  Depth and Repeat popovers got it in the UI tidy-up round, checked by (ea.z), (lm.z), (qm.z),
+  (dp.z), (fb.z) with `popkeys::undoKeysClose` - copy one for a new popover).
 - Every close from code goes through a `closeNow()` that sets `Qt::WA_NoMouseReplay` before
   `close()`, and its checks include "a press that closes a menu over the canvas does not reach
   the canvas" (memory note *Qt Menu Replay Flag*).
@@ -172,7 +193,15 @@ and do not copy them into new work.
   nothing more (hand test 3C). Call **`setTakesKeyboardForFields(true)`** on the bar (the 3D bar,
   `Model3DBar`): it then takes the keyboard when a FIELD is pressed and only then - a press on a
   button or on the bar leaves the keyboard at the canvas. After Enter or Esc give it back:
-  `canvas->window()->activateWindow(); canvas->setFocus();`.
+  `canvas->window()->activateWindow(); canvas->setFocus();`. **The Stage bar follows it too**
+  (the user's answer of 2026-12-03, built in round UT2): it takes the keyboard only when one of
+  its fields is pressed, and Ctrl+Z while a number is typed drops the typing and undoes.
+- **Selected text is SankoTV's purple in every field** - white `#ffffff` on `#7c6ef6`, whatever
+  Windows' accent colour is (the user's word, 2026-11-01, again 2026-12-03: theirs is red). It is
+  set ONCE for the whole app (`sankoSelectionStyle()` in `SankoScrollBarStyle.h`, installed by
+  `main.cpp` through `sankoAppStyle()`): never set a selection colour on a field. A check, a
+  test window or a picture made without `qApp->setStyleSheet(sankoAppStyle())` shows Windows'
+  colour, not the app's - install it before judging or photographing a selection.
 - **A popover opened from such a bar** opens with the main window active: use
   `StoryboardPage::afterKeyboardBack(...)`. Qt does not hear of a new active window while a
   popup is up, and a popover opened while the bar had the keyboard hands the keys to the bar's
@@ -212,11 +241,12 @@ and do not copy them into new work.
 | Popover, Stage bar ground / edge | `#161616` / 1 px `#2a2a2a` |
 | Floating bar ground | `rgba(33,33,33,0.65)`, radius 8, no border (solid `#212121` over a bright picture) |
 | Field | `#dddddd` on `#111111`, 1 px `#2a2a2a`, radius 3 |
+| Selected text in a field | `#ffffff` on `#7c6ef6`, in every field, whatever Windows' accent |
 | Divider in a bar | 1 x 24 px `#4d4d4d` |
 | Tooltip | `#dddddd` on `#161616`, 1 px `#2a2a2a`, radius 6, padding 4 x 8 |
 | Selection outline | `#ffffff`, 2 px |
 | Icon greys | timeline rows `#a4a7ae`; panel strip and bars `#cccccc` |
-| Fonts | **Segoe UI everywhere** (the app's UI font); never name Inter - it is not bundled, and the names left in font lists go in the UI tidy-up round. Bars and notes 12 px; slider label 9 px semi-bold, value 8 px; a `QToolButton`'s font in POINTS (9 pt) |
+| Fonts | **Segoe UI everywhere** (the app's UI font); never name Inter - it is not bundled, and Qt then draws Tahoma, not Segoe UI; the names left in font lists went in the UI tidy-up round and the gate holds it ((uirules-f)). Bars and notes 12 px; slider label 9 px semi-bold, value 8 px; a `QToolButton`'s font in POINTS (9 pt) |
 | Sizes | tools-bar button 30 x 30; bar button 30 high; timeline row control 20 x 20; strip button 44 x 30 |
 
 Do not add a colour literal when `SankoTheme.h` has the colour (`SankoTheme::themed("...%ACCENT%...")`).
@@ -251,3 +281,33 @@ Do not add a colour literal when `SankoTheme.h` has the colour (`SankoTheme::the
 
 The last four are the app's own widgets, saved by the `uirules` checks when `SANKO_UI_PICTURES`
 names a folder (`SANKO_LIFECYCLE_ONLY=uirules`): run that again after a look changes.
+
+## 14. The pointer over a corner handle
+
+The user's word after hand test PG (2026-12-03; their pictures
+`Documents\SankoTV-Design\reference\corner_scale_cursor_expected.gif` and
+`corner_cursor_not_this_rotate.jpg`):
+
+- **Every Move box**: a 3D layer's (built in the UI tidy-up round), a drawing's and an animated
+  drawing's keys' box (the user's answer of 2026-12-03, built in round UT2: the keys' box shows
+  the diagonal arrows on its corners, not the four arrows).
+- **A corner handle always shows the straight diagonal resize arrow for its direction, while the
+  pen hovers over it and all through a drag from it** - wherever the pen goes on the way (over a
+  ring, off the box, off the canvas) - until the pen lifts. Never the four arrows, never a
+  turning arrow, nothing else.
+- **Its direction is the corner's ON SCREEN**: a corner up-left or down-right of the box's middle
+  has `Qt::SizeFDiagCursor` ("\"), one up-right or down-left `Qt::SizeBDiagCursor` ("/"). With
+  the view turned or flipped, or the box itself turned, read it from where the corner sits,
+  never from its number or name
+  (`DrawingCanvas::modelCornerCursorAt`; the shot camera's corners do the same,
+  `shotCameraUpdateCursor`).
+- **Held through the drag**: take the arrow at the press, keep it until the pen lifts
+  (`m_cornerShapeHeld`, read first in `toolCursorKind`), then give the pointer back to what is
+  under the pen (`refreshToolCursor(); syncWindowCursor();`).
+- Through the canvas's own cursor (`toolCursorKind` / `toolCursor`), which the canvas also puts on
+  the window under the pen (`syncWindowCursor`): a widget's `setCursor` alone does not reach the
+  window the pen is over (memory note *Qt Cursor: Last-Entered Widget*).
+- Checked the pen's way (tablet events through the window system), the canvas's AND the window's
+  cursor read: each corner hovered, every move of a drag in across the rings and out again, the
+  view flipped, the animated box - (ut-a1) to (ut-a4), slice `ut`.
+- Where SankoTV breaks it today: rule-breaks.md, section 10.

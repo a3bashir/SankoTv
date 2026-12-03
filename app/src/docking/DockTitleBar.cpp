@@ -35,7 +35,7 @@ DockTitleBar::DockTitleBar(QDockWidget *dock, DockController *controller)
     closeButton->setFixedSize(22, 22);
     closeButton->setCursor(Qt::PointingHandCursor);
     closeButton->setFocusPolicy(Qt::NoFocus);
-    closeButton->setToolTip(QStringLiteral("Close panel"));
+    closeButton->setToolTip(QStringLiteral("Close Panel"));
     connect(closeButton, &QPushButton::clicked, m_dock, &QWidget::close);
     layout->addWidget(closeButton);
 }

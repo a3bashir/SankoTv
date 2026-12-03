@@ -29,13 +29,13 @@ const QColor kCardTitle(0xff, 0xff, 0xff);
 
 QFont interFont(int pixelSize, QFont::Weight weight)
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(pixelSize);
     f.setWeight(weight);
     return f;
 }
 // Cards keep the type the placeholder cards had (the application font at
-// 15 / 12 px); rows keep the type they had in the dialog (Inter 11 / 10).
+// 15 / 12 px); rows keep the type they had in the dialog (11 / 10).
 // Each came from somewhere, and neither was restyled on the way.
 QFont appFont(int pixelSize, QFont::Weight weight)
 {

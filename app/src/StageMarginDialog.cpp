@@ -95,7 +95,7 @@ const QColor kWarnText(0xe0, 0xa8, 0x60); // art cut: a caution, not an error
 
 QFont headerFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(12);
     f.setWeight(QFont::DemiBold);
     return f;
@@ -103,7 +103,7 @@ QFont headerFont()
 
 const char *kSecondaryButtonQss =
     "QPushButton { background:#1c1c1c; color:#cccccc; border:1px solid "
-    "#333333; border-radius:3px; font-family:Inter; font-size:11px; "
+    "#333333; border-radius:3px; font-family:'Segoe UI'; font-size:11px; "
     "font-weight:500; }"
     "QPushButton:hover { border-color:#4a4a4a; color:#ffffff; }"
     "QPushButton:checked { background:#2a2456; border-color:#7c6ef6; "
@@ -113,7 +113,7 @@ const char *kSecondaryButtonQss =
 
 const char *kPrimaryButtonQss =
     "QPushButton { background:#7c6ef6; color:#ffffff; border:none; "
-    "border-radius:3px; font-family:Inter; font-size:11px; font-weight:600; }"
+    "border-radius:3px; font-family:'Segoe UI'; font-size:11px; font-weight:600; }"
     "QPushButton:hover { background:#8b7ef8; }"
     "QPushButton:disabled { background:#33306a; color:#8a86a8; }";
 

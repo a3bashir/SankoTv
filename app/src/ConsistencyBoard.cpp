@@ -332,7 +332,7 @@ void ConsistencyBoard::rebuildList()
             // Hover-revealed delete button.
             QPushButton *del = new QPushButton(QString::fromUtf8("\xC3\x97"), card);
             del->setCursor(Qt::PointingHandCursor);
-            del->setToolTip(QStringLiteral("Delete entry"));
+            del->setToolTip(QStringLiteral("Delete Entry"));
             del->setFixedSize(20, 20);
             del->setStyleSheet(QStringLiteral(
                 "QPushButton { background: transparent; color: #888888; border: none;"

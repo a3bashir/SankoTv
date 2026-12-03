@@ -11,7 +11,7 @@
 // The Zoom Toolbar's Zoom and Rotate controls as one widget, drawn from the same numbers
 // (ZoomToolbar.cpp, Figma 86:32; the Perspective bar's sliders, Figma 180:121, are the same
 // design):
-//   - the label at the top left (Inter Semi Bold, 9 px, #cccccc) and the value at the top
+//   - the label at the top left (Segoe UI Semi Bold, 9 px, #cccccc) and the value at the top
 //     right (8 px), its right edge on the track's;
 //   - 14 px below the top the track: 10 px high, #333333, radius 2;
 //   - the fill from the track's left to the dragger's middle: #4b4397 to the Sanko purple,

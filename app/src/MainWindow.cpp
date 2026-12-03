@@ -775,7 +775,8 @@ void MainWindow::setupMenuBar()
     // Enabled once the project has a panel (updateExportActions).
     fileMenu->addSeparator();
     m_exportMenu = fileMenu->addMenu(QStringLiteral("Export"));
-    m_exportMenu->setToolTipsVisible(true); // Stills Show Full Artwork's, below (batch C)
+    // (Its tooltips were shown for Stills Show Full Artwork's, batch C; that entry has none since the UI
+    // tidy-up round - an entry is its name.)
     m_exportMp4Act = m_exportMenu->addAction(QStringLiteral("MP4 Video..."));
     connect(m_exportMp4Act, &QAction::triggered, this, &MainWindow::onExportMp4);
     m_exportPngAct = m_exportMenu->addAction(QStringLiteral("PNG Images..."));
@@ -793,8 +794,8 @@ void MainWindow::setupMenuBar()
     m_exportFullArtworkAct->setObjectName(QStringLiteral("exportFullArtwork"));
     m_exportFullArtworkAct->setCheckable(true);
     m_exportFullArtworkAct->setChecked(false);
-    m_exportFullArtworkAct->setToolTip(QStringLiteral(
-        "PNG and PDF: the whole panel instead of the camera's shot"));
+    // An entry is its name (the UI tidy-up round; until then its tooltip explained it: "PNG and PDF:
+    // the whole panel instead of the camera's shot").
 
     fileMenu->addSeparator();
 

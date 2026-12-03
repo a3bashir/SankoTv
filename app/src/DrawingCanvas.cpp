@@ -1446,7 +1446,7 @@ QString DrawingCanvas::perspectivePromptText()
 
 QFont DrawingCanvas::perspectivePromptFont()
 {
-    QFont chipFont(QStringLiteral("Inter"));
+    QFont chipFont(QStringLiteral("Segoe UI"));
     chipFont.setPixelSize(12);
     chipFont.setWeight(QFont::DemiBold);
     return chipFont;
@@ -3012,6 +3012,28 @@ DrawingCanvas::ModelPart DrawingCanvas::modelHit(const QPointF &widgetPos, Qt::K
     return ModelNone;
 }
 
+// A CORNER'S CURSOR (the user's A after hand test PG, 2026-12-03; the UI rule since): over a corner
+// handle of a 3D layer's Move box, the straight diagonal resize arrow for that corner's direction, as a
+// drawing's Move box shows - never the four arrows, never a turning arrow. The direction is the corner's
+// as it sits ON SCREEN (the view may be turned or flipped), as the shot camera's corners have it: up-left
+// or down-right of the box's middle, the one diagonal; up-right or down-left, the other. Animated, the
+// box is the keys' own and its press is theirs (7 px): the arrow shows only where that press sizes.
+Qt::CursorShape DrawingCanvas::modelCornerCursorAt(const QPointF &widgetPos) const
+{
+    if (!modelMode())
+        return Qt::ArrowCursor;
+    int corner = -1;
+    if (modelHit(widgetPos, Qt::NoModifier, &corner) != ModelScale || corner < 0)
+        return Qt::ArrowCursor;
+    if (poseMode() && poseHit(widgetPos) != PoseScale)
+        return Qt::ArrowCursor;
+    const QPolygonF box = modelBoxW();
+    if (box.size() < 4 || corner >= 4)
+        return Qt::ArrowCursor;
+    const QPointF d = box.at(corner) - (box.at(0) + box.at(2)) / 2.0;
+    return (d.x() < 0.0) == (d.y() < 0.0) ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor;
+}
+
 void DrawingCanvas::modelPress(const QPointF &widgetPos, ModelPart part, int corner, bool backHalf, double grabAt)
 {
     const Layer *layer = modelLayer();
@@ -3067,13 +3089,17 @@ void DrawingCanvas::modelMove(const QPointF &widgetPos, Qt::KeyboardModifiers mo
         break;
     case ModelScale: {
         // About the corner opposite the one taken, as a drawing's box: evenly, the model drawn again.
+        // SHIFT (the user's B after hand test PG, 2026-12-03): about the model's own centre - the middle of
+        // its rings - so it grows or shrinks evenly towards that point and stays where it stands. Read at
+        // every move, as Shift's steps on a ring are: let go of Shift and the opposite corner holds again.
         const QPointF corners[4] = {m_modelBoxStart.topLeft(), m_modelBoxStart.topRight(),
                                     m_modelBoxStart.bottomRight(), m_modelBoxStart.bottomLeft()};
-        const QPointF anchor = corners[(qBound(0, m_modelCorner, 3) + 2) % 4];
+        const QPointF c0 = modelCentreC(m_modelStart);
+        const QPointF anchor = m_modelShift ? c0 : corners[(qBound(0, m_modelCorner, 3) + 2) % 4];
         const double r0 = QLineF(anchor, m_modelPressP).length(), r1 = QLineF(anchor, p).length();
         if (r0 > 1e-3) {
             const double scale = qBound(0.02, m_modelStart.scale * r1 / r0, 50.0), by = scale / m_modelStart.scale;
-            const QPointF c0 = modelCentreC(m_modelStart), c1 = anchor + (c0 - anchor) * by;
+            const QPointF c1 = anchor + (c0 - anchor) * by;
             live.scale = scale;
             live.x = m_modelStart.x + (c1.x() - c0.x());
             live.y = m_modelStart.y + (c1.y() - c0.y());
@@ -3131,9 +3157,12 @@ void DrawingCanvas::modelRelease(bool cancelled)
     m_modelGrid.clear();
     m_modelHorizon = QLineF();
     m_modelSightNow = false;
+    m_cornerShapeHeld = Qt::ArrowCursor;
     emit modelDragEnded(m_panel ? m_panel->activeLayerIndex : -1, m_modelStart, made, part, cancelled);
     update();
     queueNoteBarSync();
+    refreshToolCursor(); // the corner's arrow, held through the drag, gives way to what is under the pen now
+    syncWindowCursor();
 }
 
 void DrawingCanvas::setModelSight(const QVector<QLineF> &grid, const QLineF &horizon, bool showNow)
@@ -3882,6 +3911,13 @@ bool DrawingCanvas::pointerOutlineWanted() const
 // circle's empty pointer, a bucket or a "not allowed".
 QString DrawingCanvas::toolCursorKind() const
 {
+    // A DRAG THAT SIZES A 3D LAYER FROM A CORNER (the user's A, 2026-12-03): the corner's straight
+    // diagonal arrow, taken at the press, all through the drag - wherever the pen goes, on the canvas or
+    // off it - until it lifts. First, so nothing under the pen on the way can change it.
+    if (m_tool == Move && m_cornerShapeHeld != Qt::ArrowCursor
+        && (m_modelDrag == ModelScale || (m_poseDrag == PoseScale && modelMode())))
+        return m_cornerShapeHeld == Qt::SizeFDiagCursor ? QStringLiteral("corner-fdiag")
+                                                         : QStringLiteral("corner-bdiag");
     if (!m_pointerIn)
         return m_tool == Move ? QStringLiteral("move") : QStringLiteral("cross");
     // Over the Symmetry axis's grip, or dragging it (batch H): the left-right arrow, before
@@ -3891,8 +3927,16 @@ QString DrawingCanvas::toolCursorKind() const
     if (pressRefusedAt(m_pointerPos))
         return QStringLiteral("forbidden");
     switch (m_tool) {
-    case Move:
+    case Move: {
+        // Over a corner handle of a 3D layer's Move box, no button down: the same arrow (the user's A).
+        const Qt::CursorShape corner = m_modelDrag == ModelNone && m_poseDrag == PoseNone
+            ? modelCornerCursorAt(m_pointerPos) : Qt::ArrowCursor;
+        if (corner == Qt::SizeFDiagCursor)
+            return QStringLiteral("corner-fdiag");
+        if (corner == Qt::SizeBDiagCursor)
+            return QStringLiteral("corner-bdiag");
         return QStringLiteral("move");
+    }
     case Brush:
     case Eraser:
         return pointerOutlineWanted() ? QStringLiteral("outline") : QStringLiteral("cross");
@@ -3919,6 +3963,10 @@ QCursor DrawingCanvas::toolCursor() const
     const QString kind = toolCursorKind();
     if (kind == QLatin1String("move"))
         return QCursor(Qt::SizeAllCursor);
+    if (kind == QLatin1String("corner-fdiag"))
+        return QCursor(Qt::SizeFDiagCursor);
+    if (kind == QLatin1String("corner-bdiag"))
+        return QCursor(Qt::SizeBDiagCursor);
     if (kind == QLatin1String("axis"))
         return QCursor(Qt::SizeHorCursor);
     if (kind == QLatin1String("outline"))
@@ -4496,11 +4544,9 @@ void DrawingCanvas::setZoom(double zoom, const QPointF &anchorScreen)
     zoom = qBound(0.25, zoom, 4.0);
     if (!m_panel) { // no document: remember the zoom, skip the anchor math
         m_zoom = zoom;
-        syncViewToolbar();
         return;
     }
     if (qFuzzyCompare(zoom, m_zoom)) {
-        syncViewToolbar();
         return;
     }
 
@@ -4522,7 +4568,6 @@ void DrawingCanvas::setZoom(double zoom, const QPointF &anchorScreen)
     m_panOffset = QPointF(anchorScreen.x() - canvasPt.x() * sNew - (width() - w) / 2.0,
                           anchorScreen.y() - canvasPt.y() * sNew - (height() - h) / 2.0);
 
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
     update();
 }
@@ -4536,7 +4581,6 @@ void DrawingCanvas::resetViewForNewProject()
     // (The onion skin and the light table were turned off here until OS-1, 2026-11-27: their
     // switches are settings of SankoTV on this computer now, remembered after a restart and
     // never in a project - the user's answer C - so another project keeps them as they are.)
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
     update();
 }
@@ -4547,7 +4591,6 @@ void DrawingCanvas::resetView()
     m_panOffset = QPointF(0, 0);
     m_viewRotation = 0.0;
     m_viewFlipH = false;
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
     update();
 }
@@ -4577,7 +4620,6 @@ void DrawingCanvas::fitToScreen()
     m_panOffset = QPointF(0, 0);
     if (m_panel && st.frameCentre() != QPointF(st.canvas.width() / 2.0, st.canvas.height() / 2.0))
         m_panOffset = QPointF(width() / 2.0, height() / 2.0) - viewTransform().map(st.frameCentre());
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
     update();
 }
@@ -4587,7 +4629,6 @@ void DrawingCanvas::fitStageToScreen()
     constexpr double kFitMargin = 0.96; // as Fit Screen, for the whole canvas
     m_zoom = kFitMargin;
     m_panOffset = QPointF(0, 0);
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
     update();
 }
@@ -4608,7 +4649,6 @@ shotcam::Stage DrawingCanvas::stage() const
 void DrawingCanvas::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    positionViewToolbar();
     updateQuickShapeUi();
 }
 
@@ -4639,161 +4679,13 @@ void DrawingCanvas::toggleFlipH()
 void DrawingCanvas::resetViewRotation()
 {
     m_viewRotation = 0.0; // does not touch zoom or flip
-    if (m_rotateSlider) {
-        const QSignalBlocker block(m_rotateSlider);
-        m_rotateSlider->setValue(0);
-    }
     update();
     emit viewRotationChanged(0.0); // the zoom bar's dial too (batch C: Shift+R)
 }
 
-namespace {
-constexpr double kZoomMin = 0.25, kZoomMax = 4.0, kZoomSteps = 1000.0;
-// Log map so 0 -> 0.25x, mid -> 1x, max -> 4x.
-double sliderToZoom(int v)
-{
-    return kZoomMin * std::pow(kZoomMax / kZoomMin, v / kZoomSteps);
-}
-int zoomToSlider(double z)
-{
-    z = qBound(kZoomMin, z, kZoomMax);
-    return int(std::round(kZoomSteps * std::log(z / kZoomMin) / std::log(kZoomMax / kZoomMin)));
-}
-} // namespace
-
-void DrawingCanvas::syncViewToolbar()
-{
-    if (m_zoomSlider) {
-        const QSignalBlocker block(m_zoomSlider);
-        m_zoomSlider->setValue(zoomToSlider(m_zoom));
-    }
-}
-
-void DrawingCanvas::positionViewToolbar()
-{
-    if (!m_viewToolbar)
-        return;
-    const int x = (width() - m_viewToolbar->width()) / 2;      // bottom-centre
-    const int y = height() - m_viewToolbar->height() - 12;
-    m_viewToolbar->move(qMax(6, x), qMax(6, y));
-    m_viewToolbar->raise();
-}
-
-void DrawingCanvas::buildViewToolbar()
-{
-    m_viewToolbar = new QWidget(this);
-    m_viewToolbar->setObjectName(QStringLiteral("viewToolbar"));
-    m_viewToolbar->setAttribute(Qt::WA_StyledBackground, true);
-    m_viewToolbar->setFixedHeight(42);
-    m_viewToolbar->setStyleSheet(QStringLiteral(
-        "QWidget#viewToolbar { background-color: #212121; border: 1px solid #1a1a1a;"
-        " border-radius: 12px; }"));
-
-    QHBoxLayout *row = new QHBoxLayout(m_viewToolbar);
-    row->setContentsMargins(10, 0, 12, 0);
-    row->setSpacing(11);
-
-    // Grip: 3 columns x 2 rows of 3x3 dots (#6a6a6a), draggable.
-    QLabel *gripLabel = new QLabel;
-    QPixmap grip(QSize(22, 28));
-    grip.setDevicePixelRatio(2.0);
-    grip.fill(Qt::transparent);
-    {
-        QPainter p(&grip);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x6a, 0x6a, 0x6a));
-        for (int r = 0; r < 2; ++r)
-            for (int c = 0; c < 3; ++c)
-                p.fillRect(QRectF(1 + c * 5.0, 3 + r * 6.0, 3, 3), QColor(0x6a, 0x6a, 0x6a));
-    }
-    gripLabel->setPixmap(grip);
-    gripLabel->setFixedWidth(13);
-    gripLabel->setCursor(Qt::OpenHandCursor);
-    gripLabel->setToolTip(QStringLiteral("Drag to move"));
-    gripLabel->installEventFilter(this);
-    m_viewGrip = gripLabel;
-    row->addWidget(gripLabel);
-
-    const QString labelCss = QStringLiteral(
-        "color: #cccccc; font-family: 'Inter'; font-size: 11px; font-weight: 600;"
-        " background: transparent; border: none;");
-    const QString sliderCss = QStringLiteral(
-        "QSlider::groove:horizontal { height: 6px; background: #333333; border-radius: 1px; }"
-        "QSlider::sub-page:horizontal { background: #4b82b6; border-radius: 1px; }"
-        "QSlider::add-page:horizontal { background: #333333; border-radius: 1px; }"
-        "QSlider::handle:horizontal { width: 20px; height: 6px; background: #b3b3b3;"
-        " border-radius: 1px; margin: 0; }");
-    auto divider = [] {
-        QFrame *f = new QFrame;
-        f->setFixedSize(1, 20);
-        f->setStyleSheet(QStringLiteral("background-color: #4d4d4d; border: none;"));
-        return f;
-    };
-
-    QLabel *zoomLabel = new QLabel(QStringLiteral("Zoom"));
-    zoomLabel->setStyleSheet(labelCss);
-    row->addWidget(zoomLabel);
-
-    m_zoomSlider = new QSlider(Qt::Horizontal);
-    m_zoomSlider->setFixedSize(112, 16);
-    m_zoomSlider->setRange(0, int(kZoomSteps));
-    m_zoomSlider->setValue(zoomToSlider(m_zoom));
-    m_zoomSlider->setStyleSheet(sliderCss);
-    m_zoomSlider->setToolTip(QStringLiteral("Zoom the view (0.25x – 4x)"));
-    connect(m_zoomSlider, &QSlider::valueChanged, this,
-            [this](int v) { setViewZoom(sliderToZoom(v)); });
-    row->addWidget(m_zoomSlider);
-
-    row->addWidget(divider());
-
-    QToolButton *flip = new QToolButton;
-    flip->setCheckable(true);
-    flip->setCursor(Qt::PointingHandCursor);
-    flip->setFixedSize(24, 24);
-    flip->setIcon(QIcon(QStringLiteral(":/icons/flip.svg")));
-    flip->setIconSize(QSize(21, 17));
-    flip->setToolTip(QStringLiteral("Flip the view horizontally"));
-    flip->setStyleSheet(QStringLiteral(
-        "QToolButton { background: transparent; border: none; border-radius: 4px; }"
-        "QToolButton:hover { background-color: #2e2e2e; }"
-        "QToolButton:checked { background-color: #4b82b6; }"));
-    connect(flip, &QToolButton::toggled, this, [this](bool on) {
-        if (on != m_viewFlipH)
-            toggleFlipH();
-    });
-    row->addWidget(flip);
-
-    row->addWidget(divider());
-
-    QLabel *rotLabel = new QLabel(QStringLiteral("Rotate"));
-    rotLabel->setStyleSheet(labelCss);
-    row->addWidget(rotLabel);
-
-    m_rotateSlider = new QSlider(Qt::Horizontal);
-    m_rotateSlider->setFixedSize(112, 16);
-    m_rotateSlider->setRange(-180, 180);
-    m_rotateSlider->setValue(0);
-    m_rotateSlider->setStyleSheet(sliderCss);
-    m_rotateSlider->setToolTip(QStringLiteral("Rotate the view (-180° – 180°)"));
-    connect(m_rotateSlider, &QSlider::valueChanged, this,
-            [this](int v) { setViewRotation(v); });
-    row->addWidget(m_rotateSlider);
-
-    QToolButton *reset = new QToolButton;
-    reset->setCursor(Qt::PointingHandCursor);
-    reset->setFixedSize(21, 21);
-    reset->setIcon(QIcon(QStringLiteral(":/icons/resetrotation.svg")));
-    reset->setIconSize(QSize(21, 21));
-    reset->setToolTip(QStringLiteral("Reset rotation to 0°"));
-    reset->setStyleSheet(QStringLiteral(
-        "QToolButton { background: transparent; border: none; border-radius: 4px; }"
-        "QToolButton:hover { background-color: #2e2e2e; }"));
-    connect(reset, &QToolButton::clicked, this, [this] { resetViewRotation(); });
-    row->addWidget(reset);
-
-    m_viewToolbar->adjustSize();
-    m_viewToolbar->raise();
-}
+// (The canvas's old View Controls bar - grip, Zoom and Rotate QSliders, Flip, reset - was never built:
+// buildViewToolbar() had no caller since the Zoom Toolbar took its place. Taken out in the UI tidy-up round,
+// 2026-12-03: the sankotv-ui skill's rule-breaks.md, section 1.)
 
 double DrawingCanvas::scale() const
 {
@@ -5352,7 +5244,6 @@ void DrawingCanvas::viewHoldEnd()
     const double fit = qMin(width() / double(now.canvas.width()), height() / double(now.canvas.height()));
     m_zoom = qBound(0.25, m_viewHoldScale / fit, 4.0);
     m_panOffset += m_viewHoldAt - viewTransformExact().map(now.frameCentre());
-    syncViewToolbar();
     emit viewZoomChanged(m_zoom);
 }
 
@@ -9399,42 +9290,9 @@ void DrawingCanvas::clearCanvas()
     emit contentChanged();
 }
 
-// Drag the View Controls toolbar by its grip, clamped inside the canvas.
+// (It dragged the old View Controls bar by its grip; the bar is gone - the UI tidy-up round.)
 bool DrawingCanvas::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == m_viewGrip && m_viewToolbar) {
-        switch (event->type()) {
-        case QEvent::MouseButtonPress: {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (me->button() == Qt::LeftButton) {
-                m_viewDragging = true;
-                m_viewDragStart = me->globalPosition().toPoint();
-                m_viewToolbarStart = m_viewToolbar->pos();
-                m_viewGrip->setCursor(Qt::ClosedHandCursor);
-            }
-            return true;
-        }
-        case QEvent::MouseMove: {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (m_viewDragging && (me->buttons() & Qt::LeftButton)) {
-                const QPoint delta = me->globalPosition().toPoint() - m_viewDragStart;
-                QPoint p = m_viewToolbarStart + delta;
-                p.setX(qBound(0, p.x(), qMax(0, width() - m_viewToolbar->width())));
-                p.setY(qBound(0, p.y(), qMax(0, height() - m_viewToolbar->height())));
-                m_viewToolbar->move(p);
-            }
-            return true;
-        }
-        case QEvent::MouseButtonRelease:
-            if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
-                m_viewDragging = false;
-                m_viewGrip->setCursor(Qt::OpenHandCursor);
-            }
-            return true;
-        default:
-            break;
-        }
-    }
     return QWidget::eventFilter(object, event);
 }
 
@@ -11010,7 +10868,10 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
     // Esc: the Move box's drag on an animated layer goes back where it was (batch I-1).
     if (event->key() == Qt::Key_Escape && m_poseDrag != PoseNone) {
         m_poseDrag = PoseNone;
+        m_cornerShapeHeld = Qt::ArrowCursor;
         update();
+        refreshToolCursor();
+        syncWindowCursor();
         return;
     }
     // Esc: a pick waiting or under way goes, taking nothing (batch D).
@@ -11403,6 +11264,8 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         double grabAt = 0.0;
         const ModelPart hit = modelHit(event->position(), event->modifiers(), &corner, &backHalf, &grabAt);
         if (hit >= ModelOrbit || !poseMode()) {
+            if (hit == ModelScale)
+                m_cornerShapeHeld = modelCornerCursorAt(event->position());
             modelPress(event->position(), hit, corner, backHalf, grabAt);
             return;
         }
@@ -11418,6 +11281,8 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         if (hit == PoseNone && modelMode() && modelHit(event->position(), event->modifiers()) == ModelMove)
             hit = PoseMove;
         if (hit != PoseNone) {
+            // A 3D layer's corner (the user's A): its arrow is held through the drag, as the box's is.
+            m_cornerShapeHeld = hit == PoseScale ? modelCornerCursorAt(event->position()) : Qt::ArrowCursor;
             m_poseStart = poseNow(); // the keys' pose at the playhead: read before the drag begins
             m_poseLive = m_poseStart;
             m_poseDrag = hit;
@@ -11975,12 +11840,15 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
     // playhead, which the page writes (one undo step). Unchanged: nothing.
     if (m_poseDrag != PoseNone && event->button() == Qt::LeftButton) {
         m_poseDrag = PoseNone;
+        m_cornerShapeHeld = Qt::ArrowCursor;
         const shotcam::LayerPose made = m_poseLive;
         const QPointF pivot = posePivot();
         const int layerIndex = m_panel ? m_panel->activeLayerIndex : -1;
         if (made != m_poseStart && layerIndex >= 0)
             emit layerPoseEdited(layerIndex, made, pivot);
         update();
+        refreshToolCursor(); // a corner's held arrow gives way to what is under the pen now
+        syncWindowCursor();
         return;
     }
     if (m_quickShape.hasActiveShape() && event->button() == Qt::LeftButton

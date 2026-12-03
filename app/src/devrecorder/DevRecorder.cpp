@@ -187,9 +187,9 @@ public:
     RecIndicator()
     {
         setFixedSize(180, 20);
-        setToolTip(QStringLiteral(
-            "Developer recorder (TEMP). Ctrl+Shift+R start/stop, "
-            "Ctrl+Shift+B = Issue Happened marker."));
+        // Its name and key (the UI tidy-up round); Ctrl+Shift+B, the Issue Happened mark, is in
+        // its menu.
+        setToolTip(QStringLiteral("Dev Recorder (Ctrl+Shift+R)"));
         m_tick.setInterval(500);
         connect(&m_tick, &QTimer::timeout, this, [this] {
             m_blink = !m_blink;

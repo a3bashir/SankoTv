@@ -112,7 +112,7 @@ protected:
             p.setBrush(kAccent);
             p.drawRoundedRect(rect(), 6, 6);
         }
-        QFont f(QStringLiteral("Inter"));
+        QFont f(QStringLiteral("Segoe UI"));
         f.setPixelSize(14);
         f.setWeight(m_active ? QFont::DemiBold : QFont::Medium);
         p.setFont(f);
@@ -274,13 +274,13 @@ QPushButton *BrushSettingsStudio::makeButton(const QString &text,
     if (accent)
         b->setStyleSheet(SankoTheme::themed("QPushButton { background: %PURPLE%; border: none;"
             " border-radius: 6px; color: white;"
-            " font: 400 14px 'Inter'; padding: 0 16px; min-height: 32px; }"
+            " font: 400 14px 'Segoe UI'; padding: 0 16px; min-height: 32px; }"
             "QPushButton:hover { background: #8d80f7; }"));
     else
         b->setStyleSheet(QStringLiteral(
             "QPushButton { background: #252528; border: 1px solid #2d2d31;"
             " border-radius: 6px; color: #e6e6e6;"
-            " font: 500 13px 'Inter'; padding: 0 14px; min-height: 30px; }"
+            " font: 500 13px 'Segoe UI'; padding: 0 14px; min-height: 30px; }"
             "QPushButton:hover { background: #2d2d31; }"
             "QPushButton:disabled { color: #55555a; }"));
     return b;
@@ -291,7 +291,7 @@ QLabel *BrushSettingsStudio::makeCaption(const QString &text) const
     auto *l = new QLabel(text);
     l->setWordWrap(true);
     l->setStyleSheet(
-        QStringLiteral("color: #6a6a70; font: 500 12px 'Inter';"));
+        QStringLiteral("color: #6a6a70; font: 500 12px 'Segoe UI';"));
     return l;
 }
 
@@ -332,7 +332,7 @@ void BrushSettingsStudio::buildUi()
     sb->setSpacing(24);
     auto *title = new QLabel(QStringLiteral("Brush Settings"));
     title->setStyleSheet(
-        QStringLiteral("color: white; font: 700 20px 'Inter';"));
+        QStringLiteral("color: white; font: 700 20px 'Segoe UI';"));
     auto *titleBlock = new QVBoxLayout;
     titleBlock->setContentsMargins(0, 0, 0, 0);
     titleBlock->setSpacing(4);
@@ -341,7 +341,7 @@ void BrushSettingsStudio::buildUi()
     // full-parameter editor without it invites editing the wrong brush.
     m_brushNameLabel = new QLabel;
     m_brushNameLabel->setStyleSheet(
-        QStringLiteral("color: #96969b; font: 500 13px 'Inter';"));
+        QStringLiteral("color: #96969b; font: 500 13px 'Segoe UI';"));
     titleBlock->addWidget(m_brushNameLabel);
     sb->addLayout(titleBlock);
     m_sidebarRows = new QVBoxLayout;
@@ -363,7 +363,7 @@ void BrushSettingsStudio::buildUi()
     pill->setStyleSheet(QStringLiteral(
         "background: #252528; border: 1px solid #2d2d31;"
         " border-radius: 16px; padding: 8px 16px; color: white;"
-        " font: 600 13px 'Inter';"));
+        " font: 600 13px 'Segoe UI';"));
     header->addWidget(pill);
     header->addStretch(1);
     // Save Variation: the design shows only Cancel and Done; this third
@@ -373,7 +373,7 @@ void BrushSettingsStudio::buildUi()
     auto *cancel = new QPushButton(QStringLiteral("Cancel"));
     const QString flat = QStringLiteral(
         "QPushButton { background: transparent; border: none;"
-        " color: #96969b; font: 500 14px 'Inter'; }"
+        " color: #96969b; font: 500 14px 'Segoe UI'; }"
         "QPushButton:hover { color: white; }");
     saveVar->setStyleSheet(flat);
     saveVar->setCursor(Qt::PointingHandCursor);
@@ -407,7 +407,7 @@ void BrushSettingsStudio::buildUi()
     propsHeader->setContentsMargins(0, 0, 0, 0);
     m_propsTitle = new QLabel;
     m_propsTitle->setStyleSheet(
-        QStringLiteral("color: white; font: 600 18px 'Inter';"));
+        QStringLiteral("color: white; font: 600 18px 'Segoe UI';"));
     propsHeader->addWidget(m_propsTitle);
     propsHeader->addStretch(1);
     // A|B scope switch: visible only while the dual brush is enabled.
@@ -1046,7 +1046,7 @@ QWidget *BrushSettingsStudio::buildTipSection()
     sr->setSpacing(8);
     auto *shapeLabel = new QLabel(QStringLiteral("Tip Shape"));
     shapeLabel->setStyleSheet(
-        QStringLiteral("color: #96969b; font: 500 14px 'Inter';"));
+        QStringLiteral("color: #96969b; font: 500 14px 'Segoe UI';"));
     auto *loadTip = makeButton(QStringLiteral("Load…"), false);
     auto *roundTip = makeButton(QStringLiteral("Round"), false);
     sr->addWidget(shapeLabel);
@@ -1238,7 +1238,7 @@ QWidget *BrushSettingsStudio::buildTextureSection()
     lr->setSpacing(8);
     auto *loadLabel = new QLabel(QStringLiteral("Grain Image"));
     loadLabel->setStyleSheet(
-        QStringLiteral("color: #96969b; font: 500 14px 'Inter';"));
+        QStringLiteral("color: #96969b; font: 500 14px 'Segoe UI';"));
     auto *loadGrain = makeButton(QStringLiteral("Load…"), false);
     lr->addWidget(loadLabel);
     lr->addStretch(1);

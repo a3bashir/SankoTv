@@ -11434,12 +11434,14 @@ void runTimelineLookPass(const QString &scratch)
         check(QStringLiteral("(aw) control: at the design's full spacing the same states would need "
                              "more than 1366 px (the check could fail)"),
               worstFull > 1366, QStringLiteral("full-spacing worst %1").arg(worstFull));
-        check(QStringLiteral("(aw) THE LOOP HINT is a note at the pointer and the set button's "
-                             "tooltip, \"Set the other loop point to play the loop.\", whichever "
-                             "point is set first - and no longer a label in the header; with both "
-                             "points set the tooltip is the button's own again"),
-              startNote == hint && startTip == hint && endNote == hint && endTip == hint && noLabel
-                  && bothTip == QStringLiteral("Set loop start to the selected panel"),
+        // Changed in the UI tidy-up round: the hint was also the set button's tooltip while one point was set; a tooltip
+        // is a name now (the sankotv-ui skill, section 4), so each button's tip is its name in every state and the hint
+        // is the status bar's note alone.
+        check(QStringLiteral("(aw) THE LOOP HINT is the status bar's note, \"Set the other loop point to play the "
+                             "loop.\", whichever point is set first - no label in the header, and not a tooltip: the "
+                             "buttons' tips are their names, \"Loop Start\" and \"Loop End\", in every state"),
+              startNote == hint && startTip == QStringLiteral("Loop Start") && endNote == hint
+                  && endTip == QStringLiteral("Loop End") && noLabel && bothTip == QStringLiteral("Loop Start"),
               QStringLiteral("start note '%1' tip '%2'; end note '%3' tip '%4'; label gone %5; both '%6'")
                   .arg(startNote, startTip, endNote, endTip).arg(noLabel).arg(bothTip));
     }
@@ -12405,6 +12407,131 @@ void runCameraRowPass(const QString &scratch)
     }
 }
 
+// ---- A POPOVER'S CTRL+Z, CTRL+Y AND CTRL+SHIFT+Z (the UI tidy-up round, 2026-12-03) -----------------------------------
+// .claude/skills/sankotv-ui, sections 7 and 9: with a popover up, Ctrl+Z closes it and undoes, Ctrl+Y and Ctrl+Shift+Z
+// close it and redo, as the 3D bar's boxes do. The Ease, Quick Move, Depth and Repeat popovers did nothing with them
+// until this round. Each of those passes calls undoKeysClose where it already opens its popover.
+//
+// The keys are REAL ones, through the window system to whatever has the keyboard - with a popup up Qt hands them to
+// the popup's focus widget (a spin box's text, a button) or the popup itself - never a call of the handler. The step
+// they undo is one the check puts on the page's own history itself, a marker that counts its undos and redos, so the
+// check reads the page's Undo and Redo whatever the pass did before; afterwards the marker is taken off again and
+// the history is exactly as the pass left it. Control: Esc closes the popover and leaves the history alone.
+namespace popkeys {
+class Marker : public QUndoCommand
+{
+public:
+    explicit Marker(std::shared_ptr<int> done) : QUndoCommand(QStringLiteral("Popover Check Step")), m_done(std::move(done)) {}
+    void undo() override { --*m_done; }
+    void redo() override { ++*m_done; }
+
+private:
+    std::shared_ptr<int> m_done;
+};
+
+// Takes the undone marker off the history: pushed, it drops what can be redone (the marker), does nothing and says
+// so (obsolete), and QUndoStack deletes it instead of keeping it.
+class Nothing : public QUndoCommand
+{
+public:
+    Nothing() : QUndoCommand(QStringLiteral("Nothing")) {}
+    void redo() override { setObsolete(true); }
+};
+
+void key(int k, Qt::KeyboardModifiers mods)
+{
+    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyPress, k,
+                                                                                       mods);
+    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyRelease, k,
+                                                                                       mods);
+    pump(150);
+}
+
+QString who(const QWidget *w)
+{
+    if (!w)
+        return QStringLiteral("none");
+    return w->objectName().isEmpty() ? QString::fromLatin1(w->metaObject()->className()) : w->objectName();
+}
+
+// `open` opens the popover (as the pass does) and returns it. `tag` names the checks, `name` the popover.
+void undoKeysClose(const QString &tag, const QString &name, QUndoStack *stack, const std::function<QWidget *()> &open)
+{
+    if (!stack) {
+        check(tag + QStringLiteral(" found the page's history"), false);
+        return;
+    }
+    const int indexWas = stack->index(), countWas = stack->count();
+    auto done = std::make_shared<int>(0);
+    stack->push(new Marker(done)); // done: 1
+    pump(60);
+    struct Turn
+    {
+        QString keys;
+        bool opened = false, closed = false, keysBack = false;
+        int done = 0, index = 0;
+        QString keysAt;
+    };
+    auto turn = [&](const QString &keys, int k, Qt::KeyboardModifiers mods) {
+        Turn t;
+        t.keys = keys;
+        QPointer<QWidget> pop = open();
+        pump(100);
+        t.opened = pop && pop->isVisible();
+        const QWidget *before = QApplication::activeWindow() ? QApplication::activeWindow()->focusWidget() : nullptr;
+        // Esc is the popover's own close: Qt's pointer is elsewhere, and a popup closed so would replay the next
+        // press of a later pass (memory: Qt Menu Replay Flag). Ctrl+Z and Ctrl+Y must see to that themselves.
+        if (pop && k == Qt::Key_Escape)
+            pop->setAttribute(Qt::WA_NoMouseReplay);
+        key(k, mods);
+        t.closed = !pop || !pop->isVisible();
+        t.done = *done;
+        t.index = stack->index();
+        const QWidget *after = QApplication::focusWidget();
+        t.keysAt = who(after);
+        t.keysBack = after == before && !(pop && (after == pop || pop->isAncestorOf(after)));
+        if (pop && pop->isVisible()) { // (a red run's: the key did not close it)
+            pop->setAttribute(Qt::WA_NoMouseReplay);
+            pop->close();
+            pump(100);
+        }
+        return t;
+    };
+    const Turn z1 = turn(QStringLiteral("Ctrl+Z"), Qt::Key_Z, Qt::ControlModifier);                            // done 0
+    const Turn sz = turn(QStringLiteral("Ctrl+Shift+Z"), Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier); // done 1
+    const Turn z2 = turn(QStringLiteral("Ctrl+Z"), Qt::Key_Z, Qt::ControlModifier);                            // done 0
+    const Turn y1 = turn(QStringLiteral("Ctrl+Y"), Qt::Key_Y, Qt::ControlModifier);                            // done 1
+    const Turn esc = turn(QStringLiteral("Esc"), Qt::Key_Escape, Qt::NoModifier);                             // done 1
+    auto said = [](const Turn &t) {
+        return QStringLiteral("%1: opened %2, closed %3, marker done %4, history at %5, keys at %6 (back %7)")
+            .arg(t.keys).arg(t.opened).arg(t.closed).arg(t.done).arg(t.index).arg(t.keysAt).arg(t.keysBack);
+    };
+    const int top = indexWas + 1;
+    auto good = [&](const Turn &t, int wantDone) {
+        return t.opened && t.closed && t.done == wantDone && t.index == top - 1 + wantDone && t.keysBack;
+    };
+    check(tag + QStringLiteral(" WITH THE %1 POPOVER UP, CTRL+Z CLOSES IT AND UNDOES, CTRL+SHIFT+Z AND CTRL+Y CLOSE IT AND "
+                               "REDO - the page's own history, one step each, real keys to whatever has the keyboard; the "
+                               "keyboard is then where it was before the popover opened")
+                    .arg(name),
+          good(z1, 0) && good(sz, 1) && good(z2, 0) && good(y1, 1),
+          said(z1) + QStringLiteral("; ") + said(sz) + QStringLiteral("; ") + said(z2) + QStringLiteral("; ") + said(y1));
+    check(tag + QStringLiteral(" control: Esc closes the %1 popover and the history stays as it was").arg(name),
+          esc.opened && esc.closed && esc.done == 1 && esc.index == top, said(esc));
+    // The marker off again: undone, then dropped by a step that keeps nothing.
+    if (*done == 1 && stack->index() == top)
+        stack->undo();
+    stack->push(new Nothing);
+    pump(60);
+    // (Steps the pass had undone are gone with the marker's push, as any new step drops them: call this where the
+    // pass has none it will redo.)
+    if (stack->index() != indexWas || stack->count() != indexWas)
+        check(tag + QStringLiteral(" the history is as the pass left it"), false,
+              QStringLiteral("index %1 (was %2), count %3 (was %4)").arg(stack->index()).arg(indexWas)
+                  .arg(stack->count()).arg(countWas));
+}
+} // namespace popkeys
+
 // ---- (qm) the Quick Moves and the scene framing (Phase 1D, 2026-10-29) -----
 // The popover (its preview changes nothing; a click is one command), the span
 // rule (inside replaced, ends updated, outside untouched, the eases), moves
@@ -12485,15 +12612,25 @@ void runQuickMovePass(const QString &scratch)
             const auto *t = pop->findChild<QToolButton *>(QLatin1String(name));
             return t ? t->toolTip() : QStringLiteral("no tile");
         };
-        check(QStringLiteral("(qm.tip) the Rotate tiles say what they turn: \"Rotate Right: the frame turns clockwise, "
-                             "the picture the other way\" and the matching one for Left"),
-              tip("camQuickRotateRight")
-                      == QStringLiteral("Rotate Right: the frame turns clockwise, the picture the other way")
-                  && tip("camQuickRotateLeft")
-                      == QStringLiteral("Rotate Left: the frame turns counterclockwise, the picture the other way"),
-              tip("camQuickRotateRight") + QStringLiteral(" / ") + tip("camQuickRotateLeft"));
-        check(QStringLiteral("(qm.tip) control: the other moves have no such tooltip"),
-              tip("camQuickPushIn").isEmpty() && tip("camQuickPanRight").isEmpty());
+        auto text = [&](const char *name) {
+            const auto *t = pop->findChild<QToolButton *>(QLatin1String(name));
+            return t ? t->text() : QStringLiteral("no tile");
+        };
+        // Changed in the UI tidy-up round (a tooltip is a name; the sankotv-ui skill, section 4): until then the two
+        // Rotate tiles' tips were sentences - "Rotate Right: the frame turns clockwise, the picture the other way" and
+        // Left's - and the control was that the other moves had none. Every tile now shows its name and has no tip.
+        check(QStringLiteral("(qm.tip) the Rotate tiles show their names, \"Rotate Right\" and \"Rotate Left\", and carry "
+                             "no tooltip - as every other tile (their sentences went in the UI tidy-up round)"),
+              tip("camQuickRotateRight").isEmpty() && tip("camQuickRotateLeft").isEmpty()
+                  && text("camQuickRotateRight") == QStringLiteral("Rotate Right")
+                  && text("camQuickRotateLeft") == QStringLiteral("Rotate Left"),
+              tip("camQuickRotateRight") + QStringLiteral(" / ") + tip("camQuickRotateLeft") + QStringLiteral("; ")
+                  + text("camQuickRotateRight") + QStringLiteral(" / ") + text("camQuickRotateLeft"));
+        check(QStringLiteral("(qm.tip) control: the reading tells tiles apart - Push In and Pan Right read their own "
+                             "names, and a name that is not a tile reads \"no tile\""),
+              text("camQuickPushIn") == QStringLiteral("Push In") && text("camQuickPanRight") == QStringLiteral("Pan Right")
+                  && tip("camQuickNoSuchMove") == QStringLiteral("no tile"),
+              text("camQuickPushIn") + QStringLiteral(" / ") + text("camQuickPanRight"));
     }
     check(QStringLiteral("(qm.1) Quick Move opens the popover: eight moves and the three amounts "
                          "Zoom 1.25x, Move 25 %, Turn 10 deg"),
@@ -12692,14 +12829,16 @@ void runQuickMovePass(const QString &scratch)
         });
         const bool panned = triggered && lastText() == QStringLiteral("Quick Camera Move")
             && keyAt(s0, 48) >= 0 && keyAt(s0, 120) >= 0;
-        check(QStringLiteral("(qm.tip) the menu's two Rotates say the same, with tooltips on in that menu"),
-              tipsShown && tipRight == QStringLiteral("Rotate Right: the frame turns clockwise, the picture the other way")
-                  && tipLeft == QStringLiteral("Rotate Left: the frame turns counterclockwise, the picture the other way"),
-              tipRight + QStringLiteral(" / ") + tipLeft);
-        // QAction::toolTip() falls back to the action's text when none was set;
-        // the menu shows only one that was, so the control reads the fallback.
-        check(QStringLiteral("(qm.tip) control: the menu's other moves were given none (the action's own text)"),
-              !tipPush.contains(QStringLiteral("frame turns")), tipPush);
+        // Changed in the UI tidy-up round: the menu's two Rotates had the tiles' sentences, with tooltips on in that
+        // menu; an entry is its name now (the sankotv-ui skill, "Menus"), so none has a tip of its own and the menu shows
+        // none. QAction::toolTip() falls back to the action's text when none was set - each reads its own entry's words.
+        check(QStringLiteral("(qm.tip) the menu's two Rotates are their names only: no tooltip of their own (each reads "
+                             "its entry's text), and the menu shows no tooltips"),
+              !tipsShown && tipRight.startsWith(QStringLiteral("Rotate Right")) && !tipRight.contains(QStringLiteral("frame turns"))
+                  && tipLeft.startsWith(QStringLiteral("Rotate Left")) && !tipLeft.contains(QStringLiteral("frame turns")),
+              QStringLiteral("shown %1; %2 / %3").arg(tipsShown).arg(tipRight, tipLeft));
+        check(QStringLiteral("(qm.tip) control: the reading tells the entries apart - Push In reads its own entry's text"),
+              tipPush.startsWith(QStringLiteral("Push In")), tipPush);
         check(QStringLiteral("(qm.6) the CAMERA row's menu off a key: Quick Move on Panel 2 with the "
                              "eight moves; Pan Right applies on that panel"),
               entries.value(0) == QStringLiteral("Quick Move on Panel 2") && entries.size() == 9 && panned,
@@ -13138,6 +13277,18 @@ void runQuickMovePass(const QString &scratch)
     }
     setCam(s0, {});
     setCam(s1, {});
+
+    // (qm.z) the UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with the popover up close it and undo
+    // or redo; Esc only closes it (popkeys, above). Opened as (qm.1) opens it.
+    clickThumb(r, 1);
+    setCam(s0, {shotcam::makeKey(*s0, 0, 0, 24, z2)});
+    popkeys::undoKeysClose(QStringLiteral("(qm.z)"), QStringLiteral("Quick Move"), stack, [&]() -> QWidget * {
+        if (quickBtn)
+            quickBtn->click();
+        pump(150);
+        return pop;
+    });
+    setCam(s0, {});
 }
 
 // ---- (op) the open in parallel (2026-10-31) --------------------------------
@@ -13960,6 +14111,18 @@ void runRowPinPass(const QString &scratch)
         return mppins::shaOfImage(surface.copy(row));
     };
     pump(300);
+    // THE TIMELINE AT THE WIDTH THE PINS WERE RECORDED AT, 1669 px (the UI tidy-up round, 2026-12-03). The Layers
+    // panel's narrowest is worked out from its rows' fonts, and since that round they name Segoe UI where "Inter"
+    // stood - a font this computer does not have, for which Qt drew a wider one: the panel's narrowest went from 220
+    // to 209 px and the timeline came out 11 px wider in the 1892 px window. The window is now sized from the
+    // timeline itself, so the rows are the width they were recorded at whatever the panel's narrowest.
+    constexpr int kRecordedTimeline = 1669;
+    const int windowWas = r.window.width(), timelineAtOpen = r.surface->width();
+    if (timelineAtOpen != kRecordedTimeline) {
+        r.window.resize(r.window.width() - (timelineAtOpen - kRecordedTimeline), r.window.height());
+        pump(300);
+    }
+    const int wide = r.window.width();
     const QString cam = rowSha(r.timeline->cameraRowForTest());
     const QString none = rowSha(r.timeline->audioRowForTest());
     // A picture of the CAMERA row, when asked for (batch I-1b round 2: the row re-recorded for the keys in full colour).
@@ -13984,19 +14147,22 @@ void runRowPinPass(const QString &scratch)
         const bool narrowest = column && column->width() <= column->minimumWidth() + 4;
         const int columnWidth = column ? column->width() : -1, columnMinimum = column ? column->minimumWidth() : -1;
         const int timelineWide = r.surface->width();
-        r.window.resize(1880, 900);
+        r.window.resize(wide - kAnimateDiamondPx, 900);
         pump(300);
         const int timelineNarrow = r.surface->width();
         const QString camNarrow = rowSha(r.timeline->cameraRowForTest());
-        r.window.resize(1880 + kAnimateDiamondPx, 900);
+        r.window.resize(wide, 900);
         pump(300);
-        check(QStringLiteral("(rp) control: the Layers panel is at its narrowest in this pass; in the 1880 px window the "
-                             "timeline is 12 px narrower and its CAMERA row differs from the pin; 12 px wider again, "
-                             "the row is the pin"),
-              narrowest && timelineWide - timelineNarrow == kAnimateDiamondPx && camNarrow != cam
-                  && rowSha(r.timeline->cameraRowForTest()) == cam,
-              QStringLiteral("Layers column %1 px (narrowest %2); timeline %3 -> %4 px").arg(columnWidth)
-                  .arg(columnMinimum).arg(timelineWide).arg(timelineNarrow));
+        // Changed in the UI tidy-up round: the window was 1880 + 12 px and the narrower one 1880 px; both follow the
+        // timeline's recorded width now (above).
+        check(QStringLiteral("(rp) control: the Layers panel is at its narrowest in this pass and the timeline at the "
+                             "1669 px the pins were recorded at; in a window 12 px narrower the timeline is 12 px "
+                             "narrower and its CAMERA row differs from the pin; 12 px wider again, the row is the pin"),
+              narrowest && timelineWide == kRecordedTimeline && timelineWide - timelineNarrow == kAnimateDiamondPx
+                  && camNarrow != cam && rowSha(r.timeline->cameraRowForTest()) == cam,
+              QStringLiteral("Layers column %1 px (narrowest %2); the window opened %3 px wide with the timeline %4 px, "
+                             "sized to %5 px; timeline %6 -> %7 px").arg(columnWidth).arg(columnMinimum).arg(windowWas)
+                  .arg(timelineAtOpen).arg(wide).arg(timelineWide).arg(timelineNarrow));
     }
     // A track imported through the real menu: the plain bar.
     const QString wav = scratch + QStringLiteral("/rp_rows/beat.wav");
@@ -18350,7 +18516,6 @@ void runDepthPass(const QString &scratch)
     QPushButton *sky = badgeOf(r.storyboard, 1), *mountains = badgeOf(r.storyboard, 2),
                 *bush = badgeOf(r.storyboard, 4), *clouds = badgeOf(r.storyboard, 5),
                 *folderBadge = badgeOf(r.storyboard, 6);
-    const QString dot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
     check(QStringLiteral("(dp) THE BADGES: Sky 0 %, Mountains 50 %, Bush 150 %, the folder 40 % and "
                          "its member Clouds the folder's 40 % (dimmed, its own 150 % kept); none "
                          "on the House (100 %) or the paper"),
@@ -18361,17 +18526,19 @@ void runDepthPass(const QString &scratch)
               && !folderBadge->property("depthMember").toBool()
               && panel->layers.at(5).parallax == 1.5,
           shown.join(QLatin1Char(' ')));
-    check(QStringLiteral("(dp) THE HOVERS say what each depth does, in Figma 2B-1's words"),
+    // Changed in the UI tidy-up round: a badge's hover said what its depth does, in Figma 2B-1's words ("Depth 0 % ·
+    // fixed to the camera (the sky)", "Depth 50 % · moves half as far as the drawing when the camera pans", ...); a
+    // tooltip is a name now (the sankotv-ui skill, section 4) - what a depth does is the Depth popover's readout. A
+    // member's badge, which cannot be changed alone, still says why (as a greyed control's reason).
+    check(QStringLiteral("(dp) THE HOVERS: a badge's tip is its name, \"Depth\" (its text is the value); a folder's "
+                         "member's says why it is not its own, \"Set by folder 'Far things'\""),
           sky && mountains && bush && clouds
-              && sky->toolTip() == QStringLiteral("Depth 0 %") + dot
-                     + QStringLiteral("fixed to the camera (the sky)")
-              && mountains->toolTip() == QStringLiteral("Depth 50 %") + dot
-                     + QStringLiteral("moves half as far as the drawing when the camera pans")
-              && bush->toolTip() == QStringLiteral("Depth 150 %") + dot
-                     + QStringLiteral("moves one and a half times as far (near)")
+              && sky->toolTip() == QStringLiteral("Depth") && mountains->toolTip() == QStringLiteral("Depth")
+              && bush->toolTip() == QStringLiteral("Depth")
               && clouds->toolTip() == QStringLiteral("Set by folder ") + QChar(0x2018)
                      + QStringLiteral("Far things") + QChar(0x2019),
-          sky ? sky->toolTip() : QString());
+          QStringLiteral("%1 / %2 / %3 / %4").arg(sky ? sky->toolTip() : QString(), mountains ? mountains->toolTip() : QString(),
+                                                bush ? bush->toolTip() : QString(), clouds ? clouds->toolTip() : QString()));
 
     // The row menu's Depth... (2B-1): the paper's and a member's are off.
     const MenuItem houseItem = depthMenuItem(r.storyboard, 3);
@@ -18760,6 +18927,16 @@ void runDepthPass(const QString &scratch)
               QStringLiteral("open %1; after the close %2").arg(wasOpen)
                   .arg(probe.isNull() ? QStringLiteral("gone") : QStringLiteral("still there")));
     }
+
+    // (dp.z) the UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with the popover up close it and undo
+    // or redo; Esc only closes it (popkeys). The House's popover, as (dp9) opens it.
+    popkeys::undoKeysClose(QStringLiteral("(dp.z)"), QStringLiteral("Depth"), stack, [&]() -> QWidget * {
+        r.storyboard->openLayerDepthForTest(3);
+        pump(100);
+        return r.storyboard->depthPopoverForTest();
+    });
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    pump(50);
 
     // Q5 control: at the base framing (the key moved to it) there is no chip.
     Scene *scene = r.window.scenesForTest().first();
@@ -20843,11 +21020,13 @@ void runEyedropperFlipPass(const QString &scratch)
             closeButtons += b->text() == QString::fromUtf8("\xE2\x9C\x95") || b->toolTip() == QStringLiteral("Close") ? 1 : 0;
         const bool titleOk = title && title->text() == QStringLiteral("Colors") && title->font().pixelSize() == 22
                              && title->font().weight() == QFont::ExtraBold
-                             && title->font().family() == QStringLiteral("Inter");
+                             // "Inter" until the UI tidy-up round (2026-12-03): Segoe UI everywhere (the UI skill,
+                             // section 11); Inter was never bundled and Qt drew another font for it.
+                             && title->font().family() == QStringLiteral("Segoe UI");
         check(QStringLiteral("(cp0) THE BRUSH LIBRARY'S CONTAINER AND HEADER (D-3): rounded corners with nothing painted "
                              "outside them (the colours' own square ground gone), a 1 px #2D2D35 border, the #1E1E20 "
                              "ground, a header 69 px tall with the Library's padding (24, 20, 24, 16), the title "
-                             "\"Colors\" alone in Inter Extra Bold 22 and a #2D2D35 divider under it; no close button "
+                             "\"Colors\" alone in Segoe UI Extra Bold 22 and a #2D2D35 divider under it; no close button "
                              "anywhere, no button in the header"),
               cornerTL.alpha() == 0 && cornerBL.alpha() == 0 && cornerBR.alpha() == 0
                   && nearColor(edge, QColor(0x2d, 0x2d, 0x35), 2) && nearColor(ground, QColor(0x1e, 0x1e, 0x20), 1)
@@ -21744,6 +21923,219 @@ void runEaseOnLinePass(const QString &scratch)
         allOn = allOn && b->isEnabled();
     closePopover();
     check(QStringLiteral("(ea7) control: unlocked, the same five are on"), allOn);
+
+    // (ea.z) the UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with the camera's Ease popover up
+    // close it and undo or redo; Esc only closes it (popkeys). Opened by a tap on the mark, as (ea7) opens it.
+    popkeys::undoKeysClose(QStringLiteral("(ea.z)"), QStringLiteral("camera's Ease"), stack, [&]() -> QWidget * {
+        tap(mark.center());
+        return popover();
+    });
+
+    // (ea.r) THE EASE POPOVER'S CORNERS ARE 8 PX (the UI tidy-up round; .claude/skills/sankotv-ui, section 7: they
+    // were 6). Its own drawing - its paintEvent alone, no children, no ground - against the same rounded rectangle
+    // drawn by the check with 8 px corners, and with 6.
+    {
+        tap(mark.center());
+        QWidget *pop = popover();
+        auto drawn = [&](double radius) { // radius < 0: the popover's own drawing
+            const qreal dpr = pop->devicePixelRatioF();
+            QImage image((QSizeF(pop->size()) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(dpr);
+            image.fill(Qt::transparent);
+            if (radius < 0) {
+                pop->render(&image, QPoint(), QRegion(), QWidget::RenderFlags());
+            } else {
+                QPainter p(&image);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1.0));
+                p.setBrush(QColor(0x16, 0x16, 0x16));
+                p.drawRoundedRect(QRectF(QPointF(0, 0), QSizeF(pop->size())).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+            }
+            return image;
+        };
+        // Pixels whose cover differs, in the four 12 px corners.
+        auto cornersUnlike = [](const QImage &a, const QImage &b) {
+            if (a.size() != b.size())
+                return -1;
+            const int c = qRound(12 * a.devicePixelRatio());
+            int n = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width(); ++x) {
+                    const bool corner = (x < c || x >= a.width() - c) && (y < c || y >= a.height() - c);
+                    if (corner && qAbs(qAlpha(a.pixel(x, y)) - qAlpha(b.pixel(x, y))) > 24)
+                        ++n;
+                }
+            return n;
+        };
+        const QImage own = pop ? drawn(-1) : QImage();
+        const int off8 = pop ? cornersUnlike(own, drawn(8)) : -1, off6 = pop ? cornersUnlike(own, drawn(6)) : -1;
+        if (pop) {
+            pop->setAttribute(Qt::WA_NoMouseReplay);
+            pop->close();
+        }
+        pump(100);
+        check(QStringLiteral("(ea.r) THE EASE POPOVER'S CORNERS ARE 8 PX, as every popover's: its own drawing is a rounded "
+                             "rectangle with 8 px corners, pixel for pixel in all four corners"),
+              pop && off8 == 0, QStringLiteral("popover %1; %2 corner pixels unlike 8 px").arg(pop != nullptr).arg(off8));
+        check(QStringLiteral("(ea.r) control: the same reading tells 6 px corners (the old ones) from it"),
+              pop && off6 > 8, QStringLiteral("%1 corner pixels unlike 6 px").arg(off6));
+    }
+
+    // (ea.m) THE CAMERA BAR'S EASE MENU AND THE STAGE BAR'S PRESETS MENU OPEN ABOVE THEIR BARS, never over the timeline
+    // (the user's answer 3 of 2026-12-01; the UI tidy-up round): each menu opened by its button, its place read while
+    // it is up, then closed.
+    {
+        auto *camBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera"));
+        if (camBtn)
+            camBtn->click();
+        clickThumb(r, 0);
+        // On Panel 1's key (frame 12): the Ease field is live from a key that has a move after it (at frame 0, before
+        // the first key, it is off and its menu does not open).
+        r.animatic->setPlayheadFrameInPanel(0, 12);
+        pump(200);
+        QWidget *camBar = r.storyboard->cameraBarForTest();
+        auto *ease = camBar ? camBar->findChild<QAbstractButton *>(QStringLiteral("camEase")) : nullptr;
+        const bool easeLive = ease && ease->isEnabled();
+        auto *easeMenuWidget = camBar ? camBar->findChild<QMenu *>(QStringLiteral("camEaseMenu")) : nullptr;
+        auto *stageBtn = camBar ? camBar->findChild<QAbstractButton *>(QStringLiteral("camStage")) : nullptr;
+        struct Opened
+        {
+            bool shown = false;
+            QString name;
+            QRect at;
+        };
+        // The button pressed; while its menu is up (exec runs its own loop) the place is read and the menu closed -
+        // marked "no replay", as a close from code must be.
+        auto opens = [&](QAbstractButton *b) {
+            Opened o;
+            if (!b)
+                return o;
+            QTimer::singleShot(300, [&o] {
+                if (auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                    o.shown = m->isVisible();
+                    o.name = m->objectName();
+                    o.at = m->geometry();
+                    m->setAttribute(Qt::WA_NoMouseReplay);
+                    m->close();
+                }
+            });
+            b->click();
+            pump(200);
+            if (QWidget *left = QApplication::activePopupWidget()) { // (a red run's)
+                left->setAttribute(Qt::WA_NoMouseReplay);
+                left->close();
+                pump(100);
+            }
+            return o;
+        };
+        auto globalOf = [](const QWidget *w) { return w ? QRect(w->mapToGlobal(QPoint(0, 0)), w->size()) : QRect(); };
+        const QRect timelineAt = globalOf(r.animatic);
+        auto said = [&](const Opened &o, const QRect &barAt) {
+            return QStringLiteral("menu '%1' shown %2 at (%3, %4) %5 x %6; its bar's top %7; the timeline from y %8")
+                .arg(o.name).arg(o.shown).arg(o.at.x()).arg(o.at.y()).arg(o.at.width()).arg(o.at.height()).arg(barAt.top())
+                .arg(timelineAt.top());
+        };
+        const QRect camBarAt = globalOf(camBar);
+        const Opened easeMenu = opens(ease);
+        const bool easeAbove = easeMenu.shown && easeMenu.name == QLatin1String("camEaseMenu")
+            && easeMenu.at.bottom() < camBarAt.top() && !easeMenu.at.intersects(timelineAt);
+        // The old place, under the button: the same reading fails it. (The menu's own size, read from it, not from the
+        // place it was seen at, so the control stands also when the menu did not open.)
+        const QSize easeMenuSize = easeMenuWidget ? easeMenuWidget->sizeHint() : QSize();
+        const QRect easeUnder = ease ? QRect(ease->mapToGlobal(QPoint(0, ease->height() + 4)), easeMenuSize) : QRect();
+        const bool underFails = !(easeUnder.bottom() < camBarAt.top());
+        if (stageBtn)
+            stageBtn->click();
+        pump(250);
+        QWidget *stageBar = r.storyboard->stageBarForTest();
+        auto *presets = stageBar ? stageBar->findChild<QAbstractButton *>(QStringLiteral("stagePresets")) : nullptr;
+        const QRect stageBarAt = globalOf(stageBar);
+        const Opened presetMenu = opens(presets && presets->isVisible() ? presets : nullptr);
+        const bool presetsAbove = presetMenu.shown && presetMenu.name == QLatin1String("stagePresetMenu")
+            && presetMenu.at.bottom() < stageBarAt.top() && !presetMenu.at.intersects(timelineAt);
+        if (auto *cancel = stageBar ? stageBar->findChild<QAbstractButton *>(QStringLiteral("stageCancel")) : nullptr)
+            cancel->click();
+        pump(200);
+        check(QStringLiteral("(ea.m) THE EASE MENU AND THE STAGE PRESETS MENU OPEN ABOVE THEIR BARS: each wholly above its "
+                             "bar's top and clear of the timeline and its playback controls"),
+              easeLive && easeAbove && presetsAbove,
+              QStringLiteral("the Ease field live %1; ").arg(easeLive) + said(easeMenu, camBarAt) + QStringLiteral("; ")
+                  + said(presetMenu, stageBarAt));
+        check(QStringLiteral("(ea.m) control: the Ease menu where it opened before - under its button - would not be above "
+                             "the bar: the reading fails that place"),
+              ease && !easeMenuSize.isEmpty() && underFails,
+              QStringLiteral("under the button: y %1 to %2; the bar's top %3").arg(easeUnder.top()).arg(easeUnder.bottom())
+                  .arg(camBarAt.top()));
+    }
+
+    // (ea.n) A REFUSAL OR A HINT OVER THE TIMELINE IS NEVER SHOWN AT THE POINTER (the UI rules, section 5; the UI tidy-up
+    // round): with no workspace to take them - the timeline and the page given no note sink - the SHOTS lock's refusal
+    // and the loop's hint are only recorded; no tooltip comes up. Control first: with the workspace's sink, the status
+    // bar says them, the refusal in amber.
+    {
+        QToolButton *lockShots = r.timeline->trackControlForTest(QStringLiteral("trackLockShots"));
+        auto *loopStart = r.window.findChild<QPushButton *>(QStringLiteral("animaticLoopStart"));
+        auto *loopClear = r.window.findChild<QPushButton *>(QStringLiteral("animaticLoopClear"));
+        auto clearLoop = [&] {
+            if (loopClear && loopClear->isVisible())
+                loopClear->click();
+            pump(100);
+        };
+        if (lockShots)
+            lockShots->click();
+        pump(150);
+        r.canvas->expireNoteForTest();
+        r.timeline->clearRefusalForTest();
+        r.timeline->openDurationField(1);
+        pump(150);
+        const QString barRefusal = barNote(r);
+        const bool barAmber = barWarns(r);
+        r.canvas->expireNoteForTest();
+        r.animatic->clearNoteForTest();
+        clearLoop();
+        if (loopStart)
+            loopStart->click();
+        pump(150);
+        const QString barHint = barNote(r);
+        const bool hintGrey = !barWarns(r);
+        clearLoop();
+        QToolTip::hideText();
+        pump(400);
+        auto tipUp = [] {
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (w->isVisible() && w->inherits("QTipLabel"))
+                    return true;
+            const SankoTipFrame *frame = sankoTipFrameForTest();
+            return QToolTip::isVisible() || (frame && frame->isVisible());
+        };
+        // No sink: a page with no workspace.
+        r.timeline->setNoteSink({});
+        r.animatic->setNoteSink({});
+        r.timeline->clearRefusalForTest();
+        r.timeline->openDurationField(1);
+        pump(150);
+        const QString refused = r.timeline->lastRefusalForTest();
+        const bool tipAfterRefusal = tipUp();
+        r.animatic->clearNoteForTest();
+        if (loopStart)
+            loopStart->click();
+        pump(150);
+        const QString hinted = r.animatic->lastNoteForTest();
+        const bool tipAfterHint = tipUp();
+        clearLoop();
+        if (lockShots)
+            lockShots->click();
+        pump(150);
+        check(QStringLiteral("(ea.n) WITH NO WORKSPACE TO TAKE THEM, A REFUSAL OVER THE TIMELINE (\"SHOTS track is locked\") "
+                             "AND THE LOOP'S HINT ARE RECORDED AND NOT SHOWN AT THE POINTER: no tooltip comes up"),
+              refused == QLatin1String("SHOTS track is locked") && !tipAfterRefusal && !hinted.isEmpty() && !tipAfterHint,
+              QStringLiteral("refusal '%1', a tip up %2; hint '%3', a tip up %4").arg(refused).arg(tipAfterRefusal)
+                  .arg(hinted).arg(tipAfterHint));
+        check(QStringLiteral("(ea.n) control: with the workspace's sink the status bar says both - the refusal in amber, the "
+                             "hint in grey"),
+              barRefusal == QLatin1String("SHOTS track is locked") && barAmber && barHint == hinted && hintGrey,
+              QStringLiteral("'%1' amber %2; '%3' grey %4").arg(barRefusal).arg(barAmber).arg(barHint).arg(hintGrey));
+    }
 }
 
 // --- (eb) BATCH E, GROW ALL / START THE MOVE HERE (Figma E-1; the trial: "a framing held over
@@ -25243,7 +25635,9 @@ void runKeysAndViewPass(const QString &scratch)
     clickThumb(r, 0);
     pump(100);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    const QPointer<QWidget> eye = findTip(QStringLiteral("Show / hide layer"));
+    // (A shown layer's eye: "Hide Layer", the name of what it does now, since the UI tidy-up round - "Show / hide layer"
+    // before.)
+    const QPointer<QWidget> eye = findTip(QStringLiteral("Hide Layer"));
     if (!stack || !frame || !reference || !zoomBar || !list || !eye) {
         check(QStringLiteral("(tt) found the history, the tip frame, the Brush bar's tip, the zoom bar, the Layers list "
                              "and a layer's eye"),
@@ -25282,11 +25676,15 @@ void runKeysAndViewPass(const QString &scratch)
         struct Source { QString area; QWidget *widget; };
         const QList<Source> sources = {
             {QStringLiteral("a layer's eye"), eye},
-            {QStringLiteral("the Layers bar (rich text)"), findTip(QStringLiteral("<b>Layers</b>"))},
+            // (The UI tidy-up round shortened four of these tips to their names: the Layers bar's was rich text,
+            // "<b>Layers</b> | Show or hide the Layers panel.", the total's "Total: 00:00:02:00", Import Image's
+            // "Import a reference image onto this panel (Ctrl+I)", Add Panel's "<b>Add Panel</b> | ...". Found by
+            // the whole new tip now.)
+            {QStringLiteral("the Layers bar"), findTip(QStringLiteral("Layers"))},
             {QStringLiteral("the timeline's zoom field"), tl->zoomField()},
-            {QStringLiteral("the total time"), findTip(QStringLiteral("Total: "))},
-            {QStringLiteral("Import Image"), findTip(QStringLiteral("Import a reference image"))},
-            {QStringLiteral("the Panel Strip's Add"), findTip(QStringLiteral("<b>Add Panel</b>"))},
+            {QStringLiteral("the total time"), findTip(QStringLiteral("Total"))},
+            {QStringLiteral("Import Image"), findTip(QStringLiteral("Import Image (Ctrl+I)"))},
+            {QStringLiteral("the Panel Strip's Add"), findTip(QStringLiteral("Add Panel"))},
         };
         QStringList seen, bad;
         for (const Source &s : sources) {
@@ -25319,7 +25717,7 @@ void runKeysAndViewPass(const QString &scratch)
         // the frame not - is not the Brush bar's look on the same comparison. On the Layers
         // bar, whose page sheet changes nothing (a layer's eye had no fill at all: its rows'
         // sheet made it transparent, as Figma C-1 lists).
-        QWidget *plain = findTip(QStringLiteral("<b>Layers</b>"));
+        QWidget *plain = findTip(QStringLiteral("Layers"));
         setSankoTipsBypassedForTest(true);
         if (plain)
             ask(plain, middle(plain));
@@ -25339,7 +25737,7 @@ void runKeysAndViewPass(const QString &scratch)
                   .arg(before.width()).arg(before.height()).arg(after.width()).arg(after.height()));
 
         // --- (tt2) the look's numbers, on the Brush bar's own tip ---------------------------
-        const QImage ref = referenceImage(QStringLiteral("Show / hide layer"));
+        const QImage ref = referenceImage(QStringLiteral("Hide Layer"));
         const qreal rd = ref.devicePixelRatio();
         auto px = [&](qreal x, qreal y) { return ref.pixelColor(qMin(ref.width() - 1, qRound(x * rd)),
                                                                 qMin(ref.height() - 1, qRound(y * rd))); };
@@ -25560,11 +25958,15 @@ void runKeysAndViewPass(const QString &scratch)
             pump(100);
         }
         hideTip();
-        check(QStringLiteral("(tt8) THE MENUS' TOOLTIPS SET AND NEVER SHOWN NOW SHOW: File > Export > Stills Show Full "
-                             "Artwork says what it does, an Open Recent entry its project's path"),
-              full && overFull == full->toolTip() && !overFull.isEmpty() && !recentPath.isEmpty()
+        // Changed in the UI tidy-up round: Stills Show Full Artwork's tooltip ("PNG and PDF: the whole panel instead
+        // of the camera's shot") went - an entry is its name (the sankotv-ui skill, "Menus") - so over it no tip
+        // shows now; an Open Recent entry's path is a data tip and stays.
+        check(QStringLiteral("(tt8) THE MENUS' TOOLTIPS: an Open Recent entry shows its project's path; File > Export > "
+                             "Stills Show Full Artwork, a name only since the UI tidy-up round, shows none"),
+              full && overFull.isEmpty() && full->toolTip() == full->text() && !recentPath.isEmpty()
                   && overRecent == recentPath,
-              QStringLiteral("export '%1'; recent '%2' (path '%3')").arg(overFull, overRecent, recentPath));
+              QStringLiteral("export '%1' (its own '%2'); recent '%3' (path '%4')")
+                  .arg(overFull, full ? full->toolTip() : QString(), overRecent, recentPath));
         check(QStringLiteral("(tt8) control: Export's first entry, which sets no tooltip of its own, shows none"),
               exportMenu && overFirst.isEmpty(), overFirst);
     }
@@ -27751,7 +28153,7 @@ void runPanelsClickAwayPass(const QString &scratch)
     pump(120);
     // A third layer (the panel has the Background and Layer 1): the Layers panel's own button.
     for (QPushButton *b : r.storyboard->findChildren<QPushButton *>())
-        if (b->toolTip() == QStringLiteral("New layer above the active one")) {
+        if (b->toolTip() == QStringLiteral("New Layer (Ctrl+Shift+N)")) { // ("New layer above the active one" until the UI tidy-up round)
             b->click();
             break;
         }
@@ -29561,7 +29963,9 @@ void runSymmetryPass(const QString &scratch)
 
         // --- (sy2) the switch on the tools bar ------------------------------------------------------
         {
-            const QString tip = QStringLiteral("<b>Symmetry (Shift+S)</b> | Mirror Brush and Eraser strokes across the axis.");
+            // (The UI tidy-up round: its name and key only - until then "<b>Symmetry (Shift+S)</b> | Mirror Brush and
+            // Eraser strokes across the axis.")
+            const QString tip = QStringLiteral("Symmetry (Shift+S)");
             // (2026-11-22, the user's change 1 after hand test H: BEFORE the colour - it was after it.)
             const bool placed = symmetryButton->parentWidget() == swatch->parentWidget()
                 && symmetryButton->parentWidget() == undoButton->parentWidget() && moveButton->x() < symmetryButton->x()
@@ -31109,7 +31513,7 @@ void runTrialFixesPass(const QString &scratch)
         QPushButton *deleteLayer = nullptr;
         if (layersDock)
             for (QPushButton *b : layersDock->findChildren<QPushButton *>())
-                if (b->toolTip().startsWith(QStringLiteral("Delete selected layer")))
+                if (b->toolTip() == QStringLiteral("Delete Layer")) // ("Delete selected layer(s) ..." until the UI tidy-up round)
                     deleteLayer = b;
         // The sampler: a modal window up 200 ms after the click, closed if there is one.
         auto modalAfter = [&](const std::function<void()> &action) {
@@ -33757,7 +34161,7 @@ void runCameraToolPass(const QString &scratch)
         check(QStringLiteral("(ct) preview control: with the canvas back the controls "
                              "work again and their own tooltips return"),
               !r.animatic->previewVisible() && off.isEmpty()
-                  && prevNote == QStringLiteral("Previous camera key"),
+                  && prevNote == QStringLiteral("Previous Key"), // ("Previous camera key" until the UI tidy-up round)
               off.join(QLatin1Char(',')) + QStringLiteral(" | ") + prevNote);
         const int canvasAlpha = barAlpha();
         check(QStringLiteral("(ct) while the preview covers the canvas the Camera bar's "
@@ -34381,11 +34785,12 @@ void runTrackLocksPass(const QString &scratch)
     // ---- the SHOTS lock, path by path, each with its control ----
     QPushButton *addBtn = nullptr, *dupBtn = nullptr, *delBtn = nullptr;
     for (QPushButton *b : sb->findChildren<QPushButton *>()) {
-        if (b->toolTip().startsWith(QStringLiteral("<b>Add Panel</b>")))
+        // (Found by their tips, shortened to the names in the UI tidy-up round: "<b>Add Panel</b> | ..." until then.)
+        if (b->toolTip() == QStringLiteral("Add Panel"))
             addBtn = b;
-        else if (b->toolTip().startsWith(QStringLiteral("<b>Duplicate Panel</b>")))
+        else if (b->toolTip() == QStringLiteral("Duplicate Panel (Ctrl+Shift+D)"))
             dupBtn = b;
-        else if (b->toolTip().startsWith(QStringLiteral("<b>Delete Panel</b>")))
+        else if (b->toolTip() == QStringLiteral("Delete Panel"))
             delBtn = b;
     }
     check(QStringLiteral("(ax) locked: the strip's Add, Duplicate and Delete buttons are "
@@ -36106,6 +36511,15 @@ void runLayerMotionPass(const QString &scratch)
                   && pa->layers.at(2).keys.at(0).ease == shotcam::Ease::Linear,
               QStringLiteral("popover %1, Ease Out %2, ease %3, step '%4'").arg(popover != nullptr)
                   .arg(easeOut != nullptr).arg(shotcam::easeLabel(chosen)).arg(easeStep));
+
+        // (lm.z) the UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with a layer's Ease popover up
+        // close it and undo or redo; Esc only closes it (popkeys). Opened by a tap on the move's mark, as above.
+        popkeys::undoKeysClose(QStringLiteral("(lm.z)"), QStringLiteral("layer's Ease"), stack, [&]() -> QWidget * {
+            mouse(r.surface, QEvent::MouseButtonPress, mark.center(), Qt::LeftButton, Qt::LeftButton);
+            mouse(r.surface, QEvent::MouseButtonRelease, mark.center(), Qt::LeftButton, Qt::NoButton);
+            pump(120);
+            return r.storyboard->easePopoverForTest();
+        });
 
         // A key dragged along its panel: from frame 12 to frame 18.
         const int y = r.timeline->layerRowForTest().center().y();
@@ -43589,10 +44003,13 @@ void runLtPass(const QString &scratch)
               QStringLiteral("there %1; shown '%2' %3 px, '%4' %5 px, '%6' %7 px; the + '%8' %9 px").arg(there)
                   .arg(onion.first).arg(onion.second).arg(light.first).arg(light.second).arg(zoom.first).arg(zoom.second)
                   .arg(plus.first).arg(plus.second));
-        check(QStringLiteral("(lt5) control: the tips around them are as they were - Duplicate Panel's, shown the same way, "
-                             "still says what it does"),
-              dupButton->toolTip() == QLatin1String("<b>Duplicate Panel</b> | Copies the selected panel.")
-                  && dup.first.contains(QLatin1String("Copies the selected panel")),
+        // Changed in the UI tidy-up round: Duplicate Panel's tip was the control because it still described ("<b>Duplicate
+        // Panel</b> | Copies the selected panel."); every tip is a name now, so the control is that the same reading
+        // shows each button's OWN tip - Duplicate Panel's name and key, not a bulb's.
+        check(QStringLiteral("(lt5) control: read the same way, Duplicate Panel shows its own tip, \"Duplicate Panel "
+                             "(Ctrl+Shift+D)\" - not one of the three above"),
+              dupButton->toolTip() == QLatin1String("Duplicate Panel (Ctrl+Shift+D)") && dup.first == dupButton->toolTip()
+                  && dup.first != plus.first && dup.first != onion.first && dup.first != light.first,
               QStringLiteral("its tip '%1', shown '%2'").arg(dupButton->toolTip(), dup.first));
     }
 
@@ -43768,10 +44185,10 @@ void runFcPass(const QString &scratch)
     QPushButton *plusButton = nullptr;
     QPushButton *dupButton = nullptr;
     if (r.ok)
-        for (QPushButton *b : r.window.findChildren<QPushButton *>()) {
-            if (b->toolTip().contains(QLatin1String("<b>Add Panel</b>")))
+        for (QPushButton *b : r.window.findChildren<QPushButton *>()) { // (their tips, names since the UI tidy-up round)
+            if (b->toolTip() == QLatin1String("Add Panel"))
                 plusButton = b;
-            if (b->toolTip().contains(QLatin1String("<b>Duplicate Panel</b>")))
+            if (b->toolTip() == QLatin1String("Duplicate Panel (Ctrl+Shift+D)"))
                 dupButton = b;
         }
     QWidget *noteBar = r.ok ? static_cast<QWidget *>(r.storyboard->noteBarForTest()) : nullptr;
@@ -44843,8 +45260,8 @@ void runFbPass(const QString &scratch)
     auto *brushBtn = r.ok ? r.window.findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
     QPushButton *dupButton = nullptr;
     if (r.ok)
-        for (QPushButton *b : r.window.findChildren<QPushButton *>())
-            if (b->toolTip().contains(QLatin1String("<b>Duplicate Panel</b>")))
+        for (QPushButton *b : r.window.findChildren<QPushButton *>()) // (its tip, a name since the UI tidy-up round)
+            if (b->toolTip() == QLatin1String("Duplicate Panel (Ctrl+Shift+D)"))
                 dupButton = b;
     const bool shape = scenes.size() == 1 && scenes.at(0)->panels.size() == 2
         && scenes.at(0)->panels.at(0)->layers.size() == 6 && scenes.at(0)->panels.at(0)->layers.at(2).drawings.size() == 4
@@ -45569,6 +45986,17 @@ void runFbPass(const QString &scratch)
             pop->close();
         }
         pump(150);
+
+        // (fb.z) the UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with the Repeat popover up close it
+        // and undo or redo; Esc only closes it (popkeys). The Bird's run of frames 1 to 4 selected each time, as above.
+        popkeys::undoKeysClose(QStringLiteral("(fb.z)"), QStringLiteral("Repeat"), stack, [&]() -> QWidget * {
+            toLayer(birdL, 0);
+            tap(0);
+            tap(3, Qt::ShiftModifier);
+            r.storyboard->openCyclePopover(birdL, -1, r.surface->mapToGlobal(blockCentre(1).toPoint()));
+            pump(300);
+            return r.storyboard->cyclePopoverForTest();
+        });
     }
 
     r.storyboard->setCyclePopoverHookForTest({});
@@ -51817,6 +52245,263 @@ std::pair<double, double> skipOnPicture(const BoxEdge &e, const std::function<QP
 }
 } // namespace lpg
 
+// --- (tidypics) PICTURES FOR THE UI TIDY-UP ROUND'S REPORT (2026-12-03). Not a check: nothing is counted or judged.
+// The same pass is compiled in a copy of round PG (8f02b9113, the "before") and in the round (the "after"), and run by
+// hand: SANKO_LIFECYCLE_ONLY=tidypics, SANKO_TIDY_PICTURES the folder, SANKO_TIDY_LABEL the build's name. The screen is
+// grabbed where the thing is, so a picture is what the user sees there (menus and popovers are windows of their own).
+namespace tidypics {
+QString folder()
+{
+    return qEnvironmentVariable("SANKO_TIDY_PICTURES");
+}
+QString build()
+{
+    const QString b = qEnvironmentVariable("SANKO_TIDY_LABEL");
+    return b.isEmpty() ? QStringLiteral("after") : b;
+}
+void save(const QImage &image, const QString &name)
+{
+    if (folder().isEmpty())
+        return;
+    QDir().mkpath(folder());
+    const QString path = folder() + QStringLiteral("/") + name + QStringLiteral("_") + build() + QStringLiteral(".png");
+    const bool ok = !image.isNull() && image.save(path);
+    out() << "  picture " << name << ": " << image.width() << " x " << image.height() << (ok ? " saved" : " NOT SAVED")
+          << Qt::endl;
+}
+QRect globalRect(const QWidget *w)
+{
+    return w ? QRect(w->mapToGlobal(QPoint(0, 0)), w->size()) : QRect();
+}
+// The screen as it is in a rectangle of global coordinates.
+QImage screenAt(const QRect &global)
+{
+    QScreen *s = QGuiApplication::screenAt(global.center());
+    if (!s)
+        s = QGuiApplication::primaryScreen();
+    const QRect g = s->geometry();
+    return s->grabWindow(0, global.x() - g.x(), global.y() - g.y(), global.width(), global.height()).toImage();
+}
+QImage larger(const QImage &image, int times)
+{
+    return image.scaled(image.size() * times, Qt::IgnoreAspectRatio, Qt::FastTransformation);
+}
+// A tooltip as SankoTV draws every one (its one frame), on the canvas's dark ground.
+QImage tipPicture(const QString &text)
+{
+    SankoTipFrame frame;
+    frame.setTipText(text, Qt::AutoText);
+    frame.adjustSize();
+    const QImage tip = frame.grab().toImage();
+    const qreal d = tip.devicePixelRatio();
+    QImage ground(tip.size() + (QSizeF(16, 16) * d).toSize(), QImage::Format_ARGB32_Premultiplied);
+    ground.setDevicePixelRatio(d);
+    ground.fill(QColor(0x2b, 0x2b, 0x2b));
+    QPainter p(&ground);
+    p.drawImage(QPointF(8, 8), tip);
+    p.end();
+    return ground;
+}
+} // namespace tidypics
+
+void runTidyPicturesPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace camtool;
+    out() << "--- (tidypics) pictures for the UI tidy-up round's report, build " << tidypics::build() << " ---" << Qt::endl;
+    // 1. THE LAYERS PANEL (its fonts, its Opacity slider), THE DEPTH POPOVER AND THE COLORS PANEL, on the depth pass's
+    // project.
+    {
+        const QString project = dppins::writeDepthProject(scratch + QStringLiteral("/tidypics_depth"), true, true);
+        auto rig = std::make_unique<Rig>(project);
+        Rig &r = *rig;
+        if (r.ok) {
+            pump(400);
+            if (auto *brush = r.storyboard->findChild<QAbstractButton *>(QStringLiteral("toolBrush")))
+                brush->click();
+            pump(200);
+            auto *dock = r.storyboard->findChild<QDockWidget *>(QStringLiteral("dockLayers"));
+            if (dock)
+                tidypics::save(tidypics::screenAt(tidypics::globalRect(dock)), QStringLiteral("layers_panel"));
+            r.storyboard->openLayerDepthForTest(3);
+            pump(400);
+            if (QWidget *pop = r.storyboard->depthPopoverForTest()) {
+                tidypics::save(tidypics::screenAt(tidypics::globalRect(pop).adjusted(-10, -10, 10, 10)),
+                               QStringLiteral("depth_popover"));
+                pop->setAttribute(Qt::WA_NoMouseReplay);
+                pop->close();
+                pump(200);
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            if (QAbstractButton *swatch = r.storyboard->colorSwatchForTest()) {
+                swatch->click();
+                pump(500);
+                QWidget *panel = r.storyboard->colorsPanelForTest();
+                if (panel && panel->isVisible())
+                    tidypics::save(tidypics::screenAt(tidypics::globalRect(panel)), QStringLiteral("colors_panel"));
+                swatch->click();
+                pump(300);
+            }
+            // The audio track's menu, no track in: Remove Audio switched off (its grey).
+            r.animatic->setAudioMenuHookForTest([](QMenu *menu) {
+                menu->ensurePolished();
+                menu->adjustSize();
+                tidypics::save(tidypics::larger(menu->grab().toImage(), 3), QStringLiteral("audio_menu_x3"));
+            });
+            audio::rightClickAudioRow(r);
+            r.animatic->setAudioMenuHookForTest({});
+            pump(200);
+            // The New Project dialog (its fonts).
+            {
+                NewProjectDialog dialog(&r.window);
+                dialog.show();
+                pump(500);
+                tidypics::save(tidypics::screenAt(dialog.frameGeometry()), QStringLiteral("new_project_dialog"));
+                dialog.close();
+                pump(200);
+            }
+        } else {
+            out() << "  the depth project did not open" << Qt::endl;
+        }
+    }
+    // 2. THE CAMERA'S EASE POPOVER, THE EASE MENU AND THE STAGE PRESETS MENU, on batch E's project.
+    {
+        const QString project = writeProject(scratch + QStringLiteral("/tidypics_ease"), QStringLiteral("TidyEase"),
+                                             QSize(1920, 1080), 24, 2, 4);
+        auto rig = std::make_unique<Rig>(project);
+        Rig &r = *rig;
+        Scene *s0 = r.ok ? r.window.scenesForTest().value(0) : nullptr;
+        if (s0 && s0->panels.size() >= 4) {
+            shotcam::SceneCamera c0;
+            c0.keys << shotcam::makeKey(*s0, 0, 12, 24, shotcam::CameraState{960, 540, 1.2, 0}, shotcam::Ease::EaseInOut)
+                    << shotcam::makeKey(*s0, 1, 24, 24, shotcam::CameraState{900, 500, 1.5, 0}, shotcam::Ease::Linear)
+                    << shotcam::makeKey(*s0, 2, 48, 24, shotcam::CameraState{1000, 560, 2.0, 10}, shotcam::Ease::Hold);
+            r.storyboard->applyCameraForUndo(s0, c0);
+            r.timeline->userScrollForTest(0);
+            pump(300);
+            QRectF mark;
+            for (const QVariant &v : r.timeline->cameraSegmentsForTest())
+                if (v.toMap().value(QStringLiteral("scene")).toInt() == 0
+                    && v.toMap().value(QStringLiteral("from")).toInt() == 0)
+                    mark = v.toMap().value(QStringLiteral("markRect")).toRectF();
+            if (!mark.isEmpty()) {
+                mouse(r.surface, QEvent::MouseButtonPress, mark.center(), Qt::LeftButton, Qt::LeftButton);
+                mouse(r.surface, QEvent::MouseButtonRelease, mark.center(), Qt::LeftButton, Qt::NoButton);
+                pump(500);
+            }
+            if (QWidget *pop = r.storyboard->easePopoverForTest()) {
+                const QRect at = tidypics::globalRect(pop);
+                tidypics::save(tidypics::screenAt(at.adjusted(-10, -10, 10, 10)), QStringLiteral("ease_popover"));
+                tidypics::save(tidypics::larger(tidypics::screenAt(QRect(at.topLeft() - QPoint(4, 4), QSize(24, 24))), 8),
+                               QStringLiteral("ease_popover_corner_x8"));
+                pop->setAttribute(Qt::WA_NoMouseReplay);
+                pop->close();
+                pump(200);
+            } else {
+                out() << "  the Ease popover did not open" << Qt::endl;
+            }
+            if (auto *camBtn = r.storyboard->findChild<QAbstractButton *>(QStringLiteral("toolCamera")))
+                camBtn->click();
+            clickThumb(r, 0);
+            r.animatic->setPlayheadFrameInPanel(0, 12);
+            pump(500);
+            const QRect timeline = tidypics::globalRect(r.animatic);
+            // A menu opened by its button; while it is up, the screen from above it to the timeline's first rows.
+            auto shotOfMenu = [&](QAbstractButton *b, QWidget *bar, const QString &name) {
+                if (!b || !b->isEnabled() || !bar) {
+                    out() << "  " << name << ": no live button" << Qt::endl;
+                    return;
+                }
+                const QRect barAt = tidypics::globalRect(bar);
+                QTimer::singleShot(400, [barAt, timeline, name] {
+                    auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                    if (!m) {
+                        out() << "  " << name << ": no menu up" << Qt::endl;
+                        return;
+                    }
+                    const QRect menuAt = m->geometry();
+                    const int top = qMin(menuAt.top(), barAt.top()) - 16;
+                    const int bottom = qMax(menuAt.bottom(), timeline.top() + 150);
+                    const int left = qMin(menuAt.left(), barAt.left()) - 16;
+                    const int right = qMax(menuAt.right(), barAt.right()) + 16;
+                    tidypics::save(tidypics::screenAt(QRect(QPoint(left, top), QPoint(right, bottom))), name);
+                    m->setAttribute(Qt::WA_NoMouseReplay);
+                    m->close();
+                });
+                b->click();
+                pump(300);
+            };
+            QWidget *camBar = r.storyboard->cameraBarForTest();
+            shotOfMenu(camBar ? camBar->findChild<QAbstractButton *>(QStringLiteral("camEase")) : nullptr, camBar,
+                       QStringLiteral("ease_menu"));
+            if (auto *stageBtn = camBar ? camBar->findChild<QAbstractButton *>(QStringLiteral("camStage")) : nullptr)
+                stageBtn->click();
+            pump(400);
+            QWidget *stageBar = r.storyboard->stageBarForTest();
+            shotOfMenu(stageBar ? stageBar->findChild<QAbstractButton *>(QStringLiteral("stagePresets")) : nullptr, stageBar,
+                       QStringLiteral("stage_menu"));
+            if (auto *cancel = stageBar ? stageBar->findChild<QAbstractButton *>(QStringLiteral("stageCancel")) : nullptr)
+                cancel->click();
+            pump(300);
+        } else {
+            out() << "  the ease project did not open" << Qt::endl;
+        }
+    }
+    // 3. TOOLTIPS, BEFORE AND AFTER, drawn by SankoTV's one tooltip frame (the same in both builds): a sample of the
+    // ones shortened to the name and key.
+    {
+        const QList<QPair<QString, QString>> tips = {
+            {QStringLiteral("<b>Color</b> | Choose the brush color."), QStringLiteral("Color")},
+            {QStringLiteral("<b>Eyedropper (I)</b> | Pick one colour from what you see, then back to your tool."),
+             QStringLiteral("Eyedropper (I)")},
+            {QStringLiteral("Import a reference image onto this panel (Ctrl+I)"), QStringLiteral("Import Image (Ctrl+I)")},
+            {QStringLiteral("Show / hide layer"), QStringLiteral("Hide Layer")},
+            {QStringLiteral("Lock / unlock layer"), QStringLiteral("Lock Layer")},
+            {QStringLiteral("Add a camera key at the playhead"), QStringLiteral("Add Key")},
+            {QStringLiteral("A whole camera move in one click: two keys over the span"), QStringLiteral("Quick Move")},
+            {QStringLiteral("Playback speed (takes effect on the next panel)"), QStringLiteral("Playback Speed")},
+            {QStringLiteral("Zoom (double-click to type a percentage, 10 to 1600)"), QStringLiteral("Zoom")},
+            {QStringLiteral("Animate: camera changes on the canvas add keys at the playhead. Same switch as the Camera bar."),
+             QStringLiteral("Animate")},
+            {QStringLiteral("Leave without changing anything (Esc)"), QStringLiteral("Cancel (Esc)")},
+            {QStringLiteral("Modified: this built-in is overridden by your tuning. Right-click for Reset to Stock."),
+             QStringLiteral("Modified")},
+        };
+        QList<QImage> left, right;
+        int leftW = 0, rightW = 0, height = 0;
+        for (const auto &t : tips) {
+            left << tidypics::tipPicture(t.first);
+            right << tidypics::tipPicture(t.second);
+            const qreal d = left.last().devicePixelRatio();
+            leftW = qMax(leftW, int(left.last().width() / d));
+            rightW = qMax(rightW, int(right.last().width() / d));
+            height += int(qMax(left.last().height(), right.last().height()) / d);
+        }
+        const qreal dpr = left.isEmpty() ? 1.0 : left.first().devicePixelRatio();
+        rightW = qMax(rightW, 220); // room for its heading
+        QImage sheet((QSizeF(leftW + 24 + rightW, height + 28) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+        sheet.setDevicePixelRatio(dpr);
+        sheet.fill(QColor(0x2b, 0x2b, 0x2b));
+        {
+            QPainter p(&sheet);
+            QFont f(QStringLiteral("Segoe UI"));
+            f.setPixelSize(12);
+            f.setWeight(QFont::DemiBold);
+            p.setFont(f);
+            p.setPen(QColor(0x99, 0x99, 0x99));
+            p.drawText(QPointF(8, 18), QStringLiteral("Before (round PG)"));
+            p.drawText(QPointF(leftW + 24 + 8, 18), QStringLiteral("After (the UI tidy-up round)"));
+            qreal y = 24;
+            for (int i = 0; i < left.size(); ++i) {
+                p.drawImage(QPointF(0, y), left.at(i));
+                p.drawImage(QPointF(leftW + 24, y), right.at(i));
+                y += qMax(left.at(i).height(), right.at(i).height()) / dpr;
+            }
+        }
+        tidypics::save(sheet, QStringLiteral("tooltips"));
+    }
+}
+
 void runPgPass(const QString &scratch)
 {
     using namespace workspace;
@@ -51954,6 +52639,49 @@ void runPgPass(const QString &scratch)
         rp->storyboard->layerContextMenuForTest(index);
         rp->storyboard->setClipMenuHookForTest({});
         return e;
+    };
+    // THE QUESTION BOX (the user's decision 2, changed after hand test PG: Copy as Ordinary Guides asks before replacing
+    // vanishing points placed by hand). `action` runs with a watch on the modal box: each box that comes up is read -
+    // its title, words, buttons and default - and its button `answer` pressed THE PEN'S WAY (l3k::penClick on it).
+    struct Asked
+    {
+        int boxes = 0;
+        QString title, text, buttons, byDefault, pressed;
+    };
+    auto answering = [&](QMessageBox::StandardButton answer, Asked *asked, const std::function<void()> &action) {
+        QTimer watch;
+        watch.setInterval(40);
+        QObject::connect(&watch, &QTimer::timeout, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box || !box->isVisible() || box->property("lpgAnswered").toBool())
+                return;
+            box->setProperty("lpgAnswered", true);
+            ++asked->boxes;
+            asked->title = box->windowTitle();
+            asked->text = box->text();
+            QStringList names;
+            for (QAbstractButton *b : box->buttons())
+                names << b->text().remove(QLatin1Char('&'));
+            asked->buttons = names.join(QLatin1Char('|'));
+            asked->byDefault = box->defaultButton() ? box->defaultButton()->text().remove(QLatin1Char('&')) : QString();
+            if (!tidypics::folder().isEmpty()) { // the report's picture (SANKO_TIDY_PICTURES), as the user sees the box
+                QElapsedTimer shown; // Windows fades a new box in: the picture once it is opaque
+                shown.start();
+                while (shown.elapsed() < 600)
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                tidypics::save(tidypics::screenAt(box->frameGeometry()), QStringLiteral("question_box"));
+            }
+            if (QAbstractButton *b = box->button(answer)) {
+                asked->pressed = b->text().remove(QLatin1Char('&'));
+                l3k::penClick(b, QPointF(b->rect().center()));
+            } else {
+                box->close(); // never left up: the run goes on
+            }
+        });
+        watch.start();
+        action();
+        l3k::until([] { return QApplication::activeModalWidget() == nullptr; }, 100);
+        watch.stop();
     };
     // A press, a drag of `by` (widget px, in steps) and a release on the canvas at canvas point `c`, the pen's way.
     auto dragOnCanvas = [&](const QPointF &c, const QPointF &by) {
@@ -52483,7 +53211,7 @@ void runPgPass(const QString &scratch)
     // (lpg-i) A HAND EDIT OF THE ROOM'S GUIDES IS REFUSED (the user's answer 5), with the Perspective tool.
     QAbstractButton *perspButton = nullptr;
     for (QAbstractButton *b : rp->storyboard->findChildren<QAbstractButton *>())
-        if (b->toolTip().startsWith(QLatin1String("<b>Perspective</b>")) && b->isVisible())
+        if (b->toolTip() == QLatin1String("Perspective") && b->isVisible()) // (a name since the UI tidy-up round)
             perspButton = b;
     {
         if (perspButton)
@@ -52543,13 +53271,50 @@ void runPgPass(const QString &scratch)
         pump(150);
     }
 
-    // (lpg-j) COPY AS ORDINARY GUIDES (the user's answer 1), from the 3D layer's menu.
+    // (lpg-j) COPY AS ORDINARY GUIDES (the user's answer 1), from the 3D layer's menu. Since the UI tidy-up round (the
+    // user's decision 2, changed after hand test PG) it asks first, the two placed by hand being there: answered No,
+    // nothing changes ((lpg-m) below); answered Yes, as before.
     {
         const lpg::Shown before = lpg::shownOf(rp->canvas);
         const int steps = stack->index();
         clearNote();
+        // The bar's own standing words now (the Move tool's on the 3D layer: "sanko_room · 3D view · orbit ...").
+        // Answered No, it must show just these: nothing said.
+        const QString restingNote = barNote(*rp);
         const Entry entry = entryOf(room, QStringLiteral("layerMenuCopyGuides"));
-        const bool picked = pick(room, QStringLiteral("Copy as Ordinary Guides"));
+        // ANSWERED NO first.
+        Asked no;
+        bool pickedNo = false;
+        answering(QMessageBox::No, &no, [&] { pickedNo = pick(room, QStringLiteral("Copy as Ordinary Guides")); });
+        pump(200);
+        const bool noChange = lpg::same(lpg::shownOf(rp->canvas), before, 1e-9) && stack->index() == steps
+            && persp->count() == 2 && persp->vanishingPoint(0) == hand.at(0) && persp->vanishingPoint(1) == hand.at(1)
+            && p1->layers.at(room).model.guides;
+        const QString noNote = barNote(*rp);
+        const QString askedWords = QStringLiteral("Replace the 2 vanishing points placed by hand with sanko_room's guides? "
+                                                  "They are shared by every panel without a room's guides. (Undo restores "
+                                                  "them.)");
+        check(QStringLiteral("(lpg-m) WITH VANISHING POINTS PLACED BY HAND, COPY AS ORDINARY GUIDES ASKS FIRST (the user's "
+                             "decision 2, changed after hand test PG): picked the pen's way, one question box - \"Replace "
+                             "the vanishing points?\", \"")
+                  + askedWords
+                  + QStringLiteral("\", Yes and No, No the default (as Delete Panel's); answered No (pressed the pen's way), "
+                                   "nothing changes - no step, the two placed by hand where they were, the room's Guides "
+                                   "still on, nothing said (the status bar shows the Move tool's own words, as before the "
+                                   "pick)"),
+              entry.there && entry.on && pickedNo && no.boxes == 1 && no.title == QLatin1String("Replace the vanishing points?")
+                  && no.text == askedWords && no.buttons.split(QLatin1Char('|')).size() == 2
+                  && no.buttons.contains(QLatin1String("Yes")) && no.buttons.contains(QLatin1String("No"))
+                  && no.byDefault == QLatin1String("No") && no.pressed == QLatin1String("No") && noChange
+                  && noNote == restingNote && !noNote.contains(QLatin1String("guides are the project's own")),
+              QStringLiteral("picked %1; boxes %2: '%3' / '%4' [%5] default '%6', pressed '%7'; unchanged %8; note '%9' "
+                             "(before the pick '%10')")
+                  .arg(pickedNo).arg(no.boxes).arg(no.title, no.text, no.buttons, no.byDefault, no.pressed).arg(noChange)
+                  .arg(noNote, restingNote));
+        // ANSWERED YES.
+        Asked yes;
+        bool picked = false;
+        answering(QMessageBox::Yes, &yes, [&] { picked = pick(room, QStringLiteral("Copy as Ordinary Guides")); });
         pump(200);
         const lpg::Shown after = lpg::shownOf(rp->canvas);
         bool copied = !after.room && after.at.size() == before.at.size() && persp->count() == before.at.size();
@@ -52576,17 +53341,54 @@ void runPgPass(const QString &scratch)
         const bool undone = lpg::same(lpg::shownOf(rp->canvas), before, 1e-9) && persp->count() == 2
             && persp->vanishingPoint(0) == hand.at(0) && p1->layers.at(room).model.guides;
         check(QStringLiteral("(lpg-j) COPY AS ORDINARY GUIDES (the user's answer 1): the entry, on, in the room's menu, "
-                             "picked the pen's way, makes the room's three vanishing points the project's own where they "
-                             "were, switches the room's Guides off, one step (\"Copy as Ordinary Guides\"), the note \"")
+                             "picked the pen's way and its question answered Yes the pen's way, makes the room's three "
+                             "vanishing points the project's own where they were, switches the room's Guides off, one step "
+                             "(\"Copy as Ordinary Guides\"), the note \"")
                   + want
                   + QStringLiteral("\"; the Perspective tool then moves one by hand; undo gives the room's guides and the "
                                    "project's two back"),
-              entry.there && entry.on && picked && copied && switchedOff && oneStep && note == want && !barWarns(*rp)
-                  && movable && undone,
-              QStringLiteral("entry %1 on %2, picked %3; copied %4 (%5), switched off %6, one step %7 '%8'; note '%9'; "
-                             "moved by hand %10; undone %11")
+              entry.there && entry.on && picked && yes.boxes == 1 && yes.pressed == QLatin1String("Yes") && copied
+                  && switchedOff && oneStep && note == want && !barWarns(*rp) && movable && undone,
+              QStringLiteral("entry %1 on %2, picked %3 (boxes %12, pressed '%13'); copied %4 (%5), switched off %6, one "
+                             "step %7 '%8'; note '%9'; moved by hand %10; undone %11")
                   .arg(entry.there).arg(entry.on).arg(picked).arg(copied).arg(after.text()).arg(switchedOff).arg(oneStep)
-                  .arg(stepText).arg(note).arg(movable).arg(undone));
+                  .arg(stepText).arg(note).arg(movable).arg(undone).arg(yes.boxes).arg(yes.pressed));
+        // (lpg-m) WITH NONE PLACED BY HAND it copies at once, no question; Ctrl+Z (a real key) undoes it.
+        {
+            const QJsonObject handSet = persp->toJson();
+            persp->reset();
+            rp->canvas->update();
+            pump(100);
+            const int stepsNone = stack->index();
+            clearNote();
+            Asked none;
+            bool pickedNone = false;
+            answering(QMessageBox::No, &none, [&] { pickedNone = pick(room, QStringLiteral("Copy as Ordinary Guides")); });
+            pump(200);
+            const bool copiedNone = persp->count() == before.at.size() && !p1->layers.at(room).model.guides
+                && stack->index() == stepsNone + 1 && stack->undoText() == QLatin1String("Copy as Ordinary Guides");
+            const QString noneNote = barNote(*rp);
+            keysToCanvas();
+            l3k::key(Qt::Key_Z, Qt::ControlModifier);
+            pump(200);
+            const bool undoneByKey = stack->index() == stepsNone && persp->count() == 0 && p1->layers.at(room).model.guides;
+            backTo(stepsNone);
+            persp->fromJson(handSet, p1->canvasSize());
+            persp->setSelected(-1);
+            rp->canvas->update();
+            pump(100);
+            const bool handBack = persp->count() == 2 && persp->vanishingPoint(0) == hand.at(0)
+                && persp->vanishingPoint(1) == hand.at(1);
+            check(QStringLiteral("(lpg-m) WITH NONE PLACED BY HAND it copies at once: no question box, the room's three the "
+                                 "project's own, its Guides off, one step, the note without \"replacing\"; Ctrl+Z, a real key "
+                                 "to the canvas, undoes it (none placed again, Guides on)"),
+                  pickedNone && none.boxes == 0 && copiedNone && !noneNote.contains(QLatin1String("replacing"))
+                      && noneNote.startsWith(QLatin1String("sanko_room's guides are the project's own now")) && undoneByKey
+                      && handBack,
+                  QStringLiteral("picked %1, boxes %2; copied %3 (%4 VPs); note '%5'; Ctrl+Z undid %6; the two put back %7")
+                      .arg(pickedNone).arg(none.boxes).arg(copiedNone).arg(persp->count()).arg(noneNote).arg(undoneByKey)
+                      .arg(handBack));
+        }
         // Control: seen from straight above there is no horizon - the entry is greyed and says why.
         const Layer::Model3D kept = p1->layers.at(room).model;
         p1->layers[room].model.tilt = 90.0;
@@ -52597,6 +53399,63 @@ void runPgPass(const QString &scratch)
               above.there && !above.on
                   && above.tip == QLatin1String("sanko_room is seen from straight above or below: it has no horizon"),
               QStringLiteral("there %1 on %2 tip '%3'").arg(above.there).arg(above.on).arg(above.tip));
+        // (lpg-n) THE UI TIDY-UP ROUND: the paper's greyed "Duplicate to Another Panel" says why it is off (a greyed
+        // entry's tip is its reason: the sankotv-ui skill, section 4, "Menus"). Until then it had no tip.
+        {
+            int paper = -1;
+            for (int i = 0; i < p1->layers.size(); ++i)
+                if (p1->layers.at(i).type == QLatin1String("background"))
+                    paper = i;
+            const Entry onPaper = paper >= 0 ? entryOf(paper, QStringLiteral("layerMenuDuplicateTo")) : Entry();
+            const Entry onRoom = entryOf(room, QStringLiteral("layerMenuDuplicateTo"));
+            check(QStringLiteral("(lpg-n) THE PAPER'S \"Duplicate to Another Panel\" IS GREYED AND SAYS WHY: \"Every panel has "
+                                 "its own paper\""),
+                  paper >= 0 && onPaper.there && !onPaper.on && onPaper.tip == QLatin1String("Every panel has its own paper"),
+                  QStringLiteral("paper at %1: there %2 on %3 tip '%4'").arg(paper).arg(onPaper.there).arg(onPaper.on)
+                      .arg(onPaper.tip));
+            check(QStringLiteral("(lpg-n) control: on another layer (the room) the entry is live and its tip is its name"),
+                  onRoom.there && onRoom.on && onRoom.tip == QLatin1String("Duplicate to Another Panel"),
+                  QStringLiteral("there %1 on %2 tip '%3'").arg(onRoom.there).arg(onRoom.on).arg(onRoom.tip));
+            // The report's picture (SANKO_TIDY_PICTURES only): the paper's menu up, the pointer on the greyed entry and
+            // its tip shown, as the user sees them.
+            QLabel *paperName = !tidypics::folder().isEmpty() && paper >= 0 ? rowName(paper) : nullptr;
+            if (paperName) {
+                QTimer::singleShot(200, paperName, [] {
+                    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                    if (!menu)
+                        return;
+                    QAction *duplicate = nullptr;
+                    for (QAction *a : menu->actions())
+                        if (a->objectName() == QLatin1String("layerMenuDuplicateTo"))
+                            duplicate = a;
+                    if (!duplicate) {
+                        menu->setAttribute(Qt::WA_NoMouseReplay);
+                        menu->close();
+                        return;
+                    }
+                    const QPoint at = menu->actionGeometry(duplicate).center();
+                    libbox::pointerTo(menu, QPointF(at), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                    QHelpEvent help(QEvent::ToolTip, at, menu->mapToGlobal(at));
+                    QCoreApplication::sendEvent(menu, &help);
+                    QTimer::singleShot(700, menu, [menu] {
+                        QRect area = menu->geometry();
+                        if (const SankoTipFrame *frame = sankoTipFrameForTest())
+                            if (frame->isVisible())
+                                area = area.united(frame->geometry());
+                        tidypics::save(tidypics::screenAt(area.adjusted(-8, -8, 8, 8)), QStringLiteral("duplicate_tip"));
+                        menu->setAttribute(Qt::WA_NoMouseReplay);
+                        menu->close();
+                    });
+                });
+                const QPointF at(qMin(12.0, paperName->width() / 2.0), paperName->height() / 2.0);
+                libbox::pointerTo(paperName, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                libbox::pointerTo(paperName, at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton);
+                libbox::pointerTo(paperName, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton);
+                pump(1200);
+                QToolTip::hideText();
+                pump(400);
+            }
+        }
     }
 
     // (lpg-k) A FAR VANISHING POINT'S LINES ARE SPREAD OVER THE PAPER (the user's answer 4), for the room's guides AND for
@@ -52756,7 +53615,8 @@ void runPgPass(const QString &scratch)
         const Tally roomT = tallyAll(onRoom, offRoom, vp1, spread, h);
         // The same, placed by hand: Copy as Ordinary Guides (its colours come along), then read again.
         const int steps = stack->index();
-        rp->storyboard->copyRoomGuides(room);
+        Asked replace; // the two placed by hand are there: the question (decision 2, the UI tidy-up round), answered Yes
+        answering(QMessageBox::Yes, &replace, [&] { rp->storyboard->copyRoomGuides(room); });
         pump(200);
         const lpg::Shown handS = lpg::shownOf(rp->canvas);
         const QLineF hh = handS.horizon;
@@ -52851,6 +53711,376 @@ void runPgPass(const QString &scratch)
     host.setLiveSlowForTest(-1);
 }
 
+// ---- (ut) THE UI TIDY-UP ROUND (2026-12-03): A 3D LAYER'S MOVE BOX CORNERS, the user's A and B after hand test PG -------
+// A. Over a corner handle of a 3D layer's Move box, and all through a drag that sizes the model from it, the cursor is
+//    the straight diagonal resize arrow along that corner's diagonal, as on a drawing's Move box - never the four
+//    arrows, never a turning arrow, whatever the pen crosses on the way (the rings). Its direction is the corner's on
+//    screen: with the view flipped, the same corner has the other diagonal. Animated, the keys' box's corners the same.
+// B. Shift + a corner drag scales the model about its own centre (the middle of its rings): it grows or shrinks evenly
+//    towards that point. Without Shift, as before: about the opposite corner.
+// Through the pen, as the user has it: tablet events at the window-system level (in the Move tool the canvas leaves
+// them to Qt, which makes the mouse of them). The cursor is read twice - the canvas's own and the window's, the one
+// Windows shows.
+void runTidyUpPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (ut) the UI tidy-up round: a 3D layer's Move box corners - the corner's arrow hovering and dragging "
+             "(A), Shift scales from the model's centre (B) ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/ut");
+    const QString project = l3::writeProject(dir, QStringLiteral("Corners"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    const QString sizeKey = QStringLiteral("canvas/gizmo3D/size");
+    const QVariant sizeWas = sankoSettings().value(sizeKey);
+    sankoSettings().remove(sizeKey); // 260 px, as SankoTV first has it
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+        if (sizeWas.isValid())
+            sankoSettings().setValue(sizeKey, sizeWas);
+        else
+            sankoSettings().remove(sizeKey);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = nullptr;
+    if (rp->ok) {
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        pa = scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    }
+    bool imported = false;
+    if (pa && stack) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+    }
+    int roomAt = -1;
+    for (int i = 0; pa && i < pa->layers.size(); ++i)
+        if (pa->layers.at(i).name == QLatin1String("sanko_room"))
+            roomAt = i;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    if (!imported || roomAt < 0 || !win) {
+        check(QStringLiteral("(ut) the fixture opens and the sample room is a 3D layer"), false,
+              QStringLiteral("rig %1, imported %2, layer %3").arg(rp->ok).arg(imported).arg(roomAt));
+        finish();
+        return;
+    }
+    auto roomThere = [&] { return roomAt < pa->layers.size() && pa->layers.at(roomAt).name == QLatin1String("sanko_room"); };
+    auto model = [&] { return roomThere() ? pa->layers.at(roomAt).model : Layer::Model3D(); };
+    auto select = [&] {
+        keyClaimed(&rp->window, Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+        rp->canvas->repaint();
+    };
+    // The pen at `at` on the canvas: hovering (no button) or down (LeftButton), with `mods` held.
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, mods);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    struct Seen
+    {
+        int canvas = -1, window = -1;
+        QString kind;
+    };
+    auto seen = [&] {
+        Seen s;
+        s.canvas = int(rp->canvas->cursor().shape());
+        s.window = int(win->cursor().shape());
+        s.kind = rp->canvas->toolCursorKindForTest();
+        return s;
+    };
+    auto shapeName = [](int shape) {
+        switch (shape) {
+        case Qt::SizeFDiagCursor: return QStringLiteral("diagonal \\");
+        case Qt::SizeBDiagCursor: return QStringLiteral("diagonal /");
+        case Qt::SizeAllCursor: return QStringLiteral("four arrows");
+        case Qt::BitmapCursor: return QStringLiteral("a drawn cursor");
+        case Qt::ArrowCursor: return QStringLiteral("arrow");
+        case Qt::CrossCursor: return QStringLiteral("cross");
+        default: return QStringLiteral("shape %1").arg(shape);
+        }
+    };
+    auto seenText = [&](const Seen &s) {
+        return QStringLiteral("canvas %1, window %2 (%3)").arg(shapeName(s.canvas), shapeName(s.window), s.kind);
+    };
+    // The corner's direction ON SCREEN: up-left or down-right of the box's middle is the "\" arrow, up-right or
+    // down-left the "/" one.
+    auto arrowFor = [](const QPolygonF &box, int i) {
+        const QPointF d = box.at(i) - (box.at(0) + box.at(2)) / 2.0;
+        return (d.x() < 0.0) == (d.y() < 0.0) ? int(Qt::SizeFDiagCursor) : int(Qt::SizeBDiagCursor);
+    };
+    auto is = [](const Seen &s, int shape) { return s.canvas == shape && s.window == shape; };
+    // Each corner of `box` hovered: what shows, against what it should.
+    struct Corners
+    {
+        bool allRight = true;
+        QStringList said;
+        int first = -1;
+    };
+    auto hoverCorners = [&](const QPolygonF &box) {
+        Corners c;
+        for (int i = 0; i < 4 && box.size() >= 4; ++i) {
+            pen(box.at(i), Qt::NoButton);
+            const Seen s = seen();
+            const int want = arrowFor(box, i);
+            if (i == 0)
+                c.first = s.canvas;
+            c.allRight = c.allRight && is(s, want);
+            c.said << QStringLiteral("corner %1 at %2: %3 (want %4)").arg(i).arg(l3c::at(box.at(i)), seenText(s), shapeName(want));
+        }
+        c.allRight = c.allRight && box.size() >= 4;
+        return c;
+    };
+    // A corner dragged: pressed at `from`, then through `path`, released at its end; what showed at every move.
+    struct Drag
+    {
+        int moves = 0, wrong = 0, ringsCrossed = 0;
+        QStringList wrongSaid;
+        Seen atPress;
+    };
+    auto dragCorner = [&](const QPointF &from, const QVector<QPointF> &path, int want,
+                          Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        Drag d;
+        for (const QPointF &p : path) {
+            const DrawingCanvas::ModelPart under = rp->canvas->modelHitForTest(p);
+            d.ringsCrossed += under == DrawingCanvas::ModelOrbit || under == DrawingCanvas::ModelTilt
+                    || under == DrawingCanvas::ModelRoll ? 1 : 0;
+        }
+        pen(from, Qt::NoButton, mods);
+        pen(from, Qt::LeftButton, mods);
+        d.atPress = seen();
+        for (const QPointF &p : path) {
+            pen(p, Qt::LeftButton, mods);
+            ++d.moves;
+            const Seen s = seen();
+            if (!is(s, want)) {
+                ++d.wrong;
+                if (d.wrongSaid.size() < 4)
+                    d.wrongSaid << QStringLiteral("at %1: %2").arg(l3c::at(p), seenText(s));
+            }
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton, mods);
+        pump(200);
+        return d;
+    };
+    // From a corner in towards the middle - 65 % of the way, across the rings - then out past where it began.
+    auto inAndOut = [](const QPointF &corner, const QPointF &middle) {
+        QVector<QPointF> path;
+        for (int i = 1; i <= 26; ++i)
+            path << corner + (middle - corner) * (0.65 * i / 26.0);
+        const QPointF deepest = path.last(), outer = corner + (corner - middle) * 0.3;
+        for (int i = 1; i <= 20; ++i)
+            path << deepest + (outer - deepest) * (i / 20.0);
+        return path;
+    };
+
+    select();
+    const int steps0 = stack->index();
+    const Layer::Model3D m0 = model();
+    const QPolygonF box0 = rp->canvas->modelBoxForTest();
+    const QPointF middle0 = box0.size() >= 4 ? (box0.at(0) + box0.at(2)) / 2.0 : QPointF();
+    const QRectF view = QRectF(rp->canvas->rect()).adjusted(10, 10, -10, -10);
+    bool boxInView = box0.size() >= 4;
+    for (int i = 0; i < 4 && boxInView; ++i)
+        boxInView = view.contains(box0.at(i)) && view.contains(box0.at(i) + (box0.at(i) - middle0) * 0.3);
+    if (!boxInView || rp->canvas->poseModeForTest()) {
+        check(QStringLiteral("(ut) the room's Move box and a third more lie inside the canvas, not animated"), false,
+              QStringLiteral("box %1 points, animated %2").arg(box0.size()).arg(rp->canvas->poseModeForTest()));
+        finish();
+        return;
+    }
+
+    // (ut-a1) HOVERING: each corner its arrow; off the corners, the four arrows.
+    {
+        pen(middle0 + (box0.at(1) - middle0) * 0.5, Qt::NoButton); // inside the box, off its corners and the rings' middle
+        const Seen inside = seen();
+        const Corners c = hoverCorners(box0);
+        const bool upLeftFirst = box0.at(0).x() < middle0.x() && box0.at(0).y() < middle0.y();
+        pen(middle0 + (box0.at(3) - middle0) * 0.5, Qt::NoButton);
+        const Seen insideAgain = seen();
+        check(QStringLiteral("(ut-a1) A 3D LAYER'S MOVE BOX, HOVERED WITH THE PEN: over each corner handle the straight "
+                             "diagonal resize arrow along that corner's diagonal - \"\\\" up-left and down-right, \"/\" "
+                             "up-right and down-left - on the canvas and on the window, as on a drawing's Move box"),
+              c.allRight && upLeftFirst, c.said.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ut-a1) control: inside the box, off its corners, the four arrows - before the corners and "
+                             "after them"),
+              is(inside, Qt::SizeAllCursor) && is(insideAgain, Qt::SizeAllCursor),
+              seenText(inside) + QStringLiteral(" / ") + seenText(insideAgain));
+    }
+
+    // (ut-a2) DRAGGING: the corner's arrow at every move, across the rings and back out; after the lift, what is under
+    // the pen.
+    {
+        const QVector<QPointF> path = inAndOut(box0.at(0), middle0);
+        const int want = arrowFor(box0, 0);
+        // About the opposite corner: as much larger as the pen ends further from it than the corner was.
+        const double wantScale = m0.scale * QLineF(box0.at(2), path.last()).length() / QLineF(box0.at(2), box0.at(0)).length();
+        const Drag d = dragCorner(box0.at(0), path, want);
+        const Layer::Model3D sized = model();
+        const QString step = stack->undoText();
+        const int made = stack->index() - steps0;
+        const QPolygonF box1 = rp->canvas->modelBoxForTest();
+        const QPointF middle1 = box1.size() >= 4 ? (box1.at(0) + box1.at(2)) / 2.0 : QPointF();
+        pen(middle1 + (box1.value(1) - middle1) * 0.5, Qt::NoButton);
+        const Seen after = seen();
+        check(QStringLiteral("(ut-a2) A CORNER DRAGGED WITH THE PEN - in towards the middle across the rings, then out "
+                             "past where it began: the corner's own diagonal arrow on the canvas and on the window at "
+                             "the press and at every move, never the four arrows or a turning arrow; the model sized, "
+                             "one step, \"Size 3D Model\""),
+              is(d.atPress, want) && d.moves == path.size() && d.wrong == 0 && d.ringsCrossed > 0
+                  && qAbs(sized.scale - wantScale) < 0.01 * wantScale && made == 1 && step == QLatin1String("Size 3D Model"),
+              QStringLiteral("at the press %1; %2 moves, %3 wrong%4; %5 of the path's points over a ring; scale %6 -> "
+                             "%7 (want %8); %9 step(s), '%10'")
+                  .arg(seenText(d.atPress)).arg(d.moves).arg(d.wrong)
+                  .arg(d.wrongSaid.isEmpty() ? QString() : QStringLiteral(" (") + d.wrongSaid.join(QStringLiteral("; ")) + QStringLiteral(")"))
+                  .arg(d.ringsCrossed).arg(m0.scale, 0, 'f', 3).arg(sized.scale, 0, 'f', 3).arg(wantScale, 0, 'f', 3)
+                  .arg(made).arg(step));
+        check(QStringLiteral("(ut-a2) control: once the pen lifts the held arrow gives way - inside the box, off the "
+                             "corners, the four arrows again"),
+              is(after, Qt::SizeAllCursor), seenText(after));
+        backTo(steps0);
+    }
+
+    // (ut-a3) THE VIEW FLIPPED: the arrow is the corner's direction on screen, not its number.
+    {
+        rp->canvas->toggleFlipH();
+        pump(150);
+        rp->canvas->repaint();
+        const QPolygonF flipped = rp->canvas->modelBoxForTest();
+        const Corners c = hoverCorners(flipped);
+        const bool firstOnRight = flipped.size() >= 4 && flipped.at(0).x() > (flipped.at(0).x() + flipped.at(2).x()) / 2.0;
+        rp->canvas->toggleFlipH();
+        pump(150);
+        rp->canvas->repaint();
+        const Corners plain = hoverCorners(rp->canvas->modelBoxForTest());
+        check(QStringLiteral("(ut-a3) WITH THE VIEW FLIPPED each corner shows the arrow of its direction on screen: corner "
+                             "1, now up-right, the \"/\" arrow"),
+              c.allRight && firstOnRight && c.first == Qt::SizeBDiagCursor, c.said.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ut-a3) control: flipped back, corner 1 is up-left again and has the \"\\\" arrow"),
+              plain.allRight && plain.first == Qt::SizeFDiagCursor, plain.said.join(QStringLiteral("; ")));
+    }
+
+    // (ut-a4) ANIMATED: the keys' box - its corners the same arrows, held through a drag that sizes the layer.
+    {
+        const int stepsA = stack->index();
+        if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(roomAt))
+            diamond->click();
+        pump(250);
+        rp->canvas->repaint();
+        const bool animated = roomThere() && pa->layers.at(roomAt).animate && rp->canvas->poseModeForTest();
+        const QPolygonF keys = rp->canvas->modelBoxForTest();
+        const Corners c = hoverCorners(keys);
+        const int afterDiamond = stack->index();
+        Drag d;
+        int want = -1;
+        if (keys.size() >= 4) {
+            const QPointF middle = (keys.at(0) + keys.at(2)) / 2.0;
+            want = arrowFor(keys, 2);
+            d = dragCorner(keys.at(2), inAndOut(keys.at(2), middle), want);
+        }
+        const QString step = stack->undoText();
+        const int made = stack->index() - afterDiamond;
+        check(QStringLiteral("(ut-a4) WITH THE ANIMATE DIAMOND ON (the keys' Move box): each corner hovered shows its "
+                             "diagonal arrow, and a corner dragged in across the rings and out again shows it at the "
+                             "press and every move; one step, \"Set Layer Key\""),
+              animated && c.allRight && is(d.atPress, want) && d.moves > 0 && d.wrong == 0 && made == 1
+                  && step == QLatin1String("Set Layer Key"),
+              QStringLiteral("animated %1; %2; drag: at the press %3, %4 moves, %5 wrong%6; %7 step(s) '%8'")
+                  .arg(animated).arg(c.said.join(QStringLiteral("; ")), seenText(d.atPress)).arg(d.moves).arg(d.wrong)
+                  .arg(d.wrongSaid.isEmpty() ? QString() : QStringLiteral(" (") + d.wrongSaid.join(QStringLiteral("; ")) + QStringLiteral(")"))
+                  .arg(made).arg(step));
+        backTo(stepsA);
+        select();
+    }
+
+    // (ut-b) SHIFT SCALES FROM THE MODEL'S CENTRE; without it, about the opposite corner.
+    {
+        auto sized = [&](Qt::KeyboardModifiers mods) {
+            struct Result
+            {
+                QPointF centre0, centre1, opposite0, opposite1;
+                double scale = 0.0, wantScale = 0.0;
+                int made = 0;
+                QString step;
+            } res;
+            backTo(steps0);
+            select();
+            const QPolygonF box = rp->canvas->modelBoxForTest();
+            res.centre0 = rp->canvas->modelCentreForTest();
+            res.opposite0 = box.value(2);
+            const QPointF corner = box.value(0), middle = (box.value(0) + box.value(2)) / 2.0;
+            QVector<QPointF> path;
+            for (int i = 1; i <= 10; ++i)
+                path << corner + (corner - middle) * (0.5 * i / 10.0); // the corner half as far again from the middle
+            // As much larger as the pen ends further from what holds still - the centre with Shift, else the
+            // opposite corner - than the corner was.
+            const QPointF holds = mods & Qt::ShiftModifier ? res.centre0 : res.opposite0;
+            res.wantScale = m0.scale * QLineF(holds, path.last()).length() / QLineF(holds, corner).length();
+            dragCorner(corner, path, arrowFor(box, 0), mods);
+            const QPolygonF after = rp->canvas->modelBoxForTest();
+            res.centre1 = rp->canvas->modelCentreForTest();
+            res.opposite1 = after.value(2);
+            res.scale = model().scale;
+            res.made = stack->index() - steps0;
+            res.step = stack->undoText();
+            return res;
+        };
+        const auto withShift = sized(Qt::ShiftModifier);
+        const auto without = sized(Qt::NoModifier);
+        auto said = [&](const auto &res) {
+            return QStringLiteral("centre %1 -> %2 (%3 px), the opposite corner %4 -> %5 (%6 px), scale %7 -> %8 (want "
+                                  "%9), %10 step(s) '%11'")
+                .arg(l3c::at(res.centre0), l3c::at(res.centre1)).arg(QLineF(res.centre0, res.centre1).length(), 0, 'f', 2)
+                .arg(l3c::at(res.opposite0), l3c::at(res.opposite1))
+                .arg(QLineF(res.opposite0, res.opposite1).length(), 0, 'f', 2).arg(m0.scale, 0, 'f', 3)
+                .arg(res.scale, 0, 'f', 3).arg(res.wantScale, 0, 'f', 3).arg(res.made).arg(res.step);
+        };
+        check(QStringLiteral("(ut-b) SHIFT + A CORNER DRAG SCALES THE 3D LAYER FROM ITS CENTRE: the corner taken half as "
+                             "far again from the box's middle, Shift held, makes the model larger by as much as the pen "
+                             "went further from its centre, and that centre - the middle of its rings - stays where it "
+                             "was (within 1 px) while the opposite corner moves out; one step, \"Size 3D Model\""),
+              QLineF(withShift.centre0, withShift.centre1).length() <= 1.0
+                  && QLineF(withShift.opposite0, withShift.opposite1).length() > 20.0
+                  && qAbs(withShift.scale - withShift.wantScale) < 0.01 * withShift.wantScale && withShift.made == 1
+                  && withShift.step == QLatin1String("Size 3D Model"),
+              said(withShift));
+        check(QStringLiteral("(ut-b) control: the same drag without Shift scales about the opposite corner, as before - "
+                             "that corner stays (within 2.5 px) and the centre moves"),
+              QLineF(without.opposite0, without.opposite1).length() <= 2.5
+                  && QLineF(without.centre0, without.centre1).length() > 20.0
+                  && qAbs(without.scale - without.wantScale) < 0.01 * without.wantScale && without.made == 1
+                  && without.step == QLatin1String("Size 3D Model"),
+              said(without));
+        backTo(steps0);
+    }
+
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
 namespace uirules {
 // A source's text with its comments taken out and the insides of its strings emptied: what is left is code.
 QString codeOf(const QString &source)
@@ -52909,6 +54139,76 @@ QString codeOf(const QString &source)
         }
     }
     return code;
+}
+
+// The insides of a source's strings - comments left out - each on a line of its own: what a font list or a style
+// sheet names is there (the UI tidy-up round's fonts check).
+QString stringsOf(const QString &source)
+{
+    QString text;
+    enum { Code, Line, Block, Text, Char } in = Code;
+    for (int i = 0; i < source.size(); ++i) {
+        const QChar c = source.at(i), n = i + 1 < source.size() ? source.at(i + 1) : QChar();
+        switch (in) {
+        case Code:
+            if (c == QLatin1Char('/') && n == QLatin1Char('/')) {
+                in = Line;
+                ++i;
+            } else if (c == QLatin1Char('/') && n == QLatin1Char('*')) {
+                in = Block;
+                ++i;
+            } else if (c == QLatin1Char('"')) {
+                in = Text;
+            } else if (c == QLatin1Char('\'')) {
+                in = Char;
+            }
+            break;
+        case Line:
+            if (c == QLatin1Char('\n'))
+                in = Code;
+            break;
+        case Block:
+            if (c == QLatin1Char('*') && n == QLatin1Char('/')) {
+                in = Code;
+                ++i;
+            }
+            break;
+        case Text:
+            if (c == QLatin1Char('\\')) {
+                ++i;
+            } else if (c == QLatin1Char('"')) {
+                in = Code;
+                text += QLatin1Char('\n');
+            } else {
+                text += c;
+            }
+            break;
+        case Char:
+            if (c == QLatin1Char('\\'))
+                ++i;
+            else if (c == QLatin1Char('\''))
+                in = Code;
+            break;
+        }
+    }
+    return text;
+}
+
+// A TOOLTIP THAT IS A NAME (the sankotv-ui skill, section 4): one line, no HTML, "Name" or "Name (Key)" - a name of
+// at most five words, starting with a capital or a digit, with no sentence in it (no '.', ':', ';', '|', '!', '?'),
+// and a key in brackets only when it is a key ("Shift+L", "O", "Del", "Ctrl+I", "[") - or two keys, comma-separated,
+// for a control with two ("Select (M, L)": M the rectangle, L the lasso).
+bool tipIsName(const QString &tip)
+{
+    if (tip.isEmpty() || tip.contains(QLatin1Char('\n')) || tip.contains(QLatin1Char('<')) || tip.size() > 48)
+        return false;
+    static const QString key = QStringLiteral(
+        "((Ctrl|Shift|Alt)\\+)*([A-Z0-9]|F[0-9]{1,2}|Del|Delete|Space|Insert|Enter|Esc|Tab|"
+        "Home|End|Backspace|Left|Right|Up|Down|[\\[\\],./=-])");
+    static const QRegularExpression shape(QStringLiteral("^([A-Z0-9][^.:;|!?()<>]*?)( \\(") + key
+                                          + QStringLiteral("(, ") + key + QStringLiteral(")?\\))?$"));
+    const QRegularExpressionMatch m = shape.match(tip);
+    return m.hasMatch() && m.captured(1).split(QLatin1Char(' '), Qt::SkipEmptyParts).size() <= 5;
 }
 
 // Every slider made ("new XSlider") and every slider class defined ("class XSlider") in a source's code.
@@ -53019,6 +54319,9 @@ void runUiRulesPass(const QString &scratch)
     int files = 0, windowsPickers = 0, sankoPickers = 0;
     QStringList windowsPickerFiles;
     QVector<QPair<QString, QString>> menuSheets; // "file:line" -> the menu style sheet given there
+    QStringList interNamed;                       // "file xN": a string of code that names the Inter font
+    int segoeNamed = 0;
+    static const QRegularExpression interWord(QStringLiteral("\\bInter\\b"));
     for (QDirIterator it(src.absolutePath(), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files,
                          QDirIterator::Subdirectories);
          it.hasNext();) {
@@ -53031,6 +54334,15 @@ void runUiRulesPass(const QString &scratch)
             continue;
         ++files;
         const QString source = QString::fromUtf8(f.readAll());
+        {
+            const QString strings = uirules::stringsOf(source);
+            int named = 0;
+            for (auto m = interWord.globalMatch(strings); m.hasNext(); m.next())
+                ++named;
+            if (named > 0)
+                interNamed << QStringLiteral("%1 x%2").arg(rel).arg(named);
+            segoeNamed += int(strings.count(QLatin1String("Segoe UI")));
+        }
         for (const uirules::MenuSheet &s : uirules::menuSheetsIn(source))
             menuSheets.append({QStringLiteral("%1:%2").arg(rel).arg(s.line), s.sheet});
         const QString code = uirules::codeOf(source);
@@ -53051,19 +54363,18 @@ void runUiRulesPass(const QString &scratch)
     // slider class - fails the gate; so does a listed one that has gone (the list is then to be brought up to date).
     const QMap<QString, int> listed{
         {QStringLiteral("AnimaticTimeline.cpp | new QSlider"), 1},                 // the audio volume (vertical)
-        {QStringLiteral("DrawingCanvas.cpp | new QSlider"), 2},                    // buildViewToolbar: never called
+        // (DrawingCanvas.cpp's two QSliders - the old view bar, never built - went in the UI tidy-up round.)
         {QStringLiteral("ColorPanel.cpp | class ChannelSlider"), 1},               // H, S, B
         {QStringLiteral("ColorPanel.cpp | new ChannelSlider"), 3},
         {QStringLiteral("LayerDepthPopover.cpp | class LayerDepthSlider"), 1},     // the Depth popover
         {QStringLiteral("LayerDepthPopover.cpp | new LayerDepthSlider"), 1},
         {QStringLiteral("SankoSlider.h | class SankoSlider"), 1},                  // the older slider (round knob)
-        {QStringLiteral("StoryboardPage.cpp | new SankoSlider"), 1},               // the Shapes flyout's Stroke
+        // (StoryboardPage.cpp's new SankoSlider - the Shapes flyout's Stroke - and its LayerOpacitySlider - the
+        // Layers panel's Opacity - became the standard slider in the UI tidy-up round.)
         {QStringLiteral("StoryboardPage.cpp | class PerspSlider"), 1},             // the Perspective bar (pinned)
         {QStringLiteral("StoryboardPage.cpp | new PerspSlider"), 4},
         {QStringLiteral("StoryboardPage.cpp | class SizeCtlSlider"), 1},           // brush size and opacity (vertical)
         {QStringLiteral("StoryboardPage.cpp | new SizeCtlSlider"), 2},
-        {QStringLiteral("StoryboardPage.cpp | class LayerOpacitySlider"), 1},      // the Layers panel's Opacity
-        {QStringLiteral("StoryboardPage.cpp | new LayerOpacitySlider"), 1},
         {QStringLiteral("brushlib/StudioControls.h | class StudioSlider"), 1},     // the Brush Settings Studio's
         {QStringLiteral("brushlib/BrushSettingsStudio.cpp | new StudioSlider"), 3},
     };
@@ -53084,9 +54395,9 @@ void runUiRulesPass(const QString &scratch)
             gone << s.key();
     check(QStringLiteral("(uirules-a) EVERY SLIDER IS THE STANDARD SANKO SLIDER, OR ONE OF THE OLDER ONES ON THE LIST: in "
                          "SankoTV's sources (comments and strings left out) every slider made and every slider class "
-                         "is SankoStandardSlider, or one of the sixteen entries listed here from before the rule - at "
+                         "is SankoStandardSlider, or one of the twelve entries listed here from before the rule - at "
                          "its file and its count, nothing more and nothing gone"),
-          files > 100 && notListed.isEmpty() && gone.isEmpty() && standardMade >= 7,
+          files > 100 && notListed.isEmpty() && gone.isEmpty() && standardMade >= 9,
           QStringLiteral("%1 files read in %2; SankoStandardSlider made %3 times; not on the list: %4; listed but gone: %5")
               .arg(files).arg(src.absolutePath()).arg(standardMade)
               .arg(notListed.isEmpty() ? QStringLiteral("none") : notListed.join(QStringLiteral("; ")),
@@ -53118,6 +54429,64 @@ void runUiRulesPass(const QString &scratch)
               && uirules::codeOf(QStringLiteral("QColorDialog::getColor(); // QColorDialog\n")).count(QLatin1String("QColorDialog")) == 1,
           QStringLiteral("QColorDialog %1 times (%2); SankoColorPicker::getColor %3 times")
               .arg(windowsPickers).arg(windowsPickerFiles.join(QStringLiteral(", "))).arg(sankoPickers));
+
+    // (uirules-f) SEGOE UI EVERYWHERE (the sankotv-ui skill, section 11; the UI tidy-up round): no string of SankoTV's
+    // code names the Inter font - it was never bundled and Qt drew another font in its place (not Segoe UI: the
+    // detail names the one it drew), and the name went. Segoe UI is a font this computer has: Qt draws that one.
+    {
+        const QString drewForInter = QFontInfo(QFont(QStringLiteral("Inter"))).family();
+        const QString drewForSegoe = QFontInfo(QFont(QStringLiteral("Segoe UI"))).family();
+        const QString planted = QStringLiteral(
+            "QFont f(QStringLiteral(\"Inter\")); // Inter in a comment\n"
+            "w->setStyleSheet(\"font-family: 'Inter'; color: #ccc;\"); /* Inter */ const char *s = \"Interval\";\n");
+        int plantedNamed = 0;
+        for (auto m = interWord.globalMatch(uirules::stringsOf(planted)); m.hasNext(); m.next())
+            ++plantedNamed;
+        check(QStringLiteral("(uirules-f) SEGOE UI EVERYWHERE: no string of SankoTV's code names the Inter font (comments "
+                             "left out); Segoe UI is named instead. Control: the same reading finds the two names in strings "
+                             "of a text of its own, and none in its comments or in \"Interval\"; Qt draws Segoe UI "
+                             "when it is named"),
+              files > 100 && interNamed.isEmpty() && segoeNamed >= 40 && plantedNamed == 2
+                  && drewForSegoe == QStringLiteral("Segoe UI"),
+              QStringLiteral("named in: %1; Segoe UI named %2 times; planted text: %3 found; Qt draws '%4' for "
+                             "Segoe UI and drew '%5' for Inter")
+                  .arg(interNamed.isEmpty() ? QStringLiteral("none") : interNamed.join(QStringLiteral(", ")))
+                  .arg(segoeNamed).arg(plantedNamed).arg(drewForSegoe, drewForInter));
+    }
+
+    // (uirules-g) ONE GREY FOR A SWITCHED-OFF ENTRY: #5c5c62 in every menu style sheet (the UI tidy-up round brought the
+    // audio menu's and the timeline's panel menu's #555555 to it).
+    {
+        static const QRegularExpression offColour(QStringLiteral(
+            "QMenu::item:disabled(?::selected)?\\s*\\{[^}]*?color\\s*:\\s*(#[0-9a-fA-F]{6}|%[A-Z_]+%)"));
+        QStringList otherGrey;
+        int withGrey = 0;
+        auto greysOf = [](const QString &sheet) {
+            QStringList found;
+            for (auto m = offColour.globalMatch(sheet); m.hasNext();)
+                found << m.next().captured(1).toLower();
+            return found;
+        };
+        for (const auto &s : menuSheets) {
+            const QStringList greys = greysOf(s.second);
+            if (!greys.isEmpty())
+                ++withGrey;
+            for (const QString &g : greys)
+                if (g != QLatin1String("#5c5c62"))
+                    otherGrey << QStringLiteral("%1 %2").arg(s.first, g);
+        }
+        const QStringList plantedGreys = greysOf(QStringLiteral(
+            "QMenu { color: #cccccc; }QMenu::item:disabled { color: #555555; }"
+            "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"));
+        check(QStringLiteral("(uirules-g) ONE GREY FOR A SWITCHED-OFF ENTRY: every menu style sheet in SankoTV's sources "
+                             "colours its off entries #5c5c62 - the audio menu's and the timeline's panel menu's too, #555555 "
+                             "until the UI tidy-up round. Control: in a sheet of its own the reading finds both greys"),
+              withGrey >= 13 && otherGrey.isEmpty()
+                  && plantedGreys == QStringList{QStringLiteral("#555555"), QStringLiteral("#5c5c62")},
+              QStringLiteral("%1 sheets with an off grey; another grey: %2; planted: %3").arg(withGrey)
+                  .arg(otherGrey.isEmpty() ? QStringLiteral("none") : otherGrey.join(QStringLiteral("; ")),
+                       plantedGreys.join(QStringLiteral(", "))));
+    }
 
     // (uirules-c) NO FIELD IN A WINDOW THAT REFUSES THE KEYBOARD: every bar and popover of the open window.
     {
@@ -53156,6 +54525,75 @@ void runUiRulesPass(const QString &scratch)
               QStringLiteral("%1 fields; in a window that refuses the keyboard: %2; in floating bars that take it: %3")
                   .arg(fields).arg(deaf.isEmpty() ? QStringLiteral("none") : deaf.join(QStringLiteral("; ")),
                                    inBars.join(QStringLiteral(", "))));
+
+        // (uirules-e) EVERY TOOLTIP IS A NAME (the sankotv-ui skill, section 4; the UI tidy-up round shortened the older
+        // ones that described): every widget and every action of the open window - its bars, panels and popovers, shown
+        // or not - whose tooltip was given. The three kinds that stay are left out by what they are: a switched-off
+        // control's or entry's tooltip (why it is off), the status bar's cut-short note (its whole text), and the
+        // timeline's data tips (shown at the pointer, never a widget's own). A recent project's entry shows its path.
+        // A widget whose tip is data (where the sound plays, a 3D layer's file) says so - the property "sankoDataTip" -
+        // and is listed apart, by name, so the list stays in view.
+        {
+            QStringList notNames, dataTips;
+            int names = 0;
+            auto look = [&](const QString &where, const QString &tip) {
+                if (tip.isEmpty())
+                    return;
+                if (uirules::tipIsName(tip))
+                    ++names;
+                else
+                    notNames << QStringLiteral("%1 '%2'").arg(where, QString(tip).replace(QLatin1Char('\n'), QLatin1String(" / ")));
+            };
+            QSet<QAction *> seenActions;
+            for (QWidget *w : QApplication::allWidgets()) {
+                const QString name = w->objectName().isEmpty() ? QString::fromLatin1(w->metaObject()->className()) : w->objectName();
+                if (w->property("sankoDataTip").toBool()) {
+                    if (!w->toolTip().isEmpty())
+                        dataTips << name;
+                } else if (w->isEnabled() && name != QLatin1String("statusNote"))
+                    look(QStringLiteral("widget ") + name, w->toolTip());
+                for (QAction *a : w->actions()) {
+                    if (seenActions.contains(a))
+                        continue;
+                    seenActions.insert(a);
+                    // An action whose tooltip was never given answers with its own text: not a tooltip of its own.
+                    if (!a->isEnabled() || a->toolTip() == a->iconText() || QDir::isAbsolutePath(a->toolTip()))
+                        continue;
+                    look(QStringLiteral("action ") + (a->objectName().isEmpty() ? a->iconText() : a->objectName()), a->toolTip());
+                }
+            }
+            notNames.sort();
+            check(QStringLiteral("(uirules-e) EVERY TOOLTIP IS A NAME, AND ITS KEY (the sankotv-ui skill, section 4; the UI "
+                                 "tidy-up round): of every widget and action of the open window whose tooltip was given, "
+                                 "each is one line, no HTML, \"Name\" or \"Name (Key)\" - the three kinds that stay left out "
+                                 "(a switched-off control's reason, the status bar's cut-short note, the timeline's data tips)"),
+                  r.ok && names >= 40 && notNames.isEmpty(),
+                  QStringLiteral("%1 names; not a name (%2): %3; data tips left out: %4").arg(names).arg(notNames.size())
+                      .arg(notNames.isEmpty() ? QStringLiteral("none") : notNames.join(QStringLiteral("; ")),
+                           dataTips.isEmpty() ? QStringLiteral("none") : dataTips.join(QStringLiteral(", "))));
+            // Control: the rule on tips of its own - the names pass, the descriptions this round shortened fail.
+            const QStringList good{QStringLiteral("Light Table (Shift+L)"), QStringLiteral("Onion Skin (O)"),
+                                   QStringLiteral("Zoom to Frames"), QStringLiteral("Delete Panel (Del)"),
+                                   QStringLiteral("Import Image (Ctrl+I)"), QStringLiteral("Smaller ([)"),
+                                   QStringLiteral("Select (M, L)")};
+            const QStringList bad{QStringLiteral("Playback speed (takes effect on the next panel)"),
+                                  QStringLiteral("<b>Color</b> | Choose the brush color."),
+                                  QStringLiteral("Click: select | Right-click: remove"),
+                                  QStringLiteral("Zoom (double-click to type a percentage, 10 to 1600)"),
+                                  QStringLiteral("Every side the same share of the frame"),
+                                  QStringLiteral("Line one\nline two")};
+            QStringList wrong;
+            for (const QString &t : good)
+                if (!uirules::tipIsName(t))
+                    wrong << QStringLiteral("refused '%1'").arg(t);
+            for (const QString &t : bad)
+                if (uirules::tipIsName(t))
+                    wrong << QStringLiteral("passed '%1'").arg(QString(t).replace(QLatin1Char('\n'), QLatin1String(" / ")));
+            check(QStringLiteral("(uirules-e) control: the rule passes seven names with and without their keys (two keys "
+                                 "once) and fails six tips this round shortened (a description, HTML, two parts, a "
+                                 "sentence, two lines)"),
+                  wrong.isEmpty(), wrong.isEmpty() ? QStringLiteral("all as meant") : wrong.join(QStringLiteral("; ")));
+        }
 
         // PICTURES FOR THE SKILL (.claude/skills/sankotv-ui/pictures), only when asked: SANKO_UI_PICTURES names a
         // folder. Nothing is judged here.
@@ -56102,6 +57540,22 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("tidypics")) {
+        runTidyPicturesPass(scratch); // pictures for the UI tidy-up round's report (no checks)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut")) {
+        runTidyUpPass(scratch); // the UI tidy-up round: a 3D layer's Move box corners (the arrow, Shift from the centre)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l3e")) {
         run3ePass(scratch); // round 3E: each panel its own angle, Replace Model..., Make into Drawing, the Lines switch
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -56243,6 +57697,7 @@ int main(int argc, char **argv)
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("overlays")
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("playback")
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("strip")
+        || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("popz")
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("trial")
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("keptart")
         || qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("scenelock")
@@ -56339,6 +57794,15 @@ int main(int argc, char **argv)
             runMovingStripPinPass(scratch);
             runCameraToolPass(scratch);
             runDepthPass(scratch);
+        } else if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("popz")) {
+            // The UI tidy-up round (2026-12-03): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y with the Ease (camera's, layer's),
+            // Quick Move, Depth and Repeat popovers up - the passes that open them ((ea.z), (qm.z), (dp.z), (lm.z),
+            // (fb.z); popkeys).
+            runEaseOnLinePass(scratch);
+            runQuickMovePass(scratch);
+            runDepthPass(scratch);
+            runLayerMotionPass(scratch);
+            runFbPass(scratch);
         } else if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("playback")) {
             runCompactBarPass(scratch);
             runStageClearPass(scratch);
@@ -56496,6 +57960,7 @@ int main(int argc, char **argv)
     run3dPass(scratch);           // round 3D: the looks, the sun, the boxes above the bar, the drop, the sharp size key
     run3ePass(scratch);           // round 3E: each panel its own angle, Replace Model..., Make into Drawing, Lines
     runPgPass(scratch);           // round PG: a room's perspective guides (the Guides switch, Copy as Ordinary Guides)
+    runTidyUpPass(scratch);       // the UI tidy-up round: a 3D layer's Move box corners (the arrow, Shift from the centre)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

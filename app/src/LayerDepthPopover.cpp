@@ -44,21 +44,6 @@ QString percentText(double parallax)
     return QStringLiteral("%1 %").arg(percentOf(parallax));
 }
 
-QString badgeTooltip(double parallax)
-{
-    const int p = percentOf(parallax);
-    const QString head = QStringLiteral("Depth %1 ").arg(percentText(parallax)) + QChar(0x00B7)
-        + QLatin1Char(' ');
-    if (p == 0)
-        return head + QStringLiteral("fixed to the camera (the sky)");
-    if (p < 100)
-        return head + QStringLiteral("moves %1 as far as the drawing when the camera pans")
-                          .arg(howFar(p));
-    if (p == 100)
-        return head + QStringLiteral("on the picture plane");
-    return head + QStringLiteral("moves %1 as far (near)").arg(howFar(p));
-}
-
 QString readout(double parallax)
 {
     const int p = percentOf(parallax);
@@ -151,7 +136,7 @@ protected:
         p.drawRoundedRect(QRectF(kLeft, kTrackY, kWidth, 4), 2, 2);
         p.setBrush(QColor(0x7c, 0x6e, 0xf6));
         p.drawRoundedRect(QRectF(kLeft, kTrackY, xOf(m_value) - kLeft, 4), 2, 2);
-        QFont f(QStringLiteral("Inter"));
+        QFont f(QStringLiteral("Segoe UI"));
         f.setPixelSize(9);
         p.setFont(f);
         const QFontMetricsF fm(f);
@@ -166,7 +151,7 @@ protected:
             p.drawText(QRectF(x - w / 2.0, above ? 8 : 42, w + 1, 11),
                        Qt::AlignCenter, s.second);
         }
-        QFont small(QStringLiteral("Inter"));
+        QFont small(QStringLiteral("Segoe UI"));
         small.setPixelSize(8);
         p.setFont(small);
         p.setPen(QColor(0x5a, 0x5a, 0x5a));
@@ -243,7 +228,7 @@ protected:
             p.setPen(QPen(Qt::white, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.drawPolyline(QPolygonF({QPointF(3, 9), QPointF(5.5, 11.5), QPointF(9.5, 6)}));
         }
-        QFont f(QStringLiteral("Inter"));
+        QFont f(QStringLiteral("Segoe UI"));
         f.setPixelSize(10);
         p.setFont(f);
         p.setPen(isEnabled() ? QColor(0xdd, 0xdd, 0xdd) : QColor(0x5f, 0x5f, 0x6a));
@@ -263,7 +248,7 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
     setStyleSheet(QStringLiteral(
         "QFrame#layerDepthPopover { background: #1e1e1e; border: 1px solid #2a2a2a;"
         " border-radius: 8px; }"
-        "QLabel { background: transparent; border: none; font-family: 'Inter'; }"));
+        "QLabel { background: transparent; border: none; font-family: 'Segoe UI'; }"));
 
     auto *title = new QLabel(QStringLiteral("Depth"), this);
     title->setStyleSheet(QStringLiteral("color: #e5e5ed; font-size: 12px; font-weight: 600;"));
@@ -280,7 +265,7 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
         // (Its selection colour is the app's, sankoSelectionStyle - set once
         // for every text field since 2026-11-01, no longer here.)
         "QLineEdit { background: #1c1c1c; border: 1px solid #333333; border-radius: 3px;"
-        " color: #e5e5ed; font-family: 'Inter'; font-size: 11px; font-weight: 500; }"
+        " color: #e5e5ed; font-family: 'Segoe UI'; font-size: 11px; font-weight: 500; }"
         "QLineEdit:focus { border: 1px solid #7c6ef6; }"));
     connect(m_field, &QLineEdit::returnPressed, this, &LayerDepthPopover::applyField);
 

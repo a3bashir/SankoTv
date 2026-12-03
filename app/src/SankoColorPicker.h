@@ -22,7 +22,7 @@ class QToolButton;
 // and Background Colour, and Panel Strip Background (STRIP-1).
 //
 // It is the Colors panel: the Brush Library's container (a #1E1E20 ground, a 1 px #2D2D35 border,
-// 10 px corners) and header (69 px, the title alone in Inter Extra Bold 22 - what it sets), the
+// 10 px corners) and header (69 px, the title alone in Extra Bold 22 - Figma's Inter, Segoe UI here), the
 // panel's own body (Wheel / Classic, the wheel, H / S / B, current | previous) with its
 // Eyedropper beside the wheel, then a divider and Cancel / OK in SankoTV's buttons. It opens on
 // the colour in use - "previous" keeps it while "current" shows the new one - beside the point

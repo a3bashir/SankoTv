@@ -469,7 +469,7 @@ public:
     {
         setFixedHeight(30);
         setCursor(Qt::PointingHandCursor);
-        setToolTip(QStringLiteral("Current | Previous"));
+        setToolTip(QStringLiteral("Current and Previous Color"));
     }
     void setColors(const QColor &current, const QColor &previous)
     {
@@ -677,7 +677,7 @@ ColorPanel::ColorPanel(QWidget *parent) : QWidget(parent)
     paletteHeader->addWidget(saveButton);
     rows->addLayout(paletteHeader);
     m_paletteStrip = new SwatchStrip(2);
-    m_paletteStrip->setToolTip(QStringLiteral("Click: select | Right-click: remove"));
+    m_paletteStrip->setToolTip(QStringLiteral("Palette")); // its name (until the UI tidy-up round: "Click: select | Right-click: remove")
     rows->addWidget(m_paletteStrip);
 
     // --- wiring: every control feeds the single HSV state -------------------

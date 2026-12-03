@@ -89,7 +89,7 @@ QString defaultSaveLocation()
 
 QFont headerFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(11);
     f.setWeight(QFont::DemiBold);
     return f;
@@ -128,7 +128,7 @@ NewProjectDialog::NewProjectDialog(QWidget *parent)
     m_browse->setCursor(Qt::PointingHandCursor);
     m_browse->setStyleSheet(QStringLiteral(
         "QPushButton { background:#1c1c1c; color:#999999; border:1px solid "
-        "#333333; border-radius:3px; font-family:Inter; font-size:10px; "
+        "#333333; border-radius:3px; font-family:'Segoe UI'; font-size:10px; "
         "font-weight:500; }"
         "QPushButton:hover { border-color:#4a4a4a; color:#cccccc; }"));
     connect(m_browse, &QPushButton::clicked, this, &NewProjectDialog::browse);
@@ -182,7 +182,7 @@ NewProjectDialog::NewProjectDialog(QWidget *parent)
     // exemption — matches the studio's Done button (see SankoTheme.h).
     m_create->setStyleSheet(SankoTheme::themed(QStringLiteral(
         "QPushButton { background:%ACCENT%; color:#ffffff; border:none; "
-        "border-radius:3px; font-family:Inter; font-size:11px; "
+        "border-radius:3px; font-family:'Segoe UI'; font-size:11px; "
         "font-weight:600; }"
         "QPushButton:hover { background:%ACCENT_HOVER%; }"
         "QPushButton:disabled { background:%ACCENT_DISABLED%; "
@@ -199,7 +199,7 @@ NewProjectDialog::NewProjectDialog(QWidget *parent)
     m_cancel->setCursor(Qt::PointingHandCursor);
     m_cancel->setStyleSheet(QStringLiteral(
         "QPushButton { background:#1c1c1c; color:#cccccc; border:1px solid "
-        "#333333; border-radius:3px; font-family:Inter; font-size:11px; "
+        "#333333; border-radius:3px; font-family:'Segoe UI'; font-size:11px; "
         "font-weight:500; }"
         "QPushButton:hover { border-color:#4a4a4a; color:#ffffff; }"));
     connect(m_cancel, &QPushButton::clicked, this, &QDialog::reject);

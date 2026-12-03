@@ -28,7 +28,7 @@ SankoStandardSlider::SankoStandardSlider(const QString &label, Kind kind, QWidge
     setFixedHeight(kHeight);
     setMinimumWidth(kDraggerWidth * 3);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_labelFont = QFont(QStringLiteral("Inter")); // falls back to the UI font
+    m_labelFont = QFont(QStringLiteral("Segoe UI")); // the UI font (Inter, named here until the UI tidy-up round, was never bundled)
     m_labelFont.setPixelSize(9);
     m_labelFont.setWeight(QFont::DemiBold);
     m_valueFont = m_labelFont;

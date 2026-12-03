@@ -19,9 +19,9 @@
 #include "DrawingCanvas.h"
 #include "FloatingToolWindow.h"
 #include "StageClear.h"
-#include "SankoSlider.h"
-#include "SankoStandardSlider.h" // the 3D bar's Lens and Distance boxes (the standard slider)
+#include "SankoStandardSlider.h" // every slider of the page but the vertical Brush ones (the UI tidy-up round)
 #include "SankoPopoverPlace.h"   // where a box or a menu opened from a bar goes (round 3D)
+#include "SankoPopoverUndo.h"    // Ctrl+Z / Ctrl+Y with a popover open (the UI tidy-up round)
 #include "ZoomToolbar.h"
 #include "brushlib/BrushLibraryModel.h"
 #include "brushlib/BrushLibraryPanel.h"
@@ -770,7 +770,7 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        QFont f(QStringLiteral("Inter"));
+        QFont f(QStringLiteral("Segoe UI"));
         f.setWeight(QFont::DemiBold);
         f.setPixelSize(9);
         p.setFont(f);
@@ -1610,7 +1610,7 @@ class LayerDrawingsMark : public QWidget
 public:
     explicit LayerDrawingsMark(int count) : m_text(QString::number(count))
     {
-        QFont f(QStringLiteral("Inter"));
+        QFont f(QStringLiteral("Segoe UI"));
         f.setPixelSize(10);
         setFont(f);
         setFixedSize(18 + QFontMetrics(f).horizontalAdvance(m_text), 14);
@@ -1661,12 +1661,9 @@ public:
         setProperty("animate", animate);
         setProperty("keyHere", animate && keyHere);
         setProperty("hasKeys", hasKeys);
-        setToolTip(animate ? (keyHere ? QStringLiteral("Animate on - a key at the playhead. Click to turn it off")
-                                      : QStringLiteral("Animate on - the Move tool and the opacity set keys at "
-                                                       "the playhead. Click to turn it off"))
-                           : (hasKeys ? QStringLiteral("Animate off - its keys are kept, unused. Click to "
-                                                       "turn it on")
-                                      : QStringLiteral("Animate: click to give this layer keys")));
+        // Its name only, in every state (the sankotv-ui skill, section 4; until the UI tidy-up
+        // round each state had a sentence): what it is set to shows in its drawing.
+        setToolTip(QStringLiteral("Animate"));
         update();
     }
 
@@ -1924,98 +1921,8 @@ protected:
     }
 };
 
-// Figma 7:92 Opacity control: a 6px #333 track (radius 1) with a
-// left-anchored purple gradient fill (269.99deg #4B4397 -> #7C6EF6 plus a top
-// white sheen) and a flat 20x6 #B3B3B3 dragger (radius 1) at the fill's
-// leading edge. The "NN%" value is a SEPARATE row label (Figma 7:96), not
-// painted here. The track expands to fill the row width (Figma is a fixed
-// 166px inside the fixed 280px dock; the dock here is resizable).
-class LayerOpacitySlider : public QWidget
-{
-public:
-    explicit LayerOpacitySlider(QWidget *parent = nullptr) : QWidget(parent)
-    {
-        setFixedHeight(24); // Figma Opacity row height (also the hit area)
-        setMinimumWidth(60);
-        setCursor(Qt::PointingHandCursor);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    }
-
-    std::function<void(int)> onChanged;
-    std::function<void()> onDragStarted;  // undo snapshot boundary
-    std::function<void()> onDragFinished; // undo push boundary
-    int value() const { return m_value; }
-    void setValueSilent(int v)
-    {
-        v = qBound(0, v, 100);
-        if (v != m_value) {
-            m_value = v;
-            update();
-        }
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        const qreal trackW = width();
-        const QRectF track(0, (height() - 6) / 2.0, trackW, 6);
-        QPainterPath tp;
-        tp.addRoundedRect(track, 1, 1);
-        p.fillPath(tp, QColor(0x33, 0x33, 0x33));
-
-        const qreal fillW = m_value / 100.0 * trackW;
-        if (fillW > 0.5) {
-            const QRectF fill(track.left(), track.top(), fillW, track.height());
-            QPainterPath fp;
-            fp.addRoundedRect(fill, 1, 1);
-            QLinearGradient g(fill.left(), 0, fill.right(), 0);
-            g.setColorAt(0.0, QColor(0x4b, 0x43, 0x97));
-            g.setColorAt(1.0, SankoTheme::kPurple);
-            p.fillPath(fp, g);
-            QLinearGradient sheen(0, fill.top(), 0, fill.bottom());
-            sheen.setColorAt(0.0, QColor(255, 255, 255, 26)); // 0.1 alpha
-            sheen.setColorAt(1.0, QColor(255, 255, 255, 0));
-            p.fillPath(fp, sheen);
-        }
-        // 20x6 dragger at the fill's leading edge (Figma 16:112).
-        const qreal dragLeft = qBound(0.0, fillW - 18.0, trackW - 20.0);
-        QPainterPath dp;
-        dp.addRoundedRect(QRectF(dragLeft, track.top(), 20, 6), 1, 1);
-        p.fillPath(dp, QColor(0xb3, 0xb3, 0xb3));
-    }
-    void mousePressEvent(QMouseEvent *e) override
-    {
-        if (onDragStarted)
-            onDragStarted();
-        setFromX(e->position().x());
-    }
-    void mouseMoveEvent(QMouseEvent *e) override
-    {
-        if (e->buttons() & Qt::LeftButton)
-            setFromX(e->position().x());
-    }
-    void mouseReleaseEvent(QMouseEvent *e) override
-    {
-        Q_UNUSED(e);
-        if (onDragFinished)
-            onDragFinished();
-    }
-
-private:
-    void setFromX(qreal x)
-    {
-        const int v = qBound(0, qRound(x / qMax<qreal>(1, width()) * 100.0), 100);
-        if (v == m_value)
-            return;
-        m_value = v;
-        update();
-        if (onChanged)
-            onChanged(v);
-    }
-    int m_value = 100;
-};
+// (LayerOpacitySlider, Figma 7:92's Opacity track, went in the UI tidy-up round: the Layers
+// panel's Opacity is the standard slider now, createLayerPanel.)
 
 // One layer-STACK edit (add / delete / duplicate / merge / group / reorder /
 // rename / colour / visibility / lock / opacity): before/after snapshots of
@@ -3800,23 +3707,24 @@ void StoryboardPage::createFloatingToolbar()
     bar->setSpacing(15);
 
     // Exact Figma icons (original SVGs) rendered at their Figma sizes; the
-    // "select" glyph is the Figma dashed marquee + cursor arrow. Tooltips use
-    // the "<b>Name</b> | description" rich-text format. The name says the tool's key
-    // (batch C, Figma C-2): with the bar hidden the keys are the way to a tool.
+    // "select" glyph is the Figma dashed marquee + cursor arrow. A tooltip is the tool's name
+    // and its key, nothing else (the sankotv-ui skill, section 4; the descriptions went in the
+    // UI tidy-up round). The key (batch C, Figma C-2): with the bar hidden the keys are the way
+    // to a tool.
     QPushButton *brushTool = toolButton(
         figIconPixmap(QStringLiteral(":/icons/brush.svg"), QSizeF(24.1, 21.18)),
-        QStringLiteral("<b>Brush (B)</b> | Paint strokes on the canvas."), true);
+        QStringLiteral("Brush (B)"), true);
     QPushButton *eraser = toolButton(
         figIconPixmap(QStringLiteral(":/icons/erase.svg"), QSizeF(17.83, 20.03)),
-        QStringLiteral("<b>Erase (E)</b> | Remove parts of the drawing."), true);
+        QStringLiteral("Erase (E)"), true);
     QPushButton *fill = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fill.svg"), QSizeF(18.67, 17.43)),
-        QStringLiteral("<b>Fill (G)</b> | Fill an area with color."), true);
+        QStringLiteral("Fill (G)"), true);
     ToolButton *selection = toolButton(selectGlyphPixmap(),
-        QStringLiteral("<b>Select (M, L)</b> | Select part of the canvas."), true);
+        QStringLiteral("Select (M, L)"), true);
     QPushButton *move = toolButton(
         figIconPixmap(QStringLiteral(":/icons/move.svg"), QSizeF(20.4, 20.4)),
-        QStringLiteral("<b>Move (V)</b> | Move the selected pixels."), true);
+        QStringLiteral("Move (V)"), true);
     brushTool->setChecked(true); // Brush is the default drawing tool
     brushTool->setObjectName(QStringLiteral("toolBrush"));
     eraser->setObjectName(QStringLiteral("toolEraser")); // the tool keys find them (batch C)
@@ -4038,7 +3946,7 @@ void StoryboardPage::createFloatingToolbar()
 
     // Captions centred under each button (Figma: Inter Semi-Bold 9px #CCCCCC,
     // content y=41 -> 8+41 in widget coords, i.e. 5px below the 36px buttons).
-    QFont capFont(QStringLiteral("Inter"));
+    QFont capFont(QStringLiteral("Segoe UI"));
     capFont.setPixelSize(9);
     capFont.setWeight(QFont::DemiBold);
     const struct { ToolButton *btn; QString text; } captions[] = {
@@ -4171,7 +4079,7 @@ void StoryboardPage::createFloatingToolbar()
         {flipHBtn, QStringLiteral("Flip H")},
         {flipVBtn, QStringLiteral("Flip V")},
     };
-    QFont moveCapFont(QStringLiteral("Inter"));
+    QFont moveCapFont(QStringLiteral("Segoe UI"));
     moveCapFont.setPixelSize(9);
     moveCapFont.setWeight(QFont::DemiBold);
     for (const auto &c : moveCaps) {
@@ -4247,7 +4155,7 @@ void StoryboardPage::createFloatingToolbar()
     // bleeds over the border (antialiased).
     ColorSwatchButton *color = new ColorSwatchButton;
     color->setObjectName(QStringLiteral("colorSwatch"));
-    color->setToolTip(QStringLiteral("<b>Color</b> | Choose the brush color."));
+    color->setToolTip(QStringLiteral("Color"));
     color->setSwatchColor(Qt::black);
     // Procreate-style Colors panel (ColorPanel body inside the standard
     // floating panel chrome). The swatch toggles it; every live change in the
@@ -4292,7 +4200,7 @@ void StoryboardPage::createFloatingToolbar()
     colorsHeaderRow->setSpacing(8);
     auto *colorsTitle = new QLabel(QStringLiteral("Colors"), colorsHeader);
     colorsTitle->setObjectName(QStringLiteral("colorsTitle"));
-    QFont colorsTitleFont(QStringLiteral("Inter"));
+    QFont colorsTitleFont(QStringLiteral("Segoe UI"));
     colorsTitleFont.setPixelSize(22);
     colorsTitleFont.setWeight(QFont::ExtraBold);
     colorsTitle->setFont(colorsTitleFont);
@@ -4339,7 +4247,7 @@ void StoryboardPage::createFloatingToolbar()
         pick->setFixedSize(32, 32);
         pick->move(194, 196);
         pick->setCursor(Qt::PointingHandCursor);
-        pick->setToolTip(QStringLiteral("<b>Eyedropper (I)</b> | Pick one colour from what you see, then back to your tool."));
+        pick->setToolTip(QStringLiteral("Eyedropper (I)"));
         pick->setProperty("pickArmed", false);
         pick->setStyleSheet(QStringLiteral(
             "QToolButton#colorEyedropper { background: transparent; border: none; border-radius: 6px; padding: 0px; }"
@@ -4398,7 +4306,7 @@ void StoryboardPage::createFloatingToolbar()
     // to the digit; the size and the two colours are as before.
     ToolButton *symmetry = toolButton(
         figIconPixmap(QStringLiteral(":/icons/symmetry.svg"), QSizeF(34.0 / 1.4, 28.0 / 1.4)),
-        QStringLiteral("<b>Symmetry (Shift+S)</b> | Mirror Brush and Eraser strokes across the axis."), true);
+        QStringLiteral("Symmetry (Shift+S)"), true);
     symmetry->setCheckedIconPixmap(
         exportedIconPixmap(QStringLiteral(":/icons/symmetry.svg"), QSizeF(34.0 / 1.4, 28.0 / 1.4)));
     symmetry->setObjectName(QStringLiteral("toolSymmetry"));
@@ -4420,7 +4328,7 @@ void StoryboardPage::createFloatingToolbar()
     // Undo / redo (exact Figma SVG; redo is the undo arrow mirrored).
     QPushButton *undo = toolButton(
         figIconPixmap(QStringLiteral(":/icons/undo.svg"), QSizeF(19.2, 15.2)),
-        QStringLiteral("<b>Undo</b> | Undo the last action."), false);
+        QStringLiteral("Undo (Ctrl+Z)"), false);
     undo->setObjectName(QStringLiteral("toolbarUndo"));
     // Through the same door as Edit > Undo (undoDocument): this button used
     // to call the canvas directly, so it skipped whatever that door does
@@ -4430,7 +4338,7 @@ void StoryboardPage::createFloatingToolbar()
 
     QPushButton *redo = toolButton(
         figIconPixmap(QStringLiteral(":/icons/undo.svg"), QSizeF(19.2, 15.2), /*mirror*/ true),
-        QStringLiteral("<b>Redo</b> | Redo the last action."), false);
+        QStringLiteral("Redo (Ctrl+Y)"), false);
     redo->setObjectName(QStringLiteral("toolbarRedo"));
     connect(redo, &QPushButton::clicked, this, [this] { redoDocument(); });
     bar->addWidget(redo, 0, Qt::AlignVCenter);
@@ -4478,23 +4386,23 @@ void StoryboardPage::createFloatingToolbar()
     // docks are wired after construction — see the singleShot below).
     ToolButton *layersBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_layers.svg"), QSizeF(26, 17)),
-        QStringLiteral("<b>Layers</b> | Show or hide the Layers panel."), true);
+        QStringLiteral("Layers"), true);
     ToolButton *perspective = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_perspective.svg"), QSizeF(26, 17)),
-        QStringLiteral("<b>Perspective</b> | Perspective guides and snap."), true);
+        QStringLiteral("Perspective"), true);
     ToolButton *scenesBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_scenes.svg"), QSizeF(24, 24)),
-        QStringLiteral("<b>Scenes</b> | Show or hide the Scenes panel."), true);
+        QStringLiteral("Scenes"), true);
     ToolButton *cameraBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_camera.svg"), QSizeF(23, 20)),
-        QStringLiteral("<b>Camera</b> | Frame and safe-area guides."), true);
+        QStringLiteral("Camera"), true);
     ToolButton *imageRefBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_imageref.svg"), QSizeF(24, 15)),
-        QStringLiteral("<b>Image Reference</b> | Reference images (coming soon)."),
+        QStringLiteral("Image Reference"),
         false);
     ToolButton *shotInfoBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_shotinfo.svg"), QSizeF(12, 20)),
-        QStringLiteral("<b>Shot Info</b> | Show or hide the Shot Info panel."), true);
+        QStringLiteral("Shot Info"), true);
 
     lay->addWidget(layersBtn, 0, Qt::AlignVCenter);
     lay->addWidget(perspective, 0, Qt::AlignVCenter);
@@ -4511,7 +4419,7 @@ void StoryboardPage::createFloatingToolbar()
 
     ToolButton *settingBtn = toolButton(
         figIconPixmap(QStringLiteral(":/icons/fig_setting.svg"), QSizeF(24, 24)),
-        QStringLiteral("<b>Settings</b> | Open Preferences."), false);
+        QStringLiteral("Settings"), false);
     connect(settingBtn, &QPushButton::clicked, this,
             [this] { emit settingsRequested(); });
     lay->addWidget(settingBtn, 0, Qt::AlignVCenter);
@@ -5139,7 +5047,7 @@ QWidget *StoryboardPage::createPerspectiveModifier()
         divider->move(x, 30);
     }
 
-    QFont toggleFont(QStringLiteral("Inter"));
+    QFont toggleFont(QStringLiteral("Segoe UI"));
     toggleFont.setPixelSize(8);
     toggleFont.setWeight(QFont::DemiBold);
     QLabel *guidesLabel = new QLabel(QStringLiteral("Show Guides"), bar);
@@ -5276,21 +5184,21 @@ QWidget *StoryboardPage::createCameraPanel()
     divider();
     auto *prev = new CamBarButton(CamBarButton::PrevKey, QString(), bar);
     prev->setObjectName(QStringLiteral("camPrevKey"));
-    prev->setToolTip(QStringLiteral("Previous camera key"));
+    prev->setToolTip(QStringLiteral("Previous Key"));
     auto *addKey = new CamBarButton(CamBarButton::Diamond, QStringLiteral("Add Key"), bar);
     addKey->setObjectName(QStringLiteral("camAddKey"));
-    addKey->setToolTip(QStringLiteral("Add a camera key at the playhead"));
+    addKey->setToolTip(QStringLiteral("Add Key"));
     auto *delKey = new CamBarButton(CamBarButton::Cross, QStringLiteral("Delete Key"), bar);
     delKey->setObjectName(QStringLiteral("camDeleteKey"));
-    delKey->setToolTip(QStringLiteral("Delete the camera key at the playhead"));
+    delKey->setToolTip(QStringLiteral("Delete Key"));
     // PIN (Phase 2E, Figma 2E-3; the user's Q2: after Delete Key): the key at
     // the playhead pinned to the sound, or unpinned; blue while it is pinned.
     auto *pinKey = new CamBarButton(CamBarButton::Pin, QStringLiteral("Pin"), bar);
     pinKey->setObjectName(QStringLiteral("camPinKey"));
-    pinKey->setToolTip(QStringLiteral("Pin the camera key at the playhead to the sound"));
+    pinKey->setToolTip(QStringLiteral("Pin"));
     auto *next = new CamBarButton(CamBarButton::NextKey, QString(), bar);
     next->setObjectName(QStringLiteral("camNextKey"));
-    next->setToolTip(QStringLiteral("Next camera key"));
+    next->setToolTip(QStringLiteral("Next Key"));
     row->addWidget(prev, 0, Qt::AlignVCenter);
     row->addWidget(addKey, 0, Qt::AlignVCenter);
     row->addWidget(delKey, 0, Qt::AlignVCenter);
@@ -5313,7 +5221,7 @@ QWidget *StoryboardPage::createCameraPanel()
     }
     quick->setCursor(Qt::PointingHandCursor);
     quick->setFixedHeight(30);
-    quick->setToolTip(QStringLiteral("A whole camera move in one click: two keys over the span"));
+    quick->setToolTip(QStringLiteral("Quick Move"));
     quick->setStyleSheet(QStringLiteral(
         "QToolButton{color:#dddddd;background:transparent;border:none;border-radius:6px;"
         "padding:0 8px;}"
@@ -5328,7 +5236,7 @@ QWidget *StoryboardPage::createCameraPanel()
     stageMode->setFont(quick->font());
     stageMode->setCursor(Qt::PointingHandCursor);
     stageMode->setFixedHeight(30);
-    stageMode->setToolTip(QStringLiteral("This panel's stage margin: drag its edges on the canvas"));
+    stageMode->setToolTip(QStringLiteral("Stage"));
     stageMode->setStyleSheet(quick->styleSheet());
     row->addWidget(stageMode, 0, Qt::AlignVCenter);
     connect(stageMode, &QToolButton::clicked, this, [this] { enterStageMode(); });
@@ -5383,7 +5291,7 @@ QWidget *StoryboardPage::createCameraPanel()
         group->addAction(a);
         connect(a, &QAction::triggered, this, [this, e] { cameraSetEase(e); });
     }
-    connect(ease, &QAbstractButton::clicked, this, [ease, menu] {
+    connect(ease, &QAbstractButton::clicked, this, [this, bar, ease, menu] {
         for (QAction *a : menu->actions()) {
             // The checked ease in the accent: a drawn tick as the icon.
             QPixmap tick(12, 12);
@@ -5401,7 +5309,9 @@ QWidget *StoryboardPage::createCameraPanel()
         }
         ease->menuOpen = true;
         ease->update();
-        menu->exec(ease->mapToGlobal(QPoint(0, ease->height() + 4)));
+        // ABOVE THE BAR, never over the timeline (the user's answer 3, 2026-12-01; the UI tidy-up round): it
+        // opened under the button, over the timeline's playback controls when the bar stands above them.
+        menu->exec(aboveBar(bar, ease, menu->sizeHint()));
         ease->menuOpen = false;
         ease->update();
     });
@@ -5466,8 +5376,8 @@ QWidget *StoryboardPage::createCameraPanel()
         const QuickMoveInfo &info = kQuickMoves[i];
         auto *tile = new QuickTile(pop);
         tile->setObjectName(QStringLiteral("camQuick") + QLatin1String(info.name));
-        tile->setText(shotcam::quickMoveLabel(info.move));
-        tile->setToolTip(shotcam::quickMoveTooltip(info.move));
+        tile->setText(shotcam::quickMoveLabel(info.move)); // its name, shown: no tooltip (the
+                                                           // Rotates' sentences went, UI tidy-up)
         tile->setIcon(quickMoveIcon(info, 20, QColor(0xe5, 0xe5, 0xed)));
         tile->setIconSize(QSize(20, 20));
         tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
@@ -5536,6 +5446,8 @@ QWidget *StoryboardPage::createCameraPanel()
     wheelGuard->guard(zoomS);
     wheelGuard->guard(moveS);
     wheelGuard->guard(turnS);
+    // Ctrl+Z / Ctrl+Y: it closes and the page undoes or redoes (the amounts are settings, not steps).
+    sankopop::UndoKeys::watch(pop, [this](bool redo) { redo ? editRedo() : editUndo(); });
     auto syncPopover = [this, zoomS, moveS, turnS, overC, easeC, spanL] {
         const QSignalBlocker b1(zoomS), b2(moveS), b3(turnS), b4(overC), b5(easeC);
         zoomS->setValue(m_quickAmounts.zoom);
@@ -5638,16 +5550,16 @@ QWidget *StoryboardPage::createCameraPanel()
                                      : QStringLiteral("Add Key"));
         delKey->setEnabled(!covered && keyHere >= 0);
         // Pin (Phase 2E): only with a key at the playhead; blue on a pinned
-        // one; each state says what a click would do (Figma 2E-3).
+        // one; each state names what a click would do (Figma 2E-3) - by its name only since the
+        // UI tidy-up round; greyed, why it is off.
         const bool keyPinned = keyHere >= 0 && scene->camera.keys.at(keyHere).pinned;
         pinKey->setEnabled(!covered && keyHere >= 0);
         pinKey->setOn(keyPinned);
         if (!covered)
             pinKey->setToolTip(
                 keyHere < 0 ? QStringLiteral("Put the playhead on a key to pin it")
-                : keyPinned ? QStringLiteral("Unpin the camera key at the playhead: it follows "
-                                             "its panel again")
-                            : QStringLiteral("Pin the camera key at the playhead to the sound"));
+                : keyPinned ? QStringLiteral("Unpin")
+                            : QStringLiteral("Pin"));
         quick->setEnabled(!covered && valid);
         ease->setEnabled(!covered && segment >= 0 && !lastKey);
         easeLabelW->setEnabled(!covered && segment >= 0 && !lastKey);
@@ -6197,7 +6109,7 @@ QWidget *StoryboardPage::createStagePanel()
         field->setFixedSize(46, 24);
         field->setAlignment(Qt::AlignCenter);
         field->setValidator(new QIntValidator(0, stagemargin::kMaxSide, field));
-        field->setToolTip(QStringLiteral("%1 margin in whole px").arg(names.at(side)));
+        field->setToolTip(QStringLiteral("%1 Margin").arg(names.at(side)));
         rowA->addWidget(field, 0, Qt::AlignVCenter);
         auto *share = label(QString(), "#8a8a90");
         share->setFixedWidth(QFontMetrics(cameraBarFont()).horizontalAdvance(QStringLiteral("100 %")) + 2);
@@ -6247,7 +6159,7 @@ QWidget *StoryboardPage::createStagePanel()
     rowA->addWidget(label(QStringLiteral("Same on all sides"), "#cccccc"), 0, Qt::AlignVCenter);
     auto *link = new CamSwitch(bar);
     link->setObjectName(QStringLiteral("stageLink"));
-    link->setToolTip(QStringLiteral("Every side the same share of the frame"));
+    link->setToolTip(QStringLiteral("Same on All Sides"));
     rowA->addWidget(link, 0, Qt::AlignVCenter);
     link->onToggled = [this](bool on) {
         m_stageLinked = on;
@@ -6281,7 +6193,7 @@ QWidget *StoryboardPage::createStagePanel()
         return b;
     };
     auto *presets = button(QStringLiteral("Presets"), QStringLiteral("stagePresets"), "#2a2a2e", "#37373c");
-    presets->setToolTip(QStringLiteral("A share of the frame on each side"));
+    presets->setToolTip(QStringLiteral("Presets"));
     rowA->addWidget(presets, 0, Qt::AlignVCenter);
     auto *presetMenu = new QMenu(bar);
     presetMenu->setObjectName(QStringLiteral("stagePresetMenu"));
@@ -6300,8 +6212,9 @@ QWidget *StoryboardPage::createStagePanel()
             setStageLive(QMargins(m.width(), m.height(), m.width(), m.height()), -1);
         });
     }
-    connect(presets, &QToolButton::clicked, this, [presets, presetMenu] {
-        presetMenu->exec(presets->mapToGlobal(QPoint(0, presets->height() + 4)));
+    connect(presets, &QToolButton::clicked, this, [this, bar, presets, presetMenu] {
+        // ABOVE THE BAR, never over the timeline (the user's answer 3, 2026-12-01; the UI tidy-up round).
+        presetMenu->exec(aboveBar(bar, presets, presetMenu->sizeHint()));
     });
 
     auto *info = label(QString(), "#8a8a90");
@@ -6309,16 +6222,15 @@ QWidget *StoryboardPage::createStagePanel()
     // Room for its largest, so the bar keeps still while the numbers change.
     info->setMinimumWidth(QFontMetrics(cameraBarFont()).horizontalAdvance(
         QStringLiteral("8192 %1 8192 %2 268.4 MB a layer %2 project 99.99 GB").arg(QChar(0x00D7)).arg(QChar(0x00B7))));
-    info->setToolTip(QStringLiteral("A layer on the canvas holds its whole stage. At rest a panel "
-                                    "holds only what is drawn, so a margin costs nothing until "
-                                    "something is drawn in it."));
+    // A readout, not a control: no tooltip (until the UI tidy-up round it explained what a
+    // margin costs in several lines).
     rowB->addWidget(info, 1, Qt::AlignVCenter);
     auto *reset = button(QStringLiteral("Reset"), QStringLiteral("stageReset"), "#2a2a2e", "#37373c");
-    reset->setToolTip(QStringLiteral("Back to the project's margin"));
+    reset->setToolTip(QStringLiteral("Reset"));
     auto *cancel = button(QStringLiteral("Cancel"), QStringLiteral("stageCancel"), "#2a2a2e", "#37373c");
-    cancel->setToolTip(QStringLiteral("Leave without changing anything (Esc)"));
+    cancel->setToolTip(QStringLiteral("Cancel (Esc)"));
     auto *apply = button(QStringLiteral("Apply"), QStringLiteral("stageApply"), "#7c6ef6", "#8b7ef8");
-    apply->setToolTip(QStringLiteral("One undo step (Enter)"));
+    apply->setToolTip(QStringLiteral("Apply (Enter)"));
     rowB->addWidget(reset, 0, Qt::AlignVCenter);
     rowB->addWidget(cancel, 0, Qt::AlignVCenter);
     rowB->addWidget(apply, 0, Qt::AlignVCenter);
@@ -7648,13 +7560,12 @@ void StoryboardPage::addQuickMoveEntries(QMenu *menu, const QString &title, int 
     QMenu *sub = menu->addMenu(title);
     sub->setObjectName(QStringLiteral("cameraQuickMenu"));
     sub->setStyleSheet(menu->styleSheet());
-    sub->setToolTipsVisible(true); // shows only an item given one: the two Rotates
+    // An entry is its name (the two Rotates' sentences went in the UI tidy-up round).
     for (const QuickMoveInfo &info : kQuickMoves) {
         QAction *a = sub->addAction(quickMoveIcon(info, 16, QColor(0xcc, 0xcc, 0xcc)),
                                     shotcam::quickMoveLabel(info.move) + QLatin1Char('\t')
                                         + quickAmountText(info.move, m_quickAmounts));
         a->setObjectName(QStringLiteral("quick") + QLatin1String(info.name));
-        a->setToolTip(shotcam::quickMoveTooltip(info.move));
         const shotcam::QuickMove move = info.move;
         connect(a, &QAction::triggered, this,
                 [this, move, flatPanel] { cameraQuickMoveOnPanel(move, flatPanel); });
@@ -8619,7 +8530,8 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1.0));
         p.setBrush(QColor(0x16, 0x16, 0x16));
-        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+        // 8 px corners, as every popover's (the UI rules, section 7; the UI tidy-up round - they were 6).
+        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
     }
     void keyPressEvent(QKeyEvent *e) override
     {
@@ -8659,6 +8571,7 @@ void StoryboardPage::onCameraEaseMark(int sceneIndex, int keyIndex, const QRect 
     v->addWidget(row);
     for (QAbstractButton *b : row->findChildren<QAbstractButton *>())
         b->setEnabled(!locked);
+    sankopop::UndoKeys::watch(popover, [this](bool redo) { redo ? editRedo() : editUndo(); });
     popover->adjustSize();
     // Above the mark, centred on it; below it when the screen's top is too near.
     const QRect area = (QGuiApplication::screenAt(globalMarkRect.center())
@@ -8880,28 +8793,27 @@ QWidget *StoryboardPage::createShapesPanel()
         });
         layout->addWidget(button);
     };
-    addKind(QStringLiteral("Rectangle"), QStringLiteral("Click-drag corner to corner"),
+    // A tip is the shape's name (the sankotv-ui skill, section 4; until the UI tidy-up round
+    // each said how to draw it).
+    addKind(QStringLiteral("Rectangle"), QStringLiteral("Rectangle"),
             DrawingCanvas::ShapeRectangle, true);
-    addKind(QStringLiteral("Triangle"),
-            QStringLiteral("Click-drag \xE2\x80\x94 isosceles triangle in the box"),
+    addKind(QStringLiteral("Triangle"), QStringLiteral("Triangle"),
             DrawingCanvas::ShapeTriangle, false);
-    addKind(QStringLiteral("Circle"), QStringLiteral("Click-drag \xE2\x80\x94 ellipse in the box"),
+    addKind(QStringLiteral("Circle"), QStringLiteral("Circle"),
             DrawingCanvas::ShapeCircle, false);
-    addKind(QStringLiteral("Line"), QStringLiteral("Click-drag start to end"),
+    addKind(QStringLiteral("Line"), QStringLiteral("Line"),
             DrawingCanvas::ShapeLine, false);
-    addKind(QStringLiteral("Polygon"),
-            QStringLiteral("Click to place vertices; double-click or Enter closes, Esc cancels"),
+    addKind(QStringLiteral("Polygon"), QStringLiteral("Polygon"),
             DrawingCanvas::ShapePolygon, false);
 
-    QLabel *strokeCaption = new QLabel(QStringLiteral("Stroke"));
-    strokeCaption->setStyleSheet(QStringLiteral("color: #777777; font-size: 10px; border: none;"));
-    layout->addWidget(strokeCaption);
-    SankoSlider *stroke = new SankoSlider;
-    stroke->setTrackHeight(10);
-    stroke->setHandleSize(13);
+    // STROKE: the standard slider, its label in it (the UI tidy-up round; it was the older
+    // SankoSlider under a "Stroke" caption). 160 px wide: the panel grew from 170 to 180.
+    auto *stroke = new SankoStandardSlider(QStringLiteral("Stroke"));
+    stroke->setObjectName(QStringLiteral("shapesStroke"));
     stroke->setRange(1, 100);
+    stroke->setValueSuffix(QStringLiteral(" px"));
     stroke->setValue(4); // mirrors the canvas default
-    connect(stroke, &SankoSlider::valueChanged, this, [this](int v) {
+    connect(stroke, &SankoStandardSlider::valueChanged, this, [this](int v) {
         if (m_canvas)
             m_canvas->setShapeStrokeWidth(v);
     });
@@ -8920,7 +8832,7 @@ QWidget *StoryboardPage::createShapesPanel()
     layout->addWidget(fillCheck);
 
     m_shapesPanel = createFloatingPanel(QStringLiteral("Shapes"), body);
-    m_shapesPanel->setFixedWidth(170);
+    m_shapesPanel->setFixedWidth(180); // 10 + the standard slider's 160 + 10
     m_shapesPanel->adjustSize();
     m_shapesPanel->setVisible(false); // Brush is the default tool
     return m_shapesPanel;
@@ -10729,10 +10641,10 @@ void StoryboardPage::setPointerDeviceForTest(qint64 uniqueId)
 void StoryboardPage::setRealPointerIgnoredForTest(bool ignored)
 {
     m_ignoreRealPointerForTest = ignored;
-    if (m_animatic) { // its notes (the loop hint) are said at the real pointer too
-        m_animatic->setNotesAtPointerForTest(!ignored);
-        // ...and a real move over its preview, or over a bar, would wake a clear stage
+    if (m_animatic) {
+        // A real move over its preview, or over a bar, would wake a clear stage
         // ((ps1) failed with the machine's pointer resting over the preview, 2026-11-13).
+        // (Its notes are never said at the pointer since the UI tidy-up round.)
         m_animatic->setRealPointerIgnoredForTest(ignored);
     }
     if (m_stageClear)
@@ -11224,7 +11136,7 @@ void StoryboardPage::onClipContextMenu(int flat, const QPoint &globalPos)
         "QMenu { background: #161616; color: #cccccc; border: 1px solid #2a2a2a; }"
         "QMenu::item { padding: 4px 18px; font-size: 11px; }"
         "QMenu::item:selected { background: #262626; color: #ffffff; }"
-        "QMenu::item:disabled { color: #555555; }"));
+        "QMenu::item:disabled { color: #5c5c62; }")); // every menu's off grey (the UI tidy-up round; was #555555)
     QAction *add = menu.addAction(QStringLiteral("Add Panel After"));
     connect(add, &QAction::triggered, this,
             [this] { addPanelAfterSelected(); });
@@ -11684,7 +11596,7 @@ QWidget *StoryboardPage::createBottomBar()
 
     m_importButton = new QPushButton(QStringLiteral("Import Image"));
     m_importButton->setCursor(Qt::PointingHandCursor);
-    m_importButton->setToolTip(QStringLiteral("Import a reference image onto this panel (Ctrl+I)"));
+    m_importButton->setToolTip(QStringLiteral("Import Image (Ctrl+I)"));
     m_importButton->setStyleSheet(SankoTheme::themed("QPushButton { background: transparent; color: #cccccc; border: 1px solid #2a2a2a;"
         " border-radius: 6px; padding: 7px 14px; font-size: 13px; }"
         "QPushButton:hover { color: %ACCENT%; border-color: %ACCENT%; }"
@@ -11698,7 +11610,7 @@ QWidget *StoryboardPage::createBottomBar()
     m_import3DButton = new QPushButton(QStringLiteral("Import 3D Model..."));
     m_import3DButton->setObjectName(QStringLiteral("import3DButton"));
     m_import3DButton->setCursor(Qt::PointingHandCursor);
-    m_import3DButton->setToolTip(QStringLiteral("Import a 3D model onto this panel as a layer (.glb, .gltf, .obj)"));
+    m_import3DButton->setToolTip(QStringLiteral("Import 3D Model"));
     m_import3DButton->setStyleSheet(m_importButton->styleSheet());
     connect(m_import3DButton, &QPushButton::clicked, this, &StoryboardPage::importModelToPanel);
     layout->addWidget(m_import3DButton);
@@ -13639,7 +13551,7 @@ QWidget *StoryboardPage::createPanelControls()
 
     m_addPanelButton = ctrlButton(
         QStringLiteral(":/icons/add.svg"), QSize(13, 13), SankoTheme::kPurpleHex,
-        QStringLiteral("<b>Add Panel</b> | Creates a new storyboard panel."),
+        QStringLiteral("Add Panel"),
         QStringLiteral("QPushButton:hover { background-color: #8f82f8; }"));
     m_addPanelButton->setObjectName(QStringLiteral("stripAddPanel")); // (round 3E: the checks press it)
     connect(m_addPanelButton, &QPushButton::clicked, this, [this] { addPanelAfterSelected(); });
@@ -13647,7 +13559,7 @@ QWidget *StoryboardPage::createPanelControls()
 
     m_dupPanelButton = ctrlButton(
         QStringLiteral(":/icons/duplicate.svg"), QSize(17, 17), QStringLiteral("#111111"),
-        QStringLiteral("<b>Duplicate Panel</b> | Copies the selected panel."),
+        QStringLiteral("Duplicate Panel (Ctrl+Shift+D)"),
         QStringLiteral("QPushButton:hover { border-color: #3a3a3a; }"));
     m_dupPanelButton->setObjectName(QStringLiteral("stripDuplicatePanel"));
     connect(m_dupPanelButton, &QPushButton::clicked, this, [this] { duplicatePanel(); });
@@ -13677,7 +13589,7 @@ QWidget *StoryboardPage::createPanelControls()
 
     m_deletePanelButton = ctrlButton(
         QStringLiteral(":/icons/delete.svg"), QSize(14, 15), QStringLiteral("#111111"),
-        QStringLiteral("<b>Delete Panel</b> | Removes the selected panel. Asks first."),
+        QStringLiteral("Delete Panel"),
         QStringLiteral("QPushButton:hover { border-color: #3a3a3a; }"));
     connect(m_deletePanelButton, &QPushButton::clicked, this, [this] { deleteSelectedPanel(); });
     layout->addWidget(m_deletePanelButton);
@@ -14990,6 +14902,21 @@ bool StoryboardPage::copyRoomGuides(int index)
     m_canvas->commitQuickShape();
     const QString name = panel->layers.at(index).name;
     const bool linked = panel->layers.at(index).model.guides;
+    // ASKED FIRST WHEN THERE ARE HAND-PLACED ONES (the user's decision 2, changed after hand test PG,
+    // 2026-12-03): they are one set for every panel without a room's guides, so replacing them is asked in
+    // SankoTV's question box, as Delete Panel asks. With none placed it copies at once, as before. Either
+    // way Ctrl+Z undoes it.
+    if (const int placed = m_canvas->perspective()->count(); placed > 0) {
+        const auto answer = QMessageBox::question(
+            this, QStringLiteral("Replace the vanishing points?"),
+            QStringLiteral("Replace the %1 placed by hand with %2's guides? They are shared by every panel "
+                           "without a room's guides. (Undo restores them.)")
+                .arg(placed == 1 ? QStringLiteral("vanishing point") : QStringLiteral("%1 vanishing points").arg(placed),
+                     name),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer != QMessageBox::Yes)
+            return false;
+    }
     // ONE STEP: the project's own vanishing points become the room's as shown, and - when this layer's guides
     // were the ones shown - its Guides switch goes off, so the copies are what is seen and moved by hand.
     m_undoStack->beginMacro(QStringLiteral("Copy as Ordinary Guides"));
@@ -15387,6 +15314,23 @@ void StoryboardPage::afterKeyboardBack(const std::function<void()> &then, int tr
     QTimer::singleShot(tries == 0 ? 0 : 10, this, [this, then, tries] { afterKeyboardBack(then, tries + 1); });
 }
 
+// Round 3D wrote this for the 3D bar's boxes and its Look menu; the UI tidy-up round (2026-12-03) gives it
+// to the Camera bar's Ease menu and the Stage bar's Presets menu too, which opened under their buttons -
+// over the timeline when the bar stands just above it.
+QPoint StoryboardPage::aboveBar(const QWidget *bar, const QWidget *anchor, const QSize &size) const
+{
+    const QRect barRect(bar->mapToGlobal(QPoint(0, 0)), bar->size());
+    const QPoint anchorAt = anchor->mapToGlobal(QPoint(0, 0));
+    const QScreen *screen = QGuiApplication::screenAt(anchor->mapToGlobal(anchor->rect().center()));
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect area = screen ? screen->availableGeometry() : barRect.adjusted(-4000, -4000, 4000, 4000);
+    const QRect timeline = m_animatic && m_animatic->isVisible()
+        ? QRect(m_animatic->mapToGlobal(QPoint(0, 0)), m_animatic->size())
+        : QRect();
+    return sankopop::fromBar(barRect, anchorAt.x(), size, area, timeline).at;
+}
+
 bool StoryboardPage::typeModelNumberForTest(ModelNumber which, const QString &text)
 {
     return m_typeModelNumber && m_typeModelNumber(which, text);
@@ -15623,16 +15567,9 @@ void StoryboardPage::createModel3DBar()
     // Where a box or a menu of `size` opened from `anchor`, one of the bar's buttons, goes: above the bar,
     // clear of the timeline and its playback controls (the animatic's pane under the canvas).
     auto placeOver = [this, bar](QWidget *anchor, const QSize &size) {
-        const QRect barRect(bar->mapToGlobal(QPoint(0, 0)), bar->size());
-        const QPoint anchorAt = anchor->mapToGlobal(QPoint(0, 0));
-        const QScreen *screen = QGuiApplication::screenAt(anchor->mapToGlobal(anchor->rect().center()));
-        if (!screen)
-            screen = QGuiApplication::primaryScreen();
-        const QRect area = screen ? screen->availableGeometry() : barRect.adjusted(-4000, -4000, 4000, 4000);
-        const QRect timeline = m_animatic && m_animatic->isVisible()
-            ? QRect(m_animatic->mapToGlobal(QPoint(0, 0)), m_animatic->size())
-            : QRect();
-        return sankopop::fromBar(barRect, anchorAt.x(), size, area, timeline);
+        sankopop::Place place;
+        place.at = aboveBar(bar, anchor, size);
+        return place;
     };
     auto openBox = [this, box, boxWhich, slideStart, letGo, wordsOf, valueOf, lens, distance, light, line,
                     placeOver](ModelNumber which) {
@@ -15965,31 +15902,20 @@ QWidget *StoryboardPage::createLayerPanel()
     bodyLayout->setSpacing(6);                   // Figma LayerList gap 6
     layout->addWidget(body, 1);
 
-    // Opacity row (Figma 7:92, 24px tall, gap 14): label | track | value.
-    QHBoxLayout *opacityRow = new QHBoxLayout;
-    opacityRow->setContentsMargins(0, 0, 0, 0);
-    opacityRow->setSpacing(0);
-    QLabel *opacityLabel = new QLabel(QStringLiteral("Opacity"));
-    opacityLabel->setStyleSheet(QStringLiteral(
-        "color: #999999; font-family: 'Inter'; font-size: 10px; border: none;"
-        " background: transparent;"));
-    opacityRow->addWidget(opacityLabel);
-    opacityRow->addSpacing(14); // Figma gap 14
-
-    LayerOpacitySlider *slider = new LayerOpacitySlider;
+    // OPACITY: the standard slider (the UI tidy-up round; the sankotv-ui skill, section 1), its
+    // label and its value in it, across the row. Until then Figma 7:92's row: a "Opacity" label,
+    // the older LayerOpacitySlider's 6 px track and a separate "NN%" label.
+    auto *slider = new SankoStandardSlider(QStringLiteral("Opacity"));
     slider->setObjectName(QStringLiteral("layerOpacitySlider")); // batch I-1's checks press it
-    opacityRow->addWidget(slider, 1);
-    opacityRow->addSpacing(14); // Figma gap 14
+    slider->setRange(0, 100);
+    slider->setValueSuffix(QStringLiteral("%"));
+    {
+        const QSignalBlocker quiet(slider);
+        slider->setValue(100);
+    }
+    bodyLayout->addWidget(slider);
 
-    QLabel *opacityValue = new QLabel(QStringLiteral("100%"));
-    opacityValue->setStyleSheet(QStringLiteral(
-        "color: #cccccc; font-family: 'Inter'; font-size: 10px; border: none;"
-        " background: transparent;"));
-    opacityRow->addWidget(opacityValue);
-    bodyLayout->addLayout(opacityRow);
-
-    slider->onChanged = [this, opacityValue](int v) {
-        opacityValue->setText(QString::number(v) + QLatin1Char('%'));
+    connect(slider, &SankoStandardSlider::valueChanged, this, [this](int v) {
         if (m_updatingLayerUi)
             return;
         Panel *panel = currentPanel();
@@ -16009,21 +15935,21 @@ QWidget *StoryboardPage::createLayerPanel()
         }
         layer->opacity = v / 100.0;
         refreshLayerCanvas(); // live: canvas composite + panel thumbnail
-    };
+    });
     // One undo entry per opacity DRAG (snapshot at press, push at release).
     auto opacityBefore = std::make_shared<QVector<Layer>>();
     auto opacityBeforeActive = std::make_shared<int>(0);
     auto opacityStartValue = std::make_shared<int>(-1);
-    slider->onDragStarted = [this, opacityBefore, opacityBeforeActive,
-                             opacityStartValue, slider] {
+    connect(slider, &SankoStandardSlider::dragStarted, this, [this, opacityBefore, opacityBeforeActive,
+                                                              opacityStartValue, slider] {
         if (Panel *p = currentPanel()) {
             *opacityBefore = p->layers;
             *opacityBeforeActive = p->activeLayerIndex;
             *opacityStartValue = slider->value();
         }
-    };
-    slider->onDragFinished = [this, opacityBefore, opacityBeforeActive,
-                              opacityStartValue, slider] {
+    });
+    connect(slider, &SankoStandardSlider::dragFinished, this, [this, opacityBefore, opacityBeforeActive,
+                                                               opacityStartValue, slider] {
         Panel *p = currentPanel();
         if (!p || *opacityStartValue < 0
             || slider->value() == *opacityStartValue)
@@ -16035,17 +15961,16 @@ QWidget *StoryboardPage::createLayerPanel()
         if (keyed)
             reportLayerMotion(QStringLiteral("Layer Key Opacity"), p, p->activeLayerIndex);
         *opacityStartValue = -1;
-    };
+    });
 
     // rebuildLayerPanel() syncs the active layer's opacity through here
-    // (pct < 0 => no active layer => disabled).
-    m_syncLayerOpacity = [slider, opacityValue](int pct) {
+    // (pct < 0 => no active layer => disabled). Silent: showing the layer's value writes nothing.
+    m_syncLayerOpacity = [slider](int pct) {
         const bool enabled = pct >= 0;
         const int shown = enabled ? pct : 100;
         slider->setEnabled(enabled);
-        opacityValue->setEnabled(enabled);
-        slider->setValueSilent(shown);
-        opacityValue->setText(QString::number(shown) + QLatin1Char('%'));
+        const QSignalBlocker quiet(slider);
+        slider->setValue(shown);
     };
 
     // Layer rows (top = frontmost), scrollable; the host accepts row drags
@@ -16086,9 +16011,9 @@ QWidget *StoryboardPage::createLayerPanel()
     // would push the window past BEFORE SELLING 13's 1366 px, Lifecycle aw.)
     scroll->viewport()->installEventFilter(this);
     {
-        QFont nameFont(QStringLiteral("Inter"));
+        QFont nameFont(QStringLiteral("Segoe UI"));
         nameFont.setPixelSize(11);
-        QFont badgeFont(QStringLiteral("Inter"));
+        QFont badgeFont(QStringLiteral("Segoe UI"));
         badgeFont.setPixelSize(9);
         badgeFont.setWeight(QFont::DemiBold);
         const int nameMin = QFontMetrics(nameFont).horizontalAdvance(QChar(0x2026)) + 2;
@@ -16113,10 +16038,12 @@ QWidget *StoryboardPage::createLayerPanel()
     footerLayout->setSpacing(4);                     // Figma gap 4
     footerLayout->addStretch(1);                     // Figma justify-end
 
+    // A tip is the button's name and its key (the sankotv-ui skill, section 4; until the UI tidy-up
+    // round they described what each does - Delete and Duplicate also take layers dragged onto them).
     const QSizeF iconSize(22, 18);
     LayerToolButton *deleteButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_delete.svg"), iconSize,
-        QStringLiteral("Delete selected layer(s) — layers can also be dragged here"),
+        QStringLiteral("Delete Layer"),
         footer);
     connect(deleteButton, &QPushButton::clicked, this,
             [this] { layerDeleteSelected(); });
@@ -16127,14 +16054,14 @@ QWidget *StoryboardPage::createLayerPanel()
 
     LayerToolButton *clearButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_clear.svg"), iconSize,
-        QStringLiteral("Clear the selected layer(s)"), footer);
+        QStringLiteral("Clear Layer"), footer);
     connect(clearButton, &QPushButton::clicked, this,
             [this] { layerClearSelected(); });
     footerLayout->addWidget(clearButton);
 
     LayerToolButton *mergeButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_merge.svg"), iconSize,
-        QStringLiteral("Merge the selected layers (single layer: merge down)"),
+        QStringLiteral("Merge Layers"),
         footer);
     connect(mergeButton, &QPushButton::clicked, this,
             [this] { layerMergeSelected(); });
@@ -16143,14 +16070,14 @@ QWidget *StoryboardPage::createLayerPanel()
 
     LayerToolButton *groupButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_group.svg"), iconSize,
-        QStringLiteral("Group: put the selected layers in a folder"), footer);
+        QStringLiteral("Group Layers"), footer);
     connect(groupButton, &QPushButton::clicked, this,
             [this] { layerGroupSelected(); });
     footerLayout->addWidget(groupButton);
 
     LayerToolButton *duplicateButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_duplicate.svg"), iconSize,
-        QStringLiteral("Duplicate selected layer(s) — layers can also be dragged here"),
+        QStringLiteral("Duplicate Layer"),
         footer);
     connect(duplicateButton, &QPushButton::clicked, this,
             [this] { layerDuplicateSelected(); });
@@ -16160,14 +16087,14 @@ QWidget *StoryboardPage::createLayerPanel()
 
     LayerToolButton *importButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_import.svg"), QSizeF(16, 16),
-        QStringLiteral("Import an image as a new layer"), footer);
+        QStringLiteral("Import Image as Layer"), footer);
     connect(importButton, &QPushButton::clicked, this,
             [this] { layerAddImage(); });
     footerLayout->addWidget(importButton);
 
     LayerToolButton *newButton = new LayerToolButton(
         QStringLiteral(":/icons/layer_newlayer.svg"), iconSize,
-        QStringLiteral("New layer above the active one"), footer);
+        QStringLiteral("New Layer (Ctrl+Shift+N)"), footer);
     connect(newButton, &QPushButton::clicked, this, [this] { layerAdd(); });
     footerLayout->addWidget(newButton);
 
@@ -16291,7 +16218,9 @@ void StoryboardPage::rebuildLayerPanel()
         eyeAndDiamond->setSpacing(0);
         QToolButton *eye = SankoToggleControls::makeToggle(
             nullptr, QStringLiteral("layerEye"), SankoToggleControls::eyeIcon());
-        eye->setToolTip(QStringLiteral("Show / hide layer"));
+        // Its name for what a click does now, as the timeline's track eye (the UI tidy-up round): the row is
+        // built again after every change, so the name follows the layer.
+        eye->setToolTip(layer.visible ? QStringLiteral("Hide Layer") : QStringLiteral("Show Layer"));
         eye->setChecked(!layer.visible);
         connect(eye, &QToolButton::clicked, this, [this, i] {
             Panel *p = currentPanel();
@@ -16331,7 +16260,7 @@ void StoryboardPage::rebuildLayerPanel()
                 new QPushButton(layer.groupExpanded
                                     ? QString::fromUtf8("\xE2\x96\xBE")   // U+25BE
                                     : QString::fromUtf8("\xE2\x96\xB8")); // U+25B8
-            chevron->setToolTip(QStringLiteral("Expand / collapse group"));
+            chevron->setToolTip(layer.groupExpanded ? QStringLiteral("Collapse Group") : QStringLiteral("Expand Group"));
             chevron->setCursor(Qt::PointingHandCursor);
             chevron->setFocusPolicy(Qt::NoFocus);
             chevron->setFixedSize(14, 14);
@@ -16374,7 +16303,7 @@ void StoryboardPage::rebuildLayerPanel()
         QLabel *name = new LayerNameLabel(layer.name);
         name->setObjectName(QStringLiteral("layerName"));
         name->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: 'Inter'; font-size: 11px; border: none;"
+            "color: %1; font-family: 'Segoe UI'; font-size: 11px; border: none;"
             " background: transparent;")
             .arg(layer.visible ? QStringLiteral("#cccccc") : QStringLiteral("#666666")));
         rowLayout->addWidget(name, 1, Qt::AlignVCenter);
@@ -16399,7 +16328,7 @@ void StoryboardPage::rebuildLayerPanel()
             mark->setProperty("modelMissing", missing);
             mark->setAlignment(Qt::AlignCenter);
             mark->setFixedHeight(16);
-            QFont mf(QStringLiteral("Inter"));
+            QFont mf(QStringLiteral("Segoe UI"));
             mf.setPixelSize(9);
             mf.setWeight(QFont::DemiBold);
             mark->setFont(mf);
@@ -16423,6 +16352,9 @@ void StoryboardPage::rebuildLayerPanel()
                     tip += QStringLiteral("\n\n") + facts.notes.join(QStringLiteral(".\n")) + QStringLiteral(".");
             }
             mark->setToolTip(tip);
+            // A data tip (the model's file; Figma C3-1), not a name: left as round 3B built it, marked for the
+            // gate's tooltip walk (the UI tidy-up round put it to the user).
+            mark->setProperty("sankoDataTip", true);
             rowLayout->addWidget(mark, 0, Qt::AlignVCenter);
         }
 
@@ -16438,7 +16370,7 @@ void StoryboardPage::rebuildLayerPanel()
             badge->setProperty("layerIndex", i);
             badge->setFocusPolicy(Qt::NoFocus);
             badge->setFixedHeight(16);
-            QFont bf(QStringLiteral("Inter"));
+            QFont bf(QStringLiteral("Segoe UI"));
             bf.setPixelSize(9);
             bf.setWeight(QFont::DemiBold);
             badge->setFont(bf);
@@ -16452,7 +16384,7 @@ void StoryboardPage::rebuildLayerPanel()
                     " border-radius: 8px; color: #6f6f80; padding: 0; }"));
             } else {
                 badge->setCursor(Qt::PointingHandCursor);
-                badge->setToolTip(layerdepth::badgeTooltip(depth));
+                badge->setToolTip(QStringLiteral("Depth")); // its name (the UI tidy-up round); its text is the value
                 badge->setStyleSheet(QStringLiteral(
                     "QPushButton { background: #2a2456; border: 1px solid #7c6ef6;"
                     " border-radius: 8px; color: #d9d4ff; padding: 0; }"
@@ -16469,7 +16401,7 @@ void StoryboardPage::rebuildLayerPanel()
         // Undo step.
         QToolButton *lock = SankoToggleControls::makeToggle(
             nullptr, QStringLiteral("layerLock"), SankoToggleControls::lockIcon());
-        lock->setToolTip(QStringLiteral("Lock / unlock layer"));
+        lock->setToolTip(layer.locked ? QStringLiteral("Unlock Layer") : QStringLiteral("Lock Layer"));
         lock->setChecked(layer.locked);
         connect(lock, &QToolButton::clicked, this, [this, i] {
             Panel *p = currentPanel();
@@ -16808,8 +16740,10 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
 
     QAction *duplicateTo =
         menu.addAction(QStringLiteral("Duplicate to Another Panel"));
-    duplicateTo->setEnabled(
-        panel->layers.at(index).type != QLatin1String("background"));
+    duplicateTo->setObjectName(QStringLiteral("layerMenuDuplicateTo"));
+    // Greyed on the paper, with why as its tip (the UI tidy-up round; the rule: a greyed entry says why).
+    sankoGreyWithReason(&menu, duplicateTo, QStringLiteral("Every panel has its own paper"),
+                        panel->layers.at(index).type == QLatin1String("background"));
     connect(duplicateTo, &QAction::triggered, this,
             [this, index] { layerDuplicateToPanel(index); });
 
@@ -17031,6 +16965,9 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
                 refreshLayerCanvas();
             }
     };
+    // Ctrl+Z / Ctrl+Y (the UI tidy-up round): it closes - a depth not let go goes back, as on any close - and
+    // the page undoes or redoes.
+    sankopop::UndoKeys::watch(popover, [this](bool redo) { redo ? editRedo() : editUndo(); });
     popover->popupBelow(globalAt);
 }
 
@@ -18571,6 +18508,8 @@ void StoryboardPage::onLayerEaseMark(int flat, int layerIndex, int keyIndex, con
                                   },
                                   popover);
     v->addWidget(row);
+    // Ctrl+Z / Ctrl+Y close it and undo / redo, as with every popover (the UI tidy-up round).
+    sankopop::UndoKeys::watch(popover, [this](bool redo) { redo ? editRedo() : editUndo(); });
     popover->adjustSize();
     const QRect area = (QGuiApplication::screenAt(globalMarkRect.center())
                             ? QGuiApplication::screenAt(globalMarkRect.center())
@@ -20540,6 +20479,8 @@ void StoryboardPage::openCyclePopover(int layerIndex, int cycle, const QPoint &g
         popover->close();
         apply(total);
     });
+    // Ctrl+Z / Ctrl+Y: it closes (a number typed and not applied is dropped) and the page undoes or redoes.
+    sankopop::UndoKeys::watch(popover, [this](bool redo) { redo ? editRedo() : editUndo(); });
     popover->adjustSize();
     const QRect area = (QGuiApplication::screenAt(globalPos) ? QGuiApplication::screenAt(globalPos)
                                                              : QGuiApplication::primaryScreen())

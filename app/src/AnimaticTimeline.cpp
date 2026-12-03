@@ -424,7 +424,7 @@ AnimaticTimeline::AnimaticTimeline(QWidget *parent)
     m_zoomField->setReadOnly(true);
     m_zoomField->setFocusPolicy(Qt::NoFocus);
     m_zoomField->setContextMenuPolicy(Qt::NoContextMenu);
-    m_zoomField->setToolTip(QStringLiteral("Zoom (double-click to type a percentage, 10 to 1600)"));
+    m_zoomField->setToolTip(QStringLiteral("Zoom"));
     m_zoomField->setStyleSheet(SankoTimelineTheme::kZoomFieldSheet);
     field->onDoubleClick = [this] { beginZoomEdit(); };
     field->onEscape = [this] { endZoomEdit(false); };
@@ -449,10 +449,10 @@ AnimaticTimeline::AnimaticTimeline(QWidget *parent)
     vc->setSpacing(14);
     m_framesButton = new QPushButton;
     m_framesButton->setObjectName(QStringLiteral("timelineFrames"));
-    m_framesButton->setToolTip(QStringLiteral("Ruler in frames"));
+    m_framesButton->setToolTip(QStringLiteral("Frames")); // the ruler's unit (a name since the UI tidy-up round)
     m_secondsButton = new QPushButton;
     m_secondsButton->setObjectName(QStringLiteral("timelineSeconds"));
-    m_secondsButton->setToolTip(QStringLiteral("Ruler in timecode"));
+    m_secondsButton->setToolTip(QStringLiteral("Timecode"));
     m_snapButton = new QPushButton;
     m_snapButton->setObjectName(QStringLiteral("timelineSnap"));
     m_snapButton->setToolTip(QStringLiteral("Snap"));
@@ -567,17 +567,6 @@ QColor dimmed(const QColor &c)
     QColor d = c;
     d.setAlphaF(0.35);
     return d;
-}
-
-const char *trackName(TimelineTrack t)
-{
-    switch (t) {
-    case TimelineTrack::Scenes: return "SCENES";
-    case TimelineTrack::Shots: return "SHOTS";
-    case TimelineTrack::Audio: return "AUDIO";
-    case TimelineTrack::Camera: return "CAMERA";
-    }
-    return "";
 }
 
 // THE ANIMATE BUTTON (Figma 1C-3, the user's change of 2026-10-28): a small
@@ -847,7 +836,10 @@ void AnimaticTimeline::buildTrackControls()
     m_volumePopup->setFixedWidth(10);
     m_volumePopup->setStyleSheet(kVolumeSliderSheet);
     m_volumePopup->setFocusPolicy(Qt::StrongFocus);
-    m_volumePopup->setToolTip(QStringLiteral("Audio volume"));
+    m_volumePopup->setToolTip(QStringLiteral("Volume"));
+    // Its tip says where the sound goes (AnimaticPage, "Playing through: ..."): a data tip, one of the
+    // three kinds that are not a name (the sankotv-ui skill, section 4), marked for the gate's tooltip walk.
+    m_volumePopup->setProperty("sankoDataTip", true);
     m_volumePopup->hide();
     m_volumePopup->installEventFilter(this); // Escape and a lost focus close it
     connect(m_volumePopup, &QSlider::valueChanged, this, [this](int v) {
@@ -924,58 +916,22 @@ void AnimaticTimeline::styleTrackControls()
                                      TimelineTrack::Audio, TimelineTrack::Camera};
     for (int i = 0; i < 4; ++i) {
         const TimelineTrack t = tracks[i];
-        const QString name = QLatin1String(trackName(t));
         const bool locked = m_tracks.locked(t);
         const bool visible = m_tracks.visible(t);
+        // Each tip names what a click does, nothing else (the sankotv-ui skill, section 4; until
+        // the UI tidy-up round each state was a sentence on what the lock or the eye reaches -
+        // the CAMERA eye, hidden, also takes the camera off the preview, the clips and exports).
         m_lockButtons[i]->setChecked(locked);
-        m_lockButtons[i]->setToolTip(
-            locked ? QStringLiteral("Unlock the %1 track").arg(name)
-                   : t == TimelineTrack::Scenes
-                ? QStringLiteral("Lock the SCENES track: the Script Editor cannot "
-                                 "replace the scenes while it is locked")
-                : t == TimelineTrack::Shots
-                    ? QStringLiteral("Lock the SHOTS track: no panel can be added, "
-                                     "duplicated, deleted, moved or retimed; drawing "
-                                     "stays allowed")
-                : t == TimelineTrack::Camera
-                    ? QStringLiteral("Lock the CAMERA track: no camera key can be "
-                                     "added, moved, changed or deleted, here or with "
-                                     "the Camera tool")
-                    : QStringLiteral("Lock the AUDIO track: the file cannot be "
-                                     "imported, removed, located or copied"));
+        m_lockButtons[i]->setToolTip(locked ? QStringLiteral("Unlock Track") : QStringLiteral("Lock Track"));
         m_eyeButtons[i]->setChecked(!visible);
-        // The CAMERA eye is not the timeline's only: hidden, the camera is
-        // off in the preview, the clips and every export too.
-        m_eyeButtons[i]->setToolTip(
-            t == TimelineTrack::Camera
-                ? (visible ? QStringLiteral("Hide the CAMERA track: the preview, the "
-                                            "SHOTS clips and every export show the "
-                                            "whole panel")
-                           : QStringLiteral("Show the CAMERA track: the camera moves "
-                                            "again in the preview, the clips and the "
-                                            "exports"))
-            : visible ? QStringLiteral("Hide the %1 track (the timeline only: playback "
-                                       "and export are not affected)")
-                            .arg(name)
-                      : QStringLiteral("Show the %1 track").arg(name));
+        m_eyeButtons[i]->setToolTip(visible ? QStringLiteral("Hide Track") : QStringLiteral("Show Track"));
     }
     if (m_animateButton) {
         m_animateButton->setChecked(m_cameraAnimate);
-        m_animateButton->setToolTip(
-            m_cameraAnimate
-                ? QStringLiteral("Animate is on: camera changes on the canvas add or "
-                                 "change a key at the playhead. Same switch as the "
-                                 "Camera bar.")
-                : QStringLiteral("Animate: camera changes on the canvas add keys at "
-                                 "the playhead. Same switch as the Camera bar."));
+        m_animateButton->setToolTip(QStringLiteral("Animate"));
     }
     m_muteButton->setChecked(m_tracks.audioMuted());
-    m_muteButton->setToolTip(
-        m_tracks.audioMuted()
-            ? QStringLiteral("Audio volume 0 % (muted: silent in playback, left out "
-                             "of the MP4). Click to open the volume.")
-            : QStringLiteral("Audio volume %1 %. Click to open the volume.")
-                  .arg(m_tracks.audioVolume));
+    m_muteButton->setToolTip(QStringLiteral("Volume"));
 }
 
 void AnimaticTimeline::setTracks(const TimelineTracks &tracks)
@@ -1045,15 +1001,14 @@ QToolButton *AnimaticTimeline::trackControlForTest(const QString &objectName) co
 }
 
 // A press the lock refuses: say why - in the workspace's note (batch I-1b; the status bar, in
-// amber, since round 1), else at the pointer (the same tooltip path the trim drag uses) - and
-// remember it for the gate.
+// amber, since round 1) - and remember it for the gate. Never at the pointer (the UI rules,
+// section 5: the UI tidy-up round took out the tooltip it fell back to with no workspace).
 void AnimaticTimeline::refuse(const QString &why, const QPoint &globalPos)
 {
+    Q_UNUSED(globalPos);
     m_lastRefusal = why;
     if (m_noteSink)
         m_noteSink(why, true);
-    else
-        QToolTip::showText(globalPos, why, m_canvas);
 }
 
 // --- Track geometry -------------------------------------------------------

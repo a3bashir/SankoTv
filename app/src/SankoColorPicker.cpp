@@ -102,7 +102,7 @@ SankoColorPicker::SankoColorPicker(const QColor &initial, const QString &title, 
     headerRow->setSpacing(8);
     auto *titleLabel = new QLabel(title, header);
     titleLabel->setObjectName(QStringLiteral("colorPickerTitle"));
-    QFont titleFont(QStringLiteral("Inter"));
+    QFont titleFont(QStringLiteral("Segoe UI"));
     titleFont.setWeight(QFont::ExtraBold);
     // THE PICKER STAYS 254 WIDE FOR EVERY TITLE (the user's word, 2026-11-19: "Background
     // Colour" had made it 263, "Panel Strip Background" 310): 22 px when the title fits the
@@ -145,8 +145,7 @@ SankoColorPicker::SankoColorPicker(const QColor &initial, const QString &title, 
         m_pickButton->setFixedSize(32, 32);
         m_pickButton->move(194, 196);
         m_pickButton->setCursor(Qt::PointingHandCursor);
-        m_pickButton->setToolTip(QStringLiteral(
-            "<b>Eyedropper</b> | Take one colour from anywhere on screen; Esc keeps the one you had."));
+        m_pickButton->setToolTip(QStringLiteral("Eyedropper")); // its name (the UI tidy-up round)
         m_pickButton->setProperty("pickArmed", false);
         m_pickButton->setStyleSheet(QStringLiteral(
             "QToolButton#colorPickerEyedropper { background: transparent; border: none; border-radius: 6px; padding: 0px; }"

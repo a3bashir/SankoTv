@@ -65,7 +65,7 @@ ZoomToolbar::ZoomToolbar(QWidget *anchor, QWidget *parent)
     setFixedSize(kW, kH);
     enableManagedPlacement(QStringLiteral("zoom"), DefaultCorner::BottomLeft);
     setMouseTracking(true); // hover feedback on the Fit / Reset buttons
-    m_labelFont = QFont(QStringLiteral("Inter")); // falls back to the UI font
+    m_labelFont = QFont(QStringLiteral("Segoe UI")); // the UI font (Inter, named here until the UI tidy-up round, was never bundled)
     m_labelFont.setPixelSize(9);
     m_labelFont.setWeight(QFont::DemiBold); // "Semi Bold"
     m_valueFont = m_labelFont;

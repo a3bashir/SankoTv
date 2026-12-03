@@ -42,7 +42,7 @@ constexpr int kStandardFps[] = {24, 25, 30, 60};
 
 QFont headerFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(12);
     f.setWeight(QFont::DemiBold);
     return f;
@@ -50,7 +50,7 @@ QFont headerFont()
 
 const char *kSecondaryButtonQss =
     "QPushButton { background:#1c1c1c; color:#cccccc; border:1px solid "
-    "#333333; border-radius:3px; font-family:Inter; font-size:11px; "
+    "#333333; border-radius:3px; font-family:'Segoe UI'; font-size:11px; "
     "font-weight:500; }"
     "QPushButton:hover { border-color:#4a4a4a; color:#ffffff; }"
     "QPushButton:disabled { color:#5a5a5a; border-color:#262626; "
@@ -92,8 +92,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(const QString &projectName,
     m_resize = new QPushButton(QStringLiteral("Resize Project..."), this);
     m_resize->setGeometry(kX, kResizeY, 150, kBoxH);
     m_resize->setStyleSheet(QLatin1String(kSecondaryButtonQss));
-    m_resize->setToolTip(
-        QStringLiteral("Change the shot size. The margin stays; artwork is not scaled."));
+    m_resize->setToolTip(QStringLiteral("Resize Project")); // its name (the UI tidy-up round)
     // Unlike name and frame rate, a resize is NOT pending: it is its own
     // confirmed, non-undoable operation, so the request leaves through its
     // own signal and this dialog closes out of the way of the confirm.
@@ -108,10 +107,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(const QString &projectName,
     m_stageMarginButton->setObjectName(QStringLiteral("stageMarginButton"));
     m_stageMarginButton->setGeometry(kX + 160, kResizeY, 150, kBoxH);
     m_stageMarginButton->setStyleSheet(QLatin1String(kSecondaryButtonQss));
-    m_stageMarginButton->setToolTip(
-        QStringLiteral("The room around the shot, for camera moves. Every panel's while none has "
-                       "its own margin; after that, new panels', with Apply to All Panels... for "
-                       "the rest. One panel's own: Stage on the Camera bar."));
+    m_stageMarginButton->setToolTip(QStringLiteral("Stage Margin")); // its name (the UI tidy-up round)
     connect(m_stageMarginButton, &QPushButton::clicked, this, [this] {
         emit stageMarginRequested();
     });
@@ -137,7 +133,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(const QString &projectName,
     m_ok->setCursor(Qt::PointingHandCursor);
     m_ok->setStyleSheet(SankoTheme::themed(
         "QPushButton { background:%ACCENT%; color:#ffffff; border:none; "
-        "border-radius:3px; font-family:Inter; font-size:11px; "
+        "border-radius:3px; font-family:'Segoe UI'; font-size:11px; "
         "font-weight:600; }"
         "QPushButton:hover { background:%ACCENT_HOVER%; }"
         "QPushButton:disabled { background:%ACCENT_DISABLED%; "

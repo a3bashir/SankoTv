@@ -24,7 +24,7 @@ namespace studio {
 
 QFont labelFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(14);
     f.setWeight(QFont::Medium);
     return f;
@@ -32,7 +32,7 @@ QFont labelFont()
 
 QFont capsuleFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(12);
     f.setWeight(QFont::Medium);
     return f;
@@ -1381,13 +1381,13 @@ void StudioGrainPreview::paintEvent(QPaintEvent *)
 namespace studio {
 QFont fieldFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(11);
     return f;
 }
 QFont fieldLabelFont()
 {
-    QFont f(QStringLiteral("Inter"));
+    QFont f(QStringLiteral("Segoe UI"));
     f.setPixelSize(10);
     f.setWeight(QFont::Medium);
     return f;

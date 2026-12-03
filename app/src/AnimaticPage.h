@@ -133,10 +133,9 @@ public:
     int headerFullFloorForTest() const { return m_headerFullFloor; }
     bool headerCompactForTest() const { return m_headerCompact; }
     int headerRightMarginForTest() const;
-    // The loop hint is a note at the pointer now (not a header label).
+    // The loop hint is a note now (not a header label): the status bar's, through the note sink.
     QString lastNoteForTest() const { return m_lastNote; }
     void clearNoteForTest() { m_lastNote.clear(); }
-    void setNotesAtPointerForTest(bool shown) { m_notesAtPointer = shown; }
     // ONE PLACE FOR EVERY NOTE (batch I-1b, the user's answer 1): the workspace takes this
     // page's notes and the timeline's refusals to the status bar's note (batch I-1b round 1),
     // with whether it is a refusal (amber). With no sink (a page with no workspace) they are
@@ -671,6 +670,5 @@ private:
     int m_headerFullFloor = 0;
     QString m_totalTime; // the total without its word
     QString m_lastNote;
-    bool m_notesAtPointer = true;
     std::function<void(const QString &, bool)> m_noteSink; // setNoteSink (batch I-1b)
 };
