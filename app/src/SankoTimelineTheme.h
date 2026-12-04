@@ -123,14 +123,15 @@ inline const QString kZoomButtonSheet = QStringLiteral(
     "QPushButton:pressed { background: rgba(124, 110, 246, 0.26); color: #7c6ef6; }");
 // The zoom field (Part D; Figma proposal frame 423:476): the design's
 // 46 x 28 #333333 radius 5, the percentage centred in 11 px #cccccc; while
-// editing a 1 px accent border and white text.
+// editing a 1 px accent border and white text. Its selected text is the one
+// SankoTV selection (sankoSelectionStyle, the user's answer 4 of 2026-12-03;
+// round UT2 took this field's own 35 % purple out).
 inline const QString kZoomFieldSheet = QStringLiteral(
     "QLineEdit { background: #333333; color: #cccccc; border: 1px solid #333333;"
     " border-radius: 5px; font-size: 11px; padding: 0; }");
 inline const QString kZoomFieldEditSheet = QStringLiteral(
     "QLineEdit { background: #333333; color: #ffffff; border: 1px solid #7c6ef6;"
-    " border-radius: 5px; font-size: 11px; padding: 0;"
-    " selection-background-color: rgba(124, 110, 246, 0.35); selection-color: #ffffff; }");
+    " border-radius: 5px; font-size: 11px; padding: 0; }");
 // Frames / Seconds / Snap: icon-only; checked = the accent fill.
 inline const QString kViewButtonSheet = QStringLiteral(
     "QPushButton { background: transparent; border: none; border-radius: 5px; }"

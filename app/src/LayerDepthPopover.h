@@ -31,7 +31,7 @@ QString paperTooltip();                           // why the paper's Depth... is
 int snapPercent(int percent);
 } // namespace layerdepth
 
-class LayerDepthSlider;
+class SankoStandardSlider;
 class LayerDepthCheck;
 
 class LayerDepthPopover : public QFrame
@@ -61,6 +61,7 @@ public:
     QString fieldTextForTest() const;
     QString readoutForTest() const;
     QString activeStopForTest() const; // the stop label lit, or empty
+    SankoStandardSlider *sliderForTest() const; // the standard slider with the five stops (round UT2)
     QColor fieldSelectionForTest() const; // the value field's selected-text background
     void slideForTest(int percent, bool release);
     void typeForTest(const QString &text); // then Enter
@@ -75,10 +76,11 @@ protected:
 
 private:
     void showValue(int percent);
+    void slid(int percent); // the slider moved by the pen: shown, and reported live
     void applyField();
     void showEveryPanel();
 
-    LayerDepthSlider *m_slider = nullptr;
+    SankoStandardSlider *m_slider = nullptr;
     QLineEdit *m_field = nullptr;
     QLabel *m_readout = nullptr;
     LayerDepthCheck *m_everyBox = nullptr;

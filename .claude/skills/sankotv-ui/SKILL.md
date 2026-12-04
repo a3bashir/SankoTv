@@ -282,32 +282,64 @@ Do not add a colour literal when `SankoTheme.h` has the colour (`SankoTheme::the
 The last four are the app's own widgets, saved by the `uirules` checks when `SANKO_UI_PICTURES`
 names a folder (`SANKO_LIFECYCLE_ONLY=uirules`): run that again after a look changes.
 
-## 14. The pointer over a corner handle
+## 14. The pointer over a box's handles: corners, sides and the turning arrow
 
 The user's word after hand test PG (2026-12-03; their pictures
 `Documents\SankoTV-Design\reference\corner_scale_cursor_expected.gif` and
-`corner_cursor_not_this_rotate.jpg`):
+`corner_cursor_not_this_rotate.jpg`), and after hand test UT2 (2026-12-04: the arrows did not
+follow a view turned with the Zoom Toolbar, a box turned about 90°, or a Flip; the curved arrow
+"as Photoshop's differs per corner"):
 
-- **Every Move box**: a 3D layer's (built in the UI tidy-up round), a drawing's and an animated
-  drawing's keys' box (the user's answer of 2026-12-03, built in round UT2: the keys' box shows
-  the diagonal arrows on its corners, not the four arrows).
-- **A corner handle always shows the straight diagonal resize arrow for its direction, while the
-  pen hovers over it and all through a drag from it** - wherever the pen goes on the way (over a
-  ring, off the box, off the canvas) - until the pen lifts. Never the four arrows, never a
-  turning arrow, nothing else.
-- **Its direction is the corner's ON SCREEN**: a corner up-left or down-right of the box's middle
-  has `Qt::SizeFDiagCursor` ("\"), one up-right or down-left `Qt::SizeBDiagCursor` ("/"). With
-  the view turned or flipped, or the box itself turned, read it from where the corner sits,
-  never from its number or name
-  (`DrawingCanvas::modelCornerCursorAt`; the shot camera's corners do the same,
-  `shotCameraUpdateCursor`).
-- **Held through the drag**: take the arrow at the press, keep it until the pen lifts
-  (`m_cornerShapeHeld`, read first in `toolCursorKind`), then give the pointer back to what is
-  under the pen (`refreshToolCursor(); syncWindowCursor();`).
+- **Every Move box**: a drawing's (corners, sides, the turning zone outside its corners), an
+  animated drawing's keys' box (corners, the turning zone round it) and a 3D layer's (corners; it
+  turns by its rings, so no turning arrow).
+- **Every handle's arrow is read from where it sits ON SCREEN**: the box's corners mapped through
+  the view - turned, flipped - with the box's own turn in. Never from the handle's number or name.
+  Any mix of a turned view, a flipped view and a turned box; while the pen hovers, and all through
+  a drag.
+- **A corner handle**: the straight two-headed arrow along that corner's diagonal as seen - the
+  line halving the corner's two sides, out of the box - shown as the nearest of Windows' four
+  two-headed arrows: `Qt::SizeHorCursor` ("-", 0°), `Qt::SizeFDiagCursor` ("\", 45°),
+  `Qt::SizeVerCursor` ("|", 90°), `Qt::SizeBDiagCursor` ("/", 135°), either way along the line.
+  A corner of a box turned 45° shows "|" or "-", not "\" (`cornerArrowOnScreen`;
+  `modelCornerCursorAt`, `poseCornerCursorAt`, `xformCornerCursor`). Never the four arrows,
+  never a turning arrow. (Arrows turned to the exact angle would be a new look: Figma first.)
+- **A side handle**: the two-headed arrow ACROSS that side as seen (the side's outward direction,
+  shown the same way); in Skew, ALONG the side, as a skew slides it (`xformSideCursor`).
+- **Just outside a corner, where a press turns the box**: the curved turning arrow, bent round
+  where THAT corner points on screen - each corner its own, as Photoshop's. It is the one glyph
+  (drawn bent up-left, 225°) turned to the corner's diagonal, kept per 5°
+  (`turnCursorTowards`, `xformTurnCursor`; the keys' box: `poseTurnCornerAt`, the nearest corner).
+  Never chosen by the corner's name; never the four arrows.
+- **Through a drag**: a corner's or a side's arrow is taken at the press and held until the pen
+  lifts (`m_cornerShapeHeld`, read first in `toolCursorKind`; the drawing's box:
+  `updateXformCursor` at the press), wherever the pen goes (over a ring, off the box, off the
+  canvas). A TURNING drag's curved arrow FOLLOWS its corner round as the box turns
+  (`m_rotateCorner`, `m_poseTurnCorner`). At the lift the pointer gives way to what is under the
+  pen (`refreshToolCursor(); syncWindowCursor();`).
+- **A move with no button between a drag's press and its lift is not a hover**: Windows sends
+  the window under its own pointer a move when windows change round it, with the buttons as
+  Windows knows them, and a pen is not Windows' mouse. The drag's arrow stays (the drawing's box:
+  `mouseMoveEvent` leaves it while `m_xformMode != XNone`; the other boxes decide theirs in
+  `toolCursorKind` first). Gate UT2R caught it once in 2383 x 2 checks (Qt drops such a move at
+  the place of the one before it); (ut2r-m9) sends it on purpose, (ut2r-m9c) shows the dropping.
+- **When the view changes under a resting pen** (Shift+R, R let go after a turn, a turn or Flip
+  while the pen rests on the canvas): the arrow for what is under it NOW, at once
+  (`refreshBoxCursorAfterViewChange`, called by `setViewRotation`, `toggleFlipH`,
+  `resetViewRotation` and R's release).
 - Through the canvas's own cursor (`toolCursorKind` / `toolCursor`), which the canvas also puts on
   the window under the pen (`syncWindowCursor`): a widget's `setCursor` alone does not reach the
   window the pen is over (memory note *Qt Cursor: Last-Entered Widget*).
-- Checked the pen's way (tablet events through the window system), the canvas's AND the window's
-  cursor read: each corner hovered, every move of a drag in across the rings and out again, the
-  view flipped, the animated box - (ut-a1) to (ut-a4), slice `ut`.
+- **Checked as the user sees it** (slice `ut2r`, (ut2r-0) to (ut2r-33), (ut2r-m9)): Windows' OWN cursor
+  (`GetCursor`), after Qt's Windows plugin was told once which window is under the mouse
+  (`wincur::adopt`); the view turned and flipped with the REAL controls (the Zoom Toolbar's Rotate
+  pressed with the pen, R held and a pen drag, the Flip button pressed with the pen, Shift+R with
+  the pen resting); the box turned with the pen; every corner, side and turning zone hovered; every
+  move of a corner drag, a side drag and a turning drag read. The (ut2) checks of round UT2 turned
+  the view with the canvas's setters, turned the box only 90°, read only Qt's cursors and never the
+  sides or the curved arrow - they passed while the app showed hand test UT2's three faults.
+  (ut-a1) to (ut-a4), slice `ut`, hold the 3D layer's box as before.
+- **The shot camera's frame** (`shotCameraUpdateCursor`) still chooses its corner arrow and its
+  curved arrow by the quarter of the frame the corner sits in (right for a frame that is not
+  turned near 45°): rule-breaks.md section 10, waiting for the user's word.
 - Where SankoTV breaks it today: rule-breaks.md, section 10.

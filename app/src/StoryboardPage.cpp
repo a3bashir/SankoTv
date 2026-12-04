@@ -5964,17 +5964,26 @@ DrawingCanvas::ShotCameraView StoryboardPage::shotCameraView() const
 // --- Stage mode (batch 6c, Figma MARGIN-1) ---------------------------------------
 
 namespace {
-// The Stage bar: solid, as Figma has it, the one floating bar whose fields take the
-// keyboard, so it accepts focus.
+// The Stage bar: solid, as Figma has it. Its fields take the keyboard - WHEN ONE OF THEM IS PRESSED,
+// and only then, as the 3D bar's (round UT2, the user's answer 5 of 2026-12-03; until then every press
+// on the bar, a button's too, made it the active window and took the keyboard from the canvas).
+// A press let go on the bar itself gives the keyboard back (onPlainPress), as the 3D bar's does.
 class StageBar : public SelModBar
 {
 public:
     StageBar(QWidget *anchor, QWidget *parent) : SelModBar(anchor, parent)
     {
-        setWindowFlag(Qt::WindowDoesNotAcceptFocus, false);
+        setTakesKeyboardForFields(true);
     }
+    std::function<void()> onPlainPress; // a press let go on the bar itself: not on a field, not on a button
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        SelModBar::mouseReleaseEvent(event);
+        if (onPlainPress)
+            onPlainPress();
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -5997,7 +6006,7 @@ public:
     std::function<void()> onEnter, onEscape, onFocus;
     // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while the field has the keyboard (the user's rule, 2026-12-01:
     // "Ctrl+Z still works around them"): the owner leaves the field and undoes or redoes, as
-    // everywhere else. Unset (the Stage bar's fields), the keys are the line edit's own, as before.
+    // everywhere else. The Stage bar's fields have it too since round UT2 (the user's answer 5).
     std::function<void(bool redo)> onUndoRedo;
     // A PRESS SELECTS THE WHOLE NUMBER, unless one is being typed (the 3D bar's fields). Selecting it on
     // getting the keyboard alone is not enough: the first press on a bar that did not have the keyboard
@@ -6101,6 +6110,17 @@ QWidget *StoryboardPage::createStagePanel()
                             QStringLiteral("Bottom")};
     QVector<StageField *> fields;
     QVector<QLabel *> shares;
+    // The keyboard goes back to the main window, and with it Enter and Esc: after Enter or Esc in a
+    // field, after Ctrl+Z / Ctrl+Y in one, and after a press on a button, the switch or the bar itself
+    // (round UT2: the bar takes the keyboard when a field is pressed, and keeps it only while a number is
+    // typed - as the 3D bar).
+    auto backToCanvas = [this] {
+        if (m_canvas) {
+            m_canvas->window()->activateWindow();
+            m_canvas->setFocus();
+        }
+    };
+    bar->onPlainPress = backToCanvas;
     for (int side = 0; side < 4; ++side) {
         rowA->addWidget(label(names.at(side), "#cccccc"), 0, Qt::AlignVCenter);
         auto *field = new StageField(bar);
@@ -6110,6 +6130,7 @@ QWidget *StoryboardPage::createStagePanel()
         field->setAlignment(Qt::AlignCenter);
         field->setValidator(new QIntValidator(0, stagemargin::kMaxSide, field));
         field->setToolTip(QStringLiteral("%1 Margin").arg(names.at(side)));
+        field->selectsOnPress = true; // a press selects the number, so what is typed replaces it (round UT2, as the 3D bar's)
         rowA->addWidget(field, 0, Qt::AlignVCenter);
         auto *share = label(QString(), "#8a8a90");
         share->setFixedWidth(QFontMetrics(cameraBarFont()).horizontalAdvance(QStringLiteral("100 %")) + 2);
@@ -6117,12 +6138,17 @@ QWidget *StoryboardPage::createStagePanel()
         rowA->addSpacing(4);
         fields.append(field);
         shares.append(share);
-        // The keyboard goes back to the main window, and with it Enter and Esc.
-        auto backToCanvas = [this] {
-            if (m_canvas) {
-                m_canvas->window()->activateWindow();
-                m_canvas->setFocus();
-            }
+        // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while a number is typed (round UT2, the user's answer 5): what was
+        // typed is dropped, the keyboard goes back, and the page undoes or redoes - as from the canvas, where
+        // a step taken back ends the session unchanged (enterStageMode's watch on the history).
+        field->onUndoRedo = [this, field, side, backToCanvas](bool redo) {
+            field->setText(QString::number(sideOf(m_stageLive, side)));
+            field->setModified(false);
+            backToCanvas();
+            if (redo)
+                editRedo();
+            else
+                editUndo();
         };
         field->onFocus = [this, side] {
             m_stageSide = side;
@@ -6161,7 +6187,8 @@ QWidget *StoryboardPage::createStagePanel()
     link->setObjectName(QStringLiteral("stageLink"));
     link->setToolTip(QStringLiteral("Same on All Sides"));
     rowA->addWidget(link, 0, Qt::AlignVCenter);
-    link->onToggled = [this](bool on) {
+    link->onToggled = [this, backToCanvas](bool on) {
+        backToCanvas(); // a switch keeps no keyboard (round UT2)
         m_stageLinked = on;
         m_canvas->setStageModeLinked(on);
         // The side in hand sets the share for them all.
@@ -6214,7 +6241,16 @@ QWidget *StoryboardPage::createStagePanel()
     }
     connect(presets, &QToolButton::clicked, this, [this, bar, presets, presetMenu] {
         // ABOVE THE BAR, never over the timeline (the user's answer 3, 2026-12-01; the UI tidy-up round).
-        presetMenu->exec(aboveBar(bar, presets, presetMenu->sizeHint()));
+        // With the main window active (round UT2: a button keeps no keyboard). Pressed while a number is
+        // typed - the bar holding the keyboard - the menu waits for the keyboard to be back: Qt does not
+        // hear of a new active window while a menu is up (the 3D bar's Look menu opens the same way).
+        auto open = [this, bar, presets, presetMenu] {
+            presetMenu->exec(aboveBar(bar, presets, presetMenu->sizeHint()));
+        };
+        if (QApplication::activeWindow() == bar)
+            afterKeyboardBack(open);
+        else
+            open();
     });
 
     auto *info = label(QString(), "#8a8a90");
@@ -6234,13 +6270,20 @@ QWidget *StoryboardPage::createStagePanel()
     rowB->addWidget(reset, 0, Qt::AlignVCenter);
     rowB->addWidget(cancel, 0, Qt::AlignVCenter);
     rowB->addWidget(apply, 0, Qt::AlignVCenter);
-    connect(reset, &QToolButton::clicked, this, [this] {
+    connect(reset, &QToolButton::clicked, this, [this, backToCanvas] {
+        backToCanvas(); // a button keeps no keyboard (round UT2)
         setStageLive(QMargins(m_stageMargin.width(), m_stageMargin.height(), m_stageMargin.width(),
                               m_stageMargin.height()),
                      -1);
     });
-    connect(cancel, &QToolButton::clicked, this, [this] { leaveStageMode(false); });
-    connect(apply, &QToolButton::clicked, this, [this] { leaveStageMode(true); });
+    connect(cancel, &QToolButton::clicked, this, [this, backToCanvas] {
+        backToCanvas();
+        leaveStageMode(false);
+    });
+    connect(apply, &QToolButton::clicked, this, [this, backToCanvas] {
+        backToCanvas();
+        leaveStageMode(true);
+    });
 
     m_syncStageBar = [this, bar, outer, panelLabel, fields, shares, link, info, apply] {
         Panel *panel = currentPanel();

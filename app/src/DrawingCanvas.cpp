@@ -376,6 +376,57 @@ QCursor selectionCursor(bool add, qreal dpr)
     return cursor;
 }
 
+// THE CURVED TURNING ARROW for a box's turning zones: a curved DOUBLE-headed arrow in the same design language as the
+// system resize cursors the other handles use - white body with a black outline, same weight. Drawn as one glyph twice:
+// a fat black pass (the outline), then the white body inset inside it. As drawn it bends round an UP-LEFT corner (its
+// ink lies towards 225 degrees on screen from its middle, the hot spot 13, 13); `turnDeg` turns it about that middle
+// (clockwise on screen), so it can bend round a corner sitting any way (hand test UT2, 2026-12-04). All its ink lies
+// within 12 px of the middle, so a turned glyph stays whole in its 26 px.
+QPixmap turnGlyph(qreal turnDeg)
+{
+    QPixmap pm(26, 26);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    if (turnDeg != 0.0) {
+        p.translate(13.0, 13.0);
+        p.rotate(turnDeg);
+        p.translate(-13.0, -13.0);
+    }
+    const QRectF arcR(6.5, 6.5, 13.0, 13.0); // arc centreline circle
+    const QPointF c = arcR.center();
+    const qreal R = arcR.width() / 2.0;
+    // Arrowhead triangle at an arc endpoint, tangent-aligned. dir = +1
+    // points clockwise on screen, -1 anticlockwise. Grown for the outline
+    // pass by scaling about its own centroid.
+    auto headPoly = [&](qreal angleDeg, int dir, qreal grow) {
+        const qreal a = qDegreesToRadians(angleDeg);
+        const QPointF tip0(c.x() + R * qCos(a), c.y() - R * qSin(a));
+        const QPointF tangent(dir * qSin(a), dir * qCos(a)); // screen coords
+        const QPointF normal(-tangent.y(), tangent.x());
+        QPolygonF tri({tip0 + tangent * 6.0,
+                       tip0 - normal * 3.2, tip0 + normal * 3.2});
+        const QPointF g = (tri[0] + tri[1] + tri[2]) / 3.0;
+        for (QPointF &v : tri)
+            v = g + (v - g) * grow;
+        return tri;
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        const QColor col = pass ? Qt::white : QColor(0, 0, 0);
+        QPen pen(col, pass ? 2.4 : 4.6);
+        pen.setCapStyle(Qt::FlatCap);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(arcR, 205 * 16, -140 * 16); // sweep from 205deg to 65deg
+        p.setPen(Qt::NoPen);
+        p.setBrush(col);
+        p.drawPolygon(headPoly(205.0, -1, pass ? 1.0 : 1.45));
+        p.drawPolygon(headPoly(65.0, 1, pass ? 1.0 : 1.45));
+    }
+    p.end();
+    return pm;
+}
+
 } // namespace
 
 DrawingCanvas::DrawingCanvas(QWidget *parent)
@@ -613,47 +664,11 @@ DrawingCanvas::DrawingCanvas(QWidget *parent)
         update();
     });
 
-    // Rotate cursor for the transform box's rotation zones: a curved
-    // DOUBLE-headed arrow in the same design language as the system resize
-    // cursors the other handles use — white body with a black outline, same
-    // weight. Drawn as one glyph twice: a fat black pass (the outline), then
-    // the white body inset inside it.
+    // The turning arrow in its four quarter turns, for the shot camera's frame (shotCameraUpdateCursor): it picks one
+    // by the quarter of the screen its corner sits in. The Move tool's boxes turn the same glyph to where each corner
+    // sits (turnCursorTowards, hand test UT2).
     {
-        QPixmap pm(26, 26);
-        pm.fill(Qt::transparent);
-        QPainter p(&pm);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        const QRectF arcR(6.5, 6.5, 13.0, 13.0); // arc centreline circle
-        const QPointF c = arcR.center();
-        const qreal R = arcR.width() / 2.0;
-        // Arrowhead triangle at an arc endpoint, tangent-aligned. dir = +1
-        // points clockwise on screen, -1 anticlockwise. Grown for the outline
-        // pass by scaling about its own centroid.
-        auto headPoly = [&](qreal angleDeg, int dir, qreal grow) {
-            const qreal a = qDegreesToRadians(angleDeg);
-            const QPointF tip0(c.x() + R * qCos(a), c.y() - R * qSin(a));
-            const QPointF tangent(dir * qSin(a), dir * qCos(a)); // screen coords
-            const QPointF normal(-tangent.y(), tangent.x());
-            QPolygonF tri({tip0 + tangent * 6.0,
-                           tip0 - normal * 3.2, tip0 + normal * 3.2});
-            const QPointF g = (tri[0] + tri[1] + tri[2]) / 3.0;
-            for (QPointF &v : tri)
-                v = g + (v - g) * grow;
-            return tri;
-        };
-        for (int pass = 0; pass < 2; ++pass) {
-            const QColor col = pass ? Qt::white : QColor(0, 0, 0);
-            QPen pen(col, pass ? 2.4 : 4.6);
-            pen.setCapStyle(Qt::FlatCap);
-            p.setPen(pen);
-            p.setBrush(Qt::NoBrush);
-            p.drawArc(arcR, 205 * 16, -140 * 16); // sweep from 205deg to 65deg
-            p.setPen(Qt::NoPen);
-            p.setBrush(col);
-            p.drawPolygon(headPoly(205.0, -1, pass ? 1.0 : 1.45));
-            p.drawPolygon(headPoly(65.0, 1, pass ? 1.0 : 1.45));
-        }
-        p.end();
+        const QPixmap pm = turnGlyph(0.0);
         // One cursor per corner: the base glyph reads as the TOP-LEFT corner
         // arrow (it bends around an upper-left corner); the other corners get
         // the same glyph rotated to bend around THEIR corner.
@@ -3018,6 +3033,82 @@ DrawingCanvas::ModelPart DrawingCanvas::modelHit(const QPointF &widgetPos, Qt::K
 // as it sits ON SCREEN (the view may be turned or flipped), as the shot camera's corners have it: up-left
 // or down-right of the box's middle, the one diagonal; up-right or down-left, the other. Animated, the
 // box is the keys' own and its press is theirs (7 px): the arrow shows only where that press sizes.
+
+namespace {
+// Degrees on screen: 0 to the right, 90 down; 0 to 360.
+double screenDegOf(const QPointF &d)
+{
+    const double a = qRadiansToDegrees(std::atan2(d.y(), d.x()));
+    return a < 0.0 ? a + 360.0 : a;
+}
+
+// THE POINTER OVER A BOX'S HANDLES GOES BY WHERE THEY SIT ON SCREEN (round UT2; hand test UT2's three faults,
+// 2026-12-04; the sankotv-ui skill's section 14). `box`: its four corners in widget px, in their order round it - the
+// view turned or flipped and the box itself turned, all in. A corner's way out of the box: the bisector of its two
+// sides, away from the box.
+double cornerOutOnScreen(const QPolygonF &box, int corner)
+{
+    const QPointF a = box.at(corner) - box.at((corner + 1) % 4), b = box.at(corner) - box.at((corner + 3) % 4);
+    const double la = std::hypot(a.x(), a.y()), lb = std::hypot(b.x(), b.y());
+    const QPointF bisector = la > 1e-9 && lb > 1e-9 ? a / la + b / lb : QPointF();
+    if (std::hypot(bisector.x(), bisector.y()) < 1e-9) // a flat corner, or none: away from the middle
+        return screenDegOf(box.at(corner) - (box.at(0) + box.at(2)) / 2.0);
+    return screenDegOf(bisector);
+}
+
+// A side's way out of the box (the side from corner `side` to the next): across it, away from the box.
+double sideOutOnScreen(const QPolygonF &box, int side)
+{
+    const QPointF e = box.at((side + 1) % 4) - box.at(side);
+    QPointF across(-e.y(), e.x());
+    const QPointF mid = (box.at(side) + box.at((side + 1) % 4)) / 2.0, centre = (box.at(0) + box.at(2)) / 2.0;
+    if (QPointF::dotProduct(across, mid - centre) < 0.0)
+        across = -across;
+    return screenDegOf(across);
+}
+
+// Windows' two-headed arrow nearest a direction, either way along it. Windows has four - across, "\", up and down,
+// "/" - and the nearest is what is shown: a corner of a box turned 30 degrees has the up-and-down arrow, 15 degrees off
+// its diagonal. (Arrows turned exactly would be a new look: the user's to choose, in Figma first.)
+Qt::CursorShape arrowAlongOnScreen(double deg)
+{
+    static const Qt::CursorShape arrows[] = {Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor,
+                                             Qt::SizeBDiagCursor};
+    double a = std::fmod(deg, 180.0);
+    if (a < 0.0)
+        a += 180.0;
+    return arrows[int(std::floor(a / 45.0 + 0.5)) % 4];
+}
+
+// A corner's two-headed arrow: along its diagonal on screen. (Until hand test UT2, "\" or "/" by the quarter of the box
+// the corner sat in: every corner of a box turned 45 degrees showed "\".)
+Qt::CursorShape cornerArrowOnScreen(const QPolygonF &box, int corner)
+{
+    return arrowAlongOnScreen(cornerOutOnScreen(box, corner));
+}
+
+// The drawing's Move box's corners as they sit on screen.
+QPolygonF cornersOnScreen(const QVector<QPointF> &handles, const QTransform &toWidget)
+{
+    QPolygonF box;
+    for (int i = 0; i < 4 && i < handles.size(); ++i)
+        box << toWidget.map(handles.at(i));
+    return box;
+}
+
+// The kind toolCursorKind says for a corner's arrow.
+QString cornerKindOf(Qt::CursorShape shape)
+{
+    switch (shape) {
+    case Qt::SizeFDiagCursor: return QStringLiteral("corner-fdiag");
+    case Qt::SizeBDiagCursor: return QStringLiteral("corner-bdiag");
+    case Qt::SizeHorCursor: return QStringLiteral("corner-hor");
+    case Qt::SizeVerCursor: return QStringLiteral("corner-ver");
+    default: return QString();
+    }
+}
+} // namespace
+
 Qt::CursorShape DrawingCanvas::modelCornerCursorAt(const QPointF &widgetPos) const
 {
     if (!modelMode())
@@ -3030,8 +3121,124 @@ Qt::CursorShape DrawingCanvas::modelCornerCursorAt(const QPointF &widgetPos) con
     const QPolygonF box = modelBoxW();
     if (box.size() < 4 || corner >= 4)
         return Qt::ArrowCursor;
-    const QPointF d = box.at(corner) - (box.at(0) + box.at(2)) / 2.0;
-    return (d.x() < 0.0) == (d.y() < 0.0) ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor;
+    return cornerArrowOnScreen(box, corner);
+}
+
+// AN ANIMATED DRAWING'S KEYS' BOX (round UT2, the user's answer 3 of 2026-12-03): its corners show the
+// straight diagonal arrow for their direction on screen, as a 3D layer's do - until then they showed the
+// Move tool's four arrows. The corner that would take a press there (poseHit's 7 px).
+Qt::CursorShape DrawingCanvas::poseCornerCursorAt(const QPointF &widgetPos) const
+{
+    if (!poseMode() || modelMode())
+        return Qt::ArrowCursor;
+    const QPolygonF quadC = poseQuad(poseNow());
+    if (quadC.size() < 4)
+        return Qt::ArrowCursor;
+    const QPolygonF quad = viewTransform().map(quadC);
+    for (int i = 0; i < 4; ++i)
+        if (QLineF(quad.at(i), widgetPos).length() <= 7.0)
+            return cornerArrowOnScreen(quad, i);
+    return Qt::ArrowCursor;
+}
+
+// A DRAWING'S MOVE BOX (round UT2, the user's answer 3): a corner's arrow by where the corner sits on screen -
+// with the view turned or flipped, or the box itself turned - not by its name (until then top-left and
+// bottom-right "\" always, the other two "/").
+Qt::CursorShape DrawingCanvas::xformCornerCursor(int corner) const
+{
+    const QVector<QPointF> handles = boxHandlesCanvas();
+    if (handles.size() < 4 || corner < 0 || corner > 3)
+        return corner == 0 || corner == 2 ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor;
+    return cornerArrowOnScreen(cornersOnScreen(handles, viewTransform()), corner);
+}
+
+// A SIDE HANDLE OF THE DRAWING'S MOVE BOX (hand test UT2, 2026-12-04): the two-headed arrow across that side as it sits
+// on screen (side 0 top, 1 right, 2 bottom, 3 left of the box as made); Skew slides a side along itself, so there the
+// arrow along it. Until then by its name: top and bottom up-and-down, left and right across, whatever the turn.
+Qt::CursorShape DrawingCanvas::xformSideCursor(int side) const
+{
+    const QVector<QPointF> handles = boxHandlesCanvas();
+    if (handles.size() < 4 || side < 0 || side > 3)
+        return (side == 0 || side == 2) == (m_xformUiMode == XformSkew) ? Qt::SizeHorCursor : Qt::SizeVerCursor;
+    const QPolygonF box = cornersOnScreen(handles, viewTransform());
+    return arrowAlongOnScreen(m_xformUiMode == XformSkew ? screenDegOf(box.at((side + 1) % 4) - box.at(side))
+                                                          : sideOutOnScreen(box, side));
+}
+
+// THE TURNING ZONE OUTSIDE A CORNER OF THE DRAWING'S MOVE BOX (hand test UT2): the curved arrow bent round where that
+// corner sits on screen - until then the glyph of the corner's name (the top-left's bent up-left whatever the turn).
+QCursor DrawingCanvas::xformTurnCursor(int corner) const
+{
+    const QVector<QPointF> handles = boxHandlesCanvas();
+    if (handles.size() < 4 || corner < 0 || corner > 3)
+        return m_rotateCursors[corner & 3];
+    return turnCursorTowards(cornerOutOnScreen(cornersOnScreen(handles, viewTransform()), corner));
+}
+
+// The curved turning arrow bent towards `screenDeg` (0 right, 90 down): the glyph (drawn bent up-left, 225) turned to
+// it - one cursor kept per 5 degrees, so the same place gives the same cursor (sameCursor) and Windows gets no new one
+// on every move.
+QCursor DrawingCanvas::turnCursorTowards(double screenDeg) const
+{
+    int step = qRound(screenDeg / 5.0) % 72;
+    if (step < 0)
+        step += 72;
+    const auto kept = m_turnCursors.constFind(step);
+    if (kept != m_turnCursors.constEnd())
+        return kept.value();
+    const QCursor made(turnGlyph(step * 5.0 - 225.0), 13, 13);
+    m_turnCursors.insert(step, made);
+    return made;
+}
+
+// THE KEYS' BOX'S TURNING ZONE (hand test UT2): a press within 28 px outside an animated drawing's keys' box turns it
+// (poseHit); the pointer there is the curved arrow of the corner nearest the pen, bent round where that corner sits on
+// screen - until then the four arrows. The corner, or -1 where a press would not turn the box (an animated 3D layer's
+// rings take a press first).
+int DrawingCanvas::poseTurnCornerAt(const QPointF &widgetPos) const
+{
+    if (!poseMode() || poseHit(widgetPos) != PoseRotate)
+        return -1;
+    if (modelMode() && modelHit(widgetPos, Qt::NoModifier) >= ModelOrbit)
+        return -1;
+    const QPolygonF quad = viewTransform().map(poseQuad(poseNow()));
+    if (quad.size() < 4)
+        return -1;
+    int nearest = 0;
+    for (int i = 1; i < 4; ++i)
+        if (QLineF(quad.at(i), widgetPos).length() < QLineF(quad.at(nearest), widgetPos).length())
+            nearest = i;
+    return nearest;
+}
+
+// Where corner `corner` of the keys' box sits now (the drag's pose, live): its way out on screen.
+double DrawingCanvas::poseCornerOutDeg(int corner) const
+{
+    const QPolygonF quad = viewTransform().map(poseQuad(poseNow()));
+    return quad.size() >= 4 && corner >= 0 && corner < 4 ? cornerOutOnScreen(quad, corner) : 225.0;
+}
+
+// The view turned or flipped under a pen resting on the canvas (R let go, a key, the Zoom Toolbar while the pen is on
+// the canvas): the pointer for what is under it now, as the next move would give it.
+void DrawingCanvas::refreshBoxCursorAfterViewChange()
+{
+    if (!m_pointerIn || m_rotating || m_rotateHeld || m_panning || m_spaceHeld || m_tool != Move
+        || QGuiApplication::mouseButtons() != Qt::NoButton)
+        return;
+    if (m_xformActive) {
+        if (m_xformMode != XNone)
+            return;
+        const XformMode hover = hitTestBox(m_pointerPos);
+        updateXformCursor(hover == XNone && m_xformUiMode != XformWarp ? XMove : hover);
+    } else {
+        refreshToolCursor();
+    }
+    syncWindowCursor();
+}
+
+Qt::CursorShape DrawingCanvas::boxCornerCursorAt(const QPointF &widgetPos) const
+{
+    return modelMode() ? modelCornerCursorAt(widgetPos) : poseCornerCursorAt(widgetPos);
 }
 
 void DrawingCanvas::modelPress(const QPointF &widgetPos, ModelPart part, int corner, bool backHalf, double grabAt)
@@ -3914,10 +4121,15 @@ QString DrawingCanvas::toolCursorKind() const
     // A DRAG THAT SIZES A 3D LAYER FROM A CORNER (the user's A, 2026-12-03): the corner's straight
     // diagonal arrow, taken at the press, all through the drag - wherever the pen goes, on the canvas or
     // off it - until it lifts. First, so nothing under the pen on the way can change it.
+    // An animated drawing's keys' box too since round UT2 (the user's answer 3).
+    // Since hand test UT2 it may be any of Windows' four two-headed arrows (a corner of a turned box).
     if (m_tool == Move && m_cornerShapeHeld != Qt::ArrowCursor
-        && (m_modelDrag == ModelScale || (m_poseDrag == PoseScale && modelMode())))
-        return m_cornerShapeHeld == Qt::SizeFDiagCursor ? QStringLiteral("corner-fdiag")
-                                                         : QStringLiteral("corner-bdiag");
+        && (m_modelDrag == ModelScale || m_poseDrag == PoseScale) && !cornerKindOf(m_cornerShapeHeld).isEmpty())
+        return cornerKindOf(m_cornerShapeHeld);
+    // A DRAG THAT TURNS AN ANIMATED DRAWING'S KEYS' BOX (hand test UT2): the curved arrow of the corner it took at the
+    // press, bent round where that corner sits now - it follows the corner round as the box turns.
+    if (m_tool == Move && m_poseDrag == PoseRotate && m_poseTurnCorner >= 0)
+        return QStringLiteral("turn:%1").arg(qRound(poseCornerOutDeg(m_poseTurnCorner)));
     if (!m_pointerIn)
         return m_tool == Move ? QStringLiteral("move") : QStringLiteral("cross");
     // Over the Symmetry axis's grip, or dragging it (batch H): the left-right arrow, before
@@ -3928,13 +4140,17 @@ QString DrawingCanvas::toolCursorKind() const
         return QStringLiteral("forbidden");
     switch (m_tool) {
     case Move: {
-        // Over a corner handle of a 3D layer's Move box, no button down: the same arrow (the user's A).
-        const Qt::CursorShape corner = m_modelDrag == ModelNone && m_poseDrag == PoseNone
-            ? modelCornerCursorAt(m_pointerPos) : Qt::ArrowCursor;
-        if (corner == Qt::SizeFDiagCursor)
-            return QStringLiteral("corner-fdiag");
-        if (corner == Qt::SizeBDiagCursor)
-            return QStringLiteral("corner-bdiag");
+        // Over a corner handle of a 3D layer's Move box, no button down: the same arrow (the user's A); of
+        // an animated drawing's keys' box too (round UT2, the user's answer 3).
+        const bool still = m_modelDrag == ModelNone && m_poseDrag == PoseNone;
+        const Qt::CursorShape corner = still ? boxCornerCursorAt(m_pointerPos) : Qt::ArrowCursor;
+        if (!cornerKindOf(corner).isEmpty())
+            return cornerKindOf(corner);
+        // Just outside the keys' box, where a press turns it: the curved arrow of the nearest corner, bent round
+        // where it sits on screen (hand test UT2; until then the four arrows).
+        const int turnCorner = still ? poseTurnCornerAt(m_pointerPos) : -1;
+        if (turnCorner >= 0)
+            return QStringLiteral("turn:%1").arg(qRound(poseCornerOutDeg(turnCorner)));
         return QStringLiteral("move");
     }
     case Brush:
@@ -3967,6 +4183,12 @@ QCursor DrawingCanvas::toolCursor() const
         return QCursor(Qt::SizeFDiagCursor);
     if (kind == QLatin1String("corner-bdiag"))
         return QCursor(Qt::SizeBDiagCursor);
+    if (kind == QLatin1String("corner-hor"))
+        return QCursor(Qt::SizeHorCursor);
+    if (kind == QLatin1String("corner-ver"))
+        return QCursor(Qt::SizeVerCursor);
+    if (kind.startsWith(QLatin1String("turn:")))
+        return turnCursorTowards(kind.mid(5).toDouble());
     if (kind == QLatin1String("axis"))
         return QCursor(Qt::SizeHorCursor);
     if (kind == QLatin1String("outline"))
@@ -4668,18 +4890,21 @@ void DrawingCanvas::setViewRotation(double degrees)
 {
     m_viewRotation = qBound(-180.0, degrees, 180.0);
     update();
+    refreshBoxCursorAfterViewChange(); // a box's handle under a resting pen: its arrow as it now sits (hand test UT2)
 }
 
 void DrawingCanvas::toggleFlipH()
 {
     m_viewFlipH = !m_viewFlipH;
     update();
+    refreshBoxCursorAfterViewChange();
 }
 
 void DrawingCanvas::resetViewRotation()
 {
     m_viewRotation = 0.0; // does not touch zoom or flip
     update();
+    refreshBoxCursorAfterViewChange();
     emit viewRotationChanged(0.0); // the zoom bar's dial too (batch C: Shift+R)
 }
 
@@ -7534,24 +7759,21 @@ void DrawingCanvas::updateXformCursor(XformMode mode)
     case XMove:    setCursor(Qt::SizeAllCursor); break;
     case XPivot:   setCursor(Qt::SizeAllCursor); break; // draggable pivot marker
     case XWarpPt:  setCursor(Qt::SizeAllCursor); break; // draggable mesh point
-    case XRotate:  setCursor(m_rotateCursors[m_rotateCorner & 3]); break;
-    case XScaleTL:
-    case XScaleBR: setCursor(Qt::SizeFDiagCursor); break;
-    case XScaleTR:
-    case XScaleBL: setCursor(Qt::SizeBDiagCursor); break;
-    case XScaleT:
-    case XScaleB:
-        // Skew: the top/bottom edges SLIDE horizontally, so the arrows point
-        // along the actual drag axis (scale keeps the perpendicular arrows).
-        setCursor(m_xformUiMode == XformSkew ? Qt::SizeHorCursor
-                                             : Qt::SizeVerCursor);
-        break;
-    case XScaleL:
-    case XScaleR:
-        // Skew: the left/right edges slide vertically.
-        setCursor(m_xformUiMode == XformSkew ? Qt::SizeVerCursor
-                                             : Qt::SizeHorCursor);
-        break;
+    // Just outside a corner: the curved arrow bent round where that corner sits on screen (hand test UT2).
+    case XRotate:  setCursor(xformTurnCursor(m_rotateCorner & 3)); break;
+    // A corner: its two-headed arrow along its diagonal as it sits on screen (round UT2, the user's answer 3;
+    // hand test UT2: Windows' nearest of its four, so a corner of a box turned 45 degrees has the up-and-down
+    // or the across arrow).
+    case XScaleTL: setCursor(xformCornerCursor(0)); break;
+    case XScaleTR: setCursor(xformCornerCursor(1)); break;
+    case XScaleBR: setCursor(xformCornerCursor(2)); break;
+    case XScaleBL: setCursor(xformCornerCursor(3)); break;
+    // A side: the arrow across it as it sits on screen; Skew slides it along itself, the arrow along it (hand test
+    // UT2; until then by its name).
+    case XScaleT:  setCursor(xformSideCursor(0)); break;
+    case XScaleR:  setCursor(xformSideCursor(1)); break;
+    case XScaleB:  setCursor(xformSideCursor(2)); break;
+    case XScaleL:  setCursor(xformSideCursor(3)); break;
     default:       setCursor(toolCursor()); break;
     }
 }
@@ -10869,6 +11091,7 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
     if (event->key() == Qt::Key_Escape && m_poseDrag != PoseNone) {
         m_poseDrag = PoseNone;
         m_cornerShapeHeld = Qt::ArrowCursor;
+        m_poseTurnCorner = -1;
         update();
         refreshToolCursor();
         syncWindowCursor();
@@ -11008,8 +11231,10 @@ void DrawingCanvas::dropRotateHold()
     if (!m_rotateHeld)
         return;
     m_rotateHeld = false;
-    if (!m_panning && !m_rotating)
+    if (!m_panning && !m_rotating) {
         setCursor(toolCursor());
+        refreshBoxCursorAfterViewChange(); // the Move box's handle under the pen (hand test UT2)
+    }
     update(); // the indicator goes
 }
 
@@ -11281,8 +11506,10 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         if (hit == PoseNone && modelMode() && modelHit(event->position(), event->modifiers()) == ModelMove)
             hit = PoseMove;
         if (hit != PoseNone) {
-            // A 3D layer's corner (the user's A): its arrow is held through the drag, as the box's is.
-            m_cornerShapeHeld = hit == PoseScale ? modelCornerCursorAt(event->position()) : Qt::ArrowCursor;
+            // A corner (the user's A; a drawing's too since round UT2): its arrow is held through the drag.
+            m_cornerShapeHeld = hit == PoseScale ? boxCornerCursorAt(event->position()) : Qt::ArrowCursor;
+            // A turn: the corner whose curved arrow follows it round (hand test UT2).
+            m_poseTurnCorner = hit == PoseRotate ? poseTurnCornerAt(event->position()) : -1;
             m_poseStart = poseNow(); // the keys' pose at the playhead: read before the drag begins
             m_poseLive = m_poseStart;
             m_poseDrag = hit;
@@ -11680,6 +11907,10 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
         }
         m_poseLive = live;
         update();
+        if (m_poseDrag == PoseRotate) { // the curved arrow follows its corner round, this move (hand test UT2)
+            refreshToolCursor();
+            syncWindowCursor();
+        }
         return;
     }
     if (m_xformActive && m_tool == Move) {
@@ -11688,10 +11919,21 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
             update();
             return;
         }
-        if ((event->buttons() & Qt::LeftButton) && m_xformMode != XNone)
+        if ((event->buttons() & Qt::LeftButton) && m_xformMode != XNone) {
             applyXformDrag(toCanvasF(event->position()),
                            event->modifiers() & Qt::ShiftModifier);
-        else {
+            // A TURNING DRAG: the curved arrow follows the corner it took round as the box turns (hand test UT2).
+            // A corner's or a side's arrow stays as it was at the press.
+            if (m_xformMode == XRotate)
+                setCursor(xformTurnCursor(m_rotateCorner & 3));
+        } else if (m_xformMode != XNone) {
+            // A MOVE WITH NO BUTTON WHILE A DRAG IS OPEN (gate UT2R, 2026-12-04, (ut2r-m9)): Windows sends the window
+            // under its own pointer a move when windows change round it, with the buttons as Windows knows them - and a
+            // pen is not Windows' mouse, so that move can come with no button between a drag's press and its release.
+            // It is not a hover: the drag's arrow stays until the release (as a 3D layer's and the keys' box's do,
+            // toolCursorKind). Before, the box took it for one - the four arrows, and a corner's or a side's arrow did
+            // not come back for the rest of the drag.
+        } else {
             // Hover feedback; anywhere off the box is a move too (Q-B1).
             const XformMode hover = hitTestBox(event->position());
             updateXformCursor(hover == XNone && m_xformUiMode != XformWarp ? XMove : hover);
@@ -11784,10 +12026,12 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
     }
     if (m_rotating && event->button() == Qt::LeftButton) {
         m_rotating = false;
-        if (m_rotateHeld)
+        if (m_rotateHeld) {
             setCursor(Qt::ArrowCursor);
-        else
+        } else {
             setCursor(toolCursor());
+            refreshBoxCursorAfterViewChange(); // the Move box's handle under the pen (hand test UT2)
+        }
         update(); // R let go during the drag: the indicator goes with it
         return;
     }
@@ -11841,6 +12085,7 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
     if (m_poseDrag != PoseNone && event->button() == Qt::LeftButton) {
         m_poseDrag = PoseNone;
         m_cornerShapeHeld = Qt::ArrowCursor;
+        m_poseTurnCorner = -1;
         const shotcam::LayerPose made = m_poseLive;
         const QPointF pivot = posePivot();
         const int layerIndex = m_panel ? m_panel->activeLayerIndex : -1;
@@ -11881,6 +12126,9 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
             update();
         }
         m_xformMode = XNone; // end this handle drag; the box stays for more edits
+        // The held arrow gives way to what is under the pen now (hand test UT2; as the keys' box's lift does).
+        const XformMode hover = hitTestBox(event->position());
+        updateXformCursor(hover == XNone && m_xformUiMode != XformWarp ? XMove : hover);
         return;
     }
     if (m_floatDragging && event->button() == Qt::LeftButton) {

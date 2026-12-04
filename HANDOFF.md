@@ -1,5 +1,258 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-04 (14:45): ROUND UT2 AND ITS FIX COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER THE UT2 RETEST - NOTHING FAILED; THE PARTS STILL NOT HAND-TESTED LISTED BELOW; FIGMA UT-1 (809:757) MARKED BUILT AFTER THE PUSH. NEXT: GROUP ANIMATION (GA-1 766:757), ITS FIRST ROUND
+THE USER'S WORD (pasted 2026-12-04 about 14:38, verbatim):
+"Retest UT2 done: all steps looked right. Read every Dev Recorder session made after 12:51 on 4 December, oldest first.
+Confirm from system.txt that it ran the Dec 4 2026 12:51:23 build (git fe9a28786+dirty) and that the title bar named
+"TEST COPY - small pirate, UT2 retest", then report pass, fail or "not tested" per step of handtest_UT2_retest.md.
+Record in HANDOFF which steps of hand tests UT and UT2 are still not hand-tested.
+
+If it ran the right build and nothing failed:
+1. Commit and push UT2 with its fix and HANDOFF notes, matching its hash list, git status clean. Mark Figma UT-1
+(809:757) BUILT.
+2. Then the next point on the roadmap: group animation, as in Figma GA-1 (766:757) with my answers recorded in HANDOFF:
+   - an Animate diamond on the group (folder) itself; group keys for position, rotation, scale and opacity, with the
+same five eases; every layer in the group follows the group's motion, so an outline and its fill stay aligned; each
+layer stays editable and can still have its own keys on top of the group's; the group's keys on the LAYER row when the
+group is selected;
+   - folders stay one level deep; an animated group keeps the folder's one depth; a layer moved into or out of an
+animated group stays where it is at the playhead, with a key of its own; a group's copied key pastes on groups only;
+the group's opacity key multiplies the folder's Opacity; version 10 only for a project with a group's motion (3D took
+9).
+   Add these requirements to the group animation plan:
+   a. Group pivot: I can move the group's pivot for its rotation and scaling. Use the Move bar's existing Pivot Point if
+it can serve a group; if a new control is needed, propose it in Figma first and stop before building that part.
+   b. Undo and redo: every group transformation, key change, pivot move and Animate switch is one undo step, and undo /
+redo restore it exactly (checked byte for byte).
+   c. Playback with many layers: measure animated groups of about 10, 30 and 60 drawing layers (playback, scrubbing,
+export time, memory) on this machine. These are measurements for me, not pass/fail checks; report them.
+   d. The same picture everywhere: the canvas, playback, the SHOTS clips, the panel strip and the exports (MP4, PNG,
+PDF) show an animated group exactly alike, through the one drawing path layer motion uses; checks compare them.
+   e. Camera Phase 4: design the group's transformation as a parent transform in the same chain as each layer's own
+keys, so that later the grouped bitmap layers can move together in 3D as cards, keeping their alignment, their places
+relative to each other and their own animations. Write this design into HANDOFF.
+   Evaluate a to e within the rounds, then tell me the split of group animation into short rounds and which round
+carries each requirement. Build the first round now, following the UI skill, with any part that needs a new control
+left out until I approve its Figma proposal. In that same first round:
+   - the shot camera's frame (Camera tool) follows the UI skill's handle rule: each corner, side and turning arrow
+shows the arrow for where that handle sits on screen, with the view turned or flipped and the frame rolled, while
+hovering and all through a drag; checked the way Windows shows the pointer, as the ut2r checks do.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY with a group like my Ball (an outline layer and a fill layer), the exe stamp
+and a short hand-test list. Don't commit until my hand test passes.
+
+Don't use Figma or any other window while the quick check or the gate runs: any Figma proposal before the quick check
+starts or after the gate ends.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+THE RETEST'S RECORDING: one session after 12:51 on 4 December, 20261204-141837 (782.8 s); system.txt: built Dec  4
+ 2026 12:51:23, git fe9a28786+dirty, Release, two screens; title bar "SANKO TV — TEST COPY - small pirate, UT2
+ retest*" (screenshot t00262026). The pointer's shape is not in the screenshots: where the steps rest on a handle, the
+ verdict is the user's word ("all steps looked right"); the recording says what was done.
+ 0 PASS (Open Project at 1.9 s). 1 PASS (Layer 6 row 19.7 s, V 20.8 s). 2 PASS for the R turns and Shift+R; the
+ ZOOM TOOLBAR'S ROTATE NOT TESTED here - both turns were R drags (51-60 s with the mouse, -89.8 deg; 126-133 s with the
+ pen, -90.1 deg); corner presses 99-105 s, Ctrl+Z, Shift+R 110.4 s and 138.9 s. 3 PASS (Flip 161.1 s, six presses,
+ three Ctrl+Z, Flip back 172.0 s). 4 PASS for the box turned to about 45 deg (a diamond, 254-261 s, corners dragged on
+ it, turned on between about 15 and 45 deg); the further QUARTER TURN NOT SEEN; Ctrl+Z x2, Esc 267.9 s. 5 PASS: corner
+ and side drags on the turned box (340-356 s, 368-392 s), also with the drawing mirrored by the Move bar's Flip H
+ (316.3 s, not asked). 6 PASS for the flipped view with the box turned under it (Flip 440.1 s, turns 443-445 s, Flip
+ back 445.7 s); the 30 DEG ZOOM TOOLBAR TURN NOT TESTED. 7 PASS: Layer 6 eye on and row 465 s; the keys' box turned
+ (39.2 -> 40.7 -> 15.3 -> -9.5 -> 9.8 deg) and sized by its corner dots (x 1.000 -> 0.479 -> 0.816 -> 1.091 -> 0.784),
+ also with the view FLIPPED (511.0-519.9 s); the 45 DEG ZOOM TOOLBAR TURN NOT TESTED (Flip instead); two Ctrl+Z of the
+ many asked (the copy was not saved). 8 PASS: sanko_room's box sized and turned (588-650 s, undone), the view turned
+ with the Zoom Toolbar (693-713 s, resting at -54 deg with presses, then 90 deg), Flip 716.6 s, sized and turned
+ (722-727 s), Flip back, Ctrl+Z, the Zoom Toolbar back to 0 (733.4 s). Close: Unsaved Changes -> not saved (the
+ copy's project file is still 11:23:06).
+STILL NOT HAND-TESTED (after hand tests UT (skipped), UT2 and the UT2 retest; all covered by gate checks):
+ - Hand test UT steps 4 to 17 (= UT2's optional steps 17 to 30): never done. UT steps 1 to 3 were done as UT2 steps 14
+   to 16; UT step 2's turn by the Zoom Toolbar on a 3D layer's box first in the UT2 retest's step 8.
+ - Hand test UT2 step 10: "Ctrl+Z while typing" in the Stage bar's field (Enter was pressed first); step 9's
+   selection colour in the Stage bar's field was not seen (no screenshots while the Stage bar is the active window).
+ - Hand test UT2 step 5 / retest step 7: the keys' box with the view TURNED (only flipped).
+ - The UT2 retest: the drawing's Move box with the view turned by the ZOOM TOOLBAR (steps 2 and 6: R turns only, no
+   30 deg mix); step 4's quarter turn of the box. The (ut2r) checks turn the view by pen clicks on the Zoom Toolbar.
+COMMIT: the 12 source files as hashed in app/build/_probe/split/sha_UT2R2_gate.txt (checked again before staging),
+ the UI skill's SKILL.md and rule-breaks.md, and this file.
+
+## STATUS 2026-12-04 (14:10): HAND TEST UT2 READ - THREE FAULTS (STEPS 2, 3, 4: THE POINTER OVER A BOX'S HANDLES) FIXED FOR EVERY BOX; NEW CHECKS (SLICE "ut2r", 40) READ THE POINTER AS WINDOWS SHOWS IT; FULL GATE UT2R2 GREEN IN BOTH BUILDS; NOT COMMITTED - UT2 WAITS FOR THE USER'S RETEST (handtest_UT2_retest.md); FIGMA UT-1 MARKED BUILT ONLY AFTER UT2 IS COMMITTED; GROUP ANIMATION (GA-1) NOT STARTED
+THE USER'S FAULTS (2026-12-04): step 2, the view turned 90 deg with the Zoom Toolbar's Rotate - the corner arrows do not
+ follow where each corner sits on screen; step 4, the box itself turned about 90 deg - the same; step 3, after Flip the
+ curved turning arrow outside a corner does not follow.
+THE RECORDING (one session after 17:35 on 3 December: 20261203-194112; system.txt: built Dec  3 2026 17:35:18, git
+ fe9a28786+dirty, Release; title bar "SANKO TV — TEST COPY - small pirate, UT2*", screenshot t02659550):
+ 0 PASS. 1 done, no fault (V at 56.6 s). 2 FAIL (the user's): the turn was an R-held drag (124.96-129.57 s, 89.98 deg),
+ not the Zoom Toolbar; corner and side presses 136-169 s resized the box and each Ctrl+Z put it back - only the
+ pointer's shape was wrong. 3 FAIL (the user's): Flip 191.1 s, hovers 193-208 s, Flip back 212.8 s. 4 FAIL (the
+ user's): the box turned about 45 deg (a diamond) at 2411.6-2413.3 s (where the old code could only show "\" or "/");
+ a press at 235.8 s near the top-right corner sized instead of turning (Esc); the corner drag and the two Ctrl+Z not
+ done. 5 PARTLY: all nine drags (2479-2512 s) MOVED Layer 6's keys, the scale never changed - the corner drag NOT
+ TESTED (or the presses missed the 7 px dot); the view turn NOT TESTED. 6 PASS. 7 PASS (live 69 -> 82 -> 100 Picture
+ plane lit -> 150 Near lit; Ctrl+Z with the popover open closed it and undid). 8 PASS. 9 PASS on the effect (top 300,
+ one "Stage Margin (Panel 1)"); the selection colour could not be seen (no screenshots while the Stage bar is the active
+ window). 10: Enter was pressed BEFORE Ctrl+Z, so "Ctrl+Z while typing" NOT TESTED; the rest passed (dropped, Stage mode
+ over, redo 300). 11 PASS, 12 PASS (Layer 6's name), 13 PASS (from the depth badge). 14 done, no fault (corner drag
+ with Shift, 1.000 -> 0.875, Ctrl+Z). 15 done with an R-drag (-89.85 deg), not the Zoom Toolbar, no fault. 16 PASS
+ (Shift drag kept the centre). 17-30 NOT TESTED (optional). 31 PASS (white on purple); Skip pressed twice (harmless).
+WHY THE (ut2) CHECKS PASSED: they turned the view with the canvas's setters (setViewRotation, toggleFlipH), turned the
+ box only 90 deg, read Qt's cursors only (the canvas's and the QWindow's), and never read the side handles or the
+ curved arrow. Read at the Windows level on the UT2 build: the corners after a pure 90 deg turn or a flip WERE right;
+ wrong were the sides (by name: after 90 deg '|' where '-' is wanted), the curved arrows (by name: outside corner 1 a
+ bend of 225 deg where 315 is wanted), a 45 deg box's corners (all "\") and the keys' box's band (the four arrows).
+THE FIX (DrawingCanvas.cpp / .h only), the corner rule of the UI skill, section 14, for EVERY box (a drawing's Move
+ box, an animated drawing's keys' box, a 3D layer's box): a corner's arrow = the bisector of its two sides, out of the
+ box, as seen on screen, snapped to Windows' four arrows (arrowAlongOnScreen: a 45 deg box shows "|" and "-"); a side's
+ = across it, out of the box (Skew: along it); the curved arrow outside each corner = turnGlyph turned to where that
+ corner points on screen (xformTurnCursor / turnCursorTowards / poseTurnCornerAt, cached per 5 deg), and it follows the
+ corner round during a turning drag; every arrow held from press to lift; refreshBoxCursorAfterViewChange() redraws
+ the pointer under a RESTING pen after a Zoom Toolbar turn, Flip, Shift+R and an R turn. A no-button move from Windows
+ in the middle of a drag (below) keeps the drag's arrow. The shot camera's frame still uses quadrants (OPEN, the
+ user's word).
+NEW CHECKS (slice "ut2r", 40; namespace wincur in ProjectLifecycleTest.cpp): the pointer read as Windows shows it -
+ wincur::adopt (one WM_MOUSEMOVE to the main window, its WM_MOUSELEAVE removed), then GetCursor; shapes by handle, a
+ curved arrow's bend by the centroid of its opaque pixels; the view turned with a pen click on the Zoom Toolbar's
+ Rotate, Flip pressed on its button, the box turned by a pen arc, R held, Shift+R. (ut2r-0)..(ut2r-33): every box,
+ corners, sides and curved arrows, hovering and through drags; (ut2r-m8) the view turned under a resting pen; (ut2r-m9)
+ a no-button move from Windows mid-drag (turning and corner); (ut2r-m9c) its control (Qt drops a repeat at the same
+ place). ON THE UT2 BUILD: 36 checks, 24 FAIL (ut2r_before_fix_todays_build.txt).
+RED RUNS (Edit only, "// RED RUN" markers, none left; rebuilt, exe time checked): R1 corners by the old sign test -> 7
+ red; R2 sides by name -> 6; R3 the curved arrow by name -> 7; R4 no following in the drawing box's turning drag -> 1
+ (m7); R4b the keys' box's arrow frozen at the press -> 1 (p2; R4 alone left p2 green, paintEvent's refresh follows
+ too); R5 the keys' band without the curved arrow -> 4; R6 no refresh after a view change -> 1 (m8); R7 the reader
+ without adopt -> 0 red (the user's real pointer rests at (544, 857) on the Cintiq, over where the test window opens,
+ so Windows told Qt itself; adopt makes the reading independent of it). m9: the fix's first form -> 2 red (turn 1
+ wrong, corner 13 wrong; ut2r_m9_before_fix_red.txt).
+GATE UT2R (11:16-12:33): ONE failure, Release only - (ut2r-m7), 1 wrong of 20 moves: '+' mid-turn. Read the code
+ first, nothing relaxed: Windows sends the window under its own resting pointer a WM_MOUSEMOVE with no button when
+ windows change round it; with Qt's implicit grab it reached the canvas mid-drag and the drawing's box took it for a
+ hover. Qt's Windows plugin drops a no-button move at the place of the one before, so only one got through. The fix:
+ mouseMoveEvent leaves the arrow alone while m_xformMode != XNone (the other boxes decide in toolCursorKind first).
+ Finding, not changed: the 3D layer's and the keys' box's drag GEOMETRY takes such a move for one move in the checks'
+ setting (in real use it would come at the pen's own place). Trade-off: a lost release would leave the drag's arrow
+ until the next press.
+QUICK CHECK (12:46-12:48, Release): ut2r 40, ut2 25, ut 9, batchg 49, l3c 41, l3e 21, motion 26, uirules 10, l3k 14 -
+ all PASS.
+FULL GATE UT2R2 (12:49-14:05, 4590 s; app/build/_probe/split/fullgate_UT2R2.log): GREEN IN BOTH BUILDS, no family
+ failing; Release / Debug: QuickShapeGeometryLock 19 / 19, DevRecorder 46 / 46, CanvasEdgeLock 74 / 74, CanvasSizeLock
+ 170 / 170, BrushLibrary 187 / 187, PaintPixelLock 13 / 13, CanvasBrushLock 3 / 3, ProjectLifecycle 2386 / 2386 (ut2r
+ 40 / 40 in each), Camera 424 / 424. The 12 files match app/build/_probe/split/sha_UT2R2_gate.txt after the gate; 8
+ CRLF and 4 LF as before, none mixed; no RED RUN marker; git diff --stat = --ignore-cr-at-eol --stat (15 files with
+ the skill's two and this file, +2721 -271 before this STATUS section was written).
+SKILL: sankotv-ui SKILL.md section 14 = "The pointer over a box's handles: corners, sides and the turning arrow" (the
+ rotate arrow and the side handles added to the corner rule; the no-button move mid-drag); rule-breaks.md section 10's
+ rows FIXED, the shot camera's frame OPEN.
+EVIDENCE: Documents\SankoTV-Design\batch-UT2-2026-12-03\retest-fix\ (before / after runs, R1-R7, R4b, m9 red, the
+ first gate's log and its one failure, sha_UT2R_gate.txt).
+EXE: Release built Dec  4 2026 12:51:23 (the gate's build; file time 12:51:44), git fe9a28786+dirty, sha256
+ 12857347dc539768b6d09677516299a2f0b19498b3df09bd85ec8d067ec714dd.
+RETEST: Documents\SankoTV-Design\handtest_UT2_retest.md on "TEST COPY - small pirate, UT2 retest" (C:\SankoTV-TestCopies;
+ made from the PG copy as UT2's was, 288 source files hashed before and after, the same; 159 files, 0 missing): A the
+ drawing's Move box (the user's steps 2, 3 and 4 again, with the sides and the curved arrows, the view turned by the
+ Zoom Toolbar and by R, Flip, the box turned 45 deg and a quarter, drags, mixes), B the keys' box, C a 3D layer's box.
+NOT COMMITTED. Commit UT2 on the user's word after the retest passes; then mark Figma UT-1 (809:757) BUILT. GA-1 not
+ started.
+
+## STATUS 2026-12-03 (18:49, the gate's end): ROUND UT2 BUILT (THE USER'S ANSWERS 1, 3, 4 AND 5 OF 2026-12-03, FOLLOWING THE UI SKILL); FULL GATE UT2 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST UT2; FIGMA UT-1 (809:757) MARKED BUILT ONLY AFTER UT2 IS COMMITTED; GROUP ANIMATION (GA-1) NOT STARTED
+WHAT WAS BUILT (12 files changed +1322 -179; no new file, no new dependency, project version stays 9):
+ - ANSWER 1, FIGMA UT-1 OPTION A: the Depth popover's slider is SankoStandardSlider ("Depth", 0 to 200, " %", 260 px
+   wide) with NAMED STOPS, new in the standard slider (setStops(stops, snapWithin, lighter)): each stop a 1 px tick
+   across the track (3 px above and below it), #5a5a5a, the one named lighter #b3b3b3 (Picture plane); each name under
+   the track in Segoe UI 9 px, centred on its tick, #d9d4ff for the stop the value is at and #8a8a8a for the others; a
+   name within 4 px of the one before it goes to the next row (Sky, beside Fixed); the widget grows to hold the rows
+   (52 px). Stops: Fixed 0, Sky 10, Far 50, Picture plane 100, Near 150. A press or a drag within 3 % of a stop takes
+   it (snapped(), the old snapPercent rule). Shown live on the layer while dragging, ONE undo step ("Layer Depth") when
+   the pen lifts. The popover's ground #1e1e1e -> #161616; the popover 300 x 262 -> 300 x 244. The old LayerDepthSlider
+   class is gone; the popover's number field, readout, "Same depth ... every panel" box and foot are unchanged.
+ - ANSWER 3, A DRAWING'S CORNERS BY THE SCREEN: the drawing's Move box (updateXformCursor -> xformCornerCursor) and an
+   animated drawing's keys' box (poseCornerCursorAt, the 7 px poseHit takes) show over each corner the straight
+   diagonal arrow for where that corner sits ON SCREEN (cornerArrowOnScreen: the corner minus the box's middle, in
+   widget px; same signs "\" SizeFDiag, else "/" SizeBDiag) - with the view turned or flipped and the box turned. Until
+   UT2 the Move box's corners went by their NAMES (top-left / bottom-right "\" always) and the keys' box's corners
+   showed the four arrows. The keys' box's arrow is held from the press to the release (m_cornerShapeHeld, as a 3D
+   layer's; toolCursorKind "corner-fdiag" / "corner-bdiag"). The Move box's EDGE handles are not changed (their
+   horizontal / vertical arrows still go by their names; answer 3 named the corners).
+ - ANSWER 4, ONE SELECTION COLOUR: the three fields that set their own selection colour lost it - the timeline's zoom
+   field (kZoomFieldEditSheet, "selection-background-color: rgba(124, 110, 246, 0.35); selection-color: #ffffff;"),
+   the script editor ("selection-background-color: %ACCENT%; selection-color: #0a0a0a;", dark text) and the Brush
+   Library's name field (the same colours as the app's rule: no visible change). Every field now selects by the app's
+   one rule (sankoSelectionStyle, SankoScrollBarStyle.h): white on #7c6ef6, whatever Windows' accent (red on the
+   user's PC). Drop-down LISTS (QAbstractItemView, 3) keep their own: they are not fields.
+ - ANSWER 5, THE STAGE BAR AS THE 3D BAR: setTakesKeyboardForFields(true) (it was setWindowFlag(Qt::
+   WindowDoesNotAcceptFocus, false): every press, a button's too, made the bar the active window); a press on a field
+   takes the keyboard and selects the number (selectsOnPress); a press on Reset, Apply, Cancel, the "Same on all sides"
+   switch or the bar itself gives the keyboard back to the canvas (backToCanvas, onPlainPress); Ctrl+Z / Ctrl+Y /
+   Ctrl+Shift+Z while a number is typed drop the typing, give the keyboard back and undo / redo (StageField::
+   onUndoRedo; an undo ends Stage mode unchanged, as from the canvas); Presets, pressed while the bar holds the
+   keyboard, opens its menu after the keyboard is back (afterKeyboardBack, as the 3D bar's Look menu).
+NEW CHECKS (slice "ut2", 25): (ut2-d1) the popover's one slider is the standard one, its five stops, Sky on row 2,
+ within 3, Picture plane lighter, 300 x 244; (ut2-d2) the picture: each tick's colour with the ground 3 px beside it,
+ the names' rows and the lit name, AND the ground #161616; (ut2-d3) the pen on the slider through the window system:
+ 52 -> Far 50, 30 stays, 98 -> 100, 46 stays (4 from Far), 148 -> Near 150, each live on the layer and in the field,
+ no step while the pen is down, one "Layer Depth" step at the lift, Near lit; (ut2-m1) to (ut2-m5) a drawing's Move
+ box hovered as it opens, the view turned 90°, the view flipped (control: flipped back), the box turned a quarter
+ with the pen, a corner of the turned box dragged in and out (36 moves, 0 wrong), each read on the canvas AND the
+ window, controls: inside the box the four arrows; (ut2-p1) (ut2-p2) the keys' box hovered and with the view turned,
+ a corner dragged (36 moves, 0 wrong, one "Set Layer Key" step), control: inside, the four arrows; (ut2-k1) presses on
+ Reset, the bar's name and the switch never give the bar the keyboard; (ut2-k2) a press on Top takes it and selects
+ the number, "300" replaces it, Enter puts it on the stage and the keys go back; (ut2-k3) Apply with the pen: one step
+ "Stage Margin (Panel 1)", the keyboard never left the canvas; (ut2-k4) "250" typed into Right, Ctrl+Z: dropped, the
+ keyboard back, Stage mode over, the step before undone, control: Ctrl+Shift+Z redoes it; (ut2-s1) with the app's
+ style installed as main.cpp installs it, all 18 fields of the open window (the zoom field being typed into and the
+ script editor among them) select white on #7c6ef6; (ut2-s2) the picture: 272 px of #7c6ef6 in the selected zoom
+ field, control: with the app's style cleared the same field shows the system's colour (#e2241a, the user's red);
+ (ut2-s3) of the 146 source files only the app's rule (2 properties) gives a field a selection colour, control: the
+ reading finds a text's own three and tells a field's from a drop-down list's. Slice "ut2pics" (no checks): the
+ pictures below.
+CHANGED OLDER CHECKS (old -> new verbatim, each with its positive control):
+ (uirules-a) its list lost two entries, `{QStringLiteral("LayerDepthPopover.cpp | class LayerDepthSlider"), 1},` and
+   `{QStringLiteral("LayerDepthPopover.cpp | new LayerDepthSlider"), 1},` -> a comment saying they became the standard
+   slider in UT2; its text "one of the twelve entries listed here" -> "one of the ten entries listed here"; its
+   condition `standardMade >= 9` -> `standardMade >= 10`. Control: red run 1 put a hidden QSlider in the popover ->
+   (uirules-a) FAIL ("not on the list: LayerDepthPopover.cpp | new QSlider x1 (listed x0)").
+ (ut2-d2) - new in this round, tightened after red run 1, where with no stops its two readings had nothing to judge
+   and PASSED: condition `ticksRight && namesRight` -> `ticksRight && namesRight && slider && slider->stops().size()
+   == 5`, its detail now begins "%1 stops; ". Control: red run 2 (every name grey) -> (ut2-d2) FAIL ("Picture plane
+   ... brightest #8a8a8a (lit)").
+RED RUNS (each restored by Edit, no "RED RUN" left in app/src or app/tests, the exe rebuilt and its time checked before
+ each run):
+ R1 (17:22): the stops not set and a hidden QSlider added, the ground back to #1e1e1e, the Move box's corners by name,
+ the keys' box's corners the four arrows -> FAIL 9 / 25: (ut2-d1) (stops none, within 0), (ut2-d2) the ground
+ (#1e1e1e), (ut2-d3) (52 stayed 52, 98 stayed 98, 148 stayed 148, nothing lit), (ut2-m2) (ut2-m3) (ut2-m4) (ut2-m5),
+ (ut2-p1) (ut2-p2); (ut2-m1) and the controls passed (an unturned view's corners by name ARE right); (uirules-a) FAIL
+ (1 / 10). (ut2-d2)'s picture reading passed - tightened, above.
+ R2 (17:28): the lit name drawn grey; the Stage bar back to taking every press, selectsOnPress off, onUndoRedo off;
+ the zoom field's and the script editor's own selection rules put back -> FAIL 9 / 25: (ut2-d2) (lit #8a8a8a);
+ (ut2-k1) (the bar had the keyboard at Reset, the name, the switch); (ut2-k2) (not selected: '3000' typed); (ut2-k3)
+ (the bar had the keyboard - and the top 3000, k2's knock-on); (ut2-k4) (Right not taken, '2500', the keys left at
+ stageRight, Stage mode not over, nothing undone); (ut2-s1) (2 fields: the script editor #0a0a0a on #7c6ef6, the zoom
+ field white on #597c6ef6); (ut2-s2) 0 px of #7c6ef6, and ITS CONTROL failed too - a knock-on: the planted own rule
+ makes the field's palette read #7c6ef6 (QColor::name() drops the 35 % alpha), so "the system's colour" read the
+ purple; (ut2-s3) (a field's own: SankoTimelineTheme.h QLineEdit x2, ScriptEditorPage.cpp x2).
+QUICK CHECK (Release, the restored build, 17:29 to 17:32): ut2 25, ut 9, uirules 10, popz 145, stagemode 125, l3k 14 -
+ all PASS.
+FULL GATE UT2 (17:33 to 18:49, 4553 s; app/build/_probe/split/fullgate_UT2.log): GREEN IN BOTH BUILDS, no family failing;
+ Release / Debug: QuickShapeGeometryLock 19 / 19, DevRecorder 46 / 46, CanvasEdgeLock 74 / 74, CanvasSizeLock
+ 170 / 170, BrushLibrary 187 / 187, PaintPixelLock 13 / 13, CanvasBrushLock 3 / 3, ProjectLifecycle 2346 / 2346 (UT1:
+ 2321), Camera 424 / 424; 0 failures. The 12 files match app/build/_probe/split/sha_UT2_gate.txt (taken 17:33:01,
+ every last write before the gate's start), checked again after the gate. Line endings: 8 files CRLF, 4 LF
+ (SankoScrollBarStyle.h, SankoStandardSlider.h / .cpp, ScriptEditorPage.cpp), none mixed; git diff --stat and
+ --ignore-cr-at-eol --stat agree (12 files, +1322 -179).
+PICTURES (before = a scratch worktree at fe9a28786 with the same "ut2pics" pass, removed afterwards; after = this build;
+ Documents\SankoTV-Design\batch-UT2-2026-12-03\pictures\, with the hash list and the gate's log):
+ compare_depth_popover_x2 (the round knob and the stop names above / below -> the standard slider, its five ticks and
+ names under the track, #161616), compare_zoom_field_selected_x4 (a pale 35 % purple -> SankoTV's purple),
+ compare_script_editor_selected_x2 (dark text -> white). The cursors cannot be grabbed: the checks above read them.
+EXE: Release built Dec  3 2026 17:35:18 (the gate's build; file time 17:35:40), git fe9a28786+dirty, sha256
+ bf64f513ae46185beca9b9d8e801e8977f55ca18ef29af6b02f15ecf42bc0086.
+HAND TEST UT2: Documents\SankoTV-Design\handtest_UT2.md - steps 0-13 (A the drawing's Move box, B the keys' box, C the
+ Depth popover, D the Stage bar, E the selection colour), 14-16 = hand test UT's steps 1-3 (regular, the user's word),
+ optional 17-30 = UT's steps 4-17, and last 31 the script editor (it leaves the storyboard). On "TEST COPY - small
+ pirate, UT2" in C:\SankoTV-TestCopies, made from the user's "TEST COPY - small pirate, PG" as saved in hand test PG
+ (288 files hashed before and after, the same; the copy has 159 files, 130 paths rewritten, none missing).
+NOT COMMITTED. Commit on the user's word after hand test UT2 passes; then mark Figma UT-1 (809:757) BUILT. Next on the
+ roadmap after UT2: group animation (GA-1) - not started.
+
 ## 2026-12-03 (16:55): UI TIDY-UP ROUND COMMITTED (THIS COMMIT) ON THE USER'S WORD ON THE STRENGTH OF GATE UT1 - HAND TEST UT SKIPPED BY THE USER'S DECISION (NONE OF ITS STEPS HAND-TESTED; CARRIED INTO ROUND UT2'S LIST); THE USER'S ANSWERS 1-6 WRITTEN INTO THE UI SKILL AS RULES; FIGMA UT-1 (809:757) MARKED BUILT ONLY AFTER ROUND UT2 IS COMMITTED. NEXT: ROUND UT2 (ANSWERS 1, 3, 4, 5), THEN GROUP ANIMATION (GA-1)
 THE USER'S WORD (pasted 2026-12-03 about 16:45, verbatim):
 "I'm skipping hand test UT this time. Commit the UI tidy-up round on my word, on the strength of gate UT1 (green in

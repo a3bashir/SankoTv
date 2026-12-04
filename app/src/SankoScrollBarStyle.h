@@ -47,8 +47,10 @@ inline QString sankoScrollBarStyle(int bottomMargin = 2)
 // the accent, white text on #7c6ef6, set ONCE here. Scoped to the editable
 // text widgets and the editor inside a spin box or an editable combo, so
 // nothing else is restyled. A widget's own sheet still wins where it sets
-// these properties - none does any more; the two that set the accent
-// themselves (the script editor, the Shot Info fields) agree with it.
+// these properties - none does any more: round UT2 (the user's answer 4 of
+// 2026-12-03, "whatever Windows' accent colour is") took the last three out
+// (the timeline's zoom field, the script editor, the Brush Library's name
+// field). Drop-down LISTS (QAbstractItemView) are not fields and keep theirs.
 inline QString sankoSelectionStyle()
 {
     return QStringLiteral(

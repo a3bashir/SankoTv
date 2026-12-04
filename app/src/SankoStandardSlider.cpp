@@ -5,6 +5,10 @@
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QResizeEvent>
+
+#include <cmath>
+#include <utility>
 
 namespace {
 
@@ -33,6 +37,94 @@ SankoStandardSlider::SankoStandardSlider(const QString &label, Kind kind, QWidge
     m_labelFont.setWeight(QFont::DemiBold);
     m_valueFont = m_labelFont;
     m_valueFont.setPixelSize(8);
+    m_stopFont = QFont(QStringLiteral("Segoe UI")); // a stop's name: the Depth popover's, 9 px
+    m_stopFont.setPixelSize(9);
+}
+
+void SankoStandardSlider::setStops(const QVector<Stop> &stops, int snapWithin, int lighter)
+{
+    m_stops = stops;
+    m_snapWithin = qMax(0, snapWithin);
+    m_lighterStop = lighter;
+    if (m_stops.isEmpty()) {
+        m_stopNames.clear();
+        m_stopRows.clear();
+        setFixedHeight(kHeight);
+    } else {
+        layOutStops();
+    }
+    update();
+}
+
+void SankoStandardSlider::layOutStops()
+{
+    m_stopNames.clear();
+    m_stopRows.clear();
+    const QFontMetricsF fm(m_stopFont);
+    QVector<double> rowRight; // the right edge of the last name on each row
+    for (const Stop &s : std::as_const(m_stops)) {
+        const double w = std::ceil(fm.horizontalAdvance(s.name)) + 1.0;
+        const double middle = xForValue(s.value) + 0.5; // the tick's middle
+        const double left = qBound(0.0, middle - w / 2.0, qMax(0.0, width() - w));
+        int row = 0;
+        while (row < rowRight.size() && left < rowRight.at(row) + 4.0)
+            ++row;
+        if (row == rowRight.size())
+            rowRight.append(0.0);
+        rowRight[row] = left + w;
+        m_stopNames.append(QRectF(left, kStopRowsTop + row * kStopRowStep, w, kStopRowHeight));
+        m_stopRows.append(row);
+    }
+    const int rows = qMax(1, int(rowRight.size()));
+    setFixedHeight(kStopRowsTop + (rows - 1) * kStopRowStep + kStopRowHeight);
+}
+
+int SankoStandardSlider::snapped(int value) const
+{
+    for (const Stop &s : m_stops)
+        if (qAbs(value - s.value) <= m_snapWithin)
+            return qBound(m_min, s.value, m_max);
+    return qBound(m_min, value, m_max);
+}
+
+QString SankoStandardSlider::stopAt(int value) const
+{
+    for (const Stop &s : m_stops)
+        if (s.value == value)
+            return s.name;
+    return QString();
+}
+
+int SankoStandardSlider::stopRows() const
+{
+    int rows = 0;
+    for (int r : m_stopRows)
+        rows = qMax(rows, r + 1);
+    return rows;
+}
+
+QRectF SankoStandardSlider::stopTickRect(int index) const
+{
+    if (index < 0 || index >= m_stops.size())
+        return QRectF();
+    return QRectF(xForValue(m_stops.at(index).value), kTrackTop - kTickReach, 1, kTrackHeight + 2 * kTickReach);
+}
+
+QRectF SankoStandardSlider::stopNameRect(int index) const
+{
+    return index >= 0 && index < m_stopNames.size() ? m_stopNames.at(index) : QRectF();
+}
+
+int SankoStandardSlider::stopRow(int index) const
+{
+    return index >= 0 && index < m_stopRows.size() ? m_stopRows.at(index) : -1;
+}
+
+void SankoStandardSlider::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (!m_stops.isEmpty())
+        layOutStops(); // the names follow the width; the height then holds their rows
 }
 
 QSize SankoStandardSlider::sizeHint() const
@@ -118,7 +210,7 @@ int SankoStandardSlider::xForValue(int value) const
 void SankoStandardSlider::setFromX(double x)
 {
     const double t = qBound(0.0, x / double(qMax(1, width())), 1.0);
-    setValue(m_min + qRound(t * (m_max - m_min)));
+    setValue(snapped(m_min + qRound(t * (m_max - m_min)))); // a stop within reach takes it
 }
 
 void SankoStandardSlider::paintEvent(QPaintEvent *)
@@ -170,10 +262,26 @@ void SankoStandardSlider::paintEvent(QPaintEvent *)
         }
     }
 
+    // The stops' ticks, under the dragger (Figma UT-1, option A).
+    p.setPen(Qt::NoPen);
+    for (int i = 0; i < m_stops.size(); ++i) {
+        p.setBrush(m_stops.at(i).value == m_lighterStop ? QColor(0xb3, 0xb3, 0xb3) : QColor(0x5a, 0x5a, 0x5a));
+        p.drawRect(stopTickRect(i));
+    }
+
     // The dragger.
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0xb3, 0xb3, 0xb3));
     p.drawRoundedRect(draggerRect(), 1, 1);
+
+    // The stops' names under the track; the one the value is at lilac.
+    if (!m_stops.isEmpty()) {
+        p.setFont(m_stopFont);
+        for (int i = 0; i < m_stops.size() && i < m_stopNames.size(); ++i) {
+            p.setPen(m_stops.at(i).value == m_value ? QColor(0xd9, 0xd4, 0xff) : QColor(0x8a, 0x8a, 0x8a));
+            p.drawText(m_stopNames.at(i), Qt::AlignCenter, m_stops.at(i).name);
+        }
+    }
 }
 
 void SankoStandardSlider::mousePressEvent(QMouseEvent *event)

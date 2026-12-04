@@ -215,9 +215,11 @@ QWidget *ScriptEditorPage::createWritingPanel()
     mono.setPixelSize(14);
     m_editor->setFont(mono);
 
+    // Selected text: the one SankoTV selection, white on the purple
+    // (sankoSelectionStyle; the user's answer 4 of 2026-12-03, round UT2 -
+    // this editor's own dark-on-purple went).
     m_editor->setStyleSheet(SankoTheme::themed("QPlainTextEdit {"
         "  background-color: #0a0a0a; color: #ffffff; border: none;"
-        "  selection-background-color: %ACCENT%; selection-color: #0a0a0a;"
         "}"));
     layout->addWidget(m_editor, 1);
 

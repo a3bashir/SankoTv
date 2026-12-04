@@ -1856,6 +1856,32 @@ private:
     // The straight diagonal resize arrow for the corner handle of a 3D layer's Move box under the pen - the
     // one that would take a press there - for that corner's direction on screen; Qt::ArrowCursor: none.
     Qt::CursorShape modelCornerCursorAt(const QPointF &widgetPos) const;
+    // The same for a DRAWING's boxes (round UT2, the user's answer 3 of 2026-12-03): the corner handle of an
+    // animated drawing's keys' box under the pen; and a corner of the drawing's own Move box, by its index
+    // (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left of the box as made). Both by the corner's
+    // direction ON SCREEN, never by its name.
+    Qt::CursorShape poseCornerCursorAt(const QPointF &widgetPos) const;
+    Qt::CursorShape xformCornerCursor(int corner) const;
+    // The keys' box or the 3D layer's, whichever the Move tool has: the corner arrow under the pen.
+    Qt::CursorShape boxCornerCursorAt(const QPointF &widgetPos) const;
+    // HAND TEST UT2's three faults (2026-12-04): every handle's arrow by where it sits ON SCREEN, after a turned
+    // view, a flipped view, a turned box or any mix. A side handle of the drawing's Move box (0 top, 1 right,
+    // 2 bottom, 3 left of the box as made): the two-headed arrow across that side as seen (Skew: along it).
+    Qt::CursorShape xformSideCursor(int side) const;
+    // The curved turning arrow for the drawing's Move box's corner (index as xformCornerCursor), bent round
+    // where that corner points on screen - each corner its own, as Photoshop's.
+    QCursor xformTurnCursor(int corner) const;
+    // The curved turning arrow bent round a screen direction (degrees, 0 right, 90 down), in 5° steps, cached.
+    QCursor turnCursorTowards(double screenDeg) const;
+    // Just outside an animated drawing's keys' box, where a press turns it: the nearest corner (0..3 of the
+    // box's on-screen quad); -1 when a press there would not turn the keys' box.
+    int poseTurnCornerAt(const QPointF &widgetPos) const;
+    // Where the keys' box's corner points on screen now (degrees): the curved arrow's bend.
+    double poseCornerOutDeg(int corner) const;
+    // After the view turns or flips under a resting pen: the box's handle under it gets its new arrow at once.
+    void refreshBoxCursorAfterViewChange();
+    mutable QHash<int, QCursor> m_turnCursors;    // turnCursorTowards's cache, by 5° step
+    int m_poseTurnCorner = -1;    // the keys' box corner a turning drag took at its press (-1 none)
     void paintModelGizmo(QPainter &painter) const;
     QString modelNoteText() const;    // the bar's words for a ring under the pen, a turn, Gizmo Resize ("" none)
     QString modelRestNoteText() const; // "sanko_room · 3D view · orbit 30°, tilt 15°, roll 0°, lens 35 mm"
@@ -1868,7 +1894,8 @@ private:
     QRectF m_modelBoxStart;       // the box at the press, stage px
     int m_modelCorner = -1;
     // The corner's arrow, taken at the press of a drag that sizes a 3D layer (its box's, or its keys' box's
-    // when animated) and held until the pen lifts, wherever the pen goes (the user's A, 2026-12-03).
+    // when animated) and held until the pen lifts, wherever the pen goes (the user's A, 2026-12-03); an
+    // animated drawing's keys' box too since round UT2 (the user's answer 3).
     Qt::CursorShape m_cornerShapeHeld = Qt::ArrowCursor;
     bool m_modelBack = false;     // the green ring was taken by its far half
     double m_modelGrabAt = 0.0;   // where on the ring: radians round it

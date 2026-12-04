@@ -1,4 +1,5 @@
 #include "LayerDepthPopover.h"
+#include "SankoStandardSlider.h"
 
 #include <QAbstractButton>
 #include <QCloseEvent>
@@ -81,124 +82,20 @@ int snapPercent(int percent)
 
 } // namespace layerdepth
 
-// THE SLIDER (Figma 2B-2): a 260 px track from x 20 for 0 - 200 %, the stop
-// ticks and their labels, the knob. Its own widget so the pointer and the
-// test hooks take one path.
-class LayerDepthSlider : public QWidget
+// THE SLIDER: THE STANDARD SANKO SLIDER WITH THE FIVE STOPS (round UT2; the user's answer to Figma UT-1,
+// 809:757, option A). Until then the popover drew its own slider (Figma 2B-2): a 4 px track, a round knob,
+// the names of Sky and Picture plane above the track, "0" and "200 %" at its ends. Now: "Depth" at the top
+// left, the value at the top right, the 260 px track, the 20 x 10 dragger; the stops as ticks across the
+// track (Picture plane's lighter) and their names under it, Sky on a second row beside Fixed; the stop the
+// value is at lilac; a drag within 3 % of a stop takes it, as before (layerdepth::snapPercent's rule).
+static QVector<SankoStandardSlider::Stop> depthStops()
 {
-public:
-    explicit LayerDepthSlider(QWidget *parent) : QWidget(parent)
-    {
-        setFixedSize(300, 70);
-        setCursor(Qt::PointingHandCursor);
-    }
-
-    std::function<void(int)> onMoved;    // snapped %
-    std::function<void(int)> onReleased; // snapped %
-
-    int value() const { return m_value; }
-    void setValue(int percent)
-    {
-        m_value = qBound(0, percent, 200);
-        update();
-    }
-    QString activeStop() const
-    {
-        for (const auto &s : kStopsView())
-            if (s.first == m_value)
-                return s.second;
-        return QString();
-    }
-    // The pointer's path, for the test hooks too.
-    void moveTo(int percent)
-    {
-        const int v = layerdepth::snapPercent(percent);
-        if (v != m_value) {
-            m_value = v;
-            update();
-            if (onMoved)
-                onMoved(v);
-        }
-    }
-    void release()
-    {
-        if (onReleased)
-            onReleased(m_value);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x33, 0x33, 0x33));
-        p.drawRoundedRect(QRectF(kLeft, kTrackY, kWidth, 4), 2, 2);
-        p.setBrush(QColor(0x7c, 0x6e, 0xf6));
-        p.drawRoundedRect(QRectF(kLeft, kTrackY, xOf(m_value) - kLeft, 4), 2, 2);
-        QFont f(QStringLiteral("Segoe UI"));
-        f.setPixelSize(9);
-        p.setFont(f);
-        const QFontMetricsF fm(f);
-        for (const auto &s : kStopsView()) {
-            const double x = xOf(s.first);
-            p.setPen(Qt::NoPen);
-            p.setBrush(s.first == 100 ? QColor(0xb3, 0xb3, 0xb3) : QColor(0x5a, 0x5a, 0x5a));
-            p.drawRect(QRectF(std::round(x), kTrackY - 5, 1, 14));
-            const double w = fm.horizontalAdvance(s.second);
-            const bool above = s.first == 10 || s.first == 100;
-            p.setPen(s.first == m_value ? QColor(0xd9, 0xd4, 0xff) : QColor(0x8a, 0x8a, 0x8a));
-            p.drawText(QRectF(x - w / 2.0, above ? 8 : 42, w + 1, 11),
-                       Qt::AlignCenter, s.second);
-        }
-        QFont small(QStringLiteral("Segoe UI"));
-        small.setPixelSize(8);
-        p.setFont(small);
-        p.setPen(QColor(0x5a, 0x5a, 0x5a));
-        p.drawText(QRectF(18, 58, 10, 10), Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("0"));
-        p.drawText(QRectF(250, 58, 32, 10), Qt::AlignRight | Qt::AlignVCenter,
-                   QStringLiteral("200 %"));
-        p.setPen(QPen(QColor(0x7c, 0x6e, 0xf6), 1.0));
-        p.setBrush(QColor(0xe5, 0xe5, 0xed));
-        p.drawEllipse(QPointF(xOf(m_value), kTrackY + 2), 7, 7);
-    }
-    void mousePressEvent(QMouseEvent *e) override
-    {
-        if (e->button() != Qt::LeftButton)
-            return;
-        m_dragging = true;
-        moveTo(percentAt(e->position().x()));
-    }
-    void mouseMoveEvent(QMouseEvent *e) override
-    {
-        if (m_dragging)
-            moveTo(percentAt(e->position().x()));
-    }
-    void mouseReleaseEvent(QMouseEvent *e) override
-    {
-        if (e->button() != Qt::LeftButton || !m_dragging)
-            return;
-        m_dragging = false;
-        release();
-    }
-
-private:
-    static constexpr double kLeft = 20.0, kWidth = 260.0, kTrackY = 28.0;
-    static double xOf(int percent) { return kLeft + kWidth * percent / 200.0; }
-    static int percentAt(double x) { return int(std::lround((x - kLeft) / kWidth * 200.0)); }
-    static QVector<QPair<int, QString>> kStopsView()
-    {
-        return {{0, QStringLiteral("Fixed")},
-                {10, QStringLiteral("Sky")},
-                {50, QStringLiteral("Far")},
-                {100, QStringLiteral("Picture plane")},
-                {150, QStringLiteral("Near")}};
-    }
-
-    int m_value = 100;
-    bool m_dragging = false;
-};
+    return {{0, QStringLiteral("Fixed")},
+            {10, QStringLiteral("Sky")},
+            {50, QStringLiteral("Far")},
+            {100, QStringLiteral("Picture plane")},
+            {150, QStringLiteral("Near")}};
+}
 
 // THE EVERY-PANEL BOX's button (Figma 2C-1): a 12 px box - the accent with
 // a tick when on - and its words, shortened with "..." if they must be.
@@ -244,9 +141,12 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
 {
     setObjectName(QStringLiteral("layerDepthPopover"));
     setAttribute(Qt::WA_DeleteOnClose, true);
-    setFixedSize(300, 262); // 2B's 200, plus 2C's every-panel box (Figma 2C-1)
+    // 2B's 200, plus 2C's every-panel box (Figma 2C-1); 18 px less since round UT2: the standard slider
+    // with its names under it (52 px) is shorter than the old one (70 px), as Figma UT-1 has it.
+    setFixedSize(300, 244);
+    // The popovers' ground, #161616 (the user's answer to UT-1's question 3; it was #1e1e1e until round UT2).
     setStyleSheet(QStringLiteral(
-        "QFrame#layerDepthPopover { background: #1e1e1e; border: 1px solid #2a2a2a;"
+        "QFrame#layerDepthPopover { background: #161616; border: 1px solid #2a2a2a;"
         " border-radius: 8px; }"
         "QLabel { background: transparent; border: none; font-family: 'Segoe UI'; }"));
 
@@ -269,20 +169,27 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
         "QLineEdit:focus { border: 1px solid #7c6ef6; }"));
     connect(m_field, &QLineEdit::returnPressed, this, &LayerDepthPopover::applyField);
 
-    m_slider = new LayerDepthSlider(this);
-    m_slider->move(0, 50);
-    m_slider->onMoved = [this](int v) {
-        showValue(v);
-        if (onLive)
-            onLive(v / 100.0);
-    };
-    m_slider->onReleased = [this](int v) {
+    // The track where the old one was: x 20 to 280, from y 50 (its label's line) - 52 px with the names.
+    m_slider = new SankoStandardSlider(QStringLiteral("Depth"), SankoStandardSlider::Kind::Value, this);
+    m_slider->setObjectName(QStringLiteral("layerDepthSlider"));
+    m_slider->setRange(0, 200);
+    m_slider->setValueSuffix(QStringLiteral(" %"));
+    m_slider->setFixedWidth(260);
+    m_slider->move(20, 50);
+    m_slider->setStops(depthStops(), 3, 100); // within 3 % (snapPercent's rule); Picture plane's tick lighter
+    // The pen on the slider: shown at once; let go, one undo step. (setValue from the field or the
+    // opening value is not a move of the pen: only a drag reports.)
+    connect(m_slider, &SankoStandardSlider::valueChanged, this, [this](int v) {
+        if (m_slider->isDragging())
+            slid(v);
+    });
+    connect(m_slider, &SankoStandardSlider::dragFinished, this, [this] {
         if (onCommit)
-            onCommit(v / 100.0);
-    };
+            onCommit(m_slider->value() / 100.0);
+    });
 
     auto *rule = new QFrame(this);
-    rule->setGeometry(12, 128, 276, 1);
+    rule->setGeometry(12, 110, 276, 1);
     rule->setStyleSheet(QStringLiteral("background: #2a2a2a; border: none;"));
 
     m_readout = new QLabel(this);
@@ -290,24 +197,24 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
     m_readout->setWordWrap(true);
     m_readout->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_readout->setStyleSheet(QStringLiteral("color: #b3b3b3; font-size: 10px;"));
-    m_readout->setGeometry(14, 136, 272, 34);
+    m_readout->setGeometry(14, 118, 272, 34);
 
     // THE EVERY-PANEL BOX (Phase 2C, decision D13, Figma 2C-1): off by
     // default and off again each time the popover opens (the user's Q4).
     auto *rule2 = new QFrame(this);
-    rule2->setGeometry(12, 172, 276, 1);
+    rule2->setGeometry(12, 154, 276, 1);
     rule2->setStyleSheet(QStringLiteral("background: #2a2a2a; border: none;"));
     m_everyBox = new LayerDepthCheck(this);
-    m_everyBox->setGeometry(14, 180, 272, 18);
+    m_everyBox->setGeometry(14, 162, 272, 18);
     m_everyLine = new QLabel(this);
     m_everyLine->setWordWrap(true);
     m_everyLine->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_everyLine->setGeometry(34, 202, 252, 28);
+    m_everyLine->setGeometry(34, 184, 252, 28);
     connect(m_everyBox, &QAbstractButton::toggled, this, [this] { showEveryPanel(); });
 
     m_foot = new QLabel(this);
     m_foot->setStyleSheet(QStringLiteral("color: #6f6f80; font-size: 9px;"));
-    m_foot->setGeometry(14, 238, 272, 14);
+    m_foot->setGeometry(14, 220, 272, 14);
     setEveryPanel(layerName, 0, 1, 0);
 
     const int percent = qBound(0, int(std::lround(parallax * 100.0)), 200);
@@ -448,7 +355,19 @@ QString LayerDepthPopover::readoutForTest() const
 
 QString LayerDepthPopover::activeStopForTest() const
 {
-    return m_slider->activeStop();
+    return m_slider->stopAt(m_slider->value());
+}
+
+SankoStandardSlider *LayerDepthPopover::sliderForTest() const
+{
+    return m_slider;
+}
+
+void LayerDepthPopover::slid(int percent)
+{
+    showValue(percent);
+    if (onLive)
+        onLive(percent / 100.0);
 }
 
 QColor LayerDepthPopover::fieldSelectionForTest() const
@@ -457,11 +376,17 @@ QColor LayerDepthPopover::fieldSelectionForTest() const
     return m_field->palette().color(QPalette::Active, QPalette::Highlight);
 }
 
+// As a drag to `percent` does: the slider's own snap, a report only when the value changes; let go, the
+// commit. (The checks of round UT2 press and drag the slider itself, through the window system.)
 void LayerDepthPopover::slideForTest(int percent, bool release)
 {
-    m_slider->moveTo(percent);
-    if (release)
-        m_slider->release();
+    const int v = m_slider->snapped(percent);
+    if (v != m_slider->value()) {
+        m_slider->setValue(v);
+        slid(v);
+    }
+    if (release && onCommit)
+        onCommit(m_slider->value() / 100.0);
 }
 
 void LayerDepthPopover::typeForTest(const QString &text)

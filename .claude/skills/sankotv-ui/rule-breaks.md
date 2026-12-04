@@ -15,7 +15,7 @@ widgets (the gate's `uirules` checks), then marked from the user's eight answers
 |---|---|---|
 | 1 | Figma UT-1 (809:757), option A: the Depth popover's slider is the standard slider with its five stops as ticks across the track and their names under it; a drag let go within 3 % of a named stop snaps to it; the popover's ground `#1e1e1e` becomes `#161616` | **UT2** (SKILL.md sections 1 and 7) |
 | 2 | The Select and Shapes flyouts keep their 4 px corners (the user's own design; the 8 px rule is for popovers) | **STAYS** (SKILL.md section 7) |
-| 3 | A drawing's Move box follows the corner rule: each corner the straight diagonal arrow along that corner as seen on screen, with the view turned or flipped and the box turned; an animated drawing's keys' box shows the diagonal arrows on its corners, not the four arrows | **UT2** (SKILL.md section 14; section 10 below) |
+| 3 | A drawing's Move box follows the corner rule: each corner the straight diagonal arrow along that corner as seen on screen, with the view turned or flipped and the box turned; an animated drawing's keys' box shows the diagonal arrows on its corners, not the four arrows | **UT2** (SKILL.md section 14; section 10 below). After hand test UT2's three faults (2026-12-04) the rule also holds the side handles (across the side as seen) and the curved turning arrow outside each corner (bent round where that corner points on screen), on every box, following through drags |
 | 4 | Selected text in every SankoTV field is SankoTV's purple, whatever Windows' accent colour is (red on the user's PC) | the rule since 2026-11-01 (`sankoSelectionStyle`); **UT2** checks every field of the running app (SKILL.md sections 9 and 11) |
 | 5 | The Stage bar follows the rule as the 3D bar does: the keyboard only when a field is pressed; Ctrl+Z while typing drops the typing and undoes | **UT2** (SKILL.md section 9; section 8 below) |
 | 6 | Kept unchanged, design and behaviour: the 3D mark's file tip, the Colors panel's H, S and B sliders, the Zoom Toolbar's and the Perspective bar's own sliders, the timeline's "?" help tip | **STAYS** |
@@ -295,6 +295,12 @@ Built in the UI tidy-up round (2026-12-03):
 13. **Ctrl+Z in a popover** ((ea.z), (lm.z), (qm.z), (dp.z), (fb.z)): real keys with the popover
     up close it and undo / redo the page's history; Esc only closes it.
 14. **A corner's pointer** ((ut-a1) to (ut-a4)): a 3D layer's Move box, as SKILL.md section 14.
+    Since hand test UT2's fix (2026-12-04), **every handle's pointer as Windows shows it** ((ut2r-0)
+    to (ut2r-33), slice `ut2r`): corners, sides and turning zones of a drawing's Move box, an
+    animated drawing's keys' box and a 3D layer's box, with the view turned by the Zoom Toolbar and
+    by R, flipped by its button, reset by Shift+R under a resting pen, the box turned by the pen,
+    and mixes; every move of corner, side and turning drags, and a move from Windows with no button
+    in the middle of a drag ((ut2r-m9), (ut2r-m9c)).
 
 Still proposed:
 7. **Notes**: every `sayWarning` is amber `#f5a623` and every `sayNote` grey `#999999` - already
@@ -307,10 +313,17 @@ Still proposed:
 11. **Colour literals**: no new `#rrggbb` in a diff where `SankoTheme.h` has the colour (a check
     of the diff, not of the app).
 
-## 10. The pointer over a corner handle (SKILL.md section 14, the user's word of 2026-12-03)
+## 10. The pointer over a box's handles (SKILL.md section 14, the user's word of 2026-12-03 and of hand test UT2, 2026-12-04)
 
 | Where | Break | Mark |
 |---|---|---|
 | A 3D layer's Move box, and its keys' box when animated | the four arrows over a corner and during the drag | **DONE** in the UI tidy-up round ((ut-a1) to (ut-a4)) |
 | A drawing's Move box (`DrawingCanvas::updateXformCursor`) | each corner's arrow is chosen by the handle's NAME - top-left and bottom-right "\", the other two "/" - not by where the corner sits on screen: with the view flipped or turned past 45°, or the box itself turned, a corner shows the other diagonal. (Held through the drag, as the rule asks.) | **UT2** (the user's answer 3 of 2026-12-03: the arrow along the corner as seen on screen) |
 | An animated DRAWING layer's keys' Move box | its corners show the Move tool's four arrows, hovering and dragging (the corner arrow is the 3D layer's only) | **UT2** (the user's answer 3: the diagonal arrows on its corners) |
+| Every box's corners (round UT2's `cornerArrowOnScreen`, the 3D layer's `modelCornerCursorAt`) | "\" or "/" by the quarter of the box the corner sits in: a box turned about 45° (a diamond) showed "\" on all four corners (hand test UT2, step 4) | **FIXED** after hand test UT2 (2026-12-04): the corner's diagonal, nearest of Windows' four arrows ((ut2r-m4), (ut2r-p1), (ut2r-31)) |
+| A drawing's Move box's SIDE handles | across or up-and-down by the side's NAME, whatever the turn: wrong with the view turned 90° (hand test UT2, step 2) or the box turned | **FIXED** after hand test UT2: across the side as seen; Skew along it ((ut2r-m1) to (ut2r-m7)) |
+| A drawing's Move box's CURVED turning arrow | the glyph of the corner's NAME (the top-left's always bent up-left), whatever the view or the box; it did not follow during a turning drag (hand test UT2, steps 2 and 3) | **FIXED** after hand test UT2: bent round where the corner points on screen, following through the drag ((ut2r-m0) to (ut2r-m7)) |
+| An animated drawing's keys' box's turning zone | the Move tool's four arrows where a press turns the box | **FIXED** after hand test UT2: the curved arrow of the nearest corner, following through the drag ((ut2r-p0) to (ut2r-p3)) |
+| A box's handle under a RESTING pen when the view changes (Shift+R, R let go) | the old handle's arrow stayed until the pen moved | **FIXED** after hand test UT2 ((ut2r-m8)) |
+| A drawing's Move box: a move from Windows with NO BUTTON between a drag's press and its lift (Windows' own pointer resting on the window while windows change round it) | taken for a hover: the four arrows; a corner's or a side's arrow did not come back for the rest of the drag (gate UT2R, 2026-12-04: one wrong reading in (ut2r-m7)) | **FIXED** 2026-12-04: the drag's arrow stays until the lift ((ut2r-m9), control (ut2r-m9c)) |
+| The shot camera's frame (`shotCameraUpdateCursor`) | its corner arrow and its curved arrow by the quarter of the frame the corner sits in, as the boxes' were before hand test UT2's fix: wrong for a frame turned near 45° | **OPEN** - the user's word: follow section 14 too, or stay |

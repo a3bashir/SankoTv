@@ -287,10 +287,10 @@ public:
         f.setPixelSize(13);
         f.setWeight(QFont::Bold);
         m_editor->setFont(f);
+        // Selected text: the one SankoTV selection (sankoSelectionStyle; round UT2).
         m_editor->setStyleSheet(SankoTheme::themed(
             "QLineEdit { background-color: #16161a; color: #ffffff; border: 1px solid %ACCENT%;"
-            " border-radius: 4px; padding: 0px 3px; selection-background-color: %ACCENT%;"
-            " selection-color: #ffffff; }"));
+            " border-radius: 4px; padding: 0px 3px; }"));
         m_editor->setText(m_name);
         m_editor->setGeometry(nameRect().adjusted(-4, -4, 4, 4));
         m_editor->selectAll();

@@ -57,6 +57,7 @@
 #include "AudioPeaks.h"
 #include "LayerDepthPopover.h"
 #include "SankoScrollBarStyle.h"
+#include "ScriptEditorPage.h" // round UT2's pictures: the script editor's selection
 #include "RecentProjectsView.h"
 #include "RecentThumbnails.h"
 #include "RealStoreView.h"
@@ -54366,8 +54367,8 @@ void runUiRulesPass(const QString &scratch)
         // (DrawingCanvas.cpp's two QSliders - the old view bar, never built - went in the UI tidy-up round.)
         {QStringLiteral("ColorPanel.cpp | class ChannelSlider"), 1},               // H, S, B
         {QStringLiteral("ColorPanel.cpp | new ChannelSlider"), 3},
-        {QStringLiteral("LayerDepthPopover.cpp | class LayerDepthSlider"), 1},     // the Depth popover
-        {QStringLiteral("LayerDepthPopover.cpp | new LayerDepthSlider"), 1},
+        // (LayerDepthPopover.cpp's LayerDepthSlider - the Depth popover's - became the standard slider with
+        // named stops in round UT2, the user's answer 1 of 2026-12-03, Figma UT-1 option A.)
         {QStringLiteral("SankoSlider.h | class SankoSlider"), 1},                  // the older slider (round knob)
         // (StoryboardPage.cpp's new SankoSlider - the Shapes flyout's Stroke - and its LayerOpacitySlider - the
         // Layers panel's Opacity - became the standard slider in the UI tidy-up round.)
@@ -54395,9 +54396,9 @@ void runUiRulesPass(const QString &scratch)
             gone << s.key();
     check(QStringLiteral("(uirules-a) EVERY SLIDER IS THE STANDARD SANKO SLIDER, OR ONE OF THE OLDER ONES ON THE LIST: in "
                          "SankoTV's sources (comments and strings left out) every slider made and every slider class "
-                         "is SankoStandardSlider, or one of the twelve entries listed here from before the rule - at "
+                         "is SankoStandardSlider, or one of the ten entries listed here from before the rule - at "
                          "its file and its count, nothing more and nothing gone"),
-          files > 100 && notListed.isEmpty() && gone.isEmpty() && standardMade >= 9,
+          files > 100 && notListed.isEmpty() && gone.isEmpty() && standardMade >= 10,
           QStringLiteral("%1 files read in %2; SankoStandardSlider made %3 times; not on the list: %4; listed but gone: %5")
               .arg(files).arg(src.absolutePath()).arg(standardMade)
               .arg(notListed.isEmpty() ? QStringLiteral("none") : notListed.join(QStringLiteral("; ")),
@@ -54758,6 +54759,1886 @@ void runUiRulesPass(const QString &scratch)
                       .arg(read.size()).arg(readText.join(QStringLiteral("; ")), was.text(), now.text()));
         }
     }
+}
+
+// ---- (ut2) ROUND UT2 (2026-12-03): THE USER'S ANSWERS 1, 3, 4 AND 5 AFTER THE UI TIDY-UP ROUND -------------------------
+// 1. The Depth popover's slider is the standard Sanko slider (Figma UT-1, option A): the five stops as ticks across its
+//    track, their names under it (Sky's on a second row), the stop the value is at lilac; a press or a drag within 3 %
+//    of a stop takes it; the popover's ground #161616.
+// 3. A drawing's Move box and an animated drawing's keys' box show at each corner the straight diagonal arrow of the
+//    corner's direction ON SCREEN - the view turned or flipped, the box turned - held through a drag. (Until UT2 the
+//    Move box's corners went by their names and the keys' box's showed the four arrows.)
+// 4. Selected text in every field is white on SankoTV's purple, set once by the app's style, whatever Windows' accent.
+// 5. The Stage bar takes the keyboard only when a field is pressed; Ctrl+Z while a number is typed drops it, gives the
+//    keyboard back and undoes.
+// What the user presses or types is reached the user's way: the pen at the window-system level, presses that ask the
+// window Windows' own question (l3k::penClick), keys through the window system.
+void runUt2Pass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (ut2) round UT2: a drawing's Move box and keys' box corners by the screen (answer 3), the Depth "
+             "popover's standard slider with its stops (1), the Stage bar's keyboard (5), the one selection colour (4) ---"
+          << Qt::endl;
+    constexpr double kPi = 3.14159265358979323846;
+    const QString sheetWas = qApp->styleSheet();
+    const QString dir = scratch + QStringLiteral("/ut2");
+    const QString project = l3::writeProject(dir, QStringLiteral("Answers"));
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        qApp->setStyleSheet(sheetWas);
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = nullptr;
+    if (rp->ok) {
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        pa = scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    }
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    const int heroAt = 1;
+    if (!stack || !pa || !win || pa->layers.size() != 2 || pa->layers.at(heroAt).name != QLatin1String("Hero")) {
+        check(QStringLiteral("(ut2) the fixture opens: panel 1 with the paper and Hero"), false,
+              QStringLiteral("rig %1, panel %2, layers %3").arg(rp->ok).arg(pa != nullptr).arg(pa ? pa->layers.size() : -1));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    // Hero: a 400 x 260 block in the frame's middle (the fixture's 40 px square is too small for a box's handles).
+    {
+        Layer &hero = pa->layers[heroAt];
+        hero.image.fill(Qt::transparent);
+        QPainter p(&hero.image);
+        p.fillRect(QRect(440, 230, 400, 260), QColor(200, 30, 40));
+        p.end();
+        rp->canvas->invalidateComposite();
+        rp->storyboard->rebuildLayerPanelForTest();
+        pump(100);
+    }
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+        rp->canvas->repaint();
+    };
+    auto alike = [](const QColor &a, const QColor &b, int within) {
+        return a.isValid() && b.isValid() && qAbs(a.red() - b.red()) <= within && qAbs(a.green() - b.green()) <= within
+            && qAbs(a.blue() - b.blue()) <= within;
+    };
+    const int steps0 = stack->index();
+
+    // ---- (ut2-d) THE DEPTH POPOVER (answer 1) --------------------------------------------------------------------------
+    {
+        rp->storyboard->openLayerDepthForTest(heroAt);
+        pump(150);
+        QPointer<LayerDepthPopover> pop = rp->storyboard->depthPopoverForTest();
+        QPointer<SankoStandardSlider> slider =
+            pop ? pop->findChild<SankoStandardSlider *>(QStringLiteral("layerDepthSlider")) : nullptr;
+        QStringList sliderClasses;
+        if (pop)
+            for (QWidget *w : pop->findChildren<QWidget *>())
+                if (QString::fromLatin1(w->metaObject()->className()).contains(QLatin1String("Slider")))
+                    sliderClasses << QString::fromLatin1(w->metaObject()->className());
+        const QVector<QPair<int, QString>> wantStops{{0, QStringLiteral("Fixed")}, {10, QStringLiteral("Sky")},
+                                                     {50, QStringLiteral("Far")}, {100, QStringLiteral("Picture plane")},
+                                                     {150, QStringLiteral("Near")}};
+        bool stopsRight = slider && slider->stops().size() == wantStops.size();
+        QStringList stopsSaid;
+        for (int i = 0; slider && i < slider->stops().size(); ++i) {
+            const SankoStandardSlider::Stop &s = slider->stops().at(i);
+            stopsSaid << QStringLiteral("%1 %2 (row %3)").arg(s.name).arg(s.value).arg(slider->stopRow(i) + 1);
+            stopsRight = stopsRight && i < wantStops.size() && s.value == wantStops.at(i).first
+                && s.name == wantStops.at(i).second && slider->stopRow(i) == (i == 1 ? 1 : 0);
+        }
+        const bool shapeRight = pop && slider && sliderClasses == QStringList{QStringLiteral("SankoStandardSlider")}
+            && slider->label() == QLatin1String("Depth") && slider->valueText() == QLatin1String("100 %")
+            && slider->width() == 260 && slider->height() == 52 && slider->snapWithin() == 3
+            && slider->lighterStop() == 100 && pop->size() == QSize(300, 244);
+        check(QStringLiteral("(ut2-d1) THE DEPTH POPOVER'S SLIDER IS THE STANDARD SANKO SLIDER WITH THE FIVE STOPS (Figma "
+                             "UT-1, option A): one slider in the popover, a SankoStandardSlider named \"Depth\" reading "
+                             "\"100 %\", 260 px wide; its stops Fixed 0, Sky 10, Far 50, Picture plane 100, Near 150, Sky's "
+                             "name on the second row; 52 px high with its names; within 3 % a drag takes a stop; Picture "
+                             "plane's tick the lighter; the popover 300 x 244 (18 px less than before)"),
+              stopsRight && shapeRight,
+              QStringLiteral("popover %1 (%2 x %3); sliders in it: %4; label '%5', value '%6', %7 x %8, within %9, lighter "
+                             "%10; stops: %11")
+                  .arg(pop != nullptr).arg(pop ? pop->width() : 0).arg(pop ? pop->height() : 0)
+                  .arg(sliderClasses.isEmpty() ? QStringLiteral("none") : sliderClasses.join(QStringLiteral(", ")),
+                       slider ? slider->label() : QString(), slider ? slider->valueText() : QString())
+                  .arg(slider ? slider->width() : 0).arg(slider ? slider->height() : 0)
+                  .arg(slider ? slider->snapWithin() : -1).arg(slider ? slider->lighterStop() : -1)
+                  .arg(stopsSaid.isEmpty() ? QStringLiteral("none") : stopsSaid.join(QStringLiteral(", "))));
+
+        // (ut2-d2) THE PICTURE: the popover drawn by itself at one pixel a point.
+        QImage shot;
+        if (pop) {
+            shot = QImage(pop->size(), QImage::Format_ARGB32_Premultiplied);
+            shot.fill(Qt::transparent);
+            pop->render(&shot);
+        }
+        const QColor ground(0x16, 0x16, 0x16);
+        auto colourAt = [&](const QPointF &p) {
+            const QPoint q(int(std::floor(p.x())), int(std::floor(p.y())));
+            return shot.rect().contains(q) ? shot.pixelColor(q) : QColor();
+        };
+        const QPointF at0 = slider ? QPointF(slider->geometry().topLeft()) : QPointF();
+        // A tick's own row: under the track, above the names.
+        const double tickRow = SankoStandardSlider::kTrackTop + SankoStandardSlider::kTrackHeight + 1.5;
+        bool ticksRight = slider && !shot.isNull();
+        QStringList ticksSaid;
+        for (int i = 0; slider && !shot.isNull() && i < slider->stops().size(); ++i) {
+            const QRectF t = slider->stopTickRect(i);
+            const QColor want = slider->stops().at(i).value == 100 ? QColor(0xb3, 0xb3, 0xb3) : QColor(0x5a, 0x5a, 0x5a);
+            const QColor on = colourAt(at0 + QPointF(t.x() + 0.5, tickRow));
+            const QColor beside = colourAt(at0 + QPointF(t.x() + 3.5, tickRow));
+            ticksSaid << QStringLiteral("%1 at x %2: %3, 3 px on %4").arg(slider->stops().at(i).name).arg(t.x())
+                             .arg(on.name(), beside.name());
+            ticksRight = ticksRight && alike(on, want, 4) && alike(beside, ground, 4);
+        }
+        bool namesRight = slider && !shot.isNull();
+        QStringList namesSaid;
+        for (int i = 0; slider && !shot.isNull() && i < slider->stops().size(); ++i) {
+            const QRectF r = slider->stopNameRect(i).translated(at0);
+            int ink = 0, best = -1;
+            QColor brightest;
+            for (int y = int(r.top()); y < int(std::ceil(r.bottom())); ++y)
+                for (int x = int(r.left()); x < int(std::ceil(r.right())); ++x) {
+                    const QColor c = shot.pixelColor(x, y);
+                    ink += alike(c, ground, 40) ? 0 : 1;
+                    const int sum = c.red() + c.green() + c.blue();
+                    if (sum > best) {
+                        best = sum;
+                        brightest = c;
+                    }
+                }
+            const bool lit = slider->stops().at(i).value == slider->value();
+            const bool tone = lit ? brightest.blue() - brightest.red() >= 20 && brightest.blue() >= 0xc0
+                                  : qAbs(brightest.blue() - brightest.red()) <= 16;
+            const bool under = r.top() >= at0.y() + SankoStandardSlider::kTrackTop + SankoStandardSlider::kTrackHeight
+                    + SankoStandardSlider::kTickReach;
+            namesSaid << QStringLiteral("%1 from y %2: %3 px of ink, brightest %4%5").arg(slider->stops().at(i).name)
+                             .arg(r.top() - at0.y()).arg(ink).arg(brightest.name(), lit ? QStringLiteral(" (lit)") : QString());
+            namesRight = namesRight && ink >= 6 && tone && under;
+        }
+        const QColor groundSeen = colourAt(QPointF(6.5, 120.5)); // left of the readout, on nothing
+        check(QStringLiteral("(ut2-d2) THE PICTURE: each stop a 1 px tick reaching below the track - #5a5a5a, Picture "
+                             "plane's #b3b3b3 - with the ground 3 px beside it; every name under the track, Sky's on the "
+                             "second row; the stop the value is at (Picture plane, 100 %) lilac, the others grey"),
+              // (Five stops to look at: in red run 1, with no stops, the two readings had nothing to judge and passed.)
+              ticksRight && namesRight && slider && slider->stops().size() == 5,
+              QStringLiteral("%1 stops; ").arg(slider ? slider->stops().size() : -1) + ticksSaid.join(QStringLiteral("; "))
+                  + QStringLiteral(" | ") + namesSaid.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ut2-d2) THE POPOVER'S GROUND IS #161616, the popovers' (the user's answer to UT-1's question "
+                             "3; it was #1e1e1e)"),
+              alike(groundSeen, ground, 1), groundSeen.name());
+
+        // (ut2-d3) THE PEN ON IT, through the window system: a press, a drag across stops, the lift.
+        const int stepsD = stack->index();
+        const QVector<QPair<int, int>> path{{52, 50}, {30, 30}, {98, 100}, {46, 46}, {148, 150}}; // pen at -> value
+        bool liveAll = slider != nullptr;
+        QStringList liveSaid;
+        auto onSlider = [&](int value) { return QPointF(slider->xForValue(value), slider->trackRect().center().y()); };
+        for (int i = 0; slider && pop && i < path.size(); ++i) {
+            const QPointF p = onSlider(path.at(i).first);
+            if (i == 0) {
+                libbox::pointerTo(slider, p, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                libbox::pointerTo(slider, p, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            } else {
+                libbox::pointerTo(slider, p, QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+            }
+            pump(20);
+            const int v = slider ? slider->value() : -1;
+            const double depth = pa->layers.at(heroAt).parallax;
+            const QString field = pop ? pop->fieldTextForTest() : QString();
+            const bool right = v == path.at(i).second && qAbs(depth - path.at(i).second / 100.0) < 1e-9
+                && field == QStringLiteral("%1 %").arg(path.at(i).second) && stack->index() == stepsD;
+            liveAll = liveAll && right;
+            liveSaid << QStringLiteral("pen at %1: %2, Hero %3, field '%4'%5").arg(path.at(i).first).arg(v).arg(depth)
+                            .arg(field, right ? QString() : QStringLiteral(" WRONG"));
+        }
+        const QString litAtEnd = pop ? pop->activeStopForTest() : QString();
+        if (slider)
+            libbox::pointerTo(slider, onSlider(path.last().first), QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        pump(100);
+        const int madeD = stack->index() - stepsD;
+        check(QStringLiteral("(ut2-d3) THE PEN ON THE DEPTH SLIDER, through the window system: a press at 52 takes Far "
+                             "(50 %), a drag on to 30 stays at 30, to 98 takes Picture plane (100 %), to 46 - 4 from Far - "
+                             "stays at 46, to 148 takes Near (150 %): each at once on Hero and in the popover's field, no "
+                             "step while the pen is down; it lifts - one step, \"Layer Depth\", Hero at 150 %, Near lit"),
+              liveAll && litAtEnd == QLatin1String("Near") && madeD == 1 && stack->undoText() == QLatin1String("Layer Depth")
+                  && qAbs(pa->layers.at(heroAt).parallax - 1.5) < 1e-9,
+              liveSaid.join(QStringLiteral("; ")) + QStringLiteral("; lit '%1'; after the lift %2 step(s) '%3', Hero %4")
+                  .arg(litAtEnd).arg(madeD).arg(stack->undoText()).arg(pa->layers.at(heroAt).parallax));
+        if (pop) {
+            l3k::key(Qt::Key_Escape);
+            l3k::until([&] { return rp->storyboard->depthPopoverForTest() == nullptr; }, 60);
+        }
+        if (QWidget *left = rp->storyboard->depthPopoverForTest()) { // (a red run's)
+            left->setAttribute(Qt::WA_NoMouseReplay);
+            left->close();
+        }
+        pump(100);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        backTo(steps0);
+    }
+
+    // The pen at `at` on the canvas: hovering (no button) or down (LeftButton). (The (ut) pass's, as the user has it.)
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, mods);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    struct Seen
+    {
+        int canvas = -1, window = -1;
+        QString kind;
+    };
+    auto seen = [&] {
+        Seen s;
+        s.canvas = int(rp->canvas->cursor().shape());
+        s.window = int(win->cursor().shape());
+        s.kind = rp->canvas->toolCursorKindForTest();
+        return s;
+    };
+    auto shapeName = [](int shape) {
+        switch (shape) {
+        case Qt::SizeFDiagCursor: return QStringLiteral("diagonal \\");
+        case Qt::SizeBDiagCursor: return QStringLiteral("diagonal /");
+        case Qt::SizeAllCursor: return QStringLiteral("four arrows");
+        case Qt::BitmapCursor: return QStringLiteral("a drawn cursor");
+        case Qt::ArrowCursor: return QStringLiteral("arrow");
+        case Qt::CrossCursor: return QStringLiteral("cross");
+        default: return QStringLiteral("shape %1").arg(shape);
+        }
+    };
+    auto seenText = [&](const Seen &s) {
+        return QStringLiteral("canvas %1, window %2 (%3)").arg(shapeName(s.canvas), shapeName(s.window), s.kind);
+    };
+    // The corner's direction ON SCREEN: up-left or down-right of the box's middle "\", up-right or down-left "/".
+    auto arrowFor = [](const QPolygonF &box, int i) {
+        const QPointF d = box.at(i) - (box.at(0) + box.at(2)) / 2.0;
+        return (d.x() < 0.0) == (d.y() < 0.0) ? int(Qt::SizeFDiagCursor) : int(Qt::SizeBDiagCursor);
+    };
+    auto is = [](const Seen &s, int shape) { return s.canvas == shape && s.window == shape; };
+    struct Corners
+    {
+        bool allRight = true;
+        QStringList said;
+        int first = -1;
+    };
+    auto hoverCorners = [&](const QPolygonF &box) {
+        Corners c;
+        for (int i = 0; i < 4 && box.size() >= 4; ++i) {
+            pen(box.at(i), Qt::NoButton);
+            const Seen s = seen();
+            const int want = arrowFor(box, i);
+            if (i == 0)
+                c.first = s.canvas;
+            c.allRight = c.allRight && is(s, want);
+            c.said << QStringLiteral("corner %1 at %2: %3 (want %4)").arg(i + 1).arg(l3c::at(box.at(i)), seenText(s), shapeName(want));
+        }
+        c.allRight = c.allRight && box.size() >= 4;
+        return c;
+    };
+    struct Drag
+    {
+        int moves = 0, wrong = 0;
+        QStringList wrongSaid;
+        Seen atPress;
+    };
+    auto dragCorner = [&](const QPointF &from, const QVector<QPointF> &path, int want) {
+        Drag d;
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        d.atPress = seen();
+        for (const QPointF &p : path) {
+            pen(p, Qt::LeftButton);
+            ++d.moves;
+            const Seen s = seen();
+            if (!is(s, want)) {
+                ++d.wrong;
+                if (d.wrongSaid.size() < 4)
+                    d.wrongSaid << QStringLiteral("at %1: %2").arg(l3c::at(p), seenText(s));
+            }
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+        pump(200);
+        return d;
+    };
+    // From a corner in towards the middle - 65 % of the way - then out a third past where it began.
+    auto inAndOut = [](const QPointF &corner, const QPointF &middle) {
+        QVector<QPointF> path;
+        for (int i = 1; i <= 20; ++i)
+            path << corner + (middle - corner) * (0.65 * i / 20.0);
+        const QPointF deepest = path.last(), outer = corner + (corner - middle) * 0.3;
+        for (int i = 1; i <= 16; ++i)
+            path << deepest + (outer - deepest) * (i / 16.0);
+        return path;
+    };
+    auto middleOf = [](const QPolygonF &b) { return b.size() >= 4 ? (b.at(0) + b.at(2)) / 2.0 : QPointF(); };
+    // Every corner at least 40 px inside the canvas: room to hover it, and to press just outside it.
+    auto inView = [&](const QPolygonF &b) {
+        const QRectF view = QRectF(rp->canvas->rect()).adjusted(40, 40, -40, -40);
+        bool all = b.size() >= 4;
+        for (int i = 0; i < 4 && all; ++i)
+            all = view.contains(b.at(i));
+        return all;
+    };
+    auto dragText = [&](const Drag &d) {
+        return QStringLiteral("at the press %1; %2 moves, %3 wrong%4").arg(seenText(d.atPress)).arg(d.moves).arg(d.wrong)
+            .arg(d.wrongSaid.isEmpty() ? QString() : QStringLiteral(" (") + d.wrongSaid.join(QStringLiteral("; ")) + QStringLiteral(")"));
+    };
+    auto turnView = [&](double degrees) {
+        rp->canvas->setViewRotation(degrees);
+        pump(150);
+        rp->canvas->repaint();
+    };
+
+    // ---- (ut2-m) A DRAWING'S MOVE BOX (answer 3) ----------------------------------------------------------------------
+    {
+        keyClaimed(&rp->window, Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(heroAt);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(200);
+        rp->canvas->repaint();
+        auto drawingBox = [&] {
+            QPolygonF w;
+            const QTransform t = rp->canvas->viewTransformForTest();
+            for (const QPointF &c : rp->canvas->transformQuadForTest())
+                w << t.map(c);
+            return w;
+        };
+        const QRectF opened = rp->canvas->transformQuadForTest().boundingRect();
+        const QPolygonF box0 = drawingBox();
+        if (opened != QRectF(440, 230, 400, 260) || rp->canvas->poseModeForTest() || !inView(box0)) {
+            check(QStringLiteral("(ut2-m) the Move tool opens its box round Hero's block (440, 230, 400 x 260), well inside "
+                                 "the canvas"),
+                  false, QStringLiteral("box %1,%2 %3 x %4; animated %5; in view %6").arg(opened.x()).arg(opened.y())
+                             .arg(opened.width()).arg(opened.height()).arg(rp->canvas->poseModeForTest()).arg(inView(box0)));
+        } else {
+            // (ut2-m1) As it opens.
+            {
+                const QPointF mid = middleOf(box0);
+                pen(mid + (box0.at(1) - mid) * 0.5, Qt::NoButton);
+                const Seen inside = seen();
+                const Corners c = hoverCorners(box0);
+                const bool upLeftFirst = box0.at(0).x() < mid.x() && box0.at(0).y() < mid.y();
+                check(QStringLiteral("(ut2-m1) A DRAWING'S MOVE BOX, HOVERED WITH THE PEN, the view as it opens: over each "
+                                     "corner handle the straight diagonal arrow of its direction on screen - \"\\\" up-left "
+                                     "and down-right, \"/\" up-right and down-left - on the canvas and on the window"),
+                      c.allRight && upLeftFirst, c.said.join(QStringLiteral("; ")));
+                check(QStringLiteral("(ut2-m1) control: inside the box, off its corners, the four arrows"),
+                      is(inside, Qt::SizeAllCursor), seenText(inside));
+            }
+            // (ut2-m2) The view turned a quarter.
+            {
+                turnView(90.0);
+                const QPolygonF b = drawingBox();
+                const bool fits = inView(b);
+                const Corners c = hoverCorners(b);
+                const int firstWants = b.size() >= 4 ? arrowFor(b, 0) : -1;
+                turnView(0.0);
+                check(QStringLiteral("(ut2-m2) THE VIEW TURNED 90 DEGREES: each corner shows the arrow of where it now sits "
+                                     "on screen - corner 1, the box's top-left as made, now on the other diagonal, the \"/\" "
+                                     "arrow (until round UT2 it kept \"\\\", by its name)"),
+                      fits && firstWants == Qt::SizeBDiagCursor && c.allRight && c.first == Qt::SizeBDiagCursor,
+                      QStringLiteral("in view %1; ").arg(fits) + c.said.join(QStringLiteral("; ")));
+            }
+            // (ut2-m3) The view flipped.
+            {
+                rp->canvas->toggleFlipH();
+                pump(150);
+                rp->canvas->repaint();
+                const QPolygonF b = drawingBox();
+                const Corners c = hoverCorners(b);
+                const int firstWants = b.size() >= 4 ? arrowFor(b, 0) : -1;
+                rp->canvas->toggleFlipH();
+                pump(150);
+                rp->canvas->repaint();
+                const Corners plain = hoverCorners(drawingBox());
+                check(QStringLiteral("(ut2-m3) THE VIEW FLIPPED: each corner the arrow of its direction on screen - corner "
+                                     "1, now up-right, the \"/\" arrow"),
+                      firstWants == Qt::SizeBDiagCursor && c.allRight && c.first == Qt::SizeBDiagCursor,
+                      c.said.join(QStringLiteral("; ")));
+                check(QStringLiteral("(ut2-m3) control: flipped back, corner 1 is up-left again and has the \"\\\" arrow"),
+                      plain.allRight && plain.first == Qt::SizeFDiagCursor, plain.said.join(QStringLiteral("; ")));
+            }
+            // (ut2-m4) The box itself turned by the pen: a quarter turn from just outside its fourth corner.
+            {
+                const QPolygonF b0 = drawingBox();
+                const QPointF mid = middleOf(b0);
+                const QPointF outward = (b0.at(2) - mid) / qMax(1.0, QLineF(mid, b0.at(2)).length());
+                const QPointF grip = b0.at(2) + outward * 15.0;
+                const double radius = QLineF(mid, grip).length();
+                const double a0 = std::atan2(grip.y() - mid.y(), grip.x() - mid.x());
+                pen(grip, Qt::NoButton);
+                pen(grip, Qt::LeftButton);
+                QPointF last = grip;
+                for (int i = 1; i <= 24; ++i) {
+                    const double a = a0 + (kPi / 2.0) * i / 24.0;
+                    last = mid + QPointF(std::cos(a), std::sin(a)) * radius;
+                    pen(last, Qt::LeftButton);
+                }
+                pen(last, Qt::NoButton);
+                pump(150);
+                rp->canvas->repaint();
+                const QPolygonF b1 = drawingBox();
+                const double turned = b1.size() >= 4
+                    ? qRadiansToDegrees(std::atan2(b1.at(1).y() - b1.at(0).y(), b1.at(1).x() - b1.at(0).x())
+                                        - std::atan2(b0.at(1).y() - b0.at(0).y(), b0.at(1).x() - b0.at(0).x()))
+                    : 0.0;
+                const bool fits = inView(b1);
+                const Corners c = hoverCorners(b1);
+                const int firstWants = b1.size() >= 4 ? arrowFor(b1, 0) : -1;
+                check(QStringLiteral("(ut2-m4) THE BOX ITSELF TURNED - a quarter turn with the pen, from just outside a "
+                                     "corner: each corner shows the arrow of where it now sits on screen; corner 1 the \"/\" "
+                                     "arrow"),
+                      qAbs(qAbs(shotcam::normalisedAngle(turned)) - 90.0) < 3.0 && fits && firstWants == Qt::SizeBDiagCursor
+                          && c.allRight && c.first == Qt::SizeBDiagCursor,
+                      QStringLiteral("turned %1 degrees, in view %2; ").arg(turned, 0, 'f', 1).arg(fits)
+                          + c.said.join(QStringLiteral("; ")));
+            }
+            // (ut2-m5) A corner of the turned box dragged: its arrow held at the press and every move.
+            {
+                const QPolygonF b = drawingBox();
+                const QPointF mid = middleOf(b);
+                const int want = b.size() >= 4 ? arrowFor(b, 0) : -1;
+                const QVector<QPointF> path = b.size() >= 4 ? inAndOut(b.at(0), mid) : QVector<QPointF>();
+                const Drag d = b.size() >= 4 ? dragCorner(b.at(0), path, want) : Drag();
+                const QPolygonF after = drawingBox();
+                const QPointF midAfter = middleOf(after);
+                pen(midAfter + (after.value(1) - midAfter) * 0.5, Qt::NoButton);
+                const Seen afterSeen = seen();
+                const bool sized = after.size() >= 4 && b.size() >= 4 && QLineF(after.at(0), b.at(0)).length() > 10.0;
+                check(QStringLiteral("(ut2-m5) A CORNER OF THE TURNED BOX DRAGGED WITH THE PEN - in towards the middle, then "
+                                     "out past where it began: its own arrow (\"/\", where it sits on screen) on the canvas "
+                                     "and on the window at the press and at every move; the box sized"),
+                      want == Qt::SizeBDiagCursor && is(d.atPress, want) && d.moves == path.size() && d.moves > 0
+                          && d.wrong == 0 && sized,
+                      dragText(d) + QStringLiteral("; corner 1 moved %1 px").arg(after.size() >= 4 && b.size() >= 4
+                                                                                   ? QLineF(after.at(0), b.at(0)).length() : -1.0));
+                check(QStringLiteral("(ut2-m5) control: once the pen lifts the arrow gives way - inside the box, off its "
+                                     "corners, the four arrows"),
+                      is(afterSeen, Qt::SizeAllCursor), seenText(afterSeen));
+            }
+            // The box put back as it was (Esc), then the Brush: nothing was made.
+            {
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(rp->canvas, &esc);
+                pump(100);
+                keyClaimed(&rp->window, Qt::Key_B);
+                pump(150);
+                if (stack->index() != steps0)
+                    out() << "  (ut2-m) note: " << stack->index() - steps0 << " step(s) after Esc and the Brush" << Qt::endl;
+                backTo(steps0);
+            }
+        }
+    }
+
+    // ---- (ut2-p) AN ANIMATED DRAWING'S KEYS' BOX (answer 3) -----------------------------------------------------------
+    {
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        const int stepsP = stack->index();
+        if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(heroAt))
+            diamond->click();
+        pump(250);
+        rp->storyboard->layerRowClickedForTest(heroAt);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(200);
+        rp->canvas->repaint();
+        const bool animated = pa->layers.at(heroAt).animate && rp->canvas->poseModeForTest();
+        const QPolygonF keys = rp->canvas->poseBoxForTest();
+        if (!animated || !inView(keys)) {
+            check(QStringLiteral("(ut2-p) with the Animate diamond on, the Move tool shows Hero's keys' box, well inside the "
+                                 "canvas"),
+                  false, QStringLiteral("animated %1, box of %2 points, in view %3").arg(animated).arg(keys.size()).arg(inView(keys)));
+        } else {
+            const QPointF mid = middleOf(keys);
+            pen(mid + (keys.at(1) - mid) * 0.5, Qt::NoButton);
+            const Seen inside = seen();
+            const Corners c = hoverCorners(keys);
+            check(QStringLiteral("(ut2-p1) AN ANIMATED DRAWING'S KEYS' BOX (the Animate diamond on), HOVERED WITH THE PEN: "
+                                 "each corner shows the straight diagonal arrow of its direction on screen, on the canvas "
+                                 "and on the window - not the four arrows (until round UT2)"),
+                  c.allRight, c.said.join(QStringLiteral("; ")));
+            check(QStringLiteral("(ut2-p1) control: inside the keys' box, off its corners, the four arrows"),
+                  is(inside, Qt::SizeAllCursor), seenText(inside));
+
+            turnView(90.0);
+            const QPolygonF turned = rp->canvas->poseBoxForTest();
+            const bool fits = inView(turned);
+            const Corners t = hoverCorners(turned);
+            const int firstWants = turned.size() >= 4 ? arrowFor(turned, 0) : -1;
+            const int beforeDrag = stack->index();
+            const int want = turned.size() >= 4 ? arrowFor(turned, 2) : -1;
+            const QVector<QPointF> path = turned.size() >= 4 ? inAndOut(turned.at(2), middleOf(turned)) : QVector<QPointF>();
+            const Drag d = turned.size() >= 4 ? dragCorner(turned.at(2), path, want) : Drag();
+            const int made = stack->index() - beforeDrag;
+            const QString step = stack->undoText();
+            turnView(0.0);
+            check(QStringLiteral("(ut2-p2) THE VIEW TURNED 90 DEGREES, THE KEYS' BOX: each corner the arrow of where it now "
+                                 "sits on screen (corner 1 the \"/\" arrow); a corner dragged in and out with the pen shows its "
+                                 "arrow at the press and at every move; one step, \"Set Layer Key\""),
+                  fits && firstWants == Qt::SizeBDiagCursor && t.allRight && t.first == Qt::SizeBDiagCursor
+                      && is(d.atPress, want) && d.moves == path.size() && d.moves > 0 && d.wrong == 0 && made == 1
+                      && step == QLatin1String("Set Layer Key"),
+                  QStringLiteral("in view %1; %2; drag: %3; %4 step(s) '%5'").arg(fits).arg(t.said.join(QStringLiteral("; ")),
+                                                                                         dragText(d)).arg(made).arg(step));
+        }
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        backTo(stepsP);
+        backTo(steps0);
+    }
+
+    // ---- (ut2-k) THE STAGE BAR'S KEYBOARD (answer 5) ------------------------------------------------------------------
+    {
+        auto *camBtn = rp->storyboard->findChild<QAbstractButton *>(QStringLiteral("toolCamera"));
+        auto *stageBtn = rp->storyboard->findChild<QAbstractButton *>(QStringLiteral("camStage"));
+        QWidget *bar = rp->storyboard->stageBarForTest();
+        auto field = [&](const char *name) { return bar ? bar->findChild<QLineEdit *>(QLatin1String(name)) : nullptr; };
+        auto button = [&](const char *name) { return bar ? bar->findChild<QToolButton *>(QLatin1String(name)) : nullptr; };
+        QLineEdit *top = field("stageTop"), *right = field("stageRight");
+        QToolButton *reset = button("stageReset"), *apply = button("stageApply");
+        QWidget *link = bar ? bar->findChild<QWidget *>(QStringLiteral("stageLink")) : nullptr;
+        QLabel *panelName = bar ? bar->findChild<QLabel *>(QStringLiteral("stagePanelLabel")) : nullptr;
+        if (camBtn)
+            camBtn->click();
+        pump(200);
+        auto enterStage = [&] {
+            if (stageBtn)
+                stageBtn->click();
+            pump(250);
+            return rp->storyboard->stageModeOn() && bar && bar->isVisible() && bar->windowHandle();
+        };
+        const bool on1 = enterStage();
+        if (!top || !right || !reset || !apply || !link || !panelName || !on1) {
+            check(QStringLiteral("(ut2-k) the Camera tool's Stage button opens the Stage bar with its fields, buttons, "
+                                 "switch and name"),
+                  false, QStringLiteral("Stage mode %1; Top %2, Right %3, Reset %4, Apply %5, switch %6, name %7")
+                             .arg(on1).arg(top != nullptr).arg(right != nullptr).arg(reset != nullptr).arg(apply != nullptr)
+                             .arg(link != nullptr).arg(panelName != nullptr));
+        } else {
+            QWindow *mainHandle = rp->window.windowHandle();
+            auto canvasHasKeys = [&] {
+                return QGuiApplication::focusWindow() == mainHandle && QApplication::focusWidget() == rp->canvas;
+            };
+            auto toCanvas = [&] {
+                rp->window.activateWindow();
+                rp->canvas->setFocus();
+                return l3k::until(canvasHasKeys);
+            };
+            auto barHasKeys = [&](QWidget *f) {
+                return QGuiApplication::focusWindow() == bar->windowHandle() && QApplication::focusWidget() == f;
+            };
+            auto typedInto = [&](QLineEdit *f) {
+                l3k::penClick(f, QPointF(f->rect().center()));
+                const bool took = l3k::until([&] { return barHasKeys(f); }, 60);
+                const bool all = l3k::until([&] { return !f->text().isEmpty() && f->selectedText() == f->text(); }, 60);
+                return took && all;
+            };
+            auto keysText = [&] {
+                return l3k::keysAt()
+                    + (QGuiApplication::focusWindow() == mainHandle ? QStringLiteral(" in the main window")
+                       : QGuiApplication::focusWindow() == bar->windowHandle() ? QStringLiteral(" in the Stage bar's window")
+                       : QStringLiteral(" in another window"));
+            };
+            const QMargins marginsAtStart = rp->storyboard->panelMargins(pa);
+
+            // (ut2-k1) A button, the bar's name and the switch leave the keyboard at the canvas.
+            {
+                const bool atCanvas = toCanvas();
+                const bool resetTook = l3k::penClick(reset, QPointF(reset->rect().center()));
+                pump(60);
+                const bool kept1 = canvasHasKeys();
+                const bool nameTook = l3k::penClick(panelName, QPointF(panelName->rect().center()));
+                pump(60);
+                const bool kept2 = canvasHasKeys();
+                const bool linkTook = l3k::penClick(link, QPointF(link->rect().center()));
+                pump(60);
+                const bool linked = rp->storyboard->stageBarStateForTest().value(QStringLiteral("linked")).toInt() == 1;
+                const bool kept3 = canvasHasKeys();
+                l3k::penClick(link, QPointF(link->rect().center())); // off again
+                pump(60);
+                const bool unlinked = rp->storyboard->stageBarStateForTest().value(QStringLiteral("linked")).toInt() == 0;
+                auto *floating = static_cast<FloatingToolWindow *>(bar);
+                const bool fieldYes = floating->pressTakesKeyboard(top->mapTo(bar, top->rect().center()));
+                const bool buttonNo = !floating->pressTakesKeyboard(reset->mapTo(bar, reset->rect().center()));
+                check(QStringLiteral("(ut2-k1) THE STAGE BAR TAKES THE KEYBOARD ONLY FOR A FIELD: with the keys at the canvas, "
+                                     "a press on Reset, on the bar's panel name and on the Same on All Sides switch (on, "
+                                     "then off) does its work and the bar's window never has the keyboard - the canvas keeps "
+                                     "it (until round UT2 any press made the bar the active window); the bar says \"yes\" "
+                                     "to a press on a field, \"no\" to one on a button"),
+                      atCanvas && !resetTook && kept1 && !nameTook && kept2 && !linkTook && linked && kept3 && unlinked
+                          && fieldYes && buttonNo && rp->storyboard->stageModeOn(),
+                      QStringLiteral("keys at the canvas first %1; the bar had the keyboard at the press: Reset %2, the name "
+                                     "%3, the switch %4; the canvas kept it %5 / %6 / %7 (now at '%8'); linked %9 then "
+                                     "unlinked %10; field yes %11, button no %12")
+                          .arg(atCanvas).arg(resetTook).arg(nameTook).arg(linkTook).arg(kept1).arg(kept2).arg(kept3)
+                          .arg(keysText()).arg(linked).arg(unlinked).arg(fieldYes).arg(buttonNo));
+            }
+            // (ut2-k2) A press on a field takes the keyboard and selects its number; Enter puts it on the stage.
+            {
+                const bool took = typedInto(top);
+                const QString shown = top->text();
+                l3k::type(QStringLiteral("300"));
+                const QString typed = top->text();
+                l3k::key(Qt::Key_Return);
+                const bool back = l3k::until(canvasHasKeys);
+                pump(80);
+                const int liveTop = rp->canvas->stageModeMargins().top();
+                check(QStringLiteral("(ut2-k2) A PRESS ON A FIELD TAKES THE KEYBOARD AND SELECTS ITS NUMBER: a press on Top "
+                                     "gives the bar's window the keyboard and the field the keys, its number selected, so "
+                                     "\"300\" typed replaces it; Enter puts it on the stage (still in Stage mode) and the "
+                                     "keyboard is back at the canvas"),
+                      took && typed == QLatin1String("300") && back && liveTop == 300 && rp->storyboard->stageModeOn(),
+                      QStringLiteral("taken and selected %1 ('%2'); typed '%3'; keys back %4 (at '%5'); the stage's top %6, "
+                                     "Stage mode %7")
+                          .arg(took).arg(shown, typed).arg(back).arg(keysText()).arg(liveTop)
+                          .arg(rp->storyboard->stageModeOn()));
+            }
+            // (ut2-k3) Apply pressed with the pen: one step, the keyboard at the canvas.
+            const int stepsK0 = stack->index();
+            {
+                const bool took = l3k::penClick(apply, QPointF(apply->rect().center()));
+                pump(150);
+                const bool kept = canvasHasKeys();
+                check(QStringLiteral("(ut2-k3) APPLY PRESSED WITH THE PEN: one step, \"Stage Margin (Panel 1)\", the panel's "
+                                     "top 300, Stage mode over - and the keyboard never left the canvas"),
+                      !took && kept && !rp->storyboard->stageModeOn() && stack->index() == stepsK0 + 1
+                          && stack->undoText() == QLatin1String("Stage Margin (Panel 1)")
+                          && rp->storyboard->panelMargins(pa).top() == 300,
+                      QStringLiteral("the bar had the keyboard %1; the canvas kept it %2 (at '%3'); %4 step(s) '%5'; top %6")
+                          .arg(took).arg(kept).arg(keysText()).arg(stack->index() - stepsK0).arg(stack->undoText())
+                          .arg(rp->storyboard->panelMargins(pa).top()));
+            }
+            // (ut2-k4) Ctrl+Z while a number is typed.
+            {
+                const int stepsK = stack->index();
+                const QMargins applied = rp->storyboard->panelMargins(pa);
+                const bool on2 = enterStage();
+                const bool took = on2 && typedInto(right);
+                l3k::type(QStringLiteral("250"));
+                const QString typed = right->text();
+                l3k::key(Qt::Key_Z, Qt::ControlModifier);
+                const bool back = l3k::until(canvasHasKeys);
+                pump(150);
+                const bool ended = !rp->storyboard->stageModeOn();
+                const QMargins afterUndo = rp->storyboard->panelMargins(pa);
+                const int undoneTo = stack->index();
+                const QString keysAfter = keysText();
+                l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier); // at the canvas: Edit > Redo
+                pump(150);
+                const QMargins afterRedo = rp->storyboard->panelMargins(pa);
+                auto m = [](const QMargins &x) {
+                    return QStringLiteral("%1,%2,%3,%4").arg(x.left()).arg(x.top()).arg(x.right()).arg(x.bottom());
+                };
+                check(QStringLiteral("(ut2-k4) CTRL+Z WHILE A NUMBER IS TYPED INTO THE STAGE BAR: with \"250\" typed into "
+                                     "Right and not entered, Ctrl+Z drops it, gives the keyboard back to the canvas and "
+                                     "undoes the last step - the top of 300 applied above is gone again - and Stage mode "
+                                     "ends unchanged, as an undo from the canvas ends it (until round UT2 Ctrl+Z only took "
+                                     "the typing back)"),
+                      on2 && took && typed == QLatin1String("250") && back && ended && afterUndo == marginsAtStart
+                          && undoneTo == stepsK - 1,
+                      QStringLiteral("Stage mode %1, Right taken %2, typed '%3'; after Ctrl+Z: keys at the canvas %4 (at "
+                                     "'%5'), Stage mode over %6, margins %7 (at the start %8), %9 step(s) back")
+                          .arg(on2).arg(took).arg(typed).arg(back).arg(keysAfter).arg(ended)
+                          .arg(m(afterUndo), m(marginsAtStart)).arg(stepsK - undoneTo));
+                check(QStringLiteral("(ut2-k4) control: Ctrl+Shift+Z, now at the canvas, redoes it the usual way - the top "
+                                     "300 again"),
+                      afterRedo == applied && stack->index() == stepsK,
+                      QStringLiteral("margins %1 (want %2), %3 step(s)").arg(m(afterRedo), m(applied)).arg(stack->index() - stepsK0));
+            }
+            if (rp->storyboard->stageModeOn()) {
+                if (QToolButton *cancel = button("stageCancel"))
+                    cancel->click();
+                pump(100);
+            }
+        }
+        backTo(steps0);
+    }
+
+    // ---- (ut2-s) THE ONE SELECTION COLOUR (answer 4) ------------------------------------------------------------------
+    {
+        const QColor accent(0x7c, 0x6e, 0xf6);
+        qApp->setStyleSheet(sankoAppStyle()); // as main.cpp installs it
+        pump(80);
+        AnimaticTimeline *tl = rp->timeline;
+        // (The field sits in the Animatic page's header, not in the timeline widget.)
+        QPointer<QLineEdit> zoom = rp->animatic ? rp->animatic->findChild<QLineEdit *>(QStringLiteral("timelineZoomField")) : nullptr;
+        if (tl)
+            tl->beginZoomEditForTest(); // as its double-click does
+        pump(80);
+        const bool editing = tl && tl->zoomEditingForTest() && zoom && zoom->hasSelectedText();
+        int fields = 0, wrong = 0;
+        QStringList wrongSaid;
+        bool sawZoom = false, sawScript = false;
+        for (QWidget *w : QApplication::allWidgets()) {
+            if (!qobject_cast<QLineEdit *>(w) && !qobject_cast<QTextEdit *>(w) && !qobject_cast<QPlainTextEdit *>(w)
+                && !qobject_cast<QAbstractSpinBox *>(w))
+                continue;
+            w->ensurePolished();
+            const QPalette pal = w->palette();
+            bool rightHere = true;
+            for (QPalette::ColorGroup g : {QPalette::Active, QPalette::Inactive})
+                rightHere = rightHere && pal.color(g, QPalette::Highlight).rgba() == accent.rgba()
+                    && pal.color(g, QPalette::HighlightedText).rgba() == QColor(Qt::white).rgba();
+            ++fields;
+            sawZoom = sawZoom || w == zoom;
+            bool inScript = false;
+            for (const QWidget *p = w; p && !inScript; p = p->parentWidget())
+                inScript = p->inherits("ScriptEditorPage");
+            sawScript = sawScript || (inScript && qobject_cast<QPlainTextEdit *>(w));
+            if (!rightHere) {
+                ++wrong;
+                if (wrongSaid.size() < 8)
+                    wrongSaid << QStringLiteral("%1 (%2) in %3: %4 on %5")
+                                     .arg(w->objectName().isEmpty() ? QStringLiteral("-") : w->objectName(),
+                                          QString::fromLatin1(w->metaObject()->className()),
+                                          QString::fromLatin1(w->window()->metaObject()->className()),
+                                          pal.color(QPalette::Active, QPalette::HighlightedText).name(QColor::HexArgb),
+                                          pal.color(QPalette::Active, QPalette::Highlight).name(QColor::HexArgb));
+            }
+        }
+        check(QStringLiteral("(ut2-s1) SELECTED TEXT IN EVERY FIELD IS WHITE ON SANKOTV'S PURPLE (the user's answer 4): "
+                             "with the app's own style installed, as main.cpp installs it, every text field, text box and "
+                             "number box the open window has - in its bars, panels, popovers and pages, the timeline's zoom "
+                             "field while it is typed into and the script editor among them - selects in #7c6ef6 with "
+                             "white text, its window active or not (until round UT2 the zoom field selected in a 35 % "
+                             "purple and the script editor in dark text)"),
+              fields >= 10 && editing && sawZoom && sawScript && wrong == 0,
+              QStringLiteral("%1 fields; the zoom field being typed into %2 and seen %3; the script editor seen %4; not white "
+                             "on the purple: %5%6")
+                  .arg(fields).arg(editing).arg(sawZoom).arg(sawScript).arg(wrong)
+                  .arg(wrongSaid.isEmpty() ? QString() : QStringLiteral(" - ") + wrongSaid.join(QStringLiteral("; "))));
+
+        // (ut2-s2) The picture: the zoom field being typed into, its number selected - the purple behind it.
+        auto purpleIn = [&]() {
+            if (!zoom)
+                return -1;
+            QImage img(zoom->size(), QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            zoom->render(&img);
+            int n = 0;
+            for (int y = 3; y < img.height() - 3; ++y) // inside its 1 px purple border
+                for (int x = 3; x < img.width() - 3; ++x)
+                    n += alike(img.pixelColor(x, y), accent, 3) ? 1 : 0;
+            return n;
+        };
+        const int withStyle = purpleIn();
+        qApp->setStyleSheet(QString());
+        pump(80);
+        const int without = purpleIn();
+        const QColor system = zoom ? zoom->palette().color(QPalette::Active, QPalette::Highlight) : QColor();
+        const bool stillSelected = zoom && zoom->hasSelectedText();
+        qApp->setStyleSheet(sankoAppStyle());
+        pump(80);
+        check(QStringLiteral("(ut2-s2) THE PICTURE: the timeline's zoom field being typed into, its number selected, shows "
+                             "SankoTV's purple behind the number"),
+              withStyle >= 12, QStringLiteral("%1 px of #7c6ef6 inside the field").arg(withStyle));
+        check(QStringLiteral("(ut2-s2) control: with the app's style cleared the same field, still selected, shows none of "
+                             "it - the system's colour instead: the purple is the app's one style's, not the field's own"),
+              stillSelected && without == 0 && system.isValid() && system.rgb() != accent.rgb(),
+              QStringLiteral("still selected %1; %2 px of #7c6ef6; the system's colour %3")
+                  .arg(stillSelected).arg(without).arg(system.name()));
+        if (zoom) {
+            QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(zoom, &esc);
+            pump(80);
+        }
+
+        // (ut2-s3) Set once: no style sheet in SankoTV's sources gives a field a selection colour of its own.
+        auto selectionRules = [](const QString &source) {
+            QString text = uirules::stringsOf(source);
+            text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+            QStringList selectors;
+            static const QRegularExpression prop(QStringLiteral(R"(selection-(background-)?color\s*:)"));
+            for (auto it = prop.globalMatch(text); it.hasNext();) {
+                const int p = int(it.next().capturedStart());
+                const int brace = int(text.lastIndexOf(QLatin1Char('{'), p));
+                const int closed = int(text.lastIndexOf(QLatin1Char('}'), p));
+                QString selector;
+                if (brace > closed) {
+                    const int from = int(qMax(text.lastIndexOf(QLatin1Char('}'), brace), text.lastIndexOf(QLatin1Char(';'), brace))) + 1;
+                    selector = text.mid(from, brace - from).simplified();
+                }
+                selectors << selector; // empty: a sheet with no selector - the widget's own
+            }
+            return selectors;
+        };
+        auto itemView = [](const QString &selector) {
+            for (const char *v : {"ItemView", "QListView", "QTreeView", "QTableView", "QListWidget", "QTreeWidget", "QTableWidget"})
+                if (selector.contains(QLatin1String(v)))
+                    return true;
+            return false;
+        };
+        const QDir src(QStringLiteral(SANKO_APP_SRC_DIR));
+        int files = 0, theRule = 0, lists = 0;
+        QStringList own;
+        for (QDirIterator it(src.absolutePath(), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files,
+                             QDirIterator::Subdirectories);
+             it.hasNext();) {
+            const QString path = it.next();
+            const QString rel = src.relativeFilePath(path);
+            if (rel.contains(QLatin1String("_backups")))
+                continue;
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            ++files;
+            for (const QString &selector : selectionRules(QString::fromUtf8(f.readAll()))) {
+                if (rel == QLatin1String("SankoScrollBarStyle.h"))
+                    ++theRule;
+                else if (itemView(selector))
+                    ++lists;
+                else
+                    own << QStringLiteral("%1 ('%2')").arg(rel, selector);
+            }
+        }
+        check(QStringLiteral("(ut2-s3) THE SELECTION COLOUR IS SET ONCE: of SankoTV's sources (comments left out) only the "
+                             "app's one rule (SankoScrollBarStyle.h, its two properties) gives text a selection colour - "
+                             "no field's own sheet does (round UT2 took the zoom field's, the script editor's and the Brush "
+                             "Library's name field's out); a drop-down's LIST (an item view) may keep its own"),
+              files > 100 && theRule == 2 && own.isEmpty(),
+              QStringLiteral("%1 files; the app's rule: %2 properties; drop-down lists: %3; a field's own: %4")
+                  .arg(files).arg(theRule).arg(lists).arg(own.isEmpty() ? QStringLiteral("none") : own.join(QStringLiteral("; "))));
+        {
+            const QString planted = QStringLiteral(
+                "// \"QLineEdit { selection-color: red; }\" in a comment\n"
+                "w->setStyleSheet(\"QLineEdit { background: #111111;\"\n"
+                "    \" selection-background-color: #ff0000; }\");\n"
+                "list->setStyleSheet(\"QComboBox QAbstractItemView { color: #cccccc;\"\n"
+                "    \" selection-background-color: #262626; }\");\n"
+                "e->setStyleSheet(\"selection-color: #0a0a0a;\");\n");
+            const QStringList read = selectionRules(planted);
+            const bool readRight = read.size() == 3 && read.at(0) == QLatin1String("QLineEdit") && !itemView(read.at(0))
+                && itemView(read.at(1)) && read.at(2).isEmpty();
+            check(QStringLiteral("(ut2-s3) control: the reading finds the three selection colours of a text of its own - not "
+                                 "the one in a comment - and tells the field's (QLineEdit, and a sheet with no selector) "
+                                 "from the drop-down list's"),
+                  readRight, read.join(QStringLiteral(" | ")));
+        }
+        qApp->setStyleSheet(sheetWas);
+        pump(50);
+    }
+
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
+namespace wincur {
+// WHAT THE USER SEES (hand test UT2's three faults, 2026-12-04) is the cursor Windows holds for SankoTV's thread
+// (GetCursor). Qt's Windows plugin sets it (SetCursor) only for the window it believes is under the mouse, and it learns
+// that from Windows' own mouse and pen messages - never from the events a check sends through QWindowSystemInterface.
+// The checks never move the real pointer, so the plugin is told once, as Windows tells it: one WM_MOUSEMOVE sent to the
+// main window, nothing pressed. Windows answers the leave-tracking that move starts with an immediate WM_MOUSELEAVE (the
+// real pointer is elsewhere); it is taken off the queue before Qt reads it. From then on each cursor Qt puts on that
+// window reaches Windows, and GetCursor() is what the user would see. (The probe of 2026-12-03: with the leave left in
+// the queue, the next cursor Qt set never reached Windows.)
+void adopt(QWidget *over, const QPointF &at)
+{
+    QWidget *top = over->window();
+    const HWND hwnd = reinterpret_cast<HWND>(top->winId());
+    const QPointF inTop = QPointF(over->mapTo(top, at.toPoint())) * top->devicePixelRatioF();
+    MSG msg;
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(qRound(inTop.x()), qRound(inTop.y())));
+    while (PeekMessageW(&msg, hwnd, WM_MOUSELEAVE, WM_MOUSELEAVE, PM_REMOVE)) {
+    }
+    QCoreApplication::processEvents();
+    while (PeekMessageW(&msg, hwnd, WM_MOUSELEAVE, WM_MOUSELEAVE, PM_REMOVE)) {
+    }
+}
+
+// Degrees on screen: 0 to the right, 90 down; 0 to 360.
+double screenDeg(const QPointF &d)
+{
+    const double a = qRadiansToDegrees(std::atan2(d.y(), d.x()));
+    return a < 0.0 ? a + 360.0 : a;
+}
+
+// How far apart two directions are: 0 to 180 degrees.
+double apart(double a, double b)
+{
+    const double d = std::fmod(std::fabs(a - b), 360.0);
+    return d > 180.0 ? 360.0 - d : d;
+}
+
+// Which way a drawn cursor's ink lies from its hot spot: the middle of its opaque pixels. The turning arrow is one arc
+// and two heads, even about the line through its middle, so this is the way it bends round.
+double bendOf(const QImage &image, const QPoint &hot)
+{
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+    double sx = 0.0, sy = 0.0;
+    int n = 0;
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x)
+            if (qAlpha(img.pixel(x, y)) >= 128) {
+                sx += x + 0.5 - hot.x();
+                sy += y + 0.5 - hot.y();
+                ++n;
+            }
+    return n >= 20 && sx * sx + sy * sy > 1e-6 ? screenDeg(QPointF(sx, sy)) : qQNaN();
+}
+
+struct Shown
+{
+    QString name;          // "\\", "/", "-", "|", "+", "arrow", "cross", "curved", "none", "other"
+    double bend = qQNaN(); // "curved": the way it bends, degrees on screen
+    QString text() const
+    {
+        return name == QLatin1String("curved") ? QStringLiteral("curved, bent towards %1 deg").arg(bend, 0, 'f', 0)
+                                               : QStringLiteral("'%1'").arg(name);
+    }
+};
+
+// What Windows shows now: its own arrows by their handles, a drawn cursor by the way it bends.
+Shown now()
+{
+    Shown s;
+    const HCURSOR c = GetCursor();
+    if (!c) {
+        s.name = QStringLiteral("none");
+        return s;
+    }
+    static const struct
+    {
+        WORD id;
+        const char *name;
+    } named[] = {{32642, "\\"}, {32643, "/"}, {32644, "-"}, {32645, "|"}, {32646, "+"}, {32512, "arrow"}, {32515, "cross"}};
+    // (IDC_SIZENWSE, IDC_SIZENESW, IDC_SIZEWE, IDC_SIZENS, IDC_SIZEALL, IDC_ARROW, IDC_CROSS)
+    for (const auto &n : named)
+        if (c == LoadCursorW(nullptr, MAKEINTRESOURCEW(n.id))) {
+            s.name = QString::fromLatin1(n.name);
+            return s;
+        }
+    ICONINFO info{};
+    if (!GetIconInfo(reinterpret_cast<HICON>(c), &info)) {
+        s.name = QStringLiteral("other");
+        return s;
+    }
+    const QPoint hot(int(info.xHotspot), int(info.yHotspot));
+    if (info.hbmMask)
+        DeleteObject(info.hbmMask);
+    if (info.hbmColor)
+        DeleteObject(info.hbmColor);
+    s.bend = bendOf(QImage::fromHICON(reinterpret_cast<HICON>(c)), hot);
+    s.name = qIsNaN(s.bend) ? QStringLiteral("other") : QStringLiteral("curved");
+    return s;
+}
+
+// The same reading of a Qt cursor (the canvas's, its window's): to tell where a wrong one comes from.
+Shown ofQt(const QCursor &c)
+{
+    Shown s;
+    switch (c.shape()) {
+    case Qt::SizeFDiagCursor: s.name = QStringLiteral("\\"); break;
+    case Qt::SizeBDiagCursor: s.name = QStringLiteral("/"); break;
+    case Qt::SizeHorCursor: s.name = QStringLiteral("-"); break;
+    case Qt::SizeVerCursor: s.name = QStringLiteral("|"); break;
+    case Qt::SizeAllCursor: s.name = QStringLiteral("+"); break;
+    case Qt::ArrowCursor: s.name = QStringLiteral("arrow"); break;
+    case Qt::CrossCursor: s.name = QStringLiteral("cross"); break;
+    case Qt::BitmapCursor:
+        s.bend = bendOf(c.pixmap().toImage(), c.hotSpot());
+        s.name = qIsNaN(s.bend) ? QStringLiteral("other") : QStringLiteral("curved");
+        break;
+    default: s.name = QStringLiteral("shape %1").arg(int(c.shape())); break;
+    }
+    return s;
+}
+
+// THE RULE, from the box as it sits on screen (its corners in widget px, in their order round it). A corner's way out
+// of the box: the bisector of its two sides, away from the box.
+double outOfCorner(const QPolygonF &b, int i)
+{
+    const QPointF a = b.at(i) - b.at((i + 1) % 4), c = b.at(i) - b.at((i + 3) % 4);
+    return screenDeg(a / qMax(std::hypot(a.x(), a.y()), 1e-9) + c / qMax(std::hypot(c.x(), c.y()), 1e-9));
+}
+
+// A side's way out (the side from corner s to corner s + 1): across it, away from the box.
+double outOfSide(const QPolygonF &b, int s)
+{
+    const QPointF e = b.at((s + 1) % 4) - b.at(s);
+    QPointF across(-e.y(), e.x());
+    const QPointF mid = (b.at(s) + b.at((s + 1) % 4)) / 2.0, centre = (b.at(0) + b.at(2)) / 2.0;
+    if (QPointF::dotProduct(across, mid - centre) < 0.0)
+        across = -across;
+    return screenDeg(across);
+}
+
+// The side's own way, along it.
+double alongSide(const QPolygonF &b, int s)
+{
+    return screenDeg(b.at((s + 1) % 4) - b.at(s));
+}
+
+// The two-headed arrow Windows has nearest a direction (either way along it): "-", "\", "|" or "/".
+QString arrowAlong(double deg)
+{
+    const int k = int(std::floor(std::fmod(deg, 180.0) / 45.0 + 0.5)) % 4;
+    static const char *const names[] = {"-", "\\", "|", "/"};
+    return QString::fromLatin1(names[k]);
+}
+} // namespace wincur
+
+// ---- (ut2r) HAND TEST UT2'S THREE FAULTS (the user's report of 2026-12-04): THE POINTER AS WINDOWS SHOWS IT over a box's
+// handles - each corner's two-headed arrow along that corner's diagonal on screen, each side's across its side, the curved
+// turning arrow outside each corner bent round where that corner sits - with the view turned by the Zoom Toolbar's Rotate
+// and by R held, flipped by the Flip button, the box turned with the pen, and mixes of these; hovering and all through a
+// drag; on a drawing's Move box, an animated drawing's keys' box and a 3D layer's box. WHY THE (ut2) CHECKS PASSED: they
+// turned and flipped the view through the canvas's own setters, never the Zoom Toolbar or the Flip button; turned the
+// box only by a quarter (where "\" and "/" still fit); never looked at a side handle or at the turning arrow's bend; and
+// read Qt's cursors (the canvas's, the window's), not what Windows shows.
+void runUt2rPass(const QString &scratch)
+{
+    using namespace workspace;
+    using wincur::Shown;
+    out() << "--- (ut2r) hand test UT2's three faults: the pointer AS WINDOWS SHOWS IT over a box's corners, sides and "
+             "turning zones - the view turned by the Zoom Toolbar and by R, flipped by its button, the box turned by the "
+             "pen, and mixes - on a drawing's Move box, an animated drawing's keys' box and a 3D layer's box ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/ut2r");
+    const QString project = l3::writeProject(dir, QStringLiteral("Answers"));
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    const QString sizeKey = QStringLiteral("canvas/gizmo3D/size");
+    const QVariant sizeWas = sankoSettings().value(sizeKey);
+    sankoSettings().remove(sizeKey); // 260 px, as SankoTV first has it
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        host.setLiveSlowForTest(-1);
+        if (sizeWas.isValid())
+            sankoSettings().setValue(sizeKey, sizeWas);
+        else
+            sankoSettings().remove(sizeKey);
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = nullptr;
+    if (rp->ok) {
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        pa = scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    }
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    ZoomToolbar *zoomBar = rp->ok ? rp->window.findChild<ZoomToolbar *>() : nullptr;
+    if (!zoomBar && rp->ok)
+        for (QWidget *w : QApplication::topLevelWidgets())
+            if (auto *z = qobject_cast<ZoomToolbar *>(w))
+                zoomBar = z;
+    QWidget *sizeBar = rp->ok ? rp->storyboard->findChild<QWidget *>(QStringLiteral("sizeCtlBar")) : nullptr;
+    QPushButton *flip = nullptr;
+    if (sizeBar)
+        for (QPushButton *b : sizeBar->findChildren<QPushButton *>())
+            if (b->toolTip() == QLatin1String("Flip"))
+                flip = b;
+    const int heroAt = 1;
+    if (!stack || !pa || !win || !zoomBar || !flip || pa->layers.size() != 2
+        || pa->layers.at(heroAt).name != QLatin1String("Hero")) {
+        check(QStringLiteral("(ut2r) the fixture opens: panel 1 with the paper and Hero, the Zoom Toolbar, the Size bar's "
+                             "Flip button"),
+              false, QStringLiteral("rig %1, panel %2, layers %3, Zoom Toolbar %4, Flip %5").arg(rp->ok).arg(pa != nullptr)
+                         .arg(pa ? pa->layers.size() : -1).arg(zoomBar != nullptr).arg(flip != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    // Hero: a 400 x 260 block in the frame's middle, as the (ut2) checks have it.
+    {
+        Layer &hero = pa->layers[heroAt];
+        hero.image.fill(Qt::transparent);
+        QPainter p(&hero.image);
+        p.fillRect(QRect(440, 230, 400, 260), QColor(200, 30, 40));
+        p.end();
+        rp->canvas->invalidateComposite();
+        rp->storyboard->rebuildLayerPanelForTest();
+        pump(100);
+    }
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+        rp->canvas->repaint();
+    };
+    const int steps0 = stack->index();
+
+    // The pen at `at` on the canvas: hovering (no button) or down (LeftButton), through the window system.
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, mods);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    struct Seen
+    {
+        Shown windows, canvas, window;
+    };
+    auto seen = [&] {
+        Seen s;
+        s.windows = wincur::now();
+        s.canvas = wincur::ofQt(rp->canvas->cursor());
+        s.window = wincur::ofQt(win->cursor());
+        return s;
+    };
+    auto seenText = [](const Seen &s) {
+        return QStringLiteral("Windows shows %1 (canvas %2, window %3)").arg(s.windows.text(), s.canvas.text(), s.window.text());
+    };
+    // What the rule wants: one of Windows' two-headed arrows, or (bend given) the curved arrow bent that way.
+    struct Want
+    {
+        QString arrow;
+        double bend = qQNaN();
+    };
+    auto meets = [](const Shown &s, const Want &w) {
+        if (!qIsNaN(w.bend))
+            return s.name == QLatin1String("curved") && wincur::apart(s.bend, w.bend) <= 20.0;
+        return s.name == w.arrow;
+    };
+    auto wantText = [](const Want &w) {
+        return qIsNaN(w.bend) ? QStringLiteral("'%1'").arg(w.arrow)
+                              : QStringLiteral("curved towards %1 deg").arg(w.bend, 0, 'f', 0);
+    };
+    auto cornerWant = [](const QPolygonF &b, int i) { return Want{wincur::arrowAlong(wincur::outOfCorner(b, i))}; };
+    auto turnWant = [](const QPolygonF &b, int i) { return Want{QString(), wincur::outOfCorner(b, i)}; };
+    // Just outside corner `i`, 15 px out along its bisector: the turning zone (a drawing's box turns within 22 px of a
+    // corner; the keys' box within 28 px of its sides).
+    auto turnSpot = [](const QPolygonF &b, int i) {
+        const double a = qDegreesToRadians(wincur::outOfCorner(b, i));
+        return b.at(i) + QPointF(std::cos(a), std::sin(a)) * 15.0;
+    };
+    // Every corner at least 40 px inside the canvas: room to hover it and the turning zone outside it.
+    auto inView = [&](const QPolygonF &b) {
+        const QRectF view = QRectF(rp->canvas->rect()).adjusted(40, 40, -40, -40);
+        bool all = b.size() >= 4;
+        for (int i = 0; i < 4 && all; ++i)
+            all = view.contains(b.at(i));
+        return all;
+    };
+    enum { kCorners = 1, kSides = 2, kTurns = 4 };
+    struct Survey
+    {
+        int right = 0, total = 0;
+        QStringList wrong, all;
+    };
+    // One kind of handle of the box `b` - its corners, its sides or its turning zones - each hovered with the pen; what
+    // Windows shows against the rule.
+    auto survey = [&](const QPolygonF &b, int part, bool skew) {
+        Survey s;
+        for (int i = 0; i < 4 && b.size() >= 4; ++i) {
+            QPointF at;
+            Want want;
+            QString what;
+            if (part == kCorners) {
+                at = b.at(i);
+                want = cornerWant(b, i);
+                what = QStringLiteral("corner %1").arg(i + 1);
+            } else if (part == kSides) {
+                at = (b.at(i) + b.at((i + 1) % 4)) / 2.0;
+                want = Want{wincur::arrowAlong(skew ? wincur::alongSide(b, i) : wincur::outOfSide(b, i))};
+                what = QStringLiteral("side %1 (corners %2 to %3)").arg(i + 1).arg(i + 1).arg((i + 1) % 4 + 1);
+            } else {
+                at = turnSpot(b, i);
+                want = turnWant(b, i);
+                what = QStringLiteral("outside corner %1").arg(i + 1);
+            }
+            pen(at, Qt::NoButton);
+            const Seen got = seen();
+            const bool right = meets(got.windows, want);
+            ++s.total;
+            s.right += right ? 1 : 0;
+            const QString line = QStringLiteral("%1 at %2: %3, want %4").arg(what, l3c::at(at), seenText(got), wantText(want));
+            s.all << line;
+            if (!right)
+                s.wrong << QStringLiteral("WRONG ") + line;
+        }
+        return s;
+    };
+    auto surveyText = [](const Survey &s) {
+        return QStringLiteral("%1 of %2 right; ").arg(s.right).arg(s.total)
+            + (s.wrong.isEmpty() ? s.all : s.wrong).join(QStringLiteral("; "));
+    };
+    // The box `b` as it sits now: its corners, sides and turning zones (those `parts` it has), each its own check.
+    auto judgeBox = [&](const QString &tag, const QString &how, const QPolygonF &b, bool setUp, const QString &setUpSaid,
+                        int parts, bool skew = false) {
+        if (parts & kCorners) {
+            const Survey s = survey(b, kCorners, skew);
+            check(QStringLiteral("(%1) %2: EACH CORNER HANDLE, as Windows shows it, has the two-headed arrow along that "
+                                 "corner's diagonal on screen (Windows' nearest of its four)").arg(tag, how),
+                  setUp && s.total == 4 && s.right == 4, setUpSaid + surveyText(s));
+        }
+        if (parts & kSides) {
+            const Survey s = survey(b, kSides, skew);
+            check(QStringLiteral("(%1) %2: EACH SIDE HANDLE, as Windows shows it, has the two-headed arrow across its side "
+                                 "on screen").arg(tag, how),
+                  setUp && s.total == 4 && s.right == 4, setUpSaid + surveyText(s));
+        }
+        if (parts & kTurns) {
+            const Survey s = survey(b, kTurns, skew);
+            check(QStringLiteral("(%1) %2: JUST OUTSIDE EACH CORNER, as Windows shows it, the curved turning arrow bent round "
+                                 "where that corner sits on screen (as Photoshop's differs per corner)").arg(tag, how),
+                  setUp && s.total == 4 && s.right == 4, setUpSaid + surveyText(s));
+        }
+    };
+    struct Drag
+    {
+        int moves = 0, wrong = 0;
+        bool pressRight = false;
+        QStringList wrongSaid;
+        Seen atPress;
+        Want pressWant;
+    };
+    // A drag with the pen from `from` along `path`: at the press and at every move, what Windows shows against `wantNow`
+    // (asked after each move, so it can follow the box as it is then).
+    auto drag = [&](const QPointF &from, const QVector<QPointF> &path, const std::function<Want()> &wantNow) {
+        Drag d;
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        d.atPress = seen();
+        d.pressWant = wantNow();
+        d.pressRight = meets(d.atPress.windows, d.pressWant);
+        for (const QPointF &p : path) {
+            pen(p, Qt::LeftButton);
+            ++d.moves;
+            const Seen s = seen();
+            const Want w = wantNow();
+            if (!meets(s.windows, w)) {
+                ++d.wrong;
+                if (d.wrongSaid.size() < 4)
+                    d.wrongSaid << QStringLiteral("at %1: %2, want %3").arg(l3c::at(p), seenText(s), wantText(w));
+            }
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+        pump(150);
+        rp->canvas->repaint();
+        return d;
+    };
+    auto dragText = [&](const Drag &d) {
+        return QStringLiteral("at the press %1, want %2; %3 moves, %4 wrong%5").arg(seenText(d.atPress), wantText(d.pressWant))
+            .arg(d.moves).arg(d.wrong)
+            .arg(d.wrongSaid.isEmpty() ? QString() : QStringLiteral(" (") + d.wrongSaid.join(QStringLiteral("; ")) + QStringLiteral(")"));
+    };
+    auto dragRight = [](const Drag &d, int moves) { return d.pressRight && d.moves == moves && moves > 0 && d.wrong == 0; };
+    // From a point in towards `middle` - 65 % of the way - then out a third past where it began.
+    auto inAndOut = [](const QPointF &from, const QPointF &middle) {
+        QVector<QPointF> path;
+        for (int i = 1; i <= 16; ++i)
+            path << from + (middle - from) * (0.65 * i / 16.0);
+        const QPointF deepest = path.last(), outer = from + (from - middle) * 0.3;
+        for (int i = 1; i <= 12; ++i)
+            path << deepest + (outer - deepest) * (i / 12.0);
+        return path;
+    };
+    // An arc of `degrees` about `centre` through `from` (clockwise on screen when positive), in `steps` moves.
+    auto arc = [](const QPointF &centre, const QPointF &from, double degrees, int steps) {
+        QVector<QPointF> path;
+        const double radius = QLineF(centre, from).length(), a0 = std::atan2(from.y() - centre.y(), from.x() - centre.x());
+        for (int i = 1; i <= steps; ++i) {
+            const double a = a0 + qDegreesToRadians(degrees) * i / steps;
+            path << centre + QPointF(std::cos(a), std::sin(a)) * radius;
+        }
+        return path;
+    };
+    auto middleOf = [](const QPolygonF &b) { return b.size() >= 4 ? (b.at(0) + b.at(2)) / 2.0 : QPointF(); };
+
+    // THE REAL CONTROLS. The Zoom Toolbar's Rotate pressed with the pen at its track's place for `degrees` (-180 at the
+    // left end, 180 at the right: kRotGroupX 297, kTrackW 160 in ZoomToolbar.cpp); the turn its press gives.
+    auto zoomTurn = [&](double degrees) {
+        l3k::penClick(zoomBar, QPointF(qRound(297.0 + 160.0 * (degrees + 180.0) / 360.0), 25.0));
+        pump(150);
+        rp->canvas->repaint();
+        return rp->canvas->viewRotation();
+    };
+    // The Flip button on the bar with Brush Size, pressed with the pen; whether the view's flip changed.
+    auto pressFlip = [&] {
+        const bool was = rp->canvas->viewFlipH();
+        l3k::penClick(flip, QPointF(flip->rect().center()));
+        pump(150);
+        rp->canvas->repaint();
+        return rp->canvas->viewFlipH() != was;
+    };
+    // R HELD AND A PEN DRAG ON THE CANVAS - the way the recording of hand test UT2 shows the view turned (a canvas press at
+    // 124.96 s turned it to 89.98 degrees): R pressed through the window system to the canvas, which has the keys; an arc
+    // of `degrees` about the drawing's middle; the pen lifts, then R. The turn it gave.
+    auto rTurn = [&](double degrees) {
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        l3k::until([&] { return QApplication::focusWidget() == rp->canvas; }, 60);
+        const QImage &paper = pa->layers.at(heroAt).image;
+        const QPointF c = rp->canvas->viewTransformForTest().map(QPointF(paper.width() / 2.0, paper.height() / 2.0));
+        auto rKey = [](QEvent::Type type) {
+            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, type, Qt::Key_R,
+                                                                                               Qt::NoModifier,
+                                                                                               QStringLiteral("r"));
+            pump(40);
+        };
+        rKey(QEvent::KeyPress);
+        const QPointF start = c + QPointF(std::cos(qDegreesToRadians(-40.0)), std::sin(qDegreesToRadians(-40.0))) * 160.0;
+        const QVector<QPointF> path = arc(c, start, degrees, 18);
+        pen(start, Qt::NoButton);
+        pen(start, Qt::LeftButton);
+        for (const QPointF &p : path)
+            pen(p, Qt::LeftButton);
+        pen(path.last(), Qt::NoButton);
+        rKey(QEvent::KeyRelease);
+        pump(100);
+        rp->canvas->repaint();
+        return rp->canvas->viewRotation();
+    };
+    auto viewSaid = [&] {
+        return QStringLiteral("view turned %1 deg (the Zoom Toolbar's dial %2), flipped %3; ")
+            .arg(rp->canvas->viewRotation(), 0, 'f', 2).arg(zoomBar->rotationForTest(), 0, 'f', 2).arg(rp->canvas->viewFlipH());
+    };
+    auto boxAngle = [](const QPolygonF &b) { return b.size() >= 4 ? wincur::screenDeg(b.at(1) - b.at(0)) : 0.0; };
+
+    // ---- (ut2r-m) A DRAWING'S MOVE BOX ------------------------------------------------------------------------------
+    {
+        keyClaimed(&rp->window, Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(heroAt);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(200);
+        rp->canvas->repaint();
+        auto drawingBox = [&] {
+            QPolygonF w;
+            const QTransform t = rp->canvas->viewTransformForTest();
+            for (const QPointF &c : rp->canvas->transformQuadForTest())
+                w << t.map(c);
+            return w;
+        };
+        const QPolygonF box0 = drawingBox();
+        if (rp->canvas->transformQuadForTest().boundingRect() != QRectF(440, 230, 400, 260) || rp->canvas->poseModeForTest()
+            || !inView(box0)) {
+            check(QStringLiteral("(ut2r-m) the Move tool opens its box round Hero's block (440, 230, 400 x 260), well inside "
+                                 "the canvas"),
+                  false, QStringLiteral("animated %1, in view %2").arg(rp->canvas->poseModeForTest()).arg(inView(box0)));
+        } else {
+            const int stepsM = stack->index();
+            // (ut2r-0) THE READER: Windows told once which window is under the mouse, with the pen resting inside the box.
+            {
+                const QPointF mid = middleOf(box0);
+                pen(mid + (box0.at(1) - mid) * 0.5, Qt::NoButton);
+                wincur::adopt(rp->canvas, mid + (box0.at(1) - mid) * 0.5);
+                pen(mid + (box0.at(1) - mid) * 0.5 + QPointF(1, 0), Qt::NoButton);
+                const Seen inside = seen();
+                pen(box0.at(0), Qt::NoButton);
+                const Seen corner = seen();
+                pen(mid + (box0.at(3) - mid) * 0.5, Qt::NoButton);
+                const Seen again = seen();
+                check(QStringLiteral("(ut2r-0) THE READER READS WHAT WINDOWS SHOWS - its own cursor for SankoTV (GetCursor), "
+                                     "once its Qt plugin was told which window is under the mouse: inside the box the four "
+                                     "arrows (IDC_SIZEALL), over its up-left corner \"\\\" (IDC_SIZENWSE), inside again the "
+                                     "four arrows - each a change the canvas made, reaching Windows"),
+                      inside.windows.name == QLatin1String("+") && corner.windows.name == QLatin1String("\\")
+                          && again.windows.name == QLatin1String("+"),
+                      seenText(inside) + QStringLiteral(" / ") + seenText(corner) + QStringLiteral(" / ") + seenText(again));
+            }
+            // (ut2r-m0) As it opens: the rule and the names agree - the controls (and the reader's four bends).
+            judgeBox(QStringLiteral("ut2r-m0"), QStringLiteral("A DRAWING'S MOVE BOX, THE VIEW AS IT OPENS (the controls)"),
+                     box0, true, QString(), kCorners | kSides | kTurns);
+            // (ut2r-m1) The view turned 90 degrees with the Zoom Toolbar's Rotate (hand test UT2, step 2).
+            {
+                const double turned = zoomTurn(90.0);
+                const QPolygonF b = drawingBox();
+                judgeBox(QStringLiteral("ut2r-m1"),
+                         QStringLiteral("THE VIEW TURNED 90 DEGREES WITH THE ZOOM TOOLBAR'S ROTATE (step 2)"), b,
+                         qAbs(turned - 90.0) < 0.01 && inView(b), viewSaid(), kCorners | kSides | kTurns);
+                zoomTurn(0.0);
+            }
+            // (ut2r-m2) The view turned with R held and a pen drag, as the recording shows step 2 done.
+            {
+                const double turned = rTurn(90.0);
+                const QPolygonF b = drawingBox();
+                judgeBox(QStringLiteral("ut2r-m2"),
+                         QStringLiteral("THE VIEW TURNED ABOUT 90 DEGREES WITH R HELD AND A PEN DRAG (as step 2 was done)"), b,
+                         qAbs(turned - 90.0) < 5.0 && qAbs(zoomBar->rotationForTest() - turned) < 0.01 && inView(b),
+                         viewSaid(), kCorners | kSides | kTurns);
+                zoomTurn(0.0);
+            }
+            // (ut2r-m3) The view flipped with the Flip button (step 3).
+            {
+                const bool flipped = pressFlip();
+                const QPolygonF b = drawingBox();
+                judgeBox(QStringLiteral("ut2r-m3"), QStringLiteral("THE VIEW FLIPPED WITH THE FLIP BUTTON (step 3)"), b,
+                         flipped && rp->canvas->viewFlipH() && inView(b), viewSaid(), kCorners | kSides | kTurns);
+                pressFlip();
+            }
+            // (ut2r-m8) A PEN RESTING WHILE THE VIEW CHANGES UNDER IT: the view turned 90 by the Zoom Toolbar, the pen
+            // resting on the box's first corner; Shift+R (Reset Rotation) pressed through the window system with the pen
+            // still. The box goes back under the pen, so what lies under it now is another part (off the box: the four
+            // arrows) - Windows must show that at once, as a hover there would, not the corner's arrow left behind.
+            {
+                const double turned = zoomTurn(90.0);
+                const QPolygonF b90 = drawingBox();
+                const QPointF rest = b90.size() >= 4 ? b90.at(0) : QPointF();
+                pen(rest, Qt::NoButton);
+                const Seen before = seen();
+                rp->window.activateWindow();
+                rp->canvas->setFocus();
+                l3k::until([&] { return QApplication::focusWidget() == rp->canvas; }, 60);
+                auto keyEv = [](QEvent::Type type, int key, Qt::KeyboardModifiers mods, const QString &text) {
+                    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, type, key,
+                                                                                                       mods, text);
+                    pump(40);
+                };
+                keyEv(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier, QString());
+                keyEv(QEvent::KeyPress, Qt::Key_R, Qt::ShiftModifier, QStringLiteral("R"));
+                pump(100);
+                const Seen rested = seen(); // the pen has not moved; R and Shift are still down
+                const double after = rp->canvas->viewRotation();
+                keyEv(QEvent::KeyRelease, Qt::Key_R, Qt::ShiftModifier, QStringLiteral("R"));
+                keyEv(QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier, QString());
+                pen(rest + QPointF(1, 0), Qt::NoButton); // a hover there: what the spot shows by itself
+                const Seen fresh = seen();
+                const bool same = rested.windows.name == fresh.windows.name
+                    && (rested.windows.name != QLatin1String("curved") || wincur::apart(rested.windows.bend, fresh.windows.bend) <= 20.0);
+                check(QStringLiteral("(ut2r-m8) A PEN RESTING ON A CORNER WHILE SHIFT+R TURNS THE VIEW BACK UNDER IT: Windows "
+                                     "shows at once what lies under the pen now (as a hover there shows), not the corner's "
+                                     "arrow left behind"),
+                      qAbs(turned - 90.0) < 0.01 && qAbs(after) < 0.01 && qAbs(zoomBar->rotationForTest()) < 0.01
+                          && meets(before.windows, cornerWant(b90, 0)) && same && rested.windows.name != before.windows.name,
+                      QStringLiteral("view %1 -> %2 deg (dial %3); on corner 1 at %4 before: %5; after Shift+R, the pen still: "
+                                     "%6; a hover there: %7")
+                          .arg(turned, 0, 'f', 2).arg(after, 0, 'f', 2).arg(zoomBar->rotationForTest(), 0, 'f', 2)
+                          .arg(l3c::at(rest), seenText(before), seenText(rested), seenText(fresh)));
+                zoomTurn(0.0);
+            }
+            // (ut2r-m4) The box itself turned 45 degrees with the pen, from just outside its third corner (step 4: the
+            // recording shows the box turned to about 45 degrees, a diamond).
+            {
+                const QPolygonF b0 = drawingBox();
+                const QPointF grip = turnSpot(b0, 2);
+                const QVector<QPointF> path = arc(middleOf(b0), grip, 45.0, 12);
+                drag(grip, path, [] { return Want{QStringLiteral("(not judged)")}; });
+                const QPolygonF b = drawingBox();
+                const double turned = wincur::apart(boxAngle(b), boxAngle(b0));
+                judgeBox(QStringLiteral("ut2r-m4"),
+                         QStringLiteral("THE BOX ITSELF TURNED 45 DEGREES WITH THE PEN (step 4, as the recording shows it)"), b,
+                         qAbs(turned - 45.0) < 2.0 && !rp->canvas->viewFlipH() && qAbs(rp->canvas->viewRotation()) < 0.01
+                             && inView(b),
+                         viewSaid() + QStringLiteral("the box turned %1 deg; ").arg(turned, 0, 'f', 1),
+                         kCorners | kSides | kTurns);
+            }
+            // (ut2r-m5) Mixes: the box turned 45, the view turned 30 by the Zoom Toolbar.
+            {
+                const double turned = zoomTurn(30.0);
+                const QPolygonF b = drawingBox();
+                judgeBox(QStringLiteral("ut2r-m5"),
+                         QStringLiteral("A MIX - THE BOX TURNED 45 DEGREES, THE VIEW TURNED ABOUT 30 WITH THE ZOOM TOOLBAR"), b,
+                         qAbs(turned - 30.0) < 1.0 && inView(b), viewSaid(), kCorners | kSides | kTurns);
+            }
+            // (ut2r-m6) ... and the box turned 45, the view turned 90 and flipped.
+            {
+                const double turned = zoomTurn(90.0);
+                const bool flipped = pressFlip();
+                const QPolygonF b = drawingBox();
+                judgeBox(QStringLiteral("ut2r-m6"),
+                         QStringLiteral("A MIX - THE BOX TURNED 45 DEGREES, THE VIEW TURNED 90 AND FLIPPED"), b,
+                         qAbs(turned - 90.0) < 0.01 && flipped && inView(b), viewSaid(), kCorners | kSides | kTurns);
+            }
+            // (ut2r-m7) Drags in that mix: a corner's arrow and a side's held from the press to the lift; the turning
+            // arrow following its corner round as the box turns.
+            {
+                QPolygonF b = drawingBox();
+                const Want cornerHeld = cornerWant(b, 0);
+                const Drag c = drag(b.at(0), inAndOut(b.at(0), middleOf(b)), [&] { return cornerHeld; });
+                check(QStringLiteral("(ut2r-m7) IN THAT MIX, A CORNER DRAGGED WITH THE PEN - in towards the middle, then out "
+                                     "past where it began: Windows shows that corner's arrow at the press and at every move"),
+                      dragRight(c, 28), viewSaid() + dragText(c));
+                b = drawingBox();
+                const QPointF sideMid = (b.at(1) + b.at(2)) / 2.0;
+                const Want sideHeld{wincur::arrowAlong(wincur::outOfSide(b, 1))};
+                const double away = qDegreesToRadians(wincur::outOfSide(b, 1));
+                const QPointF outward(std::cos(away), std::sin(away));
+                QVector<QPointF> sidePath;
+                for (int i = 1; i <= 10; ++i)
+                    sidePath << sideMid + outward * (3.0 * i);
+                for (int i = 1; i <= 16; ++i)
+                    sidePath << sideMid + outward * (30.0 - 4.0 * i);
+                const Drag s = drag(sideMid, sidePath, [&] { return sideHeld; });
+                check(QStringLiteral("(ut2r-m7) IN THAT MIX, A SIDE DRAGGED WITH THE PEN - out, then in past where it "
+                                     "began: Windows shows the arrow across that side at the press and at every move"),
+                      dragRight(s, 26), viewSaid() + dragText(s));
+                b = drawingBox();
+                const QPointF grip = turnSpot(b, 2);
+                const Drag t = drag(grip, arc(middleOf(b), grip, 60.0, 20), [&] { return turnWant(drawingBox(), 2); });
+                check(QStringLiteral("(ut2r-m7) IN THAT MIX, THE BOX TURNED WITH THE PEN from outside its third corner, a "
+                                     "sixth of a turn: Windows shows the curved arrow bent round where that corner sits at "
+                                     "the press and at every move - it follows the corner round"),
+                      dragRight(t, 20), viewSaid() + dragText(t));
+            }
+            // (ut2r-m9) A MOVE FROM WINDOWS WITH NO BUTTON IN THE MIDDLE OF A DRAG (gate UT2R, 2026-12-04: (ut2r-m7)'s
+            // turning drag read the four arrows at one move of twenty in the Release run - green in Debug and in the quick
+            // check). Windows sends the window under its own pointer a WM_MOUSEMOVE when windows change round that pointer,
+            // with the buttons as Windows knows them; the user's pointer rested on the test window (544, 857), and a pen is
+            // not Windows' mouse, so that move came with no button and the box took it for a hover. It is sent here on
+            // purpose, through the window procedure as Windows sends it (wincur::adopt), at a spot on the canvas well off
+            // the box: the drag goes on, and its arrow stays.
+            // Qt's Windows plugin drops a move with no button at the very place of the one before it (Windows makes such a
+            // move when a window appears under a resting pointer): in the gate only the first of Windows' moves at the
+            // user's resting pointer got through - one wrong reading of 2383 checks x 2. So each move here goes to a new
+            // place; the last one, sent again at its own place, shows the dropping (the control (ut2r-m9c)).
+            {
+                struct StrayMoves : QObject
+                {
+                    bool armed = false; // counting only while a move from Windows is being delivered
+                    int n = 0;
+                    bool eventFilter(QObject *, QEvent *e) override
+                    {
+                        if (armed && e->type() == QEvent::MouseMove && e->spontaneous()
+                            && static_cast<QMouseEvent *>(e)->buttons() == Qt::NoButton)
+                            ++n;
+                        return false;
+                    }
+                } strays;
+                rp->canvas->installEventFilter(&strays);
+                // The places: the canvas's inner corner (30 px in) farthest from the box, and three more 10, 20 and 30 px
+                // from it towards the canvas's middle - all well off the box.
+                QPolygonF b = drawingBox();
+                const QRectF inner = QRectF(rp->canvas->rect()).adjusted(30, 30, -30, -30);
+                QPointF stray = inner.topLeft();
+                for (const QPointF &c : {inner.topRight(), inner.bottomLeft(), inner.bottomRight()})
+                    if (QLineF(c, middleOf(b)).length() > QLineF(stray, middleOf(b)).length())
+                        stray = c;
+                const QPointF inwards = QLineF(stray, inner.center()).unitVector().p2() - stray;
+                const QPointF strayTurnAt = stray + inwards * 10.0, strayCornerAt = stray + inwards * 20.0,
+                              strayLastAt = stray + inwards * 30.0;
+                // One move from Windows with no button at `at`; how many reached the canvas.
+                auto fromWindows = [&](const QPointF &at) {
+                    strays.n = 0;
+                    strays.armed = true;
+                    wincur::adopt(rp->canvas, at);
+                    pump(30);
+                    strays.armed = false;
+                    return strays.n;
+                };
+                // Control: that move with no drag open shows the four arrows (off the box a press moves it, Q-B1) - what a
+                // drag that took it for a hover would show.
+                const int strayAlone = fromWindows(stray);
+                const Seen alone = seen();
+                int strayReached = 0;
+                // A drag with the pen as `drag` does, and the move from Windows at `strayAt` sent after its move
+                // `strayAfter`; the box as it was then in `atStray`. Windows' pointer read at every move and right after
+                // the move from Windows.
+                auto strayDrag = [&](const QPointF &from, const QVector<QPointF> &path, int strayAfter, const QPointF &strayAt,
+                                     const std::function<Want()> &wantNow, QPolygonF &atStray) {
+                    Drag d;
+                    pen(from, Qt::NoButton);
+                    pen(from, Qt::LeftButton);
+                    d.atPress = seen();
+                    d.pressWant = wantNow();
+                    d.pressRight = meets(d.atPress.windows, d.pressWant);
+                    auto judge = [&](const QString &where) {
+                        ++d.moves;
+                        const Seen s = seen();
+                        const Want w = wantNow();
+                        if (!meets(s.windows, w)) {
+                            ++d.wrong;
+                            if (d.wrongSaid.size() < 4)
+                                d.wrongSaid << QStringLiteral("%1: %2, want %3").arg(where, seenText(s), wantText(w));
+                        }
+                    };
+                    for (int i = 0; i < path.size(); ++i) {
+                        pen(path.at(i), Qt::LeftButton);
+                        judge(QStringLiteral("at ") + l3c::at(path.at(i)));
+                        if (i + 1 == strayAfter) {
+                            atStray = drawingBox();
+                            strayReached = fromWindows(strayAt);
+                            judge(QStringLiteral("right after the move from Windows at ") + l3c::at(strayAt));
+                        }
+                    }
+                    pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+                    pump(150);
+                    rp->canvas->repaint();
+                    return d;
+                };
+                // The turning drag from outside the third corner, back a sixth of a turn (to where (ut2r-m7) found it); the
+                // move from Windows after the tenth move of twenty.
+                b = drawingBox();
+                const QPointF grip = turnSpot(b, 2);
+                QPolygonF turnAtStray;
+                const Drag t = strayDrag(grip, arc(middleOf(b), grip, -60.0, 20), 10, strayTurnAt,
+                                         [&] { return turnWant(drawingBox(), 2); }, turnAtStray);
+                const int strayTurn = strayReached;
+                const double turnedAfter = turnAtStray.size() >= 4
+                    ? wincur::apart(boxAngle(drawingBox()), boxAngle(turnAtStray)) : 0.0;
+                check(QStringLiteral("(ut2r-m9) A MOVE FROM WINDOWS WITH NO BUTTON IN THE MIDDLE OF A TURNING DRAG (as Windows "
+                                     "sends the window under its own pointer when windows change round it): Windows still "
+                                     "shows the curved arrow bent round where that corner sits - right after that move and "
+                                     "at every move - and the box goes on turning with the pen"),
+                      alone.windows.name == QLatin1String("+") && strayAlone == 1 && strayTurn == 1 && dragRight(t, 21)
+                          && qAbs(turnedAfter - 30.0) < 3.0,
+                      viewSaid()
+                          + QStringLiteral("the move from Windows at %1 with no drag open: %2 (it reached the canvas %3 "
+                                           "time(s)); in the drag, at %4, it reached the canvas %5 time(s); ")
+                                .arg(l3c::at(stray), seenText(alone)).arg(strayAlone).arg(l3c::at(strayTurnAt)).arg(strayTurn)
+                          + dragText(t)
+                          + QStringLiteral("; the box turned %1 deg after it (the pen's last 30)").arg(turnedAfter, 0, 'f', 1));
+                // A corner dragged in towards the middle, then back out to where it began; the move from Windows at the
+                // deepest point (after the sixteenth move of twenty-eight).
+                b = drawingBox();
+                const Want cornerHeld = cornerWant(b, 0);
+                QVector<QPointF> inThenBack;
+                for (int i = 1; i <= 16; ++i)
+                    inThenBack << b.at(0) + (middleOf(b) - b.at(0)) * (0.65 * i / 16.0);
+                for (int i = 1; i <= 12; ++i)
+                    inThenBack << inThenBack.at(15) + (b.at(0) - inThenBack.at(15)) * (i / 12.0);
+                QPolygonF sizeAtStray;
+                const Drag c = strayDrag(b.at(0), inThenBack, 16, strayCornerAt, [&] { return cornerHeld; }, sizeAtStray);
+                const int strayCorner = strayReached;
+                const QPolygonF bEnd = drawingBox();
+                const double diagAtStray = sizeAtStray.size() >= 4 ? QLineF(sizeAtStray.at(0), sizeAtStray.at(2)).length() : 0.0;
+                const double diagEnd = bEnd.size() >= 4 ? QLineF(bEnd.at(0), bEnd.at(2)).length() : 0.0;
+                check(QStringLiteral("(ut2r-m9) A MOVE FROM WINDOWS WITH NO BUTTON IN THE MIDDLE OF A CORNER DRAG: Windows "
+                                     "still shows that corner's arrow - right after that move and at every move - and the box "
+                                     "goes on sizing with the pen"),
+                      strayCorner == 1 && dragRight(c, 29) && diagEnd > diagAtStray + 20.0,
+                      viewSaid()
+                          + QStringLiteral("in the drag the move from Windows at %1 reached the canvas %2 time(s); ")
+                                .arg(l3c::at(strayCornerAt)).arg(strayCorner)
+                          + dragText(c)
+                          + QStringLiteral("; the diagonal %1 px at that move, %2 px at the lift")
+                                .arg(diagAtStray, 0, 'f', 1).arg(diagEnd, 0, 'f', 1));
+                // (ut2r-m9c) The control for the place: a move from Windows with no button at a new place reaches the
+                // canvas; the same move again at that place does not (Qt drops it) - why each move above has its own place,
+                // and why the gate saw one wrong reading, not one at every move.
+                const int lastFirst = fromWindows(strayLastAt);
+                const int lastAgain = fromWindows(strayLastAt);
+                check(QStringLiteral("(ut2r-m9c) control: a move from Windows with no button at a new place reaches the "
+                                     "canvas once; sent again at the same place it does not reach it (Qt's Windows plugin "
+                                     "drops it)"),
+                      lastFirst == 1 && lastAgain == 0,
+                      QStringLiteral("at %1: first %2, again %3").arg(l3c::at(strayLastAt)).arg(lastFirst).arg(lastAgain));
+                rp->canvas->removeEventFilter(&strays);
+            }
+            // Put back: Esc drops the box's changes; the view as it was (with its own controls).
+            {
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(rp->canvas, &esc);
+                pump(100);
+                if (rp->canvas->viewFlipH())
+                    pressFlip();
+                zoomTurn(0.0);
+                keyClaimed(&rp->window, Qt::Key_B);
+                pump(150);
+                backTo(stepsM);
+            }
+        }
+    }
+
+    // ---- (ut2r-p) AN ANIMATED DRAWING'S KEYS' BOX ---------------------------------------------------------------------
+    {
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        const int stepsP = stack->index();
+        if (QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(heroAt))
+            diamond->click();
+        pump(250);
+        rp->storyboard->layerRowClickedForTest(heroAt);
+        keyClaimed(&rp->window, Qt::Key_V);
+        pump(200);
+        rp->canvas->repaint();
+        const bool animated = pa->layers.at(heroAt).animate && rp->canvas->poseModeForTest();
+        const QPolygonF keys0 = rp->canvas->poseBoxForTest();
+        if (!animated || !inView(keys0)) {
+            check(QStringLiteral("(ut2r-p) with the Animate diamond on, the Move tool shows Hero's keys' box, well inside the "
+                                 "canvas"),
+                  false, QStringLiteral("animated %1, box of %2 points, in view %3").arg(animated).arg(keys0.size()).arg(inView(keys0)));
+        } else {
+            judgeBox(QStringLiteral("ut2r-p0"), QStringLiteral("AN ANIMATED DRAWING'S KEYS' BOX, THE VIEW AS IT OPENS"), keys0,
+                     true, QString(), kCorners | kTurns);
+            {
+                const double turned = zoomTurn(45.0);
+                const QPolygonF b = rp->canvas->poseBoxForTest();
+                judgeBox(QStringLiteral("ut2r-p1"),
+                         QStringLiteral("THE KEYS' BOX, THE VIEW TURNED 45 DEGREES WITH THE ZOOM TOOLBAR'S ROTATE"), b,
+                         qAbs(turned - 45.0) < 0.01 && inView(b), viewSaid(), kCorners | kTurns);
+            }
+            // Drags with the view at 45: a corner's arrow held; the turning arrow following its corner.
+            {
+                const int beforeDrags = stack->index();
+                QPolygonF b = rp->canvas->poseBoxForTest();
+                const Want cornerHeld = cornerWant(b, 2);
+                const Drag c = drag(b.at(2), inAndOut(b.at(2), middleOf(b)), [&] { return cornerHeld; });
+                check(QStringLiteral("(ut2r-p2) THE KEYS' BOX, THE VIEW AT 45 DEGREES, A CORNER DRAGGED WITH THE PEN in and "
+                                     "out: Windows shows that corner's arrow at the press and at every move"),
+                      dragRight(c, 28), viewSaid() + dragText(c));
+                backTo(beforeDrags);
+                b = rp->canvas->poseBoxForTest();
+                const QPointF grip = turnSpot(b, 0);
+                const Drag t = drag(grip, arc(middleOf(b), grip, 60.0, 20),
+                                    [&] { return turnWant(rp->canvas->poseBoxForTest(), 0); });
+                const QPolygonF after = rp->canvas->poseBoxForTest();
+                check(QStringLiteral("(ut2r-p2) THE KEYS' BOX, THE VIEW AT 45 DEGREES, TURNED WITH THE PEN from just outside "
+                                     "its first corner, a sixth of a turn: Windows shows the curved arrow bent round where "
+                                     "that corner sits, at the press and at every move (until now the four arrows); the box "
+                                     "turned"),
+                      dragRight(t, 20) && qAbs(wincur::apart(boxAngle(after), boxAngle(b)) - 60.0) < 3.0,
+                      viewSaid() + dragText(t)
+                          + QStringLiteral("; turned %1 deg").arg(wincur::apart(boxAngle(after), boxAngle(b)), 0, 'f', 1));
+                backTo(beforeDrags);
+            }
+            {
+                const double turned = zoomTurn(90.0);
+                const bool flipped = pressFlip();
+                const QPolygonF b = rp->canvas->poseBoxForTest();
+                judgeBox(QStringLiteral("ut2r-p3"), QStringLiteral("THE KEYS' BOX, THE VIEW TURNED 90 AND FLIPPED"), b,
+                         qAbs(turned - 90.0) < 0.01 && flipped && inView(b), viewSaid(), kCorners | kTurns);
+                pressFlip();
+                zoomTurn(0.0);
+            }
+        }
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        backTo(stepsP);
+        backTo(steps0);
+    }
+
+    // ---- (ut2r-3) A 3D LAYER'S BOX ------------------------------------------------------------------------------------
+    {
+        const int steps3 = stack->index();
+        const bool imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+        int roomAt = -1;
+        for (int i = 0; i < pa->layers.size(); ++i)
+            if (pa->layers.at(i).name == QLatin1String("sanko_room"))
+                roomAt = i;
+        if (roomAt >= 0) {
+            keyClaimed(&rp->window, Qt::Key_B);
+            rp->storyboard->layerRowClickedForTest(roomAt);
+            keyClaimed(&rp->window, Qt::Key_V);
+            pump(200);
+            rp->canvas->repaint();
+        }
+        const double turned = zoomTurn(45.0);
+        QPolygonF b = rp->canvas->modelBoxForTest();
+        for (int i = 0; i < 8 && b.size() >= 4 && !inView(b); ++i) { // the room is large: the view zoomed out until it fits
+            rp->canvas->setViewZoom(rp->canvas->viewZoom() * 0.8);
+            pump(100);
+            rp->canvas->repaint();
+            b = rp->canvas->modelBoxForTest();
+        }
+        if (!imported || roomAt < 0 || rp->canvas->poseModeForTest() || !inView(b)) {
+            check(QStringLiteral("(ut2r-3) the sample room comes in as a 3D layer, its box in view with the view turned 45"),
+                  false, QStringLiteral("imported %1, layer %2, animated %3, box of %4 points, in view %5").arg(imported)
+                             .arg(roomAt).arg(rp->canvas->poseModeForTest()).arg(b.size()).arg(inView(b)));
+        } else {
+            judgeBox(QStringLiteral("ut2r-31"),
+                     QStringLiteral("A 3D LAYER'S BOX, THE VIEW TURNED 45 DEGREES WITH THE ZOOM TOOLBAR'S ROTATE"), b,
+                     qAbs(turned - 45.0) < 0.01, viewSaid(), kCorners);
+            {
+                const Want cornerHeld = cornerWant(b, 0);
+                const Drag c = drag(b.at(0), inAndOut(b.at(0), middleOf(b)), [&] { return cornerHeld; });
+                check(QStringLiteral("(ut2r-32) A 3D LAYER'S BOX, THE VIEW AT 45 DEGREES, A CORNER DRAGGED WITH THE PEN in "
+                                     "across the rings and out: Windows shows that corner's arrow at the press and at every "
+                                     "move"),
+                      dragRight(c, 28), viewSaid() + dragText(c));
+                backTo(steps3 + 1);
+            }
+            {
+                const double turned90 = zoomTurn(90.0);
+                const bool flipped = pressFlip();
+                const QPolygonF b90 = rp->canvas->modelBoxForTest();
+                judgeBox(QStringLiteral("ut2r-33"), QStringLiteral("A 3D LAYER'S BOX, THE VIEW TURNED 90 AND FLIPPED"), b90,
+                         qAbs(turned90 - 90.0) < 0.01 && flipped && inView(b90), viewSaid(), kCorners);
+                pressFlip();
+            }
+        }
+        zoomTurn(0.0);
+        keyClaimed(&rp->window, Qt::Key_B);
+        pump(100);
+        backTo(steps3);
+    }
+
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
+// ---- (ut2pics) PICTURES FOR ROUND UT2'S REPORT (2026-12-03). Not a check: nothing is counted or judged. The same pass is
+// compiled in a copy of the UI tidy-up round (fe9a28786, the "before") and in round UT2 (the "after") and run by hand:
+// SANKO_LIFECYCLE_ONLY=ut2pics, SANKO_TIDY_PICTURES the folder, SANKO_TIDY_LABEL the build's name. The app's own style is
+// installed first, as main.cpp installs it, so a selection shows as SankoTV shows it.
+void runUt2PicturesPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (ut2pics) pictures for round UT2's report, build " << tidypics::build() << " ---" << Qt::endl;
+    const QString sheetWas = qApp->styleSheet();
+    qApp->setStyleSheet(sankoAppStyle());
+    pump(50);
+    {
+        const QString project = dppins::writeDepthProject(scratch + QStringLiteral("/ut2pics_depth"), true, true);
+        auto rig = std::make_unique<Rig>(project);
+        Rig &r = *rig;
+        if (r.ok) {
+            pump(400);
+            r.storyboard->openLayerDepthForTest(3);
+            pump(400);
+            if (QWidget *pop = r.storyboard->depthPopoverForTest()) {
+                const QRect at = tidypics::globalRect(pop);
+                tidypics::save(tidypics::screenAt(at.adjusted(-10, -10, 10, 10)), QStringLiteral("depth_popover"));
+                tidypics::save(tidypics::larger(tidypics::screenAt(at), 2), QStringLiteral("depth_popover_x2"));
+                pop->setAttribute(Qt::WA_NoMouseReplay);
+                pop->close();
+                pump(200);
+            } else {
+                out() << "  the Depth popover did not open" << Qt::endl;
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            // The timeline's zoom field being typed into: its number selected.
+            if (auto *zoom = r.animatic->findChild<QLineEdit *>(QStringLiteral("timelineZoomField"))) {
+                r.timeline->beginZoomEditForTest();
+                pump(300);
+                tidypics::save(tidypics::larger(tidypics::screenAt(tidypics::globalRect(zoom).adjusted(-6, -6, 6, 6)), 4),
+                               QStringLiteral("zoom_field_selected_x4"));
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(zoom, &esc);
+                pump(100);
+            }
+        } else {
+            out() << "  the depth project did not open" << Qt::endl;
+        }
+    }
+    // The script editor, its text selected.
+    {
+        ScriptEditorPage page;
+        page.resize(900, 320);
+        page.show();
+        pump(400);
+        if (auto *editor = page.findChild<QPlainTextEdit *>()) {
+            editor->setPlainText(QStringLiteral("INT. KITCHEN - NIGHT\nMara opens the fridge. The light hums."));
+            page.activateWindow();
+            editor->setFocus();
+            editor->selectAll();
+            pump(400);
+            const QRect at = tidypics::globalRect(editor->viewport());
+            tidypics::save(tidypics::larger(tidypics::screenAt(QRect(at.topLeft(), QSize(qMin(at.width(), 420), 60))), 2),
+                           QStringLiteral("script_editor_selected_x2"));
+        }
+        page.close();
+        pump(200);
+    }
+    qApp->setStyleSheet(sheetWas);
+    pump(50);
 }
 
 void runMem3Measurement()
@@ -57548,6 +59429,30 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut2")) {
+        runUt2Pass(scratch); // round UT2: a drawing's box corners, the Depth slider's stops, the Stage bar's keys, selection
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut2r")) {
+        runUt2rPass(scratch); // hand test UT2's three faults: the pointer as Windows shows it over a box's handles
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut2pics")) {
+        runUt2PicturesPass(scratch); // pictures for round UT2's report (no checks)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut")) {
         runTidyUpPass(scratch); // the UI tidy-up round: a 3D layer's Move box corners (the arrow, Shift from the centre)
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -57961,6 +59866,8 @@ int main(int argc, char **argv)
     run3ePass(scratch);           // round 3E: each panel its own angle, Replace Model..., Make into Drawing, Lines
     runPgPass(scratch);           // round PG: a room's perspective guides (the Guides switch, Copy as Ordinary Guides)
     runTidyUpPass(scratch);       // the UI tidy-up round: a 3D layer's Move box corners (the arrow, Shift from the centre)
+    runUt2Pass(scratch);          // round UT2: a drawing's box corners, the Depth slider's stops, the Stage bar's keys, selection
+    runUt2rPass(scratch);         // hand test UT2's three faults: the pointer as Windows shows it over a box's handles
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);
