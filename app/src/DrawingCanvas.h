@@ -1825,6 +1825,13 @@ private:
     shotcam::LayerPose poseNow() const;          // its pose at the playhead (the drag's, live)
     QPointF posePivot() const;                   // stage px: its pivot (its art's centre before a key)
     QRect poseArt() const;                       // its drawn art, stage px (cached by content)
+    // GROUP ANIMATION (round GA-a): the posed layer's FOLDER motion at the playhead when the layer is in a
+    // moving group (identity for a folder, or a layer in none) - the box, the ghosts and a drag go through it.
+    QTransform poseParent() const;
+    QTransform poseMotion() const;               // the pose at the playhead (live), then poseParent()
+    // A folder's art: its drawn layers' art at the playhead, each through its own pose, united (stage px).
+    QRectF folderArt(const Layer &folder) const;
+    QRect cachedArtBounds(const Layer &layer) const; // layerArtBounds, kept by content per layer
     QPolygonF poseQuad(const shotcam::LayerPose &pose) const; // the art's box posed, stage px
     PoseDrag poseHit(const QPointF &widgetPos) const;
     void paintPoseGhosts(QPainter &painter) const; // canvas space: copies at the other keys, the path
@@ -1915,6 +1922,7 @@ private:
     QPointF m_posePivotC;  // the pivot as posed at the press, canvas px
     mutable qint64 m_poseArtKey = 0;
     mutable QRect m_poseArtRect;
+    mutable QHash<QString, QPair<qint64, QRect>> m_artBoundsCache; // a group's layers' art (round GA-a), by id
     shotcam::CameraState shotCameraShownState(const ShotCameraView &v) const;
     QPolygonF shotCameraWidgetQuad(const shotcam::CameraState &s) const;
     // The camera guides (CAM-1 / CAM-2): is the frame drawn at all; the base

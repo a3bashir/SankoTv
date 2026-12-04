@@ -1363,6 +1363,7 @@ private:
         bool has = false;
         shotcam::LayerKey key;
         QPointF place;
+        bool group = false; // a group's key (round GA-a): it pastes on groups only (the user's answer 4 to GA-1)
     };
     LayerKeyClip m_layerKeyClip;
 

@@ -202,6 +202,11 @@ struct Layer : LayerPixels
         return animate && !keys.isEmpty() && type != QLatin1String("group")
             && type != QLatin1String("background");
     }
+    // A FOLDER'S MOTION (group animation, round GA-a, 2026-12-04; Figma GA-1 766:757 and the user's answers):
+    // a folder's `animate`, `keys` and `pivot` are the GROUP's - every layer in it is drawn through its own
+    // pose first, then the folder's (Panel::motionAt), so an outline and its fill move as one. The pivot is
+    // the centre of its layers' art when it first animated, in frame space as a layer's.
+    bool folderMoves() const { return animate && !keys.isEmpty() && type == QLatin1String("group"); }
     // What the file and the version follow: a layer with motion of any kind kept.
     bool hasMotionData() const { return animate || !keys.isEmpty(); }
 
@@ -1002,7 +1007,19 @@ struct Panel
     // strip, the MP4 and the stills - poses a moving layer with motionOf(layerPoseAt) in
     // stage px, and only then places it for its depth (shotcam::layerToStage) and the
     // camera. `at` is the place in the panel: 0 its first frame, 1 its end.
-    bool layerMoves(const Layer &layer) const { return layer.moves() && layerDrawn(layer); }
+    // THE GROUP'S MOTION (round GA-a): a layer's folder when that folder moves (Animate on, a key kept).
+    const Layer *movingFolderOf(const Layer &layer) const
+    {
+        if (layer.type == QLatin1String("background") || isGroupLayer(layer))
+            return nullptr;
+        const Layer *group = groupOf(layer);
+        return group && group->folderMoves() ? group : nullptr;
+    }
+    // A layer moves when its own keys move it or its folder's do.
+    bool layerMoves(const Layer &layer) const
+    {
+        return (layer.moves() || movingFolderOf(layer)) && layerDrawn(layer);
+    }
     bool hasMotion() const
     {
         for (const Layer &layer : layers)
@@ -1010,8 +1027,12 @@ struct Panel
                 return true;
         return false;
     }
+    // A layer's own pose at `at`; a folder's, the group's pose (its keyed opacity from 1: it multiplies the
+    // folder's Opacity, the user's answer 6 to GA-1).
     shotcam::LayerPose layerPoseAt(const Layer &layer, double at) const
     {
+        if (isGroupLayer(layer))
+            return layer.folderMoves() ? shotcam::poseFromKeys(layer.keys, at, 1.0) : shotcam::LayerPose();
         if (!layer.moves()) {
             shotcam::LayerPose rest;
             rest.opacity = layer.opacity;
@@ -1025,18 +1046,43 @@ struct Panel
     {
         return layerPoseTransform(pivotOnStage(layer), pose);
     }
-    QTransform motionAt(const Layer &layer, double at) const
+    // THE ONE CHAIN (round GA-a; Camera Phase 4 places its cards with it - HANDOFF, "the parent transform"):
+    // a layer's own pose, then its folder's - a point of the drawing goes through the layer's motion and then
+    // the group's (QTransform maps row vectors: own * folder applies own first). A layer in no moving folder:
+    // its own, exactly as before; a folder itself: identity (it has no pixels).
+    QTransform ownMotionAt(const Layer &layer, double at) const
     {
         return layer.moves() ? motionOf(layer, layerPoseAt(layer, at)) : QTransform();
     }
-    // What it is drawn with at `at`: its keyed opacity when it moves, times its folder's.
-    double layerOpacityAt(const Layer &layer, double at) const
+    QTransform folderMotionAt(const Layer &layer, double at) const
+    {
+        const Layer *folder = movingFolderOf(layer);
+        return folder ? motionOf(*folder, layerPoseAt(*folder, at)) : QTransform();
+    }
+    QTransform motionAt(const Layer &layer, double at) const
+    {
+        if (!movingFolderOf(layer))
+            return ownMotionAt(layer, at);
+        return ownMotionAt(layer, at) * folderMotionAt(layer, at);
+    }
+    // What it is drawn with at `at`, its own part: its keyed opacity when it moves, times its folder's Opacity.
+    double ownOpacityAt(const Layer &layer, double at) const
     {
         if (!layer.moves())
             return layerEffectiveOpacity(layer);
         const double own = qBound(0.0, layerPoseAt(layer, at).opacity, 1.0);
         const Layer *group = groupOf(layer);
         return group ? own * qBound(0.0, group->opacity, 1.0) : own;
+    }
+    // The group's keyed opacity at `at` (1 for a layer in no moving folder).
+    double folderOpacityAt(const Layer &layer, double at) const
+    {
+        const Layer *folder = movingFolderOf(layer);
+        return folder ? qBound(0.0, layerPoseAt(*folder, at).opacity, 1.0) : 1.0;
+    }
+    double layerOpacityAt(const Layer &layer, double at) const
+    {
+        return ownOpacityAt(layer, at) * folderOpacityAt(layer, at);
     }
 
     // --- DRAWINGS (batch I-2) ----------------------------------------------------------

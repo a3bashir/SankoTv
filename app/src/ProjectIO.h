@@ -247,8 +247,16 @@ inline constexpr int kFileVersionCycles = 8;
 // project with such a layer is written so - an older build refuses it rather than open a 3D layer as
 // a drawing - and one without stays the version it was. Reads 1 to 9.
 inline constexpr int kFileVersion3DLayers = 9;
+//
+// VERSION 10 (group animation, round GA-a, 2026-12-04; Figma GA-1 766:757, the user's answer 5): a
+// folder ("type": "group") may say "motion" in a layer's form - the GROUP's Animate, pivot (frame space,
+// the centre of its layers' art when it first animated) and keys; every layer in it is drawn through its
+// own pose, then the group's. Only a project with a folder that has motion kept is written so - an older
+// build refuses it rather than drop the group's motion silently - and one without stays the version it
+// was. Reads 1 to 10.
+inline constexpr int kFileVersionGroupMotion = 10;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersion3DLayers;
+inline constexpr int kFileVersionNewest = kFileVersionGroupMotion;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

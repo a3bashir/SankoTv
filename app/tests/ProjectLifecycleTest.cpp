@@ -47710,8 +47710,10 @@ void run3bPass(const QString &scratch)
                              "the layer is \"type\": \"model3d\" with \"model\": its file named from the project file "
                              "(\"Room_assets/models/sanko_room/sanko_room.glb\") and its angle (orbit 0, tilt 0, roll 0, "
                              "lens 35, distance 0); its picture is a file like any layer's"),
+              // (The newest is group animation's 10 since round GA-a, 2026-12-04 - the user's answer 5 to GA-1; a
+              // project with a 3D layer and no group's motion stays 9.)
               saved && root.value(QStringLiteral("version")).toInt() == 9 && ProjectIO::kFileVersion3DLayers == 9
-                  && ProjectIO::kFileVersionNewest == 9 && ProjectIO::kFileVersionCycles == 8
+                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionGroupMotion && ProjectIO::kFileVersionCycles == 8
                   && entry.value(QStringLiteral("type")).toString() == QLatin1String("model3d")
                   && model.value(QStringLiteral("file")).toString() == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
                   && model.value(QStringLiteral("orbit")).toDouble(-1) == 0.0 && model.value(QStringLiteral("tilt")).toDouble(-1) == 0.0
@@ -56574,6 +56576,1704 @@ void runUt2rPass(const QString &scratch)
     finish();
 }
 
+// ---- (camh) THE SHOT CAMERA'S FRAME FOLLOWS THE UI SKILL'S HANDLE RULE (the user's word of 2026-12-04, in group
+// animation's first round): each corner's two-headed arrow along that corner's diagonal as it sits on screen, and outside
+// each corner the curved turning arrow bent round where that corner points - with the view turned (the Zoom Toolbar's
+// Rotate, R held), flipped (the Flip button), the frame rolled with the pen, and mixes; hovering and all through a drag;
+// read AS WINDOWS SHOWS IT (wincur), as (ut2r) reads the Move tool's boxes. The frame has no side handles: its four
+// corners scale it about its middle, its body moves it, outside a corner turns it. Until then the frame chose its arrows by
+// the quarter of the frame its corner sits in, its curved arrow stayed as it was at the press all through a turning drag,
+// a move with no button from Windows ended a drag, and the pointer was not redrawn when the view changed under a resting
+// pen.
+void runCamHandlesPass(const QString &scratch)
+{
+    using namespace workspace;
+    using wincur::Shown;
+    out() << "--- (camh) the shot camera's frame: the pointer AS WINDOWS SHOWS IT over its corners and turning zones - the "
+             "view turned by the Zoom Toolbar and by R, flipped by its button, the frame rolled by the pen, and mixes ---"
+          << Qt::endl;
+    const QSize cs(1920, 1080);
+    const QString project = writeProject(scratch + QStringLiteral("/camh"), QStringLiteral("CamHandles"), cs, 24, 1, 2);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    ZoomToolbar *zoomBar = rp->ok ? rp->window.findChild<ZoomToolbar *>() : nullptr;
+    if (!zoomBar && rp->ok)
+        for (QWidget *w : QApplication::topLevelWidgets())
+            if (auto *z = qobject_cast<ZoomToolbar *>(w))
+                zoomBar = z;
+    QWidget *sizeBar = rp->ok ? rp->storyboard->findChild<QWidget *>(QStringLiteral("sizeCtlBar")) : nullptr;
+    QPushButton *flip = nullptr;
+    if (sizeBar)
+        for (QPushButton *b : sizeBar->findChildren<QPushButton *>())
+            if (b->toolTip() == QLatin1String("Flip"))
+                flip = b;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    if (!stack || !win || !zoomBar || !flip || !camBtn) {
+        check(QStringLiteral("(camh) the fixture opens: the Zoom Toolbar, the Size bar's Flip button, the Camera tool's "
+                             "button"),
+              false, QStringLiteral("rig %1, Zoom Toolbar %2, Flip %3, Camera %4").arg(rp->ok).arg(zoomBar != nullptr)
+                         .arg(flip != nullptr).arg(camBtn != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+    pump(200);
+    // The whole stage at 0.12 of its size, in the canvas's middle: room round the frame for its turning zones however the
+    // view or the frame is turned (its diagonal 264 px; at 0.25 a view turned 30 degrees put its corners off the canvas).
+    rp->canvas->placeViewForTest(0.12, QPointF(cs.width() / 2.0, cs.height() / 2.0),
+                                 QPointF(rp->canvas->width() / 2.0, rp->canvas->height() / 2.0));
+    pump(100);
+    rp->canvas->repaint();
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(200);
+        rp->canvas->repaint();
+    };
+    const int steps0 = stack->index();
+
+    // The pen at `at` on the canvas, through the window system (as (ut2r)).
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, mods);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    struct Seen
+    {
+        Shown windows, canvas, window;
+    };
+    auto seen = [&] {
+        Seen s;
+        s.windows = wincur::now();
+        s.canvas = wincur::ofQt(rp->canvas->cursor());
+        s.window = wincur::ofQt(win->cursor());
+        return s;
+    };
+    auto seenText = [](const Seen &s) {
+        return QStringLiteral("Windows shows %1 (canvas %2, window %3)").arg(s.windows.text(), s.canvas.text(), s.window.text());
+    };
+    struct Want
+    {
+        QString arrow;
+        double bend = qQNaN();
+    };
+    auto meets = [](const Shown &s, const Want &w) {
+        if (!qIsNaN(w.bend))
+            return s.name == QLatin1String("curved") && wincur::apart(s.bend, w.bend) <= 20.0;
+        return s.name == w.arrow;
+    };
+    auto wantText = [](const Want &w) {
+        return qIsNaN(w.bend) ? QStringLiteral("'%1'").arg(w.arrow)
+                              : QStringLiteral("curved towards %1 deg").arg(w.bend, 0, 'f', 0);
+    };
+    auto frame = [&] { return rp->canvas->shotCameraQuadForTest(); };
+    auto handles = [&] { return rp->canvas->shotCameraHandlesForTest(); };
+    auto middleOf = [](const QPolygonF &b) { return b.size() >= 4 ? (b.at(0) + b.at(2)) / 2.0 : QPointF(); };
+    auto cornerWant = [](const QPolygonF &b, int i) { return Want{wincur::arrowAlong(wincur::outOfCorner(b, i))}; };
+    auto turnWant = [](const QPolygonF &b, int i) { return Want{QString(), wincur::outOfCorner(b, i)}; };
+    // 15 px out from corner `i`'s handle along that corner's way out: the turning zone (within 22 px of a handle, off the
+    // handle's 8 px reach, outside the frame).
+    auto turnSpot = [&](const QPolygonF &b, int i) {
+        const QVector<QPointF> h = handles();
+        const double a = qDegreesToRadians(wincur::outOfCorner(b, i));
+        return h.value(i, b.at(i)) + QPointF(std::cos(a), std::sin(a)) * 15.0;
+    };
+    auto inView = [&](const QPolygonF &b) {
+        const QRectF view = QRectF(rp->canvas->rect()).adjusted(40, 40, -40, -40);
+        bool all = b.size() >= 4;
+        for (int i = 0; i < 4 && all; ++i)
+            all = view.contains(b.at(i));
+        return all;
+    };
+    auto frameAngle = [](const QPolygonF &b) { return b.size() >= 4 ? wincur::screenDeg(b.at(1) - b.at(0)) : 0.0; };
+    auto frameSaid = [&](const QPolygonF &b) {
+        return QStringLiteral("view turned %1 deg (the Zoom Toolbar's dial %2), flipped %3; the frame's top edge at %4 deg "
+                              "on screen; ")
+            .arg(rp->canvas->viewRotation(), 0, 'f', 2).arg(zoomBar->rotationForTest(), 0, 'f', 2)
+            .arg(rp->canvas->viewFlipH()).arg(frameAngle(b), 0, 'f', 1);
+    };
+    enum { kCorners = 1, kTurns = 4 };
+    struct Survey
+    {
+        int right = 0, total = 0;
+        QStringList wrong, all;
+    };
+    auto survey = [&](const QPolygonF &b, int part) {
+        Survey s;
+        const QVector<QPointF> h = handles();
+        for (int i = 0; i < 4 && b.size() >= 4 && h.size() >= 4; ++i) {
+            const QPointF at = part == kCorners ? h.at(i) : turnSpot(b, i);
+            const Want want = part == kCorners ? cornerWant(b, i) : turnWant(b, i);
+            const QString what = (part == kCorners ? QStringLiteral("corner %1") : QStringLiteral("outside corner %1")).arg(i + 1);
+            pen(at, Qt::NoButton);
+            const Seen got = seen();
+            const bool right = meets(got.windows, want);
+            ++s.total;
+            if (right)
+                ++s.right;
+            const QString said = QStringLiteral("%1 at %2: %3, want %4").arg(what, l3c::at(at), seenText(got), wantText(want));
+            s.all << said;
+            if (!right)
+                s.wrong << said;
+        }
+        return s;
+    };
+    auto surveyText = [](const Survey &s) {
+        return QStringLiteral("%1 of %2 right; ").arg(s.right).arg(s.total) + (s.wrong.isEmpty() ? s.all : s.wrong).join(QStringLiteral("; "));
+    };
+    auto judgeFrame = [&](const QString &tag, const QString &how, bool setUp, const QString &setUpSaid) {
+        const QPolygonF b = frame();
+        const bool ok = setUp && inView(b);
+        const Survey corners = survey(b, kCorners);
+        check(QStringLiteral("(%1) %2: EACH CORNER HANDLE of the camera's frame, as Windows shows it, has the two-headed arrow "
+                             "along that corner's diagonal on screen (Windows' nearest of its four)").arg(tag, how),
+              ok && corners.total == 4 && corners.right == 4, setUpSaid + frameSaid(b) + surveyText(corners));
+        const Survey turns = survey(b, kTurns);
+        check(QStringLiteral("(%1) %2: JUST OUTSIDE EACH CORNER of the camera's frame, as Windows shows it, the curved turning "
+                             "arrow bent round where that corner sits on screen").arg(tag, how),
+              ok && turns.total == 4 && turns.right == 4, setUpSaid + frameSaid(b) + surveyText(turns));
+    };
+    struct Drag
+    {
+        int moves = 0, wrong = 0;
+        bool pressRight = false;
+        QStringList wrongSaid;
+        Seen atPress;
+        Want pressWant;
+    };
+    // A drag with the pen from `from` along `path`; Windows' pointer read at the press and at every move against `wantNow`
+    // (asked after each move: the frame as it is then). `stray` (if given) runs after the move numbered `strayAfter`.
+    auto drag = [&](const QPointF &from, const QVector<QPointF> &path, const std::function<Want()> &wantNow,
+                    int strayAfter = -1, const std::function<void()> &stray = {}) {
+        Drag d;
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        d.atPress = seen();
+        d.pressWant = wantNow();
+        d.pressRight = meets(d.atPress.windows, d.pressWant);
+        for (const QPointF &p : path) {
+            pen(p, Qt::LeftButton);
+            ++d.moves;
+            const Seen s = seen();
+            const Want w = wantNow();
+            if (!meets(s.windows, w)) {
+                ++d.wrong;
+                if (d.wrongSaid.size() < 4)
+                    d.wrongSaid << QStringLiteral("at %1: %2, want %3").arg(l3c::at(p), seenText(s), wantText(w));
+            }
+            if (d.moves == strayAfter && stray) {
+                stray();
+                const Seen after = seen();
+                const Want w2 = wantNow();
+                if (!meets(after.windows, w2)) {
+                    ++d.wrong;
+                    if (d.wrongSaid.size() < 4)
+                        d.wrongSaid << QStringLiteral("right after the move from Windows: %1, want %2").arg(seenText(after),
+                                                                                                         wantText(w2));
+                }
+            }
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+        pump(150);
+        rp->canvas->repaint();
+        return d;
+    };
+    auto dragText = [&](const Drag &d) {
+        return QStringLiteral("at the press %1, want %2; %3 moves, %4 wrong%5").arg(seenText(d.atPress), wantText(d.pressWant))
+            .arg(d.moves).arg(d.wrong)
+            .arg(d.wrongSaid.isEmpty() ? QString() : QStringLiteral(" (") + d.wrongSaid.join(QStringLiteral("; ")) + QStringLiteral(")"));
+    };
+    auto dragRight = [](const Drag &d, int moves) { return d.pressRight && d.moves == moves && moves > 0 && d.wrong == 0; };
+    auto arc = [](const QPointF &centre, const QPointF &from, double degrees, int steps) {
+        QVector<QPointF> path;
+        const double radius = QLineF(centre, from).length(), a0 = std::atan2(from.y() - centre.y(), from.x() - centre.x());
+        for (int i = 1; i <= steps; ++i) {
+            const double a = a0 + qDegreesToRadians(degrees) * i / steps;
+            path << centre + QPointF(std::cos(a), std::sin(a)) * radius;
+        }
+        return path;
+    };
+    // From a point in towards `middle` - 45 % of the way - then back out to 15 % of the way (a drag that ends where it
+    // began changes nothing and makes no step).
+    auto inAndBack = [](const QPointF &from, const QPointF &middle) {
+        QVector<QPointF> path;
+        for (int i = 1; i <= 14; ++i)
+            path << from + (middle - from) * (0.45 * i / 14.0);
+        const QPointF deepest = path.last(), end = from + (middle - from) * 0.15;
+        for (int i = 1; i <= 10; ++i)
+            path << deepest + (end - deepest) * (i / 10.0);
+        return path;
+    };
+    // THE REAL CONTROLS, as (ut2r) presses them.
+    auto zoomTurn = [&](double degrees) {
+        l3k::penClick(zoomBar, QPointF(qRound(297.0 + 160.0 * (degrees + 180.0) / 360.0), 25.0));
+        pump(150);
+        rp->canvas->repaint();
+        return rp->canvas->viewRotation();
+    };
+    auto pressFlip = [&] {
+        const bool was = rp->canvas->viewFlipH();
+        l3k::penClick(flip, QPointF(flip->rect().center()));
+        pump(150);
+        rp->canvas->repaint();
+        return rp->canvas->viewFlipH() != was;
+    };
+    auto rKey = [](QEvent::Type type, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+            nullptr, type, Qt::Key_R, mods, mods & Qt::ShiftModifier ? QStringLiteral("R") : QStringLiteral("r"));
+        pump(40);
+    };
+    auto keysToCanvas = [&] {
+        rp->window.activateWindow();
+        rp->canvas->setFocus();
+        l3k::until([&] { return QApplication::focusWidget() == rp->canvas; }, 60);
+    };
+    // R held and a pen arc of `degrees` about the frame's middle, well off the frame's turning zones; the turn it gave.
+    auto rTurn = [&](double degrees) {
+        keysToCanvas();
+        const QPointF c = middleOf(frame());
+        rKey(QEvent::KeyPress);
+        const QPointF start = c + QPointF(std::cos(qDegreesToRadians(-40.0)), std::sin(qDegreesToRadians(-40.0))) * 180.0;
+        const QVector<QPointF> path = arc(c, start, degrees, 18);
+        pen(start, Qt::NoButton);
+        pen(start, Qt::LeftButton);
+        for (const QPointF &p : path)
+            pen(p, Qt::LeftButton);
+        pen(path.last(), Qt::NoButton);
+        rKey(QEvent::KeyRelease);
+        pump(100);
+        rp->canvas->repaint();
+        return rp->canvas->viewRotation();
+    };
+    auto resetView = [&] {
+        zoomTurn(0.0);
+        if (rp->canvas->viewFlipH())
+            pressFlip();
+    };
+    // The frame rolled with the pen: a press just outside its corner 2 and an arc of `degrees` about its middle - the
+    // curved arrow read at the press and at every move against corner 2 of the frame as it is then.
+    auto roll = [&](double degrees, int strayAfter = -1, const std::function<void()> &stray = {}) {
+        const QPolygonF b = frame();
+        const QPointF from = turnSpot(b, 1);
+        return drag(from, arc(middleOf(b), from, degrees, 20), [&] { return turnWant(frame(), 1); }, strayAfter, stray);
+    };
+
+    const QPolygonF frame0 = frame();
+    if (!inView(frame0) || rp->canvas->tool() != DrawingCanvas::Camera) {
+        check(QStringLiteral("(camh) the Camera tool, pressed with the pen, shows the shot camera's frame well inside the "
+                             "canvas"),
+              false, QStringLiteral("tool %1, frame %2").arg(int(rp->canvas->tool())).arg(l3c::at(middleOf(frame0))));
+        rp->storyboard->setPointerDeviceForTest(-1);
+        finish();
+        return;
+    }
+    // (camh-0) THE READER, with the pen resting inside the frame: Windows told once which window is under the mouse.
+    {
+        const QPointF mid = middleOf(frame0);
+        pen(mid + QPointF(20, 10), Qt::NoButton);
+        wincur::adopt(rp->canvas, mid + QPointF(20, 10));
+        pen(mid + QPointF(21, 10), Qt::NoButton);
+        const Seen inside = seen();
+        pen(handles().value(0), Qt::NoButton);
+        const Seen corner = seen();
+        pen(mid + QPointF(-20, 10), Qt::NoButton);
+        const Seen again = seen();
+        check(QStringLiteral("(camh-0) THE READER READS WHAT WINDOWS SHOWS over the camera's frame (GetCursor, once its Qt "
+                             "plugin was told which window is under the mouse): inside the frame the four arrows, over its "
+                             "up-left corner \"\\\", inside again the four arrows"),
+              inside.windows.name == QLatin1String("+") && corner.windows.name == QLatin1String("\\")
+                  && again.windows.name == QLatin1String("+"),
+              QStringLiteral("inside: %1; corner: %2; again: %3").arg(seenText(inside), seenText(corner), seenText(again)));
+    }
+    // (camh-1) control: the frame as it opens, the view not turned - the quarters' choice was right here too.
+    judgeFrame(QStringLiteral("camh-1"), QStringLiteral("THE FRAME AS IT OPENS, THE VIEW NOT TURNED (control)"), true,
+               QString());
+    // (camh-2) the view turned about 30 degrees with the Zoom Toolbar's Rotate (a pen click on its dial: the dial's pixels
+    // are 2.25 degrees apart, the click lands on 29.25 - as ut2r-m5's).
+    {
+        const double turned = zoomTurn(30.0);
+        judgeFrame(QStringLiteral("camh-2"), QStringLiteral("THE VIEW TURNED ABOUT 30 DEGREES WITH THE ZOOM TOOLBAR'S ROTATE"),
+                   qAbs(turned - 30.0) < 1.0, QString());
+        const bool flipped = pressFlip();
+        judgeFrame(QStringLiteral("camh-3"), QStringLiteral("THE VIEW TURNED ABOUT 30 DEGREES AND FLIPPED WITH THE FLIP BUTTON"),
+                   flipped && qAbs(turned - 30.0) < 1.0, QString());
+        resetView();
+    }
+    // (camh-4) the frame rolled 45 degrees with the pen; (camh-5) the rolled frame.
+    const int stepsRolled = stack->index();
+    {
+        const double before = frameAngle(frame());
+        const Drag d = roll(45.0);
+        const double after = frameAngle(frame());
+        const double rolled = std::fmod(after - before + 540.0, 360.0) - 180.0;
+        check(QStringLiteral("(camh-4) THE FRAME ROLLED WITH THE PEN from just outside its corner 2, an eighth of a turn: "
+                             "Windows shows the curved arrow bent round where that corner sits at the press and at every "
+                             "move - it follows the corner round"),
+              dragRight(d, 20) && qAbs(rolled - 45.0) < 3.0 && stack->index() == stepsRolled + 1,
+              frameSaid(frame()) + dragText(d) + QStringLiteral("; the frame rolled %1 deg, %2 undo step(s)")
+                  .arg(rolled, 0, 'f', 1).arg(stack->index() - stepsRolled));
+        judgeFrame(QStringLiteral("camh-5"), QStringLiteral("THE FRAME ROLLED 45 DEGREES, THE VIEW NOT TURNED (a diamond: "
+                                                            "its corners up-and-down and across)"),
+                   qAbs(rolled - 45.0) < 3.0, QString());
+    }
+    // (camh-6) mixes: the rolled frame, the view turned with R held, then flipped.
+    {
+        const double turned = rTurn(60.0);
+        judgeFrame(QStringLiteral("camh-6"), QStringLiteral("THE ROLLED FRAME, THE VIEW TURNED ABOUT 60 DEGREES WITH R HELD"),
+                   qAbs(qAbs(turned) - 60.0) < 6.0, QStringLiteral("R turned the view %1 deg; ").arg(turned, 0, 'f', 1));
+        const bool flipped = pressFlip();
+        judgeFrame(QStringLiteral("camh-7"), QStringLiteral("THE ROLLED FRAME, THE VIEW TURNED WITH R AND FLIPPED"), flipped,
+                   QString());
+        // (camh-8) a corner of the rolled frame dragged in and back, in that mix: the corner's arrow at every move.
+        const QPolygonF b = frame();
+        const Want held = cornerWant(b, 0);
+        const int stepsCorner = stack->index();
+        const Drag c = drag(handles().value(0), inAndBack(handles().value(0), middleOf(b)), [&] { return held; });
+        check(QStringLiteral("(camh-8) IN THAT MIX A CORNER OF THE FRAME DRAGGED WITH THE PEN in towards the middle and back: "
+                             "Windows shows that corner's arrow at the press and at every move"),
+              dragRight(c, 24) && stack->index() == stepsCorner + 1,
+              frameSaid(frame()) + dragText(c) + QStringLiteral("; %1 undo step(s)").arg(stack->index() - stepsCorner));
+        backTo(stepsCorner);
+        // (camh-9) in that mix the frame turned again: the curved arrow follows its corner.
+        const Drag t = roll(-50.0);
+        check(QStringLiteral("(camh-9) IN THAT MIX THE FRAME ROLLED AGAIN WITH THE PEN: Windows shows the curved arrow bent "
+                             "round where that corner sits at the press and at every move"),
+              dragRight(t, 20), frameSaid(frame()) + dragText(t));
+        backTo(stepsRolled + 1);
+        resetView();
+    }
+    // (camh-10) A MOVE FROM WINDOWS WITH NO BUTTON IN THE MIDDLE OF A TURNING DRAG (as (ut2r-m9)): the drag goes on and its
+    // arrow stays. Each move from Windows at a new place (Qt drops one at the place of the one before).
+    {
+        struct StrayMoves : QObject
+        {
+            bool armed = false;
+            int n = 0;
+            bool eventFilter(QObject *, QEvent *e) override
+            {
+                if (armed && e->type() == QEvent::MouseMove && e->spontaneous()
+                    && static_cast<QMouseEvent *>(e)->buttons() == Qt::NoButton)
+                    ++n;
+                return false;
+            }
+        } strays;
+        rp->canvas->installEventFilter(&strays);
+        const QRectF inner = QRectF(rp->canvas->rect()).adjusted(30, 30, -30, -30);
+        auto fromWindows = [&](const QPointF &at) {
+            strays.n = 0;
+            strays.armed = true;
+            wincur::adopt(rp->canvas, at);
+            pump(30);
+            strays.armed = false;
+            return strays.n;
+        };
+        // Control: with no drag open that move reaches the canvas, and off the frame Windows shows the tool's pointer -
+        // what a drag that took it for a hover would show.
+        const int alone = fromWindows(inner.topLeft());
+        const Seen aloneSeen = seen();
+        int reached = 0;
+        const double before = frameAngle(frame());
+        const Drag d = roll(45.0, 10, [&] { reached = fromWindows(inner.topLeft() + QPointF(12, 8)); });
+        const double rolled = std::fmod(frameAngle(frame()) - before + 540.0, 360.0) - 180.0;
+        check(QStringLiteral("(camh-10) A MOVE FROM WINDOWS WITH NO BUTTON IN THE MIDDLE OF A TURNING DRAG of the frame (as "
+                             "Windows sends the window under its own pointer when windows change round it): Windows still "
+                             "shows the curved arrow bent round where that corner sits - right after that move and at every "
+                             "move - and the frame goes on turning with the pen to the end of the arc"),
+              alone == 1 && reached == 1 && dragRight(d, 20) && qAbs(rolled - 45.0) < 3.0,
+              QStringLiteral("the move from Windows with no drag open: %1 (it reached the canvas %2 time(s)); in the drag it "
+                             "reached the canvas %3 time(s); ").arg(seenText(aloneSeen)).arg(alone).arg(reached)
+                  + dragText(d) + QStringLiteral("; the frame rolled %1 deg").arg(rolled, 0, 'f', 1));
+        const int first = fromWindows(inner.topLeft() + QPointF(24, 16));
+        const int again = fromWindows(inner.topLeft() + QPointF(24, 16));
+        check(QStringLiteral("(camh-10c) control: a move from Windows with no button at a new place reaches the canvas once; "
+                             "sent again at the same place it does not (Qt's Windows plugin drops it)"),
+              first == 1 && again == 0, QStringLiteral("first %1, again %2").arg(first).arg(again));
+        rp->canvas->removeEventFilter(&strays);
+        backTo(stepsRolled + 1);
+    }
+    // (camh-11) THE VIEW CHANGED UNDER A RESTING PEN: Shift+R with the pen resting on a corner of the rolled frame, the
+    // view turned 45 degrees by the Zoom Toolbar - the pointer is at once what is under the pen now (what a new hover at
+    // the same spot gives), not what it was.
+    {
+        const double turned = zoomTurn(45.0);
+        const QPolygonF b = frame();
+        const QPointF rest = handles().value(0);
+        pen(rest, Qt::NoButton);
+        const Seen before = seen();
+        keysToCanvas();
+        rKey(QEvent::KeyPress, Qt::ShiftModifier);
+        rKey(QEvent::KeyRelease, Qt::ShiftModifier);
+        pump(100);
+        const Seen rested = seen();
+        pen(rest + QPointF(1, 0), Qt::NoButton);
+        const Seen fresh = seen();
+        const bool same = rested.windows.name == fresh.windows.name
+            && (rested.windows.name != QLatin1String("curved") || wincur::apart(rested.windows.bend, fresh.windows.bend) <= 20.0);
+        const bool changed = rested.windows.name != before.windows.name
+            || (before.windows.name == QLatin1String("curved") && wincur::apart(rested.windows.bend, before.windows.bend) > 20.0);
+        check(QStringLiteral("(camh-11) THE VIEW TURNED BACK UNDER A RESTING PEN (Shift+R) over a corner of the rolled frame: "
+                             "Windows shows at once what is under the pen now - what a new hover there gives - not the arrow "
+                             "of before"),
+              qAbs(turned - 45.0) < 0.01 && qAbs(rp->canvas->viewRotation()) < 0.01 && meets(before.windows, cornerWant(b, 0))
+                  && same && changed,
+              QStringLiteral("before (view %1 deg): %2; right after Shift+R (view %3 deg): %4; a new hover there: %5")
+                  .arg(turned, 0, 'f', 1).arg(seenText(before)).arg(rp->canvas->viewRotation(), 0, 'f', 1)
+                  .arg(seenText(rested), seenText(fresh)));
+    }
+    resetView();
+    backTo(steps0);
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
+// ---- (ga) GROUP ANIMATION, ROUND GA-a (2026-12-04; Figma GA-1 766:757 and the user's answers and word of 2026-12-04) ----
+// A folder's own keys - position, turn, size, opacity, the five eases - move every layer in it: each layer is drawn through
+// its own pose first, then the group's (Panel::motionAt, the one chain Camera Phase 4 will place its cards with). The
+// fixture is the user's Ball as GA-1 draws it: the folder "Ball" holds "ball" (a red ring, the outline), "color_ball" (a
+// blue disc, the fill) and "shine" (a small magenta square with keys of its own); a second folder "Kite" (one orange
+// square, no motion) and a root "Ground" (green, no motion) stay where they are drawn. Ball's keys: frame 0 moved 100 left,
+// turned -30 degrees, 80 %; frame 12 moved 300 right and 50 down, turned 90 degrees, 150 %; Linear. Shine's own: frame 0
+// as drawn, frame 12 moved 40 right.
+namespace gaui {
+const QSize kSize(960, 540);
+const QColor kRing(220, 30, 30), kFill(30, 60, 220), kShine(210, 40, 210), kGround(30, 170, 60), kKite(240, 140, 20);
+const QPointF kBallAt(300, 270), kShineAt(300, 200), kGroundAt(850, 470), kKiteAt(150, 440);
+// Shine's magenta is read to 25 a channel, not centroidOf's 60: where the ring's red edge lies over the fill's blue edge
+// (both smoothed when turned) a few pixels come within 60 of it and pull the centre 4 px towards the ball (seen in
+// the first run, 2026-12-04, in the exported PNG).
+const int kShineTol = 25;
+enum { iPaper = 0, iGround = 1, iKiteMember = 2, iKite = 3, iFill = 4, iRing = 5, iShine = 6, iBall = 7 };
+
+shotcam::LayerKey key(double at, double dx, double dy, double rotation = 0.0, double scale = 1.0, double opacity = 1.0)
+{
+    shotcam::LayerKey k;
+    k.at = at;
+    k.pose.dx = dx;
+    k.pose.dy = dy;
+    k.pose.rotation = rotation;
+    k.pose.scale = scale;
+    k.pose.opacity = opacity;
+    k.ease = shotcam::Ease::Linear;
+    return k;
+}
+
+QVector<shotcam::LayerKey> ballKeys()
+{
+    return {key(0.0, -100, 0, -30, 0.8), key(0.5, 300, 50, 90, 1.5)};
+}
+
+// `groupMotion` false: the same project with Ball's motion taken out (its Animate off, no keys) - the controls.
+QString writeGroupProject(const QString &dir, bool groupMotion)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Group.sankotv");
+    Scene *scene = new Scene;
+    scene->number = 1;
+    auto square = [](const QString &name, const QPointF &c, int side, const QColor &colour) {
+        Layer layer = makeRasterLayer(name, kSize);
+        QPainter p(&layer.image);
+        p.fillRect(QRectF(c - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)), colour);
+        p.end();
+        return layer;
+    };
+    auto folderOf = [](const QString &name) {
+        Layer f;
+        f.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        f.name = name;
+        f.type = QStringLiteral("group");
+        return f;
+    };
+    Panel *a = makeBlankPanel(kSize);
+    a->layers.removeLast();
+    a->layers.append(square(QStringLiteral("Ground"), kGroundAt, 30, kGround));
+    Layer kiteFolder = folderOf(QStringLiteral("Kite"));
+    Layer kite = square(QStringLiteral("kite"), kKiteAt, 24, kKite);
+    kite.groupId = kiteFolder.id;
+    a->layers.append(kite);
+    a->layers.append(kiteFolder);
+    Layer ballFolder = folderOf(QStringLiteral("Ball"));
+    Layer fill = makeRasterLayer(QStringLiteral("color_ball"), kSize);
+    {
+        QPainter p(&fill.image);
+        p.setPen(Qt::NoPen);
+        p.setBrush(kFill);
+        p.drawEllipse(kBallAt, 32, 32);
+    }
+    fill.groupId = ballFolder.id;
+    Layer ring = makeRasterLayer(QStringLiteral("ball"), kSize);
+    {
+        QPainter p(&ring.image);
+        p.setPen(Qt::NoPen);
+        p.setBrush(kRing);
+        p.drawEllipse(kBallAt, 40, 40);
+        p.setCompositionMode(QPainter::CompositionMode_Clear);
+        p.drawEllipse(kBallAt, 32, 32);
+    }
+    ring.groupId = ballFolder.id;
+    Layer shine = square(QStringLiteral("shine"), kShineAt, 12, kShine);
+    shine.groupId = ballFolder.id;
+    shine.animate = true;
+    shine.pivot = kShineAt;
+    shine.keys = {key(0.0, 0, 0), key(0.5, 40, 0)};
+    if (groupMotion) {
+        ballFolder.animate = true;
+        ballFolder.pivot = kBallAt;
+        ballFolder.keys = ballKeys();
+    }
+    a->layers.append(fill);
+    a->layers.append(ring);
+    a->layers.append(shine);
+    a->layers.append(ballFolder);
+    a->activeLayerIndex = iBall;
+    a->setLength(24, 24);
+    scene->panels.append(a);
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Group");
+    data.fps = 24;
+    data.canvasSize = kSize;
+    data.scenes = {scene};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete scene;
+    return path;
+}
+
+const Layer *folderOf(const Panel &panel, const Layer &layer)
+{
+    for (const Layer &l : panel.layers)
+        if (!layer.groupId.isEmpty() && l.id == layer.groupId)
+            return &l;
+    return nullptr;
+}
+
+// THE CHAIN, WRITTEN OUT HERE ON ITS OWN (not the app's Panel::motionAt): a layer's own pose, then its folder's - or, for
+// the control, the other way round.
+QTransform ownT(const Panel &panel, const Layer &layer, double at)
+{
+    if (!layer.animate || layer.keys.isEmpty() || isGroupLayer(layer) || layer.type == QLatin1String("background"))
+        return QTransform();
+    return layerPoseTransform(layer.pivot + QPointF(panel.frameAt()), shotcam::poseFromKeys(layer.keys, at, layer.opacity));
+}
+QTransform groupT(const Panel &panel, const Layer &layer, double at)
+{
+    const Layer *f = folderOf(panel, layer);
+    if (!f || !f->animate || f->keys.isEmpty() || layer.type == QLatin1String("background"))
+        return QTransform();
+    return layerPoseTransform(f->pivot + QPointF(panel.frameAt()), shotcam::poseFromKeys(f->keys, at, 1.0));
+}
+QTransform chainT(const Panel &panel, const Layer &layer, double at, bool wrongOrder = false)
+{
+    return wrongOrder ? groupT(panel, layer, at) * ownT(panel, layer, at) : ownT(panel, layer, at) * groupT(panel, layer, at);
+}
+double chainOpacity(const Panel &panel, const Layer &layer, double at)
+{
+    const Layer *f = folderOf(panel, layer);
+    const double folderSlider = f ? qBound(0.0, f->opacity, 1.0) : 1.0;
+    const bool ownMoves = !ownT(panel, layer, at).isIdentity() || (layer.animate && !layer.keys.isEmpty()
+                                                                     && !isGroupLayer(layer));
+    double o = (ownMoves ? qBound(0.0, shotcam::poseFromKeys(layer.keys, at, layer.opacity).opacity, 1.0)
+                         : qBound(0.0, layer.opacity, 1.0))
+        * folderSlider;
+    if (f && f->animate && !f->keys.isEmpty() && layer.type != QLatin1String("background"))
+        o *= qBound(0.0, shotcam::poseFromKeys(f->keys, at, 1.0).opacity, 1.0);
+    return o;
+}
+// The panel drawn here, layer by layer, through the chain above - as the flatten's own painter calls do it.
+QImage reference(const Panel &panel, double at, bool wrongOrder = false)
+{
+    QImage out(kSize, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::white);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    for (const Layer &layer : panel.layers) {
+        const Layer *f = folderOf(panel, layer);
+        if (isGroupLayer(layer) || !layer.visible || (f && !f->visible) || !layer.hasPixels())
+            continue;
+        const bool moving = (layer.animate && !layer.keys.isEmpty() && layer.type != QLatin1String("background"))
+            || (f && f->animate && !f->keys.isEmpty() && layer.type != QLatin1String("background"));
+        const double opacity = chainOpacity(panel, layer, at);
+        if (opacity <= 0.0)
+            continue;
+        if (moving) {
+            p.save();
+            p.setOpacity(opacity);
+            p.setTransform(chainT(panel, layer, at, wrongOrder));
+            p.drawImage(0, 0, layer.pixels());
+            p.restore();
+            continue;
+        }
+        p.setOpacity(opacity);
+        layer.paintTo(p);
+    }
+    p.end();
+    return out;
+}
+// Pixels that differ at all (any channel), and the largest difference.
+int differing(const QImage &a, const QImage &b, int *largest = nullptr)
+{
+    const QImage x = a.convertToFormat(QImage::Format_ARGB32), y = b.convertToFormat(QImage::Format_ARGB32);
+    if (x.size() != y.size()) {
+        if (largest)
+            *largest = 255;
+        return x.width() * x.height() + 1;
+    }
+    int n = 0, most = 0;
+    for (int row = 0; row < x.height(); ++row) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(row));
+        const QRgb *q = reinterpret_cast<const QRgb *>(y.constScanLine(row));
+        for (int col = 0; col < x.width(); ++col) {
+            const int d = qMax(qMax(qAbs(qRed(p[col]) - qRed(q[col])), qAbs(qGreen(p[col]) - qGreen(q[col]))),
+                               qMax(qAbs(qBlue(p[col]) - qBlue(q[col])), qAbs(qAlpha(p[col]) - qAlpha(q[col]))));
+            if (d > 0)
+                ++n;
+            most = qMax(most, d);
+        }
+    }
+    if (largest)
+        *largest = most;
+    return n;
+}
+// Everything an undo must put back, byte for byte: every layer's fields, every key's numbers as their bits, and a hash of
+// every layer's pixels.
+QByteArray bytesOf(const Panel &panel)
+{
+    QByteArray b;
+    QDataStream s(&b, QIODevice::WriteOnly);
+    s << panel.activeLayerIndex << int(panel.layers.size());
+    for (const Layer &l : panel.layers) {
+        s << l.id << l.name << l.type << l.groupId << l.visible << l.opacity << l.locked << l.parallax << l.animate
+          << l.pivot << int(l.keys.size());
+        for (const shotcam::LayerKey &k : l.keys)
+            s << k.at << k.pose.dx << k.pose.dy << k.pose.rotation << k.pose.scale << k.pose.opacity << int(k.ease);
+        const QImage &img = l.image;
+        s << QCryptographicHash::hash(QByteArray::fromRawData(reinterpret_cast<const char *>(img.constBits()),
+                                                              img.isNull() ? 0 : int(img.sizeInBytes())),
+                                      QCryptographicHash::Sha1);
+    }
+    return b;
+}
+// The centre of the LARGEST connected patch of `colour` (to `tol` a channel) - on a board page, where the page's own
+// text and marks scatter stray pixels of nearly any colour (the first run read Ground and kite 0.144 apart, not 0.376).
+QPointF blobCentre(const QImage &image, const QColor &colour, int tol, int *count)
+{
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+    const int w = img.width(), h = img.height();
+    auto matches = [&](int x, int y) {
+        const QRgb c = reinterpret_cast<const QRgb *>(img.constScanLine(y))[x];
+        return qAbs(qRed(c) - colour.red()) <= tol && qAbs(qGreen(c) - colour.green()) <= tol
+            && qAbs(qBlue(c) - colour.blue()) <= tol;
+    };
+    QVector<char> seen(w * h, 0);
+    QPointF best(-1, -1);
+    int bestN = 0;
+    for (int y0 = 0; y0 < h; ++y0)
+        for (int x0 = 0; x0 < w; ++x0) {
+            if (seen[y0 * w + x0] || !matches(x0, y0))
+                continue;
+            QVector<QPoint> todo{QPoint(x0, y0)};
+            seen[y0 * w + x0] = 1;
+            double sx = 0, sy = 0;
+            int n = 0;
+            while (!todo.isEmpty()) {
+                const QPoint p = todo.takeLast();
+                sx += p.x() + 0.5;
+                sy += p.y() + 0.5;
+                ++n;
+                for (const QPoint d : {QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1)}) {
+                    const QPoint q = p + d;
+                    if (q.x() < 0 || q.y() < 0 || q.x() >= w || q.y() >= h || seen[q.y() * w + q.x()] || !matches(q.x(), q.y()))
+                        continue;
+                    seen[q.y() * w + q.x()] = 1;
+                    todo.append(q);
+                }
+            }
+            if (n > bestN) {
+                bestN = n;
+                best = QPointF(sx / n, sy / n);
+            }
+        }
+    if (count)
+        *count = bestN;
+    return best;
+}
+// The bounds of a layer's drawn pixels (stage px), as the canvas's box reads them.
+QRect opaqueRect(const QImage &image)
+{
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+    int x0 = img.width(), y0 = img.height(), x1 = -1, y1 = -1;
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x)
+            if (qAlpha(line[x]) > 0) {
+                x0 = qMin(x0, x);
+                x1 = qMax(x1, x);
+                y0 = qMin(y0, y);
+                y1 = qMax(y1, y);
+            }
+    }
+    return x1 < 0 ? QRect() : QRect(QPoint(x0, y0), QPoint(x1, y1));
+}
+} // namespace gaui
+
+void runGroupAnimPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace gaui;
+    using lmui::centroidOf;
+    using lmui::pt;
+    out() << "--- (ga) group animation, round GA-a: a folder's keys move every layer in it, own pose first, then the "
+             "group's - the model, the canvas, the preview, the strip, the SHOTS clip, the MP4, PNG and PDF, the "
+             "folder's Animate diamond, the Move tool on the group, the LAYER row, copy and paste, undo byte for byte, "
+             "the file ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/group_anim");
+    const QString project = writeGroupProject(dir, true);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        pump(50);
+    };
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = scene && !scene->panels.isEmpty() ? scene->panels.at(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    const bool shaped = pa && pa->layers.size() == 8 && isGroupLayer(pa->layers.at(iBall))
+        && isGroupLayer(pa->layers.at(iKite)) && pa->layers.at(iBall).keys == ballKeys() && pa->layers.at(iBall).animate
+        && pa->layers.at(iBall).pivot == kBallAt && pa->layers.at(iRing).groupId == pa->layers.at(iBall).id
+        && pa->layers.at(iFill).groupId == pa->layers.at(iBall).id && pa->layers.at(iShine).groupId == pa->layers.at(iBall).id
+        && pa->layers.at(iKiteMember).groupId == pa->layers.at(iKite).id && pa->layers.at(iShine).keys.size() == 2;
+    check(QStringLiteral("(ga-0) THE FIXTURE OPENS: the folder Ball with its Animate on, its pivot at the ball's centre and "
+                         "its two keys, holding ball (the outline), color_ball (the fill) and shine (keys of its own); the "
+                         "folder Kite with kite; Ground at the root"),
+          rp->ok && stack && win && shaped,
+          QStringLiteral("rig %1, layers %2").arg(rp->ok).arg(pa ? pa->layers.size() : -1));
+    if (!rp->ok || !stack || !win || !shaped) {
+        finish();
+        return;
+    }
+    clickThumb(*rp, 0);
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    rp->storyboard->layerRowClickedForTest(iBall);
+    rp->animatic->setPlayheadFrameInPanel(0, 0);
+    pump(200);
+    const shotcam::Stage stage = pa->stage();
+    const int steps0 = stack->index();
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(150);
+    };
+    // Where a point of a layer's drawing is at `at` (stage px), by the chain written out above.
+    auto want = [&](int layerIndex, const QPointF &p, double at, bool wrongOrder = false) {
+        return chainT(*pa, pa->layers.at(layerIndex), at, wrongOrder).map(p);
+    };
+    auto closeBy = [](const QPointF &a, const QPointF &b, double tol) { return QLineF(a, b).length() <= tol; };
+    // A row of the Layers panel scrolled into its list's view before the pen presses it (the list is short).
+    auto scrollTo = [](QWidget *w) {
+        for (QWidget *up = w ? w->parentWidget() : nullptr; up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(w, 0, 0);
+                pump(40);
+                break;
+            }
+    };
+
+    // (ga-1) THE ONE CHAIN, in the model.
+    {
+        const Layer &shine = pa->layers.at(iShine), &ring = pa->layers.at(iRing), &ground = pa->layers.at(iGround);
+        const QPointF got = pa->motionAt(shine, 0.5).map(kShineAt);
+        const QPointF right = want(iShine, kShineAt, 0.5), wrong = want(iShine, kShineAt, 0.5, true);
+        const QPointF ringAt = pa->motionAt(ring, 0.5).map(kBallAt);
+        check(QStringLiteral("(ga-1) THE ONE CHAIN: a layer of a moving group is drawn through its own pose first, then the "
+                             "group's - at frame 12 shine's centre is at (705, 380) (its own 40 px, then Ball's move, turn "
+                             "and size), not (745, 320) (the other way round); ball, with no keys of its own, moves with "
+                             "the group to (600, 320); Ground, at the root, does not move"),
+              closeBy(got, right, 1e-6) && closeBy(right, QPointF(705, 380), 0.01) && closeBy(wrong, QPointF(745, 320), 0.01)
+                  && closeBy(ringAt, QPointF(600, 320), 0.01) && pa->layerMoves(ring) && !ring.moves()
+                  && pa->motionAt(ground, 0.5).isIdentity() && pa->hasMotion(),
+              QStringLiteral("shine %1 (chain %2, other way %3); ball %4; ball moves %5 (own keys %6); Ground identity %7")
+                  .arg(pt(got), pt(right), pt(wrong), pt(ringAt)).arg(pa->layerMoves(ring)).arg(ring.moves())
+                  .arg(pa->motionAt(ground, 0.5).isIdentity()));
+        // Control: Ball's Animate off - its keys kept, unused: ball does not move; shine moves by its own keys alone.
+        pa->layers[iBall].animate = false;
+        const QPointF shineOwn = pa->motionAt(pa->layers.at(iShine), 0.5).map(kShineAt);
+        const bool ringStill = !pa->layerMoves(pa->layers.at(iRing)) && pa->motionAt(pa->layers.at(iRing), 0.5).isIdentity();
+        pa->layers[iBall].animate = true;
+        check(QStringLiteral("(ga-1) control: Ball's Animate off (its keys kept) - ball does not move, shine moves by its own "
+                             "keys alone (to (340, 200))"),
+              ringStill && closeBy(shineOwn, QPointF(340, 200), 1e-6), QStringLiteral("ball still %1, shine %2")
+                                                                       .arg(ringStill).arg(pt(shineOwn)));
+    }
+
+    // (ga-2) THE TWO DRAWING PATHS against the chain drawn here: the flatten (strip, SHOTS clip, PNG and PDF stills) BYTE
+    // FOR BYTE; the layered paint (canvas, preview, MP4) by each colour's centre; the outline and the fill stay aligned.
+    {
+        QStringList rows;
+        bool flatSame = true, otherWayDiffers = true, layeredRight = true, aligned = true;
+        for (const double at : {0.0, 0.25, 0.5, 0.75}) {
+            int largest = 0;
+            const int diff = differing(pa->flattenedImage(at), reference(*pa, at), &largest);
+            const int otherWay = differing(pa->flattenedImage(at), reference(*pa, at, true));
+            flatSame = flatSame && diff == 0;
+            if (at > 0.0)
+                otherWayDiffers = otherWayDiffers && otherWay > 40;
+            const QImage shot = shotcam::renderShot(*pa, shotcam::neutral(stage), stage, kSize, at);
+            int nRing = 0, nFill = 0, nShine = 0;
+            const QPointF r = centroidOf(shot, kRing, &nRing), f = centroidOf(shot, kFill, &nFill),
+                          s = centroidOf(shot, kShine, &nShine, kShineTol);
+            const QPointF wr = want(iRing, kBallAt, at), ws = want(iShine, kShineAt, at);
+            layeredRight = layeredRight && nRing > 100 && nFill > 100 && nShine > 30 && closeBy(r, wr, 1.0)
+                && closeBy(f, wr, 1.0) && closeBy(s, ws, 1.0);
+            const QImage flat = pa->flattenedImage(at);
+            const QPointF fr = centroidOf(flat, kRing), ff = centroidOf(flat, kFill);
+            aligned = aligned && closeBy(fr, ff, 0.5) && closeBy(r, f, 0.5);
+            rows << QStringLiteral("at %1: flatten vs chain %2 px differ (largest %3), other way %4 px; layered ring %5 "
+                                   "fill %6 shine %7 (want %8, %9); flatten ring %10 fill %11")
+                        .arg(at).arg(diff).arg(largest).arg(otherWay)
+                        .arg(pt(r), pt(f), pt(s), pt(wr), pt(ws), pt(fr), pt(ff));
+        }
+        check(QStringLiteral("(ga-2) THE FLATTEN (the strip, the SHOTS clips, the PNG and PDF stills) IS THE CHAIN, BYTE FOR "
+                             "BYTE, at frames 0, 6, 12 and 18"),
+              flatSame, rows.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ga-2) control: the same layers drawn the other way round (the group's pose first, then the "
+                             "layer's own) differ from it at frames 6, 12 and 18 - the comparison sees the order"),
+              otherWayDiffers, rows.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ga-2) THE LAYERED PAINT (the canvas, the preview, the MP4) puts the outline, the fill and shine "
+                             "where the chain does, to 1 px, at frames 0, 6, 12 and 18"),
+              layeredRight, rows.join(QStringLiteral("; ")));
+        check(QStringLiteral("(ga-2) THE OUTLINE STAYS ON THE FILL: the ring's centre and the disc's are one (to 0.5 px) at "
+                             "every frame, in both paths"),
+              aligned, rows.join(QStringLiteral("; ")));
+    }
+
+    // (ga-3) THE GROUP'S OPACITY KEY MULTIPLIES THE FOLDER'S OPACITY (the user's answer 6).
+    {
+        const QVector<Layer> keep = pa->layers;
+        pa->layers[iBall].keys[1].pose.opacity = 0.5;
+        pa->layers[iBall].opacity = 0.8;
+        const double ringAt12 = pa->layerOpacityAt(pa->layers.at(iRing), 0.5);
+        const double ringAt6 = pa->layerOpacityAt(pa->layers.at(iRing), 0.25);
+        const double shineAt12 = pa->layerOpacityAt(pa->layers.at(iShine), 0.5);
+        const double groundAt12 = pa->layerOpacityAt(pa->layers.at(iGround), 0.5);
+        const int diff12 = differing(pa->flattenedImage(0.5), reference(*pa, 0.5));
+        const int diff6 = differing(pa->flattenedImage(0.25), reference(*pa, 0.25));
+        pa->layers = keep;
+        check(QStringLiteral("(ga-3) THE GROUP'S OPACITY KEY MULTIPLIES THE FOLDER'S OPACITY: Ball's key at frame 12 at 50 %, "
+                             "its Opacity 80 % - ball is drawn at 40 % there, 60 % at frame 6 (the key's 75 %), shine at 40 % "
+                             "(its own keys' 100 %); Ground at 100 %; the flatten is the chain's byte for byte"),
+              qAbs(ringAt12 - 0.4) < 1e-12 && qAbs(ringAt6 - 0.6) < 1e-12 && qAbs(shineAt12 - 0.4) < 1e-12
+                  && groundAt12 == 1.0 && diff12 == 0 && diff6 == 0,
+              QStringLiteral("ball %1 / %2, shine %3, Ground %4; differing px %5 / %6").arg(ringAt12).arg(ringAt6)
+                  .arg(shineAt12).arg(groundAt12).arg(diff12).arg(diff6));
+    }
+
+    // (ga-4) EVERY PLACE THE FILM IS SHOWN shows the group alike.
+    const QTransform view0 = rp->canvas->viewTransformForTest();
+    auto colourNear = [&](const QImage &img, const QColor &colour, const QPointF &at, int half, int *n) {
+        const QRect window(at.toPoint() - QPoint(half, half), QSize(2 * half, 2 * half));
+        const QPointF c = centroidOf(img.copy(window), colour, n);
+        return *n ? c + QPointF(window.topLeft()) : c;
+    };
+    {
+        // The canvas: the Drawing view (Brush) shows the layers as drawn; the Camera tool and the Move tool on the animated
+        // group show them where frame 12 puts them.
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        rp->canvas->setTool(DrawingCanvas::Brush);
+        pump(200);
+        const QTransform view = rp->canvas->viewTransformForTest();
+        auto readCanvas = [&](QStringList *said) {
+            rp->canvas->repaint();
+            const QImage img = rp->canvas->grab().toImage();
+            int a = 0, b = 0, c = 0;
+            const QPointF r = colourNear(img, kRing, view.map(want(iRing, kBallAt, 0.5)), 40, &a);
+            const QPointF f = colourNear(img, kFill, view.map(want(iRing, kBallAt, 0.5)), 40, &b);
+            const QPointF s = colourNear(img, kShine, view.map(want(iShine, kShineAt, 0.5)), 20, &c);
+            *said << QStringLiteral("ring %1 (%2 px) fill %3 (%4 px) shine %5 (%6 px)").arg(pt(r)).arg(a).arg(pt(f)).arg(b)
+                         .arg(pt(s)).arg(c);
+            return a > 20 && b > 20 && c > 4 && closeBy(r, view.map(want(iRing, kBallAt, 0.5)), 1.5)
+                && closeBy(f, view.map(want(iRing, kBallAt, 0.5)), 1.5) && closeBy(s, view.map(want(iShine, kShineAt, 0.5)), 1.5);
+        };
+        QStringList said;
+        int nDrawn = 0;
+        const QPointF drawn = colourNear(rp->canvas->grab().toImage(), kRing, view.map(kBallAt), 40, &nDrawn);
+        said << QStringLiteral("drawing view ring %1 (want %2)").arg(pt(drawn), pt(view.map(kBallAt)));
+        rp->canvas->setTool(DrawingCanvas::Camera);
+        pump(200);
+        said << QStringLiteral("Camera tool:");
+        const bool camera = readCanvas(&said);
+        rp->canvas->setTool(DrawingCanvas::Move);
+        pump(200);
+        said << QStringLiteral("Move tool on Ball:");
+        const bool move = rp->canvas->poseModeForTest() && readCanvas(&said);
+        rp->canvas->setTool(DrawingCanvas::Brush);
+        pump(150);
+        check(QStringLiteral("(ga-4) THE CANVAS: the Drawing view shows the group as drawn (a stroke lands where the pen is); "
+                             "the Camera tool and the Move tool on the animated group show the outline, the fill and shine "
+                             "where frame 12 puts them, to 1.5 px"),
+              nDrawn > 20 && closeBy(drawn, view.map(kBallAt), 1.5) && camera && move, said.join(QStringLiteral("; ")));
+    }
+    {
+        // The preview, paused at frames 12 and 0.
+        const bool clearOnPlay = rp->storyboard->clearStageOnPlay();
+        rp->storyboard->setClearStageOnPlay(false);
+        rp->animatic->togglePlay();
+        pump(150);
+        if (rp->animatic->isPlaying())
+            rp->animatic->togglePlay();
+        QWidget *display = rp->animatic->previewDisplayForTest();
+        auto inPreview = [&](int frame, const QColor &colour) {
+            rp->animatic->setPlayheadFrameInPanel(0, frame);
+            pump(150);
+            const QRect pic = rp->animatic->previewPictureRectForTest();
+            const QImage img = display ? display->grab().toImage().copy(pic) : QImage();
+            const QPointF c = centroidOf(img, colour, nullptr, colour == kShine ? kShineTol : 60);
+            return QPointF(c.x() * 960.0 / qMax(1, pic.width()), c.y() * 540.0 / qMax(1, pic.height()));
+        };
+        const QPointF r12 = inPreview(12, kRing), s12 = inPreview(12, kShine), r0 = inPreview(0, kRing),
+                      s0 = inPreview(0, kShine);
+        rp->animatic->leavePreview();
+        rp->storyboard->setClearStageOnPlay(clearOnPlay);
+        pump(100);
+        check(QStringLiteral("(ga-4) THE PREVIEW plays the group's motion: paused at frame 12 and at frame 0, the outline and "
+                             "shine are where the chain puts them, to 3 px of the frame"),
+              display && closeBy(r12, want(iRing, kBallAt, 0.5), 3.0) && closeBy(s12, want(iShine, kShineAt, 0.5), 3.0)
+                  && closeBy(r0, want(iRing, kBallAt, 0.0), 3.0) && closeBy(s0, want(iShine, kShineAt, 0.0), 3.0),
+              QStringLiteral("frame 12 ring %1 shine %2 (want %3, %4); frame 0 ring %5 shine %6 (want %7, %8)")
+                  .arg(pt(r12), pt(s12), pt(want(iRing, kBallAt, 0.5)), pt(want(iShine, kShineAt, 0.5)), pt(r0), pt(s0),
+                       pt(want(iRing, kBallAt, 0.0)), pt(want(iShine, kShineAt, 0.0))));
+    }
+    {
+        // The strip and the SHOTS clip: the panel's first frame (Ball 100 px left, turned -30, 80 %).
+        rp->timeline->setZoomForTest(800);
+        pump(200);
+        int nStrip = 0;
+        const QImage strip = rp->storyboard->stripThumbForTest(pa, 1.0).toImage();
+        const QPointF s = centroidOf(strip, kRing, &nStrip);
+        const QPointF stripAt(s.x() * 960.0 / qMax(1, strip.width()), s.y() * 540.0 / qMax(1, strip.height()));
+        const QString thumbRect = rp->timeline->clipPartsForTest(0).value(QStringLiteral("thumb")).toString();
+        const QStringList parts = thumbRect.split(QRegularExpression(QStringLiteral("[, x]")), Qt::SkipEmptyParts);
+        QRect thumb;
+        if (parts.size() == 4)
+            thumb = QRect(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt(), parts.at(3).toInt());
+        const QImage surface = rp->surface->grab().toImage();
+        const qreal dpr = surface.devicePixelRatio();
+        const QImage clipImg = surface.copy(QRect((thumb.topLeft() * dpr), thumb.size() * dpr));
+        // In the clip's small picture the ring is under a pixel wide: the fill (a disc) is read there.
+        int nClip = 0;
+        const QPointF c = centroidOf(clipImg, kFill, &nClip);
+        const double sc = qMax(thumb.width() * dpr / 960.0, thumb.height() * dpr / 540.0);
+        const QPointF wantClip = QPointF(thumb.width() * dpr / 2.0, thumb.height() * dpr / 2.0)
+            + sc * (want(iRing, kBallAt, 0.0) - QPointF(480, 270));
+        rp->timeline->setZoomForTest(100);
+        pump(100);
+        check(QStringLiteral("(ga-4) THE STRIP AND THE SHOTS CLIP show the panel's first frame with the group posed: the "
+                             "outline 100 px left of where it is drawn"),
+              nStrip > 4 && closeBy(stripAt, want(iRing, kBallAt, 0.0), 8.0) && nClip > 0 && !thumb.isEmpty()
+                  && closeBy(c, wantClip, 2.0),
+              QStringLiteral("strip %1 (%2 px; want %3), clip %4 (want %5) in %6").arg(pt(stripAt)).arg(nStrip)
+                  .arg(pt(want(iRing, kBallAt, 0.0)), pt(c), pt(wantClip), thumbRect));
+    }
+    {
+        // The MP4's frames, the PNG and the PDF.
+        const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+        QStringList said;
+        bool movie = !rows.isEmpty();
+        for (const int frame : {0, 6, 12}) {
+            const QImage img = rows.isEmpty() ? QImage() : sankoexport::renderMovieFrameAt(rows.first(), frame, kSize);
+            const double at = shotcam::panelAt(frame, 24);
+            const QPointF r = centroidOf(img, kRing), f = centroidOf(img, kFill),
+                          s = centroidOf(img, kShine, nullptr, kShineTol);
+            movie = movie && closeBy(r, want(iRing, kBallAt, at), 1.0) && closeBy(f, want(iRing, kBallAt, at), 1.0)
+                && closeBy(s, want(iShine, kShineAt, at), 1.0);
+            said << QStringLiteral("MP4 frame %1: ring %2 fill %3 shine %4 (want %5, %6)").arg(frame)
+                        .arg(pt(r), pt(f), pt(s), pt(want(iRing, kBallAt, at)), pt(want(iShine, kShineAt, at)));
+        }
+        check(QStringLiteral("(ga-4) THE MP4: its frames 0, 6 and 12 show the outline, the fill and shine where the chain "
+                             "puts them, to 1 px"),
+              movie, said.join(QStringLiteral("; ")));
+        const QString pngDir = dir + QStringLiteral("/png");
+        QDir(pngDir).removeRecursively();
+        QDir().mkpath(pngDir);
+        const sankoexport::FilesResult png = rp->window.exportPngForTest(pngDir);
+        const QImage file = png.written.isEmpty() ? QImage() : QImage(png.written.first());
+        const QPointF pr = centroidOf(file, kRing), ps = centroidOf(file, kShine, nullptr, kShineTol);
+        const int pngDiff = differing(file, pa->flattenedImage(0.0));
+        check(QStringLiteral("(ga-4) THE PNG shows the panel's first frame with the group posed - the flatten's picture"),
+              png.ok && closeBy(pr, want(iRing, kBallAt, 0.0), 1.0) && closeBy(ps, want(iShine, kShineAt, 0.0), 1.0),
+              QStringLiteral("written %1, ring %2 shine %3 (want %4, %5), %6 px differ from the flatten")
+                  .arg(png.written.size()).arg(pt(pr), pt(ps), pt(want(iRing, kBallAt, 0.0)),
+                                               pt(want(iShine, kShineAt, 0.0)))
+                  .arg(pngDiff));
+        // The PDF's page: where the fill and shine are, read against the two layers that do not move (Ground and kite).
+        QImage page(QSize(1123, 794), QImage::Format_ARGB32_Premultiplied);
+        page.fill(Qt::white);
+        {
+            QPainter painter(&page);
+            sankoexport::paintBoardPage(painter, page.size(), 96, rows, 0, QStringLiteral("Group"));
+        }
+        page.save(dir + QStringLiteral("/pdf_page.png"));
+        int nG = 0, nK = 0, nF = 0;
+        const QPointF g = blobCentre(page, kGround, 40, &nG), k = blobCentre(page, kKite, 40, &nK),
+                      f = blobCentre(page, kFill, 40, &nF);
+        const double scale = QLineF(g, k).length() / QLineF(kGroundAt, kKiteAt).length();
+        const QPointF fillOnStage = scale > 0 ? kGroundAt + (f - g) / scale : QPointF(-1, -1);
+        check(QStringLiteral("(ga-4) THE PDF's picture shows the group posed: the fill, read against Ground and kite (which "
+                             "do not move), is where the first frame puts it, not where it is drawn"),
+              nG > 4 && nK > 4 && nF > 20 && closeBy(fillOnStage, want(iRing, kBallAt, 0.0), 6.0)
+                  && !closeBy(fillOnStage, kBallAt, 40.0),
+              QStringLiteral("page scale %1 (Ground %2 px, kite %3 px, fill %4 px), fill on the stage %5 (want %6; drawn at %7)")
+                  .arg(scale, 0, 'f', 3).arg(nG).arg(nK).arg(nF)
+                  .arg(pt(fillOnStage), pt(want(iRing, kBallAt, 0.0)), pt(kBallAt)));
+    }
+
+    // (ga-5) THE ANIMATE DIAMOND ON THE FOLDER (GA-1 section 1): right after the eye, in its layers' diamonds' column.
+    {
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        rp->storyboard->rebuildLayerPanelForTest();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(100);
+        QAbstractButton *ballDiamond = rp->storyboard->layerAnimateButtonForTest(iBall);
+        QAbstractButton *ringDiamond = rp->storyboard->layerAnimateButtonForTest(iRing);
+        bool placed = false;
+        int columnGap = 99;
+        if (ballDiamond && ballDiamond->parentWidget()) {
+            QWidget *row = ballDiamond->parentWidget();
+            QToolButton *eye = row->findChild<QToolButton *>(QStringLiteral("layerEye"));
+            QPushButton *chevron = nullptr;
+            for (QPushButton *b : row->findChildren<QPushButton *>())
+                if (b->text() == QString::fromUtf8("\xE2\x96\xBE") || b->text() == QString::fromUtf8("\xE2\x96\xB8"))
+                    chevron = b;
+            placed = eye && chevron && eye->geometry().right() < ballDiamond->geometry().left()
+                && ballDiamond->geometry().right() < chevron->geometry().left();
+            if (ringDiamond)
+                columnGap = qAbs(ringDiamond->mapTo(rp->storyboard, QPoint(0, 0)).x()
+                                 - ballDiamond->mapTo(rp->storyboard, QPoint(0, 0)).x());
+        }
+        const bool solidAt0 = ballDiamond && ballDiamond->property("animate").toBool()
+            && ballDiamond->property("keyHere").toBool();
+        QAbstractButton *kiteDiamond = rp->storyboard->layerAnimateButtonForTest(iKite);
+        check(QStringLiteral("(ga-5) THE FOLDER'S ANIMATE DIAMOND: on Ball's row between the eye and the chevron, on and solid "
+                             "at frame 0 (a key there); Kite's is there and off; its tooltip is its name alone"),
+              ballDiamond && placed && solidAt0 && kiteDiamond && !kiteDiamond->property("animate").toBool()
+                  && ballDiamond->toolTip() == QLatin1String("Animate"),
+              QStringLiteral("Ball %1 placed %2 solid %3, Kite %4, tooltip '%5', the layers' diamonds %6 px further in "
+                             "(the members' indent)")
+                  .arg(ballDiamond != nullptr).arg(placed).arg(solidAt0).arg(kiteDiamond != nullptr)
+                  .arg(ballDiamond ? ballDiamond->toolTip() : QString()).arg(columnGap));
+        // Kite's diamond pressed with the pen at frame 6: the group's first key there, its pivot the centre of kite's art.
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        kiteDiamond = rp->storyboard->layerAnimateButtonForTest(iKite);
+        scrollTo(kiteDiamond);
+        const QByteArray before = bytesOf(*pa);
+        const int steps = stack->index();
+        rp->storyboard->clearNoteForTest();
+        QString underPen;
+        if (kiteDiamond) {
+            QWidget *under = QApplication::widgetAt(kiteDiamond->mapToGlobal(kiteDiamond->rect().center()));
+            underPen = under ? under->metaObject()->className() + QStringLiteral(" '") + under->objectName()
+                                   + QLatin1Char('\'')
+                             : QStringLiteral("nothing");
+            l3k::penClick(kiteDiamond, QPointF(kiteDiamond->rect().center()));
+        }
+        pump(200);
+        const QByteArray after = bytesOf(*pa);
+        const Layer kite = pa->layers.at(iKite); // a copy: the undo below replaces the layer list
+        const bool keyed = kite.animate && kite.keys.size() == 1 && layerKeyFrame(kite.keys.at(0), 24) == 6
+            && kite.keys.at(0).pose == shotcam::LayerPose() && closeBy(kite.pivot, kKiteAt, 0.75);
+        const QString step = stack->index() == steps + 1 ? stack->text(stack->index() - 1) : QString();
+        const QString note = rp->storyboard->lastNoteForTest();
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        stack->undo();
+        pump(150);
+        check(QStringLiteral("(ga-5) THE DIAMOND PRESSED WITH THE PEN on Kite at frame 6: the group is animated with its first "
+                             "key there (as it is: no move, no turn, 100 %, opacity 100 %), its pivot the centre of its "
+                             "layers' art; ONE step, \"Animate Group\"; the bar says \"Kite is animated: a key at frame 7\"; "
+                             "undo and redo put the layers back BYTE FOR BYTE"),
+              keyed && step == QLatin1String("Animate Group") && note == QLatin1String("Kite is animated: a key at frame 7")
+                  && undone && redone && before != after,
+              QStringLiteral("keyed %1 (pivot %2), step '%3', note '%4', undo %5, redo %6; under the pen: %7").arg(keyed)
+                  .arg(pt(kite.pivot)).arg(step, note).arg(undone).arg(redone).arg(underPen));
+        // Ball's diamond pressed: Animate off - its keys kept, its layers no longer follow them.
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        ballDiamond = rp->storyboard->layerAnimateButtonForTest(iBall);
+        scrollTo(ballDiamond);
+        const QByteArray onBytes = bytesOf(*pa);
+        const int stepsOff = stack->index();
+        if (ballDiamond)
+            l3k::penClick(ballDiamond, QPointF(ballDiamond->rect().center()));
+        pump(200);
+        const QByteArray offBytes = bytesOf(*pa);
+        const QPointF ringOff = centroidOf(pa->flattenedImage(0.5), kRing),
+                      shineOff = centroidOf(pa->flattenedImage(0.5), kShine, nullptr, kShineTol);
+        const bool off = !pa->layers.at(iBall).animate && pa->layers.at(iBall).keys == ballKeys();
+        const QString offStep = stack->index() == stepsOff + 1 ? stack->text(stack->index() - 1) : QString();
+        stack->undo();
+        pump(150);
+        const bool offUndone = bytesOf(*pa) == onBytes;
+        stack->redo();
+        pump(150);
+        const bool offRedone = bytesOf(*pa) == offBytes;
+        stack->undo();
+        pump(150);
+        check(QStringLiteral("(ga-5) BALL'S DIAMOND PRESSED: Animate off, its keys kept; its layers are where they are drawn "
+                             "at frame 12 (shine moved by its own keys alone); one step, \"Stop Animating Group\"; undo and "
+                             "redo byte for byte"),
+              off && closeBy(ringOff, kBallAt, 0.5) && closeBy(shineOff, QPointF(340, 200), 0.75)
+                  && offStep == QLatin1String("Stop Animating Group") && offUndone && offRedone
+                  && pa->layers.at(iBall).animate,
+              QStringLiteral("off %1, ball %2, shine %3, step '%4', undo %5, redo %6").arg(off).arg(pt(ringOff), pt(shineOff))
+                  .arg(offStep).arg(offUndone).arg(offRedone));
+    }
+    backTo(steps0);
+
+    // (ga-6) THE MOVE TOOL ON THE ANIMATED GROUP (GA-1 section 6): its box round all its layers' art at the playhead; a drag
+    // makes the group's key, live as it goes; a turn and a size the same; on a layer of the group its own key, through the
+    // group's pose.
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    // A drag with the pen from `from` along `path`; `midway` is called once halfway (the drag still held).
+    auto drag = [&](const QPointF &from, const QVector<QPointF> &path, const std::function<void()> &midway = nullptr) {
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        for (int i = 0; i < path.size(); ++i) {
+            pen(path.at(i), Qt::LeftButton);
+            if (midway && i == path.size() / 2)
+                midway();
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+        pump(150);
+    };
+    auto line = [](const QPointF &a, const QPointF &b, int steps) {
+        QVector<QPointF> out;
+        for (int i = 1; i <= steps; ++i)
+            out << a + (b - a) * (double(i) / steps);
+        return out;
+    };
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        rp->canvas->setTool(DrawingCanvas::Move);
+        pump(250);
+        rp->canvas->repaint();
+        const QTransform view = rp->canvas->viewTransformForTest();
+        const double at6 = 0.25;
+        QRectF unionArt;
+        for (const int i : {iFill, iRing, iShine}) {
+            const QRectF r = ownT(*pa, pa->layers.at(i), at6).mapRect(QRectF(opaqueRect(pa->layers.at(i).image)));
+            unionArt = unionArt.isEmpty() ? r : unionArt.united(r);
+        }
+        const QPolygonF wantBox = view.map(groupT(*pa, pa->layers.at(iRing), at6).map(QPolygonF(QRectF(unionArt.toAlignedRect()))));
+        const QPolygonF box = rp->canvas->poseBoxForTest();
+        bool boxRight = box.size() >= 4 && wantBox.size() >= 4;
+        for (int i = 0; boxRight && i < 4; ++i)
+            boxRight = closeBy(box.at(i), wantBox.at(i), 1.0);
+        const int ghosts = rp->canvas->poseGhostsForTest().size();
+        const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+        const QString chip = rp->canvas->poseChipForTest();
+        check(QStringLiteral("(ga-6) THE MOVE TOOL ON BALL (Animate on): the box goes round all its layers' art as frame 6 "
+                             "draws them - each through its own pose, the whole through the group's; a faint copy at each of "
+                             "its other keys (frames 0 and 12); the bar names the group's place (\"Ball · frame 7 · between "
+                             "key 1 and key 2\")"),
+              rp->canvas->poseModeForTest() && boxRight && ghosts == 2
+                  && chip == QStringLiteral("Ball") + dot + QStringLiteral("frame 7") + dot
+                         + QStringLiteral("between key 1 and key 2"),
+              QStringLiteral("pose mode %1, box %2 (want %3), ghosts %4, chip '%5'").arg(rp->canvas->poseModeForTest())
+                  .arg(box.size() >= 4 ? pt(box.at(0)) + QLatin1Char(' ') + pt(box.at(2)) : QStringLiteral("none"))
+                  .arg(wantBox.size() >= 4 ? pt(wantBox.at(0)) + QLatin1Char(' ') + pt(wantBox.at(2)) : QString())
+                  .arg(ghosts).arg(chip));
+
+        // A DRAG INSIDE: the group's key at frame 6, live while held.
+        const QPointF from = box.boundingRect().center(), to = from + QPointF(60, 30);
+        const QPointF ringStart = view.map(want(iRing, kBallAt, at6));
+        const QByteArray before = bytesOf(*pa);
+        const qint64 ringPixels = pa->layers.at(iRing).contentKey();
+        const shotcam::LayerPose startPose = pa->layerPoseAt(pa->layers.at(iBall), at6);
+        const int steps = stack->index();
+        QPointF ringMid(-1, -1), fillMid(-1, -1);
+        QPointF penMid;
+        int nMid = 0, nFillMid = 0;
+        const QVector<QPointF> path = line(from, to, 10);
+        drag(from, path, [&] {
+            penMid = path.at(path.size() / 2);
+            rp->canvas->repaint();
+            const QImage img = rp->canvas->grab().toImage();
+            ringMid = colourNear(img, kRing, ringStart + (penMid - from), 45, &nMid);
+            fillMid = colourNear(img, kFill, ringStart + (penMid - from), 45, &nFillMid);
+        });
+        const QByteArray after = bytesOf(*pa);
+        const QPointF moved = view.inverted().map(to) - view.inverted().map(from);
+        const Layer &ball = pa->layers.at(iBall);
+        int k6 = -1;
+        for (int k = 0; k < ball.keys.size(); ++k)
+            if (layerKeyFrame(ball.keys.at(k), 24) == 6)
+                k6 = k;
+        const bool keyed = ball.keys.size() == 3 && k6 >= 0 && qAbs(ball.keys.at(k6).pose.dx - (startPose.dx + moved.x())) < 0.01
+            && qAbs(ball.keys.at(k6).pose.dy - (startPose.dy + moved.y())) < 0.01
+            && qAbs(ball.keys.at(k6).pose.rotation - startPose.rotation) < 1e-9
+            && qAbs(ball.keys.at(k6).pose.scale - startPose.scale) < 1e-9;
+        const QString step = stack->index() == steps + 1 ? stack->text(stack->index() - 1) : QString();
+        const QImage flat = pa->flattenedImage(at6);
+        const QPointF ringNow = centroidOf(flat, kRing), fillNow = centroidOf(flat, kFill);
+        const QPointF ringWant = want(iRing, kBallAt, at6);
+        check(QStringLiteral("(ga-6) A DRAG INSIDE BALL'S BOX with the pen: ball and color_ball follow it together while it "
+                             "is held (the canvas mid-drag); let go, the group's key at frame 6 holds the move (its turn and "
+                             "size as they were) - one step, \"Set Group Key\"; no pixel of its layers changes; the outline "
+                             "is still on the fill"),
+              keyed && step == QLatin1String("Set Group Key") && nMid > 20 && nFillMid > 20
+                  && closeBy(ringMid, ringStart + (penMid - from), 1.5) && closeBy(fillMid, ringMid, 1.0)
+                  && pa->layers.at(iRing).contentKey() == ringPixels && closeBy(ringNow, ringWant, 0.75)
+                  && closeBy(fillNow, ringNow, 0.5),
+              QStringLiteral("keys %1, key at frame 6 %2: %3, %4 (want %5, %6); step '%7'; mid-drag ring %8 fill %9 (want "
+                             "%10); after: ring %11 fill %12 (want %13)")
+                  .arg(ball.keys.size()).arg(k6).arg(k6 >= 0 ? ball.keys.at(k6).pose.dx : 0)
+                  .arg(k6 >= 0 ? ball.keys.at(k6).pose.dy : 0).arg(startPose.dx + moved.x()).arg(startPose.dy + moved.y())
+                  .arg(step, pt(ringMid), pt(fillMid), pt(ringStart + (penMid - from)), pt(ringNow), pt(fillNow),
+                       pt(ringWant)));
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        stack->undo();
+        pump(150);
+        check(QStringLiteral("(ga-6) ...undo and redo put the layers back BYTE FOR BYTE"), undone && redone && before != after,
+              QStringLiteral("undo %1, redo %2").arg(undone).arg(redone));
+
+        // A TURNING DRAG: just outside the box's corner 3 (bottom right), 30 degrees round its pivot.
+        rp->canvas->repaint();
+        const QPolygonF box2 = rp->canvas->poseBoxForTest();
+        const QPointF pivotW = rp->canvas->posePivotForTest();
+        if (box2.size() >= 4) {
+            const QPointF corner = box2.at(2);
+            const QPointF outward = (corner - pivotW) / qMax(1e-6, QLineF(pivotW, corner).length());
+            const QPointF start = corner + outward * 15.0;
+            const double r0 = QLineF(pivotW, start).length();
+            const double a0 = std::atan2(start.y() - pivotW.y(), start.x() - pivotW.x());
+            QVector<QPointF> arc;
+            for (int i = 1; i <= 12; ++i) {
+                const double a = a0 + qDegreesToRadians(30.0) * i / 12.0;
+                arc << pivotW + QPointF(std::cos(a), std::sin(a)) * r0;
+            }
+            const QByteArray b0 = bytesOf(*pa);
+            const shotcam::LayerPose p0 = pa->layerPoseAt(pa->layers.at(iBall), at6);
+            const int s0 = stack->index();
+            drag(start, arc);
+            const QByteArray b1 = bytesOf(*pa);
+            const shotcam::LayerPose p1 = pa->layerPoseAt(pa->layers.at(iBall), at6);
+            const QString turnStep = stack->index() == s0 + 1 ? stack->text(stack->index() - 1) : QString();
+            stack->undo();
+            pump(150);
+            const bool tUndone = bytesOf(*pa) == b0;
+            stack->redo();
+            pump(150);
+            const bool tRedone = bytesOf(*pa) == b1;
+            stack->undo();
+            pump(150);
+            check(QStringLiteral("(ga-6) A TURNING DRAG just outside a corner of Ball's box, 30 degrees round: the group's key "
+                                 "at frame 6 turns 30 degrees more, one step (\"Set Group Key\"); undo and redo byte for byte"),
+                  qAbs(p1.rotation - p0.rotation - 30.0) < 1.0 && turnStep == QLatin1String("Set Group Key") && tUndone
+                      && tRedone,
+                  QStringLiteral("turn %1 -> %2, step '%3', undo %4, redo %5").arg(p0.rotation).arg(p1.rotation)
+                      .arg(turnStep).arg(tUndone).arg(tRedone));
+            // A SIZE: corner 3 itself, out along the line from the pivot to 125 %.
+            const QByteArray c0 = bytesOf(*pa);
+            const int sc0 = stack->index();
+            drag(corner, line(corner, pivotW + (corner - pivotW) * 1.25, 10));
+            const QByteArray c1 = bytesOf(*pa);
+            const shotcam::LayerPose p2 = pa->layerPoseAt(pa->layers.at(iBall), at6);
+            const QString sizeStep = stack->index() == sc0 + 1 ? stack->text(stack->index() - 1) : QString();
+            stack->undo();
+            pump(150);
+            const bool sUndone = bytesOf(*pa) == c0;
+            stack->redo();
+            pump(150);
+            const bool sRedone = bytesOf(*pa) == c1;
+            stack->undo();
+            pump(150);
+            check(QStringLiteral("(ga-6) A CORNER OF BALL'S BOX DRAGGED out to 125 %: the group's key at frame 6 is 125 % of "
+                                 "its size, one step (\"Set Group Key\"); undo and redo byte for byte"),
+                  qAbs(p2.scale / p0.scale - 1.25) < 0.02 && sizeStep == QLatin1String("Set Group Key") && sUndone && sRedone,
+                  QStringLiteral("size %1 -> %2, step '%3', undo %4, redo %5").arg(p0.scale).arg(p2.scale).arg(sizeStep)
+                      .arg(sUndone).arg(sRedone));
+        } else {
+            check(QStringLiteral("(ga-6) Ball's box is there for the turn and the size"), false);
+        }
+
+        // A LAYER OF THE GROUP: shine selected at frame 12 - its box where the group has put it; a drag makes its own key,
+        // read back through the group's pose, and the art follows the pen.
+        rp->storyboard->layerRowClickedForTest(iShine);
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        pump(250);
+        rp->canvas->repaint();
+        const QPolygonF sbox = rp->canvas->poseBoxForTest();
+        const QPointF shineWant = view.map(want(iShine, kShineAt, 0.5));
+        const QPointF sFrom = sbox.boundingRect().center(), sTo = sFrom + QPointF(30, 0);
+        const QByteArray m0 = bytesOf(*pa);
+        const int ms0 = stack->index();
+        const QPointF shineBefore = centroidOf(pa->flattenedImage(0.5), kShine, nullptr, kShineTol);
+        drag(sFrom, line(sFrom, sTo, 8));
+        const QByteArray m1 = bytesOf(*pa);
+        const QPointF shineAfter = centroidOf(pa->flattenedImage(0.5), kShine, nullptr, kShineTol);
+        const QPointF movedC = view.inverted().map(sTo) - view.inverted().map(sFrom);
+        const QString memberStep = stack->index() == ms0 + 1 ? stack->text(stack->index() - 1) : QString();
+        // Its own key at frame 12: the move read back through Ball's pose there (turned 90, 150 %).
+        const QTransform groupLinear = QTransform(groupT(*pa, pa->layers.at(iShine), 0.5).m11(),
+                                                  groupT(*pa, pa->layers.at(iShine), 0.5).m12(),
+                                                  groupT(*pa, pa->layers.at(iShine), 0.5).m21(),
+                                                  groupT(*pa, pa->layers.at(iShine), 0.5).m22(), 0, 0);
+        const QPointF local = groupLinear.inverted().map(movedC);
+        const shotcam::LayerKey &ownKey = pa->layers.at(iShine).keys.value(1);
+        stack->undo();
+        pump(150);
+        const bool mUndone = bytesOf(*pa) == m0;
+        stack->redo();
+        pump(150);
+        const bool mRedone = bytesOf(*pa) == m1;
+        stack->undo();
+        pump(150);
+        check(QStringLiteral("(ga-6) SHINE (a layer of Ball, its own Animate on) at frame 12: its box is where the group has "
+                             "put it; a drag with the pen makes ITS OWN key, read back through the group's turn and size, so "
+                             "the art follows the pen to 1 px - one step (\"Set Layer Key\"); undo and redo byte for byte"),
+              sbox.size() >= 4 && closeBy(sFrom, shineWant, 1.5) && closeBy(shineAfter - shineBefore, movedC, 1.0)
+                  && qAbs(ownKey.pose.dx - (40 + local.x())) < 0.05 && qAbs(ownKey.pose.dy - local.y()) < 0.05
+                  && memberStep == QLatin1String("Set Layer Key") && mUndone && mRedone,
+              QStringLiteral("box centre %1 (want %2), shine moved %3 (pen %4), own key %5, %6 (want %7, %8), step '%9', "
+                             "undo %10, redo %11")
+                  .arg(pt(sFrom), pt(shineWant), pt(shineAfter - shineBefore), pt(movedC)).arg(ownKey.pose.dx)
+                  .arg(ownKey.pose.dy).arg(40 + local.x()).arg(local.y()).arg(memberStep).arg(mUndone).arg(mRedone));
+        pen(QPointF(5, 5), Qt::NoButton);
+        rp->canvas->setTool(DrawingCanvas::Brush);
+        pump(150);
+    }
+    backTo(steps0);
+
+    // (ga-7) THE LAYER ROW (GA-1 section 5).
+    {
+        rp->timeline->setZoomForTest(400);
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(200);
+        auto marks = [&](QStringList *own, QStringList *dim) {
+            for (const QVariant &v : rp->timeline->layerKeysForTest()) {
+                const QVariantMap m = v.toMap();
+                const QString frame = QString::number(int(std::lround(m.value(QStringLiteral("frame")).toDouble())))
+                    + QLatin1Char('/') + QString::number(m.value(QStringLiteral("layer")).toInt());
+                (m.value(QStringLiteral("own")).toBool() ? own : dim)->append(frame);
+            }
+        };
+        const QString dot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
+        QStringList own, dim;
+        marks(&own, &dim);
+        const QVariantList segs = rp->timeline->layerSegmentsForTest();
+        const QString labelBall = rp->timeline->layerRowLabelForTest();
+        rp->storyboard->layerRowClickedForTest(iShine);
+        pump(150);
+        QStringList ownS, dimS;
+        marks(&ownS, &dimS);
+        const QString labelShine = rp->timeline->layerRowLabelForTest();
+        rp->storyboard->layerRowClickedForTest(iRing);
+        pump(150);
+        const QString labelRing = rp->timeline->layerRowLabelForTest();
+        const QString ballKeysText = QStringLiteral("0/%1,12/%1").arg(iBall);
+        const QString shineKeysText = QStringLiteral("0/%1,12/%1").arg(iShine);
+        check(QStringLiteral("(ga-7) THE LAYER ROW: Ball selected - \"LAYER · Ball\", the group's keys bright at frames 0 and "
+                             "12 with the move between them (Linear), shine's dim; shine selected - \"LAYER · shine (in "
+                             "Ball)\", its own keys bright, the group's dim behind them; ball (no keys of its own) - "
+                             "\"LAYER · ball (in Ball)\""),
+              rp->timeline->layerRowShown() && labelBall == QStringLiteral("LAYER") + dot + QStringLiteral("Ball")
+                  && own.join(QLatin1Char(',')) == ballKeysText && dim.join(QLatin1Char(',')) == shineKeysText
+                  && segs.size() == 1 && segs.first().toMap().value(QStringLiteral("ease")).toString() == QLatin1String("Linear")
+                  && labelShine == QStringLiteral("LAYER") + dot + QStringLiteral("shine (in Ball)")
+                  && ownS.join(QLatin1Char(',')) == shineKeysText && dimS.join(QLatin1Char(',')) == ballKeysText
+                  && labelRing == QStringLiteral("LAYER") + dot + QStringLiteral("ball (in Ball)"),
+              QStringLiteral("'%1' own [%2] dim [%3] segments %4; '%5' own [%6] dim [%7]; '%8'")
+                  .arg(labelBall, own.join(QLatin1Char(',')), dim.join(QLatin1Char(','))).arg(segs.size())
+                  .arg(labelShine, ownS.join(QLatin1Char(',')), dimS.join(QLatin1Char(',')), labelRing));
+
+        // A group key dragged along the row (frame 12 to 18), deleted from its menu, its move's ease changed: each one
+        // step, undone and redone byte for byte.
+        rp->storyboard->layerRowClickedForTest(iBall);
+        pump(150);
+        const int y = rp->timeline->layerRowForTest().center().y();
+        auto byteStep = [&](const QString &name, const std::function<void()> &act, const QString &wantStep,
+                            const std::function<bool()> &did) {
+            const QByteArray b0 = bytesOf(*pa);
+            const int s0 = stack->index();
+            act();
+            pump(150);
+            const QByteArray b1 = bytesOf(*pa);
+            const bool done = did();
+            const QString step = stack->index() == s0 + 1 ? stack->text(stack->index() - 1) : QString();
+            stack->undo();
+            pump(120);
+            const bool undone = bytesOf(*pa) == b0;
+            stack->redo();
+            pump(120);
+            const bool redone = bytesOf(*pa) == b1;
+            stack->undo();
+            pump(120);
+            check(name, done && step == wantStep && undone && redone && b0 != b1,
+                  QStringLiteral("done %1, step '%2', undo %3, redo %4").arg(done).arg(step).arg(undone).arg(redone));
+        };
+        const QPointF k12(rp->timeline->frameScreenXForTest(12), y), k18(rp->timeline->frameScreenXForTest(18), y);
+        byteStep(QStringLiteral("(ga-7) BALL'S KEY DRAGGED ON THE LAYER ROW from frame 12 to 18: one step (\"Move Layer Key\"); "
+                                "undo and redo byte for byte"),
+                 [&] {
+                     camtool::mouse(rp->surface, QEvent::MouseButtonPress, k12, Qt::LeftButton, Qt::LeftButton);
+                     camtool::mouse(rp->surface, QEvent::MouseMove, (k12 + k18) / 2.0, Qt::NoButton, Qt::LeftButton);
+                     camtool::mouse(rp->surface, QEvent::MouseMove, k18, Qt::NoButton, Qt::LeftButton);
+                     camtool::mouse(rp->surface, QEvent::MouseButtonRelease, k18, Qt::LeftButton, Qt::NoButton);
+                 },
+                 QStringLiteral("Move Layer Key"),
+                 [&] { return pa->layers.at(iBall).keys.size() == 2 && qFuzzyCompare(pa->layers.at(iBall).keys.at(1).at, 0.75); });
+        byteStep(QStringLiteral("(ga-7) BALL'S KEY DELETED from its menu on the row: one step (\"Delete Layer Key\"); undo and "
+                                "redo byte for byte"),
+                 [&] {
+                     rp->storyboard->setClipMenuHookForTest([](QMenu *menu) {
+                         for (QAction *a : menu->actions())
+                             if (a->objectName() == QLatin1String("layerKeyDelete"))
+                                 a->trigger();
+                     });
+                     const QPoint at(rp->timeline->frameScreenXForTest(12), y);
+                     QContextMenuEvent menuEvent(QContextMenuEvent::Mouse, at, rp->surface->mapToGlobal(at));
+                     QCoreApplication::sendEvent(rp->surface, &menuEvent);
+                     pump(150);
+                     rp->storyboard->setClipMenuHookForTest(nullptr);
+                 },
+                 QStringLiteral("Delete Layer Key"), [&] { return pa->layers.at(iBall).keys.size() == 1; });
+        const QRectF mark = segs.isEmpty() ? QRectF() : segs.first().toMap().value(QStringLiteral("markRect")).toRectF();
+        byteStep(QStringLiteral("(ga-7) THE EASE OF BALL'S MOVE, on its mark: Ease Out, one step (\"Layer Key Ease\"); undo and "
+                                "redo byte for byte"),
+                 [&] {
+                     camtool::mouse(rp->surface, QEvent::MouseButtonPress, mark.center(), Qt::LeftButton, Qt::LeftButton);
+                     camtool::mouse(rp->surface, QEvent::MouseButtonRelease, mark.center(), Qt::LeftButton, Qt::NoButton);
+                     pump(120);
+                     QWidget *popover = rp->storyboard->easePopoverForTest();
+                     QAbstractButton *easeOut = nullptr;
+                     if (popover)
+                         for (QAbstractButton *b : popover->findChildren<QAbstractButton *>(QStringLiteral("easeChoice")))
+                             if (b->text() == QLatin1String("Ease Out"))
+                                 easeOut = b;
+                     if (easeOut) {
+                         const QPointF at = QRectF(easeOut->rect()).center();
+                         libbox::pointerTo(easeOut, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+                         libbox::pointerTo(easeOut, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+                         libbox::pointerTo(easeOut, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+                     }
+                     pump(120);
+                     if (QWidget *p = rp->storyboard->easePopoverForTest()) {
+                         p->setAttribute(Qt::WA_NoMouseReplay);
+                         p->close();
+                     }
+                 },
+                 QStringLiteral("Layer Key Ease"),
+                 [&] { return pa->layers.at(iBall).keys.at(0).ease == shotcam::Ease::EaseOut; });
+        rp->timeline->setZoomForTest(100);
+        pump(100);
+    }
+    backTo(steps0);
+
+    // (ga-8) COPY AND PASTE: a group's key pastes on a group only (the user's answer 4), a layer's on a layer.
+    {
+        rp->timeline->setZoomForTest(400);
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        const int y = rp->timeline->layerRowForTest().center().y();
+        auto pressKey = [&](int frame) {
+            const QPointF at(rp->timeline->frameScreenXForTest(frame), y);
+            camtool::mouse(rp->surface, QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            camtool::mouse(rp->surface, QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+            pump(120);
+        };
+        pressKey(0);
+        rp->storyboard->copyLayerKey();
+        const bool copied = rp->storyboard->layerKeyCopiedForTest();
+        // Onto shine (a layer): refused, nothing changes.
+        rp->storyboard->layerRowClickedForTest(iShine);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        const QByteArray r0 = bytesOf(*pa);
+        const int rs0 = stack->index();
+        rp->storyboard->clearNoteForTest();
+        rp->storyboard->pasteLayerKey();
+        pump(120);
+        const QString refusedNote = rp->storyboard->lastNoteForTest();
+        const bool unchanged = bytesOf(*pa) == r0 && stack->index() == rs0;
+        check(QStringLiteral("(ga-8) BALL'S KEY COPIED AND PASTED ON SHINE (a layer): refused - nothing changes, no step - and "
+                             "the bar says a group's key pastes on a group"),
+              copied && unchanged && refusedNote.startsWith(QStringLiteral("A group's key pastes on a group")),
+              QStringLiteral("copied %1, unchanged %2, note '%3'").arg(copied).arg(unchanged).arg(refusedNote));
+        // Onto Kite (a group): pasted at frame 6, the place kept - kite's art goes where Ball's key put Ball's.
+        rp->storyboard->layerRowClickedForTest(iKite);
+        pump(150);
+        const QByteArray p0 = bytesOf(*pa);
+        const int ps0 = stack->index();
+        rp->storyboard->pasteLayerKey();
+        pump(150);
+        const QByteArray p1 = bytesOf(*pa);
+        const Layer &kiteFolder = pa->layers.at(iKite);
+        const QPointF kiteAt = centroidOf(pa->flattenedImage(0.25), kKite);
+        const QString pasteStep = stack->index() == ps0 + 1 ? stack->text(stack->index() - 1) : QString();
+        const bool pasted = kiteFolder.animate && kiteFolder.keys.size() == 1 && layerKeyFrame(kiteFolder.keys.at(0), 24) == 6;
+        stack->undo();
+        pump(120);
+        const bool pUndone = bytesOf(*pa) == p0;
+        stack->redo();
+        pump(120);
+        const bool pRedone = bytesOf(*pa) == p1;
+        stack->undo();
+        pump(120);
+        check(QStringLiteral("(ga-8) ...PASTED ON KITE (a group) at frame 6: Kite animates with the key, its place kept - kite's "
+                             "art at (200, 270), where Ball's key puts Ball's centre; one step (\"Paste Layer Key\"); undo "
+                             "and redo byte for byte"),
+              pasted && closeBy(kiteAt, QPointF(200, 270), 1.0) && pasteStep == QLatin1String("Paste Layer Key") && pUndone
+                  && pRedone,
+              QStringLiteral("pasted %1, kite at %2, step '%3', undo %4, redo %5").arg(pasted).arg(pt(kiteAt))
+                  .arg(pasteStep).arg(pUndone).arg(pRedone));
+        // A layer's key (shine's) onto Kite: refused. Control: onto ball (a layer): pasted.
+        rp->storyboard->layerRowClickedForTest(iShine);
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        pressKey(12);
+        rp->storyboard->copyLayerKey();
+        rp->storyboard->layerRowClickedForTest(iKite);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        const QByteArray q0 = bytesOf(*pa);
+        const int qs0 = stack->index();
+        rp->storyboard->clearNoteForTest();
+        rp->storyboard->pasteLayerKey();
+        pump(120);
+        const QString folderNote = rp->storyboard->lastNoteForTest();
+        const bool qUnchanged = bytesOf(*pa) == q0 && stack->index() == qs0;
+        rp->storyboard->layerRowClickedForTest(iRing);
+        pump(120);
+        rp->storyboard->pasteLayerKey();
+        pump(150);
+        const bool ontoLayer = stack->index() == qs0 + 1 && pa->layers.at(iRing).keys.size() == 1;
+        if (ontoLayer)
+            stack->undo();
+        pump(120);
+        check(QStringLiteral("(ga-8) SHINE'S KEY (a layer's) PASTED ON KITE: refused, nothing changes, the bar says a folder "
+                             "takes a group's key; control: on ball (a layer) it is pasted"),
+              qUnchanged && folderNote.startsWith(QStringLiteral("A folder takes a group's key")) && ontoLayer,
+              QStringLiteral("unchanged %1, note '%2', on ball %3").arg(qUnchanged).arg(folderNote).arg(ontoLayer));
+        rp->timeline->setZoomForTest(100);
+        pump(100);
+    }
+    backTo(steps0);
+
+    // (ga-9) THE FILE: version 10 only with a group's motion (the user's answer 5); it opens again with the same keys.
+    {
+        const QString saved = dir + QStringLiteral("/Saved.sankotv");
+        const bool ok = rp->window.saveProjectForTest(saved);
+        pump(200);
+        const QJsonObject root = lmui::manifestOf(saved);
+        const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
+        const QJsonObject motion = objects.value(QStringLiteral("Ball")).value(QStringLiteral("motion")).toObject();
+        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 10
+            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == 10
+            && ProjectIO::kFileVersionGroupMotion > ProjectIO::kFileVersion3DLayers
+            && motion.value(QStringLiteral("animate")).toBool() && motion.value(QStringLiteral("keys")).toArray().size() == 2
+            && !objects.value(QStringLiteral("Kite")).contains(QStringLiteral("motion"));
+        const QVector<shotcam::LayerKey> keysBefore = pa->layers.at(iBall).keys;
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(saved);
+        pump(400);
+        Scene *again = rp->window.scenesForTest().value(0);
+        const Layer *ballAgain = again && !again->panels.isEmpty() && again->panels.at(0)->layers.size() == 8
+            ? &again->panels.at(0)->layers.at(iBall)
+            : nullptr;
+        const bool same = reopened && ballAgain && ballAgain->animate && ballAgain->keys == keysBefore
+            && ballAgain->pivot == kBallAt && isGroupLayer(*ballAgain);
+        check(QStringLiteral("(ga-9) THE FILE: a project with a group's motion is version 10 (newer than 3D's 9: what an older "
+                             "build refuses), Ball's \"motion\" written as a layer's (Animate on, its two keys), none on "
+                             "Kite; it opens again with the same keys and pivot"),
+              written && same,
+              QStringLiteral("saved %1 version %2, Ball's keys %3; reopened %4 same %5").arg(ok)
+                  .arg(root.value(QStringLiteral("version")).toInt()).arg(motion.value(QStringLiteral("keys")).toArray().size())
+                  .arg(reopened).arg(same));
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+    // Control: the same project without the group's motion - version 6 (shine's own keys), no "motion" on a folder, and the
+    // LAYER row's labels as they were before this round.
+    {
+        const QString plain = writeGroupProject(scratch + QStringLiteral("/group_anim_plain"), false);
+        Rig p(plain);
+        const QString saved = scratch + QStringLiteral("/group_anim_plain/Saved.sankotv");
+        Scene *sc = p.ok ? p.window.scenesForTest().value(0) : nullptr;
+        if (p.ok) {
+            clickThumb(p, 0);
+            p.storyboard->layerRowClickedForTest(iBall);
+            pump(120);
+        }
+        const QString labelFolder = p.ok ? p.timeline->layerRowLabelForTest() : QString();
+        if (p.ok) {
+            p.storyboard->layerRowClickedForTest(iRing);
+            pump(120);
+        }
+        const QString labelRing = p.ok ? p.timeline->layerRowLabelForTest() : QString();
+        const QPointF ringAt = sc ? centroidOf(sc->panels.at(0)->flattenedImage(0.5), kRing) : QPointF();
+        const bool ok = p.ok && p.window.saveProjectForTest(saved);
+        pump(200);
+        const QJsonObject root = lmui::manifestOf(saved);
+        const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
+        const QString dot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
+        check(QStringLiteral("(ga-9) control: the same project without Ball's motion is saved as version 6 (shine's own keys), "
+                             "with no \"motion\" on a folder; ball is where it is drawn; the LAYER row says \"LAYER\" on the "
+                             "folder and \"LAYER · ball\" on its layer, as before this round"),
+              ok && root.value(QStringLiteral("version")).toInt() == ProjectIO::kFileVersionLayerMotion
+                  && !objects.value(QStringLiteral("Ball")).contains(QStringLiteral("motion"))
+                  && objects.value(QStringLiteral("shine")).contains(QStringLiteral("motion")) && closeBy(ringAt, kBallAt, 0.5)
+                  && labelFolder == QLatin1String("LAYER") && labelRing == QStringLiteral("LAYER") + dot + QStringLiteral("ball"),
+              QStringLiteral("saved %1, version %2, ball %3, labels '%4' / '%5'").arg(ok)
+                  .arg(root.value(QStringLiteral("version")).toInt()).arg(pt(ringAt)).arg(labelFolder, labelRing));
+        p.window.markCleanForTest();
+    }
+}
+
 // ---- (ut2pics) PICTURES FOR ROUND UT2'S REPORT (2026-12-03). Not a check: nothing is counted or judged. The same pass is
 // compiled in a copy of the UI tidy-up round (fe9a28786, the "before") and in round UT2 (the "after") and run by hand:
 // SANKO_LIFECYCLE_ONLY=ut2pics, SANKO_TIDY_PICTURES the folder, SANKO_TIDY_LABEL the build's name. The app's own style is
@@ -59445,6 +61145,22 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("camh")) {
+        runCamHandlesPass(scratch); // the shot camera's frame follows the UI skill's handle rule (group animation round 1)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ga")) {
+        runGroupAnimPass(scratch); // group animation, round GA-a: a folder's keys move every layer in it
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ut2pics")) {
         runUt2PicturesPass(scratch); // pictures for round UT2's report (no checks)
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -59868,6 +61584,8 @@ int main(int argc, char **argv)
     runTidyUpPass(scratch);       // the UI tidy-up round: a 3D layer's Move box corners (the arrow, Shift from the centre)
     runUt2Pass(scratch);          // round UT2: a drawing's box corners, the Depth slider's stops, the Stage bar's keys, selection
     runUt2rPass(scratch);         // hand test UT2's three faults: the pointer as Windows shows it over a box's handles
+    runCamHandlesPass(scratch);   // the shot camera's frame follows the UI skill's handle rule (group animation round 1)
+    runGroupAnimPass(scratch);    // group animation, round GA-a: a folder's keys move every layer in it
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

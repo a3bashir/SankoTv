@@ -782,6 +782,11 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         const bool overridden = index == override.layerIndex && !isGroupLayer(layer)
             && layer.type != QLatin1String("background") && layer.hasPixels()
             && panel.layerEffectivelyVisible(layer);
+        // THE GROUP'S BOX DRAGGED (round GA-a): the override names the folder - each of its layers goes
+        // through its own pose, then the box's.
+        const Layer *folder = panel.groupOf(layer);
+        const bool folderOverridden = !overridden && folder && override.layerIndex >= 0
+            && override.layerIndex < panel.layers.size() && &panel.layers.at(override.layerIndex) == folder;
         if (!overridden && !panel.layerDrawn(layer))
             continue;
         const double a = panel.effectiveParallax(layer);
@@ -790,9 +795,13 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         double opacity = panel.layerEffectiveOpacity(layer);
         QTransform motion;
         if (overridden) {
-            motion = layerPoseTransform(override.pivot, override.pose);
-            const Layer *group = panel.groupOf(layer);
-            opacity = qBound(0.0, override.pose.opacity, 1.0) * (group ? qBound(0.0, group->opacity, 1.0) : 1.0);
+            // A layer of a moving group: its box's pose, then the group's (round GA-a).
+            motion = layerPoseTransform(override.pivot, override.pose) * panel.folderMotionAt(layer, at);
+            opacity = qBound(0.0, override.pose.opacity, 1.0) * (folder ? qBound(0.0, folder->opacity, 1.0) : 1.0)
+                * panel.folderOpacityAt(layer, at);
+        } else if (folderOverridden) {
+            motion = panel.ownMotionAt(layer, at) * layerPoseTransform(override.pivot, override.pose);
+            opacity = panel.ownOpacityAt(layer, at) * qBound(0.0, override.pose.opacity, 1.0);
         } else if (panel.layerMoves(layer)) {
             motion = panel.motionAt(layer, at);
             opacity = panel.layerOpacityAt(layer, at);

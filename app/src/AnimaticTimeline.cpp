@@ -1168,8 +1168,9 @@ bool AnimaticTimeline::computeLayerRowShown() const
         for (const Panel *panel : scene->panels)
             if (panel)
                 for (const Layer &layer : panel->layers)
-                    // ...or a run of drawings (batch I-2): the row is where its blocks are.
-                    if ((layer.hasMotionData() || layer.hasRun()) && !isGroupLayer(layer)
+                    // ...or a run of drawings (batch I-2): the row is where its blocks are. A folder's own
+                    // motion too (group animation, round GA-a): the group's keys are on the row.
+                    if ((layer.hasMotionData() || (layer.hasRun() && !isGroupLayer(layer)))
                         && layer.type != QLatin1String("background"))
                         return true;
     return false;
@@ -1731,8 +1732,15 @@ QString AnimaticTimeline::layerRowLabel() const
     const Panel *panel = b.sceneIndex < m_scenes.size() ? m_scenes.at(b.sceneIndex)->panels.value(b.panelIndex)
                                                          : nullptr;
     const Layer *layer = panel ? panel->activeLayer() : nullptr;
-    if (!layer || isGroupLayer(*layer) || layer->type == QLatin1String("background"))
+    if (!layer || layer->type == QLatin1String("background"))
         return QStringLiteral("LAYER");
+    // A FOLDER (round GA-a; GA-1 section 5): "LAYER · Ball", the group's keys bright. A folder that has no
+    // motion keeps the plain "LAYER", as before.
+    if (isGroupLayer(*layer))
+        return layer->hasMotionData() ? QStringLiteral("LAYER") + dot + layer->name : QStringLiteral("LAYER");
+    // A layer of a group that has motion: "LAYER · color_ball (in Ball)", the group's keys dim behind its own.
+    if (const Layer *group = panel->groupOf(*layer); group && group->hasMotionData())
+        return QStringLiteral("LAYER") + dot + layer->name + QStringLiteral(" (in ") + group->name + QStringLiteral(")");
     return QStringLiteral("LAYER") + dot + layer->name;
 }
 
@@ -1751,7 +1759,8 @@ QVector<AnimaticTimeline::LayerMark> AnimaticTimeline::layerMarks() const
             continue;
         for (int li = 0; li < panel->layers.size(); ++li) {
             const Layer &layer = panel->layers.at(li);
-            if (layer.keys.isEmpty() || isGroupLayer(layer) || layer.type == QLatin1String("background"))
+            // A folder's keys too (round GA-a): bright with the folder selected, dim otherwise.
+            if (layer.keys.isEmpty() || layer.type == QLatin1String("background"))
                 continue;
             const bool own = flat == m_selected && li == panel->activeLayerIndex;
             QVector<LayerMark> mine;

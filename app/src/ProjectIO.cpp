@@ -1593,6 +1593,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyRun = false;    // a layer with a run of drawings (batch I-2): version 7
     bool anyCycle = false;  // a run with a cycle (round FC-b): version 8
     bool any3D = false;     // a 3D layer (round 3B): version 9
+    bool anyGroupMotion = false; // a folder with motion kept (group animation, round GA-a): version 10
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1654,11 +1655,13 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     layerObj[QStringLiteral("parallax")] = layer.parallax;
                 // LAYER MOTION (batch I-1): only on a layer with motion kept - Animate on, or
                 // keys - so a project without one saves the JSON it saved before; with one,
-                // the file is version 6.
-                if (layer.hasMotionData() && layer.type != QLatin1String("group")
-                    && layer.type != QLatin1String("background")) {
+                // the file is version 6. A FOLDER'S (round GA-a): the group's, in the same form;
+                // with one, the file is version 10 (the user's answer 5 to GA-1).
+                if (layer.hasMotionData() && layer.type != QLatin1String("background")) {
                     layerObj[QStringLiteral("motion")] = layerMotionJson(layer);
                     anyMotion = true;
+                    if (layer.type == QLatin1String("group"))
+                        anyGroupMotion = true;
                 }
                 // A 3D LAYER (round 3B): its model's file as worked out above, and its angle. Its
                 // picture is its "imageFile" below, as any layer's pixels; with one, the file is
@@ -1815,6 +1818,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyGroupMotion ? kFileVersionGroupMotion
         : any3D ? kFileVersion3DLayers
         : anyCycle ? kFileVersionCycles
         : (anyRun ? kFileVersionLayerDrawings

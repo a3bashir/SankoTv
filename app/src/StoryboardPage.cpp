@@ -5594,7 +5594,12 @@ QWidget *StoryboardPage::createCameraPanel()
     m_canvas->setMotionProvider([this] { return motionView(); });
     connect(m_canvas, &DrawingCanvas::layerPoseEdited, this,
             [this](int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot) {
-                setLayerKeyAtPlayhead(layerIndex, pose, pivot, QStringLiteral("Set Layer Key"));
+                // An animated folder's box: the group's key (round GA-a).
+                const Panel *p = currentPanel();
+                const bool folder = p && layerIndex >= 0 && layerIndex < p->layers.size()
+                    && isGroupLayer(p->layers.at(layerIndex));
+                setLayerKeyAtPlayhead(layerIndex, pose, pivot,
+                                      folder ? QStringLiteral("Set Group Key") : QStringLiteral("Set Layer Key"));
             });
     connect(m_canvas, &DrawingCanvas::shotCameraEditRequested, this,
             &StoryboardPage::onShotCameraEdit);
@@ -15998,7 +16003,7 @@ QWidget *StoryboardPage::createLayerPanel()
             || slider->value() == *opacityStartValue)
             return;
         const Layer *active = p->activeLayer();
-        const bool keyed = active && active->animate;
+        const bool keyed = active && active->animate && !isGroupLayer(*active); // a folder: its Opacity (GA-a)
         pushLayerCommand(p, *opacityBefore, *opacityBeforeActive,
                          keyed ? QStringLiteral("Layer Key Opacity") : QStringLiteral("Layer Opacity"));
         if (keyed)
@@ -16282,16 +16287,19 @@ void StoryboardPage::rebuildLayerPanel()
         });
         eyeAndDiamond->addWidget(eye, 0, Qt::AlignVCenter);
 
-        // THE ANIMATE DIAMOND (batch I-1): between the eye and the thumbnail. A folder's
-        // chevron takes its place; the paper keeps a blank of its width.
-        if (!isGroup && layer.type != QLatin1String("background")) {
+        // THE ANIMATE DIAMOND (batch I-1): between the eye and the thumbnail; the paper keeps a blank of
+        // its width. A FOLDER HAS ONE TOO since group animation's round GA-a (Figma GA-1 section 1, the
+        // user's word of 2026-12-04): right after the eye, in the column of its layers' diamonds - the
+        // group's keys move every layer in it. (Its tooltip is the name alone, the sankotv-ui skill's
+        // section 4, not GA-1's sentence.)
+        if (layer.type != QLatin1String("background")) {
             auto *animate = new LayerAnimateDiamond;
             animate->setProperty("layerIndex", i);
             animate->setState(layer.animate, layer.animate && layerKeyAtPlayhead(*panel, layer) >= 0,
                               !layer.keys.isEmpty());
             connect(animate, &QAbstractButton::clicked, this, [this, i] { layerToggleAnimate(i); });
             eyeAndDiamond->addWidget(animate, 0, Qt::AlignVCenter);
-        } else if (!isGroup) {
+        } else {
             eyeAndDiamond->addSpacing(12);
         }
         rowLayout->addLayout(eyeAndDiamond);
@@ -17801,7 +17809,8 @@ int StoryboardPage::activeLayerOpacityPercent(const Panel *panel) const
     if (!active)
         return 100;
     double opacity = active->opacity;
-    if (active->animate && !active->keys.isEmpty() && panel == currentPanel())
+    // (A folder's slider stays the folder's Opacity, animated or not: its keys' opacity multiplies it - round GA-a.)
+    if (active->animate && !active->keys.isEmpty() && panel == currentPanel() && !isGroupLayer(*active))
         opacity = panel->layerPoseAt(*active, motionView().at).opacity;
     return qRound(qBound(0.0, opacity, 1.0) * 100.0);
 }
@@ -17815,10 +17824,11 @@ bool StoryboardPage::writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const
     if (!v.valid)
         return false;
     Layer &layer = panel->layers[layerIndex];
-    if (isGroupLayer(layer) || layer.type == QLatin1String("background"))
+    if (layer.type == QLatin1String("background"))
         return false;
     // The first key gives the layer its pivot: the centre of its art (the user's answer 2),
-    // kept in frame space so a margin change leaves it on the art.
+    // kept in frame space so a margin change leaves it on the art. A FOLDER (round GA-a): the
+    // group's key, its pivot the centre of its layers' art (GA-1 section 4).
     if (layer.keys.isEmpty())
         layer.pivot = pivot - QPointF(panel->frameAt());
     const int k = layerKeyAtPlayhead(*panel, layer);
@@ -17887,9 +17897,12 @@ void StoryboardPage::layerToggleAnimate(int index)
     Panel *p = currentPanel();
     if (!p || index < 0 || index >= p->layers.size())
         return;
-    if (isGroupLayer(p->layers.at(index)) || p->layers.at(index).type == QLatin1String("background"))
+    if (p->layers.at(index).type == QLatin1String("background"))
         return;
     m_canvas->commitQuickShape();
+    // A FOLDER (round GA-a; GA-1 section 1): the group's Animate, as a layer's - every layer in it moves
+    // with the group's keys.
+    const bool folder = isGroupLayer(p->layers.at(index));
     const QVector<Layer> before = p->layers;
     const int beforeActive = p->activeLayerIndex;
     Layer &layer = p->layers[index];
@@ -17900,13 +17913,21 @@ void StoryboardPage::layerToggleAnimate(int index)
     // of its art (the first key's rule) - so the diamond is solid purple. Keys kept from
     // before (Animate was off) come back as they were, and none is added: a key between them
     // would change the motion. One step: an undo takes the switch and the key back together.
+    // A folder's first key: the group as it is (its key's opacity 1, multiplying the folder's Opacity -
+    // the user's answer 6), its pivot the centre of its layers' art.
+    bool keyMade = false;
     if (layer.animate && layer.keys.isEmpty()) {
         shotcam::LayerPose asDrawn;
-        asDrawn.opacity = layer.opacity;
-        writeLayerKeyAtPlayhead(p, index, asDrawn, m_canvas->artCentreOf(layer));
+        asDrawn.opacity = folder ? 1.0 : layer.opacity;
+        keyMade = writeLayerKeyAtPlayhead(p, index, asDrawn, m_canvas->artCentreOf(layer));
     }
-    const QString text = layer.animate ? QStringLiteral("Animate Layer") : QStringLiteral("Stop Animating Layer");
+    const QString text = folder ? (layer.animate ? QStringLiteral("Animate Group") : QStringLiteral("Stop Animating Group"))
+                                : (layer.animate ? QStringLiteral("Animate Layer") : QStringLiteral("Stop Animating Layer"));
+    const QString folderName = layer.name;
     pushLayerCommand(p, before, beforeActive, text);
+    if (folder && keyMade) // GA-1 section 1: the bar says it (grey)
+        sayNote(QStringLiteral("%1 is animated: a key at frame %2")
+                    .arg(folderName, QString::number(motionView().frame + 1)));
     // The Move tool's box: the layer's pose when it animates, its pixels when not - a
     // pixel move under way lands first.
     m_canvas->refreshTransformBox();
@@ -17937,8 +17958,8 @@ void StoryboardPage::refreshMoveBar()
         return;
     Panel *panel = currentPanel();
     const Layer *active = panel ? panel->activeLayer() : nullptr;
-    const bool animated = active && active->animate && !isGroupLayer(*active)
-        && active->type != QLatin1String("background");
+    // An animated FOLDER too (round GA-a): the Move box poses the group.
+    const bool animated = active && active->animate && active->type != QLatin1String("background");
     // A 3D LAYER (round 3C; Figma C3-2 section 7): the Move bar's Pivot Point, Skew, Distort,
     // Perspective, Warp and Flip bend a drawing's pixels - on a 3D layer the 3D bar stands in its
     // place (Orbit, Tilt, Roll, Lens, Distance, Ground, Reset), with its Animate diamond on or off.
@@ -17971,7 +17992,7 @@ void StoryboardPage::refreshLayerMotionUi()
         }
     // The opacity slider follows an animated layer's keyed opacity at the playhead.
     const Layer *active = panel ? panel->activeLayer() : nullptr;
-    if (active && active->animate && m_syncLayerOpacity) {
+    if (active && active->animate && !isGroupLayer(*active) && m_syncLayerOpacity) {
         m_updatingLayerUi = true;
         m_syncLayerOpacity(activeLayerOpacityPercent(panel));
         m_updatingLayerUi = false;
@@ -18448,6 +18469,7 @@ void StoryboardPage::copyLayerKey()
     m_rowClipLast = RowClip::Key; // Ctrl+V on the row pastes the key (round FC-a: or the frames copied last)
     m_layerKeyClip.key = key;
     m_layerKeyClip.place = layer.pivot + QPointF(key.pose.dx, key.pose.dy); // frame space
+    m_layerKeyClip.group = isGroupLayer(layer);
     if (layerKeyPasteReady() != wasReady)
         emit layerKeyPasteChanged();
 }
@@ -18481,10 +18503,17 @@ void StoryboardPage::pasteLayerKey()
     if (!v.valid || li < 0 || li >= panel->layers.size())
         return;
     const Layer &target = panel->layers.at(li);
-    if (isGroupLayer(target) || target.type == QLatin1String("background")) {
-        sayWarning(isGroupLayer(target)
-                       ? QStringLiteral("A folder has no keys: choose a layer in the Layers panel to paste the key on.")
-                       : QStringLiteral("The paper has no keys: choose a layer in the Layers panel to paste the key on."));
+    if (target.type == QLatin1String("background")) {
+        sayWarning(QStringLiteral("The paper has no keys: choose a layer in the Layers panel to paste the key on."));
+        return;
+    }
+    // A GROUP'S KEY PASTES ON A GROUP ONLY, a layer's on a layer (round GA-a; the user's answer 4 to GA-1).
+    if (m_layerKeyClip.group && !isGroupLayer(target)) {
+        sayWarning(QStringLiteral("A group's key pastes on a group: choose a folder in the Layers panel to paste it on."));
+        return;
+    }
+    if (!m_layerKeyClip.group && isGroupLayer(target)) {
+        sayWarning(QStringLiteral("A folder takes a group's key: choose a layer in the Layers panel to paste the key on."));
         return;
     }
     if (target.locked) {

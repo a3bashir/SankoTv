@@ -1,5 +1,253 @@
 # SankoTV — Session Handoff Brief
 
+## 2026-12-04 (18:35): ROUND GA-a COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST GA-a - NOTHING FAILED; THE PARTS NOT HAND-TESTED LISTED BELOW; THE SPLIT GA-a TO GA-d AND GA-a'S DIFFERENCES FROM GA-1 APPROVED; FIGMA GA-2 (814:757) APPROVED WITH THE USER'S FOUR ANSWERS; A NEW FIGMA AREA (003). NEXT: ROUND GA-b
+THE USER'S WORD (pasted 2026-12-04 about 18:20, verbatim):
+"Hand test GA-a done: all steps looked right. Read every Dev Recorder session made after 15:53 on 4 December, oldest
+first. Confirm from system.txt that it ran the Dec 4 2026 15:53:19 build (git 1fa86e158+dirty) and that the title bar
+named "TEST COPY - small pirate, GA-a", then report pass, fail or "not tested" per step of handtest_GA-a.md.
+
+A new Figma area from now on: every new Figma proposal goes in the area labelled "Claude Code please Start new design
+here 003" (label 804:757, the area rectangle 804:758, the arrow 804:759), starting at its top, under the arrow, and going
+down. Earlier frames stay where they are in area 002. Update the UI skill, CLAUDE.md where it names the area, and your
+notes.
+
+Your split of group animation (GA-a to GA-d) is approved, and so are your differences from GA-1 (the "Animate" tooltip,
+no keyboard nudges, a group member with its own Animate off keeping the pixel box).
+
+Figma GA-2 (814:757) is approved with my answers. Record them in HANDOFF:
+1. Pivot Point on the Move bar for an animated layer too, not only for groups: the same bar and the same rule.
+2. One pivot for all of a group's (or a layer's) keys, as a layer has today.
+3. The group's opacity key on the bar's standard "Group Opacity" slider, as proposed.
+4. A double-click on the pivot cross puts it back at the centre of the art at the playhead.
+
+If it ran the right build and nothing failed:
+1. Commit and push GA-a with its HANDOFF notes, matching its hash list, git status clean.
+2. Then build round GA-b, following the UI skill: requirement a (the pivot) with my four answers above, the Group
+   Opacity slider, and the member's "moved by Ball" note. Keep requirements b, d and e as in GA-a: every change one undo
+   step restored byte for byte, the same picture everywhere, and the parent-transform design for Phase 4.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+   green in both builds), a fresh TEST COPY with the Ball group, the exe stamp and a short hand-test list. Don't commit
+   until my hand test passes. Mark GA-2 BUILT only after GA-b is committed.
+
+Don't use Figma or any other window while the quick check or the gate runs.
+
+If anything failed or the build is wrong, commit nothing and report.
+
+ALL DONE when finished, and send a notification."
+HAND TEST GA-a READ (Documents\SankoTV-Design\handtest_GA-a.md; the two Dev Recorder sessions made after 15:53, oldest
+ first: 20261204-173031, 2346 s, and 20261204-180942, 413 s). system.txt of both: "build: Release", "git:
+ 1fa86e158+dirty", "built: Dec  4 2026 15:53:19". The title bar of both: "SANKO TV — TEST COPY - small pirate, GA-a"
+ (screenshots t00082561 and t00005027, enlarged). The first opened the copy by File > Open Project and ended by a real
+ quit after Ctrl+S (the main window and its bars hidden, sessionEnd 20 ms later); the second opened it from the start
+ screen's Recent Projects and ended with "Unsaved Changes" > Discard. Frames below are as the app counts them (from 1).
+ - Step 0 PASS: the recorder from the start; the copy named in the title bar; Scene 6 BALL at 80.6 s.
+ - Step 1 PASS: the diamond after Ball's eye, outlined; its tooltip shown three times (103.7, 108.3, 114.0 s), 62 px wide,
+   reading "Animate" (t00104063).
+ - Step 2 PASS - ITS Ctrl+Y NOT TESTED: the diamond at frame 1 made "Animate Group" with one key (131.4 s); the status
+   bar said "Ball is animated: a key at frame 1" (t00132074); switched off at frame 43 ("Stop Animating Group", the key
+   kept) and on again (168.8 s, the key back, none added); Ctrl+Z three times took back each step in turn (181.9 to
+   184.0 s). No Redo in either session.
+ - Step 3 PASS FOR THE DRAG AND THE SIZE - THE TURN NOT TESTED: V at 196.1 s; the group dragged as one (a key at frame 37,
+   1048.6 px to the right, 349.7 s, and many more in both sessions); a corner sized it (458.8 s x0.989, undone; the second
+   session x2.372 at frame 36 and x0.401 at frame 1). Every group key of both sessions has a turn of 0.0 degrees.
+ - Step 4 PASS: played over forty times; the red outline on the blue fill in every playback screenshot looked at
+   (t00355557, the move's frame 20), Ground still.
+ - Step 5 PASS FOR THE EASE, DELETE KEY AND THEIR UNDO - THE KEY DRAG NOT TESTED: "LAYER · Ball" on the row with Ball's
+   keys (t00437557); eases changed nine times ("Layer Key Ease": Linear 365.1 s, Ease In 377.8 s, 533 to 538 s); Delete Key
+   from the key's menu (507.9 s; the second session 140.9 s); Ctrl+Z took each back ("Undo Layer Key Ease" x4 at 410 to
+   412 s, "Undo Delete Layer Key" 684.7 s). No "Move Layer Key" in either session.
+ - Step 6 PASS: the ball row's own diamond (frame 5 at 638.8 s; frame 32 at 1928.9 s; the second session 185.9 s), its
+   own keys on top of the group's (1933.4 s 35 px right, 1994.9 s x1.605; color_ball's the same way, 650 to 667 s and
+   2018 to 2034 s); "LAYER · ball (in Ball)" on the row (t02063060); Ctrl+Z twice took back the key, then the diamond
+   (681.3, 681.7 s).
+ - Step 7 NOT TESTED (THE REFUSAL): Ball's key copied from the LAYER row's menu (2233.3 s "Copy Key"), the playhead moved
+   to frame 15, Ctrl+V pasted it on Ball itself (2236.5 s "Paste Layer Key": Ball's keys at frames 1, 15, 36) - right for a
+   group; no row was clicked between the copy and the paste, so the amber refusal on the ball row was not seen.
+ - Step 8 PASS - ITS OPTIONAL EXPORT NOT DONE: the strip's thumbnail and the BALL clip show the ball where the first key
+   puts it (t00437557: the key at frame 1 had raised the ball to the top of the frame; both show it there).
+ - Step 9 PASS: Ctrl+S at 2344.2 s (saved, ok); quit; in the second session the copy's Ball still had its three keys
+   (its Delete Key at 140.9 s took frame 15's out of frames 1, 15, 36 - all three saved and read back).
+ - Step 10 PASS (THE POINTER BY THE USER'S EYE: A SCREEN GRAB CARRIES NO POINTER): the Camera tool at 26.5 s; the view
+   turned to 75 degrees by the Zoom Toolbar's Rotate (85.2 to 85.6 s) with the frame rolled and sized under it (91.6 to
+   98.5 s); Flip on from 110.9 to 118.9 s, a roll and a corner drag while flipped (114.3, 116.6 s).
+ - Step 11 PASS: the frame rolled -45 degrees (59.9 s), a corner dragged in and out (62.8, 67.9 s), each undone (69.4 to
+   70.6 s; 99.0 to 100.4 s), Shift+R at 103.1 s, Flip off at 118.9 s.
+STILL NOT HAND-TESTED:
+ - GA-a: step 2's Ctrl+Y; step 3's turn; step 5's key drag along the LAYER row; step 7's refusal on the ball row; step
+   8's optional export (MP4, PNG); the pointer shapes of steps 10 and 11 are the user's eye only. The gate's checks cover
+   each ((ga-5) redo, (ga-6) the turn, (ga-7) the drag, (ga-8) the refusal, (ga-4) the exports, slice camh the pointer as
+   Windows shows it). Carried into hand test GA-b.
+ - UT and UT2: unchanged - the list in the 14:45 section below.
+A FINDING IN THE RECORDING (not a step of the list; mended in GA-b): with Animate off the user dragged Ball's pixel box
+ (418.0 to 419.6 s, not yet landed) and then clicked Ball's diamond (421.4 s): the first Ctrl+Z (427.9 s) took back
+ "Transform Group" - the drag - and left Ball animated. layerToggleAnimate pushes the switch's step and only then lands
+ the pixel move (m_canvas->refreshTransformBox() after pushLayerCommand), against its own comment "a pixel move under way
+ lands first", so the drag's step lies ABOVE the switch's. The same order is in HEAD 1fa86e158 for a layer (batch I-1b),
+ so it is older than GA-a; GA-a gave it to folders. Each step still undoes exactly; only their order is wrong. GA-b lands
+ the move first (requirement b: the switch one step, undone first), with a check and a red run.
+THE USER'S DECISIONS (2026-12-04, 18:20):
+ - The split of group animation GA-a to GA-d is approved, and GA-a's differences from GA-1: the tooltip "Animate", no
+   keyboard nudges, a member with its own Animate off keeping the pixel box.
+ - FIGMA GA-2 (814:757) IS APPROVED with four answers: (1) Pivot Point on the Move bar for an animated LAYER too, not only
+   for groups - the same bar and the same rule; (2) one pivot for all of a group's (or a layer's) keys, as a layer has
+   today; (3) the group's opacity key on the bar's standard "Group Opacity" slider, as proposed; (4) a double-click on the
+   pivot cross puts it back at the centre of the art at the playhead. GA-2 is marked BUILT only after GA-b is committed.
+ - A NEW FIGMA AREA: every new proposal goes in the area "Claude Code please Start new design here 003" (label 804:757,
+   area rectangle 804:758, arrow 804:759), from its top, under the arrow, downwards; the frames in area 002 stay where
+   they are. Written into the UI skill (section 0) and the memory notes after this commit (the skill's hash is GA-a's);
+   CLAUDE.md names no Figma area, so it is unchanged.
+COMMITTED (THIS COMMIT): the 12 files of GA-a's hash list (app/build/_probe/split/sha_GAa_gate.txt, every one OK just
+ before the commit) and this HANDOFF. Figma GA-1 (766:757) stays unmarked until group animation is complete (GA-d).
+
+## STATUS 2026-12-04 (17:09, the gate's end): GROUP ANIMATION ROUND GA-a BUILT (FIGMA GA-1 766:757 WITH THE USER'S ANSWERS, AND THE USER'S REQUIREMENTS b, d AND e OF 2026-12-04) AND THE SHOT CAMERA'S FRAME FOLLOWS THE UI SKILL'S HANDLE RULE; FULL GATE GAa GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST GA-a; THE GROUP'S PIVOT (a) WAITS FOR FIGMA GA-2 (814:757)
+The user's word is the section below (pasted 2026-12-04 about 14:38, verbatim). UT2 and its fix are commit 1fa86e158
+ (pushed); Figma UT-1 (809:757) is marked BUILT. The steps of hand tests UT and UT2 still not hand-tested are listed in
+ the section below ("STILL NOT HAND-TESTED").
+THE ROUNDS OF GROUP ANIMATION, AND WHICH ONE CARRIES EACH REQUIREMENT:
+ - GA-a (THIS ROUND): the data and THE ONE CHAIN (e); the folder's Animate diamond; the group's keys for position,
+   rotation and scale with the five eases, made by the Move tool on the animated group (its box round all its layers'
+   art at the playhead, the faint copies at its other keys, the turn and the size); every layer follows, an outline
+   and its fill stay aligned; a layer of the group keeps its own keys, edited through the group's pose; the LAYER row
+   (the group's keys bright with the folder selected, dim behind a member's; labels "LAYER · Ball", "LAYER · ball (in
+   Ball)"; drag, delete, ease); a group's copied key pastes on groups only, a layer's on layers only (answer 4);
+   version 10 only with a group's motion (answer 5); the group's opacity key multiplying the folder's Opacity
+   (answer 6) in the data and the drawing; the same picture everywhere, compared by checks (d); one undo step each,
+   undo and redo checked byte for byte (b) for everything above; the shot camera's frame and the handle rule.
+ - GA-b: (a) the group's pivot moved by hand - the Move bar's Pivot Point cannot serve as it is (below), so its control
+   is proposed in Figma GA-2 first and built only on the user's approval; a control for the group's OPACITY KEY (GA-1
+   draws none; the Layers panel's Opacity slider stays the folder's Opacity, which the key multiplies) - asked in
+   GA-2; the member's bar note "color_ball · frame 3 of 7 · held 2 frames · moved by Ball" (GA-1 section 6); (b) for
+   these.
+ - GA-c: answer 3 - a layer moved into or out of an animated group stays where it is at the playhead, with a key of its
+   own; ungrouping an animated group keeps every layer in place; Duplicate Layer on an animated folder; Duplicate
+   Panel and Copy / Paste Panel carrying a group's motion; (b) for these.
+ - GA-d: (c) the measurements - animated groups of about 10, 30 and 60 drawing layers: playback, scrubbing, export
+   time, memory, on this machine, reported to the user (not pass/fail) - and any speed work they call for, measured in
+   the same round; a 3D layer in an animated group drawn sharp at the group's size (Layer3D's sharp picture follows
+   only its own keys today). Measured last, when the drawing path is complete, so the numbers are the final path's.
+EVALUATION OF a TO e:
+ a. THE PIVOT. The Move bar's Pivot Point (StoryboardPage.cpp, the Move bar) moves the PIXEL box's pivot. On an
+    animated layer or group the Move tool is the pose box and the whole Move bar is hidden (the user's note 3 and
+    answer 2 of batch I-1b: none of its seven buttons has a key to make). To serve a group the bar would have to show
+    in pose mode with Pivot Point alone - a change of that decision and a new look - so it goes to Figma GA-2 first.
+    The arithmetic is settled: a pivot moved from p to p' changes every key's move to d' = d + (I - R.S)(p' - p) (R, S
+    that key's turn and size), so the picture at every key stays exactly where it was; between two keys with different
+    turns the in-between swings round the new pivot.
+ b. UNDO, BYTE FOR BYTE: the "ga" checks compare a hash of every layer field, every key's numbers and every layer's
+    pixels before, after, after undo and after redo - the Animate switch on and off, a group drag, turn and size, a
+    member's key, a key dragged, deleted and eased on the LAYER row, a group key pasted.
+ c. MEASUREMENTS: GA-d (above).
+ d. ONE PICTURE: there are two drawing paths and both decide by Panel::layerMoves and draw through Panel::motionAt and
+    layerOpacityAt - Path A, Panel::flattenedImage(at) (the strip, the SHOTS clips, PNG and PDF stills, saving); Path B,
+    shotcam::paintLayers (the canvas's Camera tool and pose view, the preview, the MP4, depth stills). Checks: the
+    flatten byte for byte against the chain drawn independently in the check; the layered paint, the canvas, the
+    preview, the strip, the clip, the MP4, the PNG file and the PDF page by where each colour's centre is.
+ e. THE PARENT TRANSFORM (the design for Camera Phase 4):
+    - The chain: a point of a layer's drawing goes through the layer's OWN pose, then its GROUP's -
+      Panel::motionAt(layer, at) = ownMotionAt(layer, at) * folderMotionAt(layer, at) (QTransform maps row vectors:
+      the left one is applied first). Each pose is T(pivot) R S T(-pivot) then the move, its pivot in frame space plus
+      the panel's frameAt(). Opacity: ownOpacityAt (the layer's keyed opacity, or its slider) x the folder's Opacity
+      slider x folderOpacityAt (the group's keyed opacity, from 1).
+    - It is made in ONE place (Panel::folderMotionAt); every consumer asks motionAt; nothing composes a group its own
+      way. The Move tool edits a member through its parent (DrawingCanvas::poseParent / poseMotion: a press is mapped
+      back through the parent's inverse), and the live drag of a group is "each member's own pose, then the box's"
+      (shotcam::paintLayers' folder override) - the same chain.
+    - Camera Phase 4 (each bitmap layer a card in 3D): a card is placed by Card(t) . Parent(t) . Camera. The card's own
+      2D pose stays its motion in the card's plane; the group's 2D pose becomes the parent node's 4x4 transform
+      (QMatrix4x4; the 2D one is its restriction to the plane), and later its own 3D keys (depth, tilt, orbit) go into
+      that same parent slot. Because the members are transformed BEFORE the parent, the parent moves their common
+      frame and never one of them alone: an outline stays on its fill, the layers keep their places relative to each
+      other, and each layer's own keys go on animating inside the parent.
+    - Depth: a folder has one depth today (D11, answer 2). In Phase 4 the group's cards sit at the folder's depth, in
+      the layers' order by small offsets so they never fight, and a 3D move of the parent moves the stack rigidly.
+    - Nesting: folders stay one deep (answer 1); the chain "own . parent" extends to "own . parent1 . parent2" if groups
+      in groups ever come.
+THE ROUND (round GA-a):
+ - StoryboardModel.h: Layer::folderMoves(); Panel::movingFolderOf, layerMoves (a member of a moving folder moves),
+   layerPoseAt for a folder, ownMotionAt / folderMotionAt / motionAt, ownOpacityAt / folderOpacityAt / layerOpacityAt.
+ - camera/ShotCamera.cpp paintLayers: a member under the folder's live box (own pose, then the box's); a member's own
+   box under the group (the box's pose, then the group's).
+ - DrawingCanvas: a folder's art (cachedArtBounds, folderArt), poseParent, poseMotion; the pose box, ghosts, path,
+   pivot cross and room guides through the parent; presses mapped back through it; an animated folder is a pose
+   layer. The camera frame: shotCameraUpdateCursor gives each corner cornerArrowOnScreen and each turning arrow
+   turnCursorTowards(cornerOutOnScreen), keeps them all through a drag (a no-button move no longer ends it), and
+   refreshes after the view turns.
+ - StoryboardPage: the diamond on a folder's row (tooltip "Animate"); Animate Group / Stop Animating Group (one step;
+   the first key the group as it is, opacity 1, its pivot the centre of its layers' art; the note "Ball is animated: a
+   key at frame 1"); Set Group Key; the group-only paste with its two amber notes; the Move bar hidden on an animated
+   folder as on an animated layer.
+ - AnimaticTimeline: a folder's keys on the LAYER row; the labels.
+ - ProjectIO: a folder's "motion" written as a layer's; kFileVersionGroupMotion = 10 = newest, only with a group's
+   motion (a 3D project stays 9).
+ - The UI skill: section 14's shot camera bullet; rule-breaks.md section 10's row FIXED.
+NOT IN GA-1, OR DIFFERENT FROM IT (for the user):
+ - GA-1's tooltip "Animate Ball - its layers move with it" is the name alone, "Animate" (the UI skill, section 4).
+ - The group's opacity key has no control yet (GA-1 has none): its first key is 100 %; GA-b, asked in GA-2.
+ - GA-1 section 6's nudge sentence: SankoTV has no Move-tool keyboard nudges (the arrow keys step frames).
+ - A layer of the group with its own Animate OFF gets today's pixel Move box in the Drawing view (as drawn, unmoved);
+   GA-1's "its box where the group put it, a drag makes its own key" is a layer with its own Animate ON (hand test step
+   6 turns it on first).
+ - A 3D layer in an animated group: its sharp picture follows its own size keys only - GA-d.
+CHECKS: slice "ga" (32): (ga-0) the fixture; (ga-1) the chain in the model and its control (Animate off); (ga-2) the
+ flatten byte for byte against the chain drawn in the check at frames 0, 6, 12, 18, its control (the other order differs),
+ the layered paint, the outline on the fill; (ga-3) the opacity key x the folder's Opacity; (ga-4) the canvas (Drawing
+ view, Camera tool, pose view), the preview, the strip and the SHOTS clip, the MP4, the PNG, the PDF; (ga-5) the
+ diamond's place, Animate Group with the pen (one step, the note, byte undo / redo), Stop Animating Group; (ga-6) the
+ Move tool on the group (box, ghosts, bar; a drag live mid-drag; a turn; a size; a member through the group), byte undo /
+ redo each; (ga-7) the LAYER row (labels, bright / dim; drag, delete, ease, byte undo / redo); (ga-8) group-only paste
+ both ways and its control; (ga-9) the file (version 10, reopened) and its control (no group motion: version 6, the old
+ labels). Slice "camh" (19): the camera frame's arrows as Windows shows them (written before the fix: 10 of 19 failed).
+RED RUNS (each built into the check program alone and run with slice "ga", then restored; app/build/_probe/split/
+ ga_red_RR*.txt): RR1 the chain's order reversed - 9 failed (ga-1, ga-2 x3, ga-3, ga-4 canvas / preview / MP4, ga-6
+ member); RR2 layerMoves ignores folders - 12; RR3 the folder override off in paintLayers - ga-6's live drag; RR4
+ poseParent identity - ga-6's member drag; RR5 the version never 10 - ga-9; RR6 the LAYER row skips folders - 6 (ga-7
+ x4, ga-8 x2); RR7 the group-only refusal removed - ga-8; RR8 no diamond on folders - ga-5 x3; RR9 the group's opacity
+ key ignored - ga-3; RR10 the Animate switch's undo snapshot taken after the change - ga-5's undo bytes (and what
+ followed). Camera frame: R1-R5 (camh_red_R1..R5.txt): the quarters back 7, no following 3, a no-button move ends the
+ drag 1, no refresh 1, no press cursor 0 (that line was then removed as unneeded). No "// RED RUN" left (grep, outside
+ _backups).
+CHANGED CHECKS (old / new verbatim):
+ - (l3l) the newest version: OLD "saved && root.value(QStringLiteral("version")).toInt() == 9 &&
+   ProjectIO::kFileVersion3DLayers == 9 && ProjectIO::kFileVersionNewest == 9 && ProjectIO::kFileVersionCycles == 8";
+   NEW the same with "ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionGroupMotion" - the newest is 10 since
+   GA-a. Positive control: the rest of (l3l) unchanged (a 3D project still saves as 9) and (ga-9) (a group's motion
+   saves as 10, without one 6).
+ - New checks changed before they first passed: (camh-2) / (camh-3) "the view turned about 30 degrees" < 0.01 -> < 1.0
+   degree (a pen click on the Zoom Toolbar's dial lands on 29.25: its pixels are 2.25 degrees apart; the corners were
+   4 / 4 right), as (ut2r-m5) reads it; the "ga" checks' own faults in their first run - steps counted by the stack's
+   length (a push after an undo drops the undone step: index now), shine's magenta read to 25 a channel (the ring's red
+   over the fill's blue came within 60), the PDF's colours read as the largest patch (the page's text scattered stray
+   pixels), the clip's ball read by its fill (the ring is under a pixel there), Kite's row scrolled into view before
+   the pen press.
+QUICK CHECK (15:41 to 15:50; app/build/_probe/split/quick_GAa.log): 22 slices, 572 checks, every one green - ga 32,
+ camh 19, motion 26, i1b 30, i1b2 32, i2 36, i2b 23, lr 22, fc 33, l3 40, l3c 41, l3d 20, l3e 21, l3k 14, ut 9, ut2 25,
+ ut2r 40, uirules 10, pn 9, lt 10, os 23, panels 57.
+FULL GATE GAa (15:51 to 17:09, 4665 s; app/build/_probe/split/fullgate_GAa.log): EVERY FAMILY GREEN IN BOTH BUILDS
+ (FAMILIES FAILING 0 in Release, 0 in Debug), clean builds of both without errors. Release and Debug alike:
+ QuickShapeGeometryLock 19, DevRecorderTest 46, CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibraryTest 187,
+ PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2437 (Release 1612 s, Debug 2110 s), CameraTest 424 (Release
+ 106 s, Debug 460 s). No "// RED RUN" left (grep outside _backups); git status: the 12 files below and nothing else.
+FIGMA GA-2 (814:757, "PROPOSAL 2026-12-04 GA-2 - The group's pivot and its opacity key", 160 under UT-1; picture
+ Documents\SankoTV-Design\figma-GA2\GA-2_814-757.png): made after the gate ended. Nothing of it built. It shows why the
+ Move bar's Pivot Point cannot serve as it is, proposes Pivot Point alone on the bar of an animated group (the cross a
+ handle, every key's move corrected so the art does not move at any key, one undo step "Move Group Pivot", a grey note),
+ what a moved pivot changes in the film, and a "Group Opacity" standard slider for the group's opacity key; four
+ questions: (1) Pivot Point for an animated layer too? (2) one pivot for all keys? (3) Group Opacity on the bar, or
+ elsewhere, or not at all? (4) double-click resets the pivot? GA-b starts on the user's answers.
+HAND TEST GA-a: Documents\SankoTV-Design\handtest_GA-a.md on "TEST COPY - small pirate, GA-a" (C:\SankoTV-TestCopies;
+ the small pirate copied - its 94 files hashed the same before and after - with a sixth scene BALL: one 48-frame panel,
+ the folder Ball holding ball (red outline) and color_ball (blue fill), Ground at the root; made by a script from the
+ project file's own fields, not animated yet). Exe app\build\Release\SankoTV.exe built Dec  4 2026 15:53:19, git
+ 1fa86e158+dirty, sha256 d752055eca6de19546a491d25fc3b3a4d8af4a9255959cc94630218d24813e27 (written 15:53:40 by the
+ gate's clean build).
+NOT COMMITTED. Commit GA-a on the user's word after hand test GA-a passes. Hash list app/build/_probe/split/
+ sha_GAa_gate.txt (sha256, taken before the gate, all 12 OK after it): .claude/skills/sankotv-ui/SKILL.md 8f4323a5516c,
+ rule-breaks.md c9777d535b9e, app/src/AnimaticTimeline.cpp d642d110abf3, DrawingCanvas.cpp f08086334463,
+ DrawingCanvas.h 95982c15e247, ProjectIO.cpp 9abb7a4191ed, ProjectIO.h 90c61f4ed870, StoryboardModel.h 5ce4d4dc1b8e,
+ StoryboardPage.cpp 9b7d9cf115a5, StoryboardPage.h e38f22c8d0cf, camera/ShotCamera.cpp 5238895e3f33,
+ app/tests/ProjectLifecycleTest.cpp 81c22850616f; with this HANDOFF. Figma GA-1 (766:757) is marked BUILT only when
+ group animation is complete (after GA-d), unless the user says otherwise.
+
 ## 2026-12-04 (14:45): ROUND UT2 AND ITS FIX COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER THE UT2 RETEST - NOTHING FAILED; THE PARTS STILL NOT HAND-TESTED LISTED BELOW; FIGMA UT-1 (809:757) MARKED BUILT AFTER THE PUSH. NEXT: GROUP ANIMATION (GA-1 766:757), ITS FIRST ROUND
 THE USER'S WORD (pasted 2026-12-04 about 14:38, verbatim):
 "Retest UT2 done: all steps looked right. Read every Dev Recorder session made after 12:51 on 4 December, oldest first.

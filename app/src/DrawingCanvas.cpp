@@ -2101,30 +2101,41 @@ int DrawingCanvas::shotCameraHitTest(const QPointF &p) const
     return -1;
 }
 
+namespace {
+// The UI skill's section 14 (defined below, with the Move tool's boxes).
+double cornerOutOnScreen(const QPolygonF &box, int corner);
+Qt::CursorShape cornerArrowOnScreen(const QPolygonF &box, int corner);
+} // namespace
+
+// THE POINTER OVER THE SHOT CAMERA'S FRAME (the user's word of 2026-12-04, group animation's first round; the UI skill's
+// section 14, as the Move tool's boxes): a corner's two-headed arrow along that corner's diagonal as it sits ON SCREEN,
+// and outside a corner the curved turning arrow bent round where that corner points - the view turned or flipped and the
+// frame rolled, all in (the frame's quad is in widget px). Until then the frame took the quarter of the frame its corner
+// sat in: "\" or "/" whatever the turn, and one of four curved arrows. The frame has no side handles. The window gets the
+// cursor too (syncWindowCursor: the pen makes no Enter).
 void DrawingCanvas::shotCameraUpdateCursor(int hit)
 {
     if (m_panning || m_spaceHeld || m_rotateHeld || m_rotating)
         return;
     if (hit < 0) {
         setCursor(toolCursor());
+        syncWindowCursor();
         return;
     }
     if (hit == 0) {
         setCursor(Qt::SizeAllCursor);
+        syncWindowCursor();
         return;
     }
     const QPolygonF quad =
         shotCameraWidgetQuad(shotCameraShownState(shotCameraView()));
     if (quad.size() < 4)
         return;
-    // The corner as it sits ON SCREEN (the view may be turned or flipped).
-    const QPointF d = quad.at((hit - 1) % 4) - (quad.at(0) + quad.at(2)) / 2.0;
-    const int corner = d.y() < 0 ? (d.x() < 0 ? 0 : 1) : (d.x() < 0 ? 3 : 2);
     if (hit <= 4)
-        setCursor((corner == 0 || corner == 2) ? Qt::SizeFDiagCursor
-                                               : Qt::SizeBDiagCursor);
+        setCursor(cornerArrowOnScreen(quad, (hit - 1) % 4));
     else
-        setCursor(m_rotateCursors[corner]);
+        setCursor(turnCursorTowards(cornerOutOnScreen(quad, (hit - 5) % 4)));
+    syncWindowCursor();
 }
 
 shotcam::CameraState DrawingCanvas::shotCameraDragState(const QPointF &widgetPos,
@@ -2231,13 +2242,25 @@ void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
                                    Qt::KeyboardModifiers mods)
 {
     if (m_camDrag >= 0) {
-        if (!(buttons & Qt::LeftButton)) { // the release went elsewhere
-            shotCameraFinishDrag();
+        // A MOVE WITH NO BUTTON WHILE THE DRAG IS OPEN: Windows sends the window under its own pointer a move when
+        // windows change round it, with the buttons as Windows knows them - and a pen is not Windows' mouse (the
+        // Move tool's boxes, gate UT2R). It is not the release: the drag and its arrow stay until the release, the
+        // pointer leaving the canvas's grab, the keyboard leaving or another tool (each lands the drag). Until
+        // 2026-12-04 it ended the drag there and then ("the release went elsewhere").
+        if (!(buttons & Qt::LeftButton))
             return;
-        }
         m_camShift = mods & Qt::ShiftModifier;
         m_camPointer = widgetPos;
         m_camLive = shotCameraDragState(widgetPos, m_camShift, &m_camStoppedBy);
+        // A TURNING DRAG: the curved arrow follows the corner it took round as the frame rolls. A corner's arrow
+        // and the body's stay as they were at the press.
+        if (m_camDrag >= 5) {
+            const QPolygonF quad = shotCameraWidgetQuad(m_camLive);
+            if (quad.size() >= 4) {
+                setCursor(turnCursorTowards(cornerOutOnScreen(quad, (m_camDrag - 5) % 4)));
+                syncWindowCursor();
+            }
+        }
         update();
         return;
     }
@@ -2554,14 +2577,73 @@ void DrawingCanvas::setMotionProvider(std::function<MotionView()> provider)
 
 QPointF DrawingCanvas::artCentreOf(const Layer &layer) const
 {
+    // A folder (round GA-a; GA-1 section 4): the centre of its layers' art, as they are drawn at the playhead.
+    if (m_panel && isGroupLayer(layer)) {
+        const QRectF art = folderArt(layer);
+        return art.isEmpty() ? QPointF(stage().frameCentre()) : art.center();
+    }
     const QRect art = m_panel ? layerArtBounds(layer) : QRect();
     return art.isEmpty() ? QPointF(stage().frameCentre()) : QRectF(art).center();
+}
+
+QRect DrawingCanvas::cachedArtBounds(const Layer &layer) const
+{
+    const QPoint at = m_panel ? m_panel->frameAt() : QPoint();
+    const qint64 key = layer.contentKey() ^ (qint64(at.x()) << 40) ^ (qint64(at.y()) << 24);
+    const auto it = m_artBoundsCache.constFind(layer.id);
+    if (it != m_artBoundsCache.constEnd() && it->first == key)
+        return it->second;
+    if (m_artBoundsCache.size() > 512)
+        m_artBoundsCache.clear();
+    const QRect art = layerArtBounds(layer);
+    m_artBoundsCache.insert(layer.id, qMakePair(key, art));
+    return art;
+}
+
+QRectF DrawingCanvas::folderArt(const Layer &folder) const
+{
+    QRectF art;
+    if (!m_panel)
+        return art;
+    const MotionView mv = motionView();
+    const double at = mv.valid ? mv.at : 0.0;
+    for (const Layer &layer : m_panel->layers) {
+        if (layer.groupId != folder.id || isGroupLayer(layer) || !m_panel->layerDrawn(layer))
+            continue;
+        const QRect own = cachedArtBounds(layer);
+        if (own.isEmpty())
+            continue;
+        const QRectF posed = m_panel->ownMotionAt(layer, at).mapRect(QRectF(own));
+        art = art.isEmpty() ? posed : art.united(posed);
+    }
+    return art;
+}
+
+QTransform DrawingCanvas::poseParent() const
+{
+    const Layer *layer = poseLayer();
+    if (!layer || isGroupLayer(*layer))
+        return QTransform();
+    const MotionView mv = motionView();
+    return m_panel->folderMotionAt(*layer, mv.valid ? mv.at : 0.0);
+}
+
+QTransform DrawingCanvas::poseMotion() const
+{
+    return layerPoseTransform(posePivot(), poseNow()) * poseParent();
 }
 
 const Layer *DrawingCanvas::poseLayer() const
 {
     if (m_tool != Move || m_stageMode || !m_panel)
         return nullptr;
+    // AN ANIMATED GROUP (round GA-a; GA-1 section 6): the folder itself - its box goes round its layers' art
+    // and a drag makes the group's key. Locked or hidden: nothing, as a layer.
+    if (const Layer *active = m_panel->activeLayer(); active && isGroupLayer(*active)) {
+        if (!active->animate || active->locked || !active->visible)
+            return nullptr;
+        return motionView().valid ? active : nullptr;
+    }
     const Layer *layer = usableActiveLayer(); // a 3D layer too: its keys move its picture (round 3B)
     if (!layer || !layer->animate || isGroupLayer(*layer) || layer->type == QLatin1String("background")
         || layer->image.isNull())
@@ -2599,6 +2681,8 @@ QRect DrawingCanvas::poseArt() const
     const Layer *layer = poseLayer();
     if (!layer)
         return QRect();
+    if (isGroupLayer(*layer)) // round GA-a: round all its layers' art
+        return folderArt(*layer).toAlignedRect();
     const qint64 key = layer->contentKey() ^ qint64(qHash(layer->id)) ^ (qint64(m_panel->frameAt().x()) << 40);
     if (key != m_poseArtKey) {
         m_poseArtRect = layerArtBounds(*layer);
@@ -2612,7 +2696,7 @@ QPolygonF DrawingCanvas::poseQuad(const shotcam::LayerPose &pose) const
     const QRect art = poseArt();
     if (art.isEmpty())
         return QPolygonF();
-    return layerPoseTransform(posePivot(), pose).map(QPolygonF(QRectF(art)));
+    return (layerPoseTransform(posePivot(), pose) * poseParent()).map(QPolygonF(QRectF(art)));
 }
 
 DrawingCanvas::PoseDrag DrawingCanvas::poseHit(const QPointF &widgetPos) const
@@ -2680,14 +2764,25 @@ void DrawingCanvas::paintPoseGhosts(QPainter &painter) const
         return;
     const MotionView mv = motionView();
     const QPointF pivot = posePivot();
+    const QTransform parent = poseParent(); // a layer of a moving group: the group's pose at the playhead (GA-a)
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const QTransform base = painter.worldTransform();
     for (const shotcam::LayerKey &key : layer->keys) {
         if (layerKeyFrame(key, mv.frames) == mv.frame)
             continue; // the key at the playhead is the layer itself
-        painter.setWorldTransform(layerPoseTransform(pivot, key.pose) * base);
         painter.setOpacity(0.22 * qBound(0.0, key.pose.opacity, 1.0) + 0.06);
+        if (isGroupLayer(*layer)) {
+            // A GROUP (round GA-a): each of its layers at the group's key, through its own pose at the playhead.
+            for (const Layer &member : m_panel->layers)
+                if (member.groupId == layer->id && !isGroupLayer(member) && m_panel->layerDrawn(member)) {
+                    painter.setWorldTransform(m_panel->ownMotionAt(member, mv.at) * layerPoseTransform(pivot, key.pose)
+                                              * base);
+                    painter.drawImage(0, 0, member.image);
+                }
+            continue;
+        }
+        painter.setWorldTransform(layerPoseTransform(pivot, key.pose) * parent * base);
         painter.drawImage(0, 0, layer->image);
     }
     painter.restore();
@@ -2720,9 +2815,10 @@ QPolygonF DrawingCanvas::posePathForTest() const
     }
     QPolygonF path;
     const QPointF pivot = posePivot();
+    const QTransform toWidget = poseParent() * viewTransform(); // a layer of a moving group: through it (GA-a)
     for (int f = qFloor(first * frames); f <= qCeil(last * frames); ++f) {
         const shotcam::LayerPose p = m_panel->layerPoseAt(*layer, shotcam::panelAt(f, frames));
-        path << viewTransform().map(pivot + QPointF(p.dx, p.dy));
+        path << toWidget.map(pivot + QPointF(p.dx, p.dy));
     }
     return path;
 }
@@ -2737,7 +2833,7 @@ QPointF DrawingCanvas::posePivotForTest() const
     if (!poseMode())
         return QPointF();
     const shotcam::LayerPose p = poseNow();
-    return viewTransform().map(posePivot() + QPointF(p.dx, p.dy));
+    return (poseParent() * viewTransform()).map(posePivot() + QPointF(p.dx, p.dy));
 }
 
 // The box, its four corners, the pivot, the dotted path with a diamond at each key, and
@@ -2768,8 +2864,9 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
     }
     const MotionView mv = motionView();
     const QPointF pivot = posePivot();
+    const QTransform toWidget = poseParent() * viewTransform(); // a layer of a moving group: through it (GA-a)
     for (const shotcam::LayerKey &k : layer->keys) {
-        const QPointF c = viewTransform().map(pivot + QPointF(k.pose.dx, k.pose.dy));
+        const QPointF c = toWidget.map(pivot + QPointF(k.pose.dx, k.pose.dy));
         const bool here = layerKeyFrame(k, mv.frames) == mv.frame;
         const qreal h = here ? 6.5 : 5.0;
         QPolygonF d;
@@ -2793,7 +2890,7 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
         }
     }
     // The pivot: a ringed cross, where the turn and the size are about.
-    const QPointF pw = viewTransform().map(pivot + QPointF(pose.dx, pose.dy));
+    const QPointF pw = toWidget.map(pivot + QPointF(pose.dx, pose.dy));
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(QColor(0, 0, 0, 150), 3.0));
     painter.drawEllipse(pw, 5.5, 5.5);
@@ -2868,8 +2965,9 @@ Layer::Model3D DrawingCanvas::modelNow() const
 
 QTransform DrawingCanvas::modelToWidget() const
 {
-    // An animated layer's picture is shown posed (its keys', at the playhead): the rings go with it.
-    return poseMode() ? layerPoseTransform(posePivot(), poseNow()) * viewTransform() : viewTransform();
+    // An animated layer's picture is shown posed (its keys', at the playhead): the rings go with it - and,
+    // in a moving group, with the group too (round GA-a).
+    return poseMode() ? poseMotion() * viewTransform() : viewTransform();
 }
 
 QPointF DrawingCanvas::modelCentreC(const Layer::Model3D &m) const
@@ -3222,9 +3320,21 @@ double DrawingCanvas::poseCornerOutDeg(int corner) const
 // the canvas): the pointer for what is under it now, as the next move would give it.
 void DrawingCanvas::refreshBoxCursorAfterViewChange()
 {
-    if (!m_pointerIn || m_rotating || m_rotateHeld || m_panning || m_spaceHeld || m_tool != Move
-        || QGuiApplication::mouseButtons() != Qt::NoButton)
+    if (!m_pointerIn || m_rotating || m_rotateHeld || m_panning || m_spaceHeld
+        || (m_tool != Move && m_tool != Camera) || QGuiApplication::mouseButtons() != Qt::NoButton)
         return;
+    // The shot camera's frame (group animation's first round): its corner or turning zone under the pen, by the view now.
+    if (m_tool == Camera) {
+        if (m_stageMode || m_camDrag >= 0)
+            return;
+        const int hit = shotCameraHitTest(m_pointerPos);
+        if (hit != m_camHover) {
+            m_camHover = hit;
+            update();
+        }
+        shotCameraUpdateCursor(hit);
+        return;
+    }
     if (m_xformActive) {
         if (m_xformMode != XNone)
             return;
@@ -5292,8 +5402,11 @@ PerspectiveTool::Room DrawingCanvas::roomGuidesOf(int index) const
     place.scale(s, s);
     place.translate(-st.frame.width() * 0.5, -st.frame.height() * 0.5);
     QTransform pose;
-    if (poseLayer() == &layer)
-        pose = layerPoseTransform(posePivot(), poseNow());
+    const Layer *posed = poseLayer();
+    if (posed == &layer)
+        pose = poseMotion(); // in a moving group, the group's pose after its own (round GA-a)
+    else if (posed && isGroupLayer(*posed) && layer.groupId == posed->id) // its group's box (round GA-a)
+        pose = m_panel->ownMotionAt(layer, motionView().at) * layerPoseTransform(posePivot(), poseNow());
     else if (motionView().valid)
         pose = m_panel->motionAt(layer, motionView().at);
     const QTransform t = place * pose;
@@ -11513,7 +11626,9 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
             m_poseStart = poseNow(); // the keys' pose at the playhead: read before the drag begins
             m_poseLive = m_poseStart;
             m_poseDrag = hit;
-            m_posePressC = toCanvasF(event->position());
+            // In a moving group the layer's own pose is under the group's (round GA-a): the drag is read
+            // back through the group's pose at the playhead, so the art follows the pen.
+            m_posePressC = poseParent().inverted().map(toCanvasF(event->position()));
             m_posePivotC = posePivot() + QPointF(m_poseStart.dx, m_poseStart.dy);
             update();
         }
@@ -11887,7 +12002,7 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
     }
     // LAYER MOTION (batch I-1): the Move box's drag on an animated layer, live.
     if (m_poseDrag != PoseNone) {
-        const QPointF p = toCanvasF(event->position());
+        const QPointF p = poseParent().inverted().map(toCanvasF(event->position())); // through its group (GA-a)
         shotcam::LayerPose live = m_poseStart;
         if (m_poseDrag == PoseMove) {
             live.dx = m_poseStart.dx + (p.x() - m_posePressC.x());

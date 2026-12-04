@@ -339,7 +339,11 @@ follow a view turned with the Zoom Toolbar, a box turned about 90°, or a Flip; 
   the view with the canvas's setters, turned the box only 90°, read only Qt's cursors and never the
   sides or the curved arrow - they passed while the app showed hand test UT2's three faults.
   (ut-a1) to (ut-a4), slice `ut`, hold the 3D layer's box as before.
-- **The shot camera's frame** (`shotCameraUpdateCursor`) still chooses its corner arrow and its
-  curved arrow by the quarter of the frame the corner sits in (right for a frame that is not
-  turned near 45°): rule-breaks.md section 10, waiting for the user's word.
+- **The shot camera's frame** (the Camera tool, `shotCameraUpdateCursor`) follows this rule too
+  (the user's word of 2026-12-04, group animation's first round): its four corners
+  (`cornerArrowOnScreen`) and the turning zone outside each (`turnCursorTowards`), the view turned
+  or flipped and the frame rolled; a turning drag's arrow follows its corner (`shotCameraMove`); a
+  move with no button mid-drag leaves the drag and its arrow; a resting pen gets the arrow at once
+  when the view changes. The frame has NO side handles. Checked as the boxes are (slice `camh`,
+  (camh-0) to (camh-11)).
 - Where SankoTV breaks it today: rule-breaks.md, section 10.
