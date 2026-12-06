@@ -1,5 +1,894 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-06 (14:43, started): HAND TEST GA-b4 READ - NO STEP FAILED (STEP 14 AND PART OF 11 NOT TESTED); THE USER'S ANSWERS 1-4 (SPACE OVER THE CANVAS: TAP PLAYS, HOLD PANS; (camh) POINTER-PROOF; THE STALE COMMENT; PLAYBACK MODE STAYS AT THE FILM'S END); GA-b AND PM COMMITTED AS ONE; THEN FIGMA GA-3 (ROUND GA-c) AND ROUND PM-b
+THE USER'S WORD (pasted 2026-12-06 afternoon; verbatim):
+"Hand test GA-b4 done. Read every Dev Recorder session made after 11:11 on 6 December, oldest first. Confirm from
+ system.txt that it ran the Dec 6 2026 11:11:56 build (git fe0e1abfa+dirty) and that the title bar named "TEST COPY -
+ small pirate, GA-b4", then report pass, fail or "not tested" per step of handtest_GA-b4.md.
+ Step 10: Space paused and resumed inside Playback Mode, but each time the film reached its end (BALL is the last
+ scene, 2 seconds long), playback stopped, Playback Mode ended by itself and the playhead went back to the start of
+ BALL's panel. That looked like Space leaving Playback Mode. It is not a fail of PM's a to e; my answer 4 below changes
+ it in PM-b.
+ My answers. Record them in HANDOFF:
+ 1. Space over the canvas: tap plays, hold pans. Space pressed and released over the canvas with no drag while it was
+ held starts Playback Mode and plays. Space held with a drag pans as today, and releasing it after a pan never starts
+ Playback Mode. Decide this by whether a drag happened, never by the clock.
+ 2. The (camh) checks get the same pointer-proof reading as (ut2r), without ever moving my pointer. Show with a control
+ that the old reading fails in PM2's layout and the new one passes, and report each changed check's old and new
+ wording.
+ 3. Fix the stale comment in MainWindow.cpp (around line 966) that says the bars "fade out on Play".
+ 4. When playback reaches the end of the film in Playback Mode, it stays in Playback Mode, paused on the last frame.
+ Space then plays again from where that playback started. Only Esc, or a tap or click on the picture, leaves Playback
+ Mode.
+ If it ran the right build and nothing failed:
+ 1. Commit and push GA-b and PM as one commit naming both, with their HANDOFF notes, matching the hash list, git status
+ clean. Then mark Figma GA-2 (814:757) BUILT.
+ 2. Then make the Figma proposal GA-3 for round GA-c in area 003, before any check or gate runs: the swing-point rule
+ recorded yesterday (answer 3) and how the artist sees where the swing point is, moving a layer into and out of an
+ animated group, Duplicate and Copy/Paste of a group or one of its members, and the drawing Move bar's new "on" look.
+ Show only what GA-c adds or changes on screen, with your questions. Don't build GA-c until I answer.
+ 3. Then build round PM-b with my answers 1 to 4 above, following the UI skill. Checks with controls and red runs, none
+ judged by the clock, quick check, full gate before stopping (every family green in both builds), a fresh TEST COPY
+ "small pirate, PM-b", the exe stamp and a short hand-test list (handtest_PM-b.md). Don't commit PM-b until my hand
+ test passes.
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+HAND TEST GA-b4 READ (one session, 20261206-135000, 13:50, 1239.5 s; system.txt: Release, git fe0e1abfa+dirty, built
+ Dec  6 2026 11:11:56 - THE RIGHT BUILD; the title bar (screenshot t00062031) "SANKO TV — TEST COPY - small pirate,
+ GA-b4"; closed with Discard at 1239.4 s):
+ 0 PASS (opened 15.7 s, BALL at 60 s). 1 PASS (frame 13, the cross moved, "Move Group Pivot" 104.3 s). 2 PASS (one
+ stroke on "ball", 152 s). 3 PASS (double-click, "Reset Group Pivot" 193.7 s). 4 PASS (TWO strokes, 235 and 239 s).
+ 5 PASS ("Move Group Pivot" 262.4 s, the cross up). 6 PASS (a stroke, undone at 292.6 s and drawn again smaller).
+ 7 PASS - SEVEN slow presses (333.3-338.6 s and 349.6 s; seven because step 4 had two strokes), each logged with the
+ step it undid: Brush Stroke, Move Group Pivot, Brush Stroke, Brush Stroke, Reset Group Pivot, Brush Stroke, Move
+ Group Pivot; the pictures show one change per press, newest first, and the ball as at the start after the last.
+ 8 PASS (O three times = on, View > Toolbars > Zoom hidden at 415.2 s). 9 PASS (488.6 s: every bar 0 at the first poll;
+ the picture: no box, cross, onion skins or path; the note "PREVIEW · Scene 6 — Panel 1 · Esc or click to return to
+ drawing"; while playing the timeline is folded into the compact play bar, as before PM). 10 PASS (pause and resume in
+ Playback Mode); the film's end ended Playback Mode (the user's note; answer 4). 11 PARTLY: the play bar's First
+ (616.8 s, to OCEAN), Prev (629.6 s), Next (631.1 s) and Play / Pause (607.4, 618.2, 622.0 s) kept Playback Mode -
+ PASS; the paused timeline's Last NOT TESTED; a click on the timeline's scenes lane at BALL (619.8 s) left Playback
+ Mode (as built; answer 4 changes it). 12 PASS (Esc 670.7 s while playing: every bar, the Move bar, the turned box, the
+ cross and the onion skins back; the Zoom bar still hidden). 13 PASS (pen tap on the picture 712.3 s, mouse click
+ 718.9 s). 14 NOT TESTED (after ] the Space went to the canvas - the pointer over it - and panned; (pm11) covers it).
+ 15 PASS AS FAR AS RECORDED (Shot Info's floating box 843-854 s; no Space action, Playback Mode never started; typed
+ letters and pictures of a floating window are not recorded; the recovery copy of 14:10:15 has empty notes). 16 PASS
+ (Space held + drag over the canvas panned, 760.5 s and 875-887 s). 17 PASS (setting off 926.7 s: the film played,
+ the bars stayed; on again 939.7 s). 18 PASS (the Zoom bar shown at 958.6 s).
+ ALSO SEEN, NOT A STEP (both go into PM-b under answer 4): (A) SankoTV minimised at 944.75 s while PAUSED in Playback
+ Mode (frame 784); restored at 954.63 s: the floating bars were shown and Playback Mode had ended (stageClear 0 at
+ 955.1 s, frame 784 kept), with no key or press. (B) The view came back at another zoom (0.85 -> 1.10) after the play
+ bar's First had taken the film to OCEAN's panel and back (617.0 s); the bars and marks themselves came back as before.
+ Three Space presses at 678.7-679.4 s did nothing: the pointer was over the canvas (as built: the pan). The Space
+ presses at 929.9 and 934.5 s with the setting off came just after the film ended (frames 806 -> 764, 799 -> 762),
+ so each started a new play - not a fault.
+THE USER'S ANSWERS (recorded as asked):
+ 1. SPACE OVER THE CANVAS: a TAP plays, a HOLD pans. Space pressed and released over the canvas with no drag while it
+ was held starts Playback Mode and plays; Space held with a drag pans as today, and its release after a pan never
+ starts Playback Mode. Decided by whether a drag happened, never by the clock.
+ 2. (camh) gets the same pointer-proof reading as (ut2r) (wincur::RealPointerUnheard), never moving the user's
+ pointer; a control shows the old reading fails in PM2's layout and the new one passes; each changed check's old and
+ new wording reported.
+ 3. MainWindow.cpp (about line 966): the stale comment "fade out on Play" fixed.
+ 4. AT THE FILM'S END in Playback Mode it stays in Playback Mode, paused on the last frame; Space then plays again from
+ where that playback started. ONLY Esc, or a tap or click on the picture, leaves Playback Mode.
+COMMIT: GA-b (with answers 1 and 2 of 2026-12-05) and PM as ONE commit naming both (they share StoryboardPage.*,
+ DrawingCanvas.* and ProjectLifecycleTest.cpp), the sources as gated in PM3 (build/_probe/split/sha_PM3_gate.txt);
+ pushed. Then Figma GA-2 (814:757) BUILT. NEXT: Figma GA-3 for round GA-c (area 003), stop for answers; then round PM-b.
+
+## STATUS 2026-12-06 (12:37, the round's end): QSG DEBUG'S 7 FAILURES OF THE STOPPED GATE EXPLAINED BY THE FOCUS LOSS (NOT THE CODE), RERUN GREEN; QUICK CHECK GREEN; GATE PM2 RED ON ONE READING ((camh-1) RELEASE: THE RESTING REAL POINTER, NOT THE APP); GATE PM3 GREEN IN BOTH BUILDS; TEST COPY "small pirate, GA-b4", EXE STAMP, handtest_GA-b4.md; NOT COMMITTED - WAITS FOR HAND TEST GA-b4; SPACE OVER THE CANVAS KEPT AS BUILT, THE TAP-AND-HOLD QUESTION OPEN
+THE USER'S WORD (2026-12-06 morning; verbatim):
+"Resume from where you stopped yesterday, as written in HANDOFF ("STATUS 2026-12-05 (23:05, STOPPED BY THE USER)"),
+ with the same instructions as yesterday's message (1, 2, 3 and PM).
+ Space over the canvas: keep it as built for now (over the canvas Space pans; elsewhere it starts Playback Mode). I
+ will answer your question on tap and hold after this round; record it in HANDOFF as open.
+ First read why QuickShapeGeometryLock Debug failed 7 checks in the stopped gate, and report whether the focus loss
+ explains it or the code does. Then run the quick check and the full gate again from the start (every family green
+ in both builds); nothing from yesterday's stopped runs counts. Then the fresh TEST COPY "small pirate, GA-b4", the
+ exe stamp and handtest_GA-b4.md covering 1 and PM. Don't commit until my hand test passes; then one commit naming
+ GA-b and PM if they share files.
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+OPEN QUESTION (the user answers after this round): over the CANVAS, a tap of Space plays and a hold pans? Until then
+ Space over the canvas pans, and elsewhere (the timeline, the panels; never while typing in a field) it starts
+ Playback Mode; with the film up, Space and Esc work anywhere - as built.
+1. QSG DEBUG, 7 FAILURES IN THE STOPPED GATE PM1: THE FOCUS LOSS EXPLAINS THEM, NOT THE CODE. Its stderr: the test
+ window lost the foreground 5.9 s in to "Claude" (most likely the user clicking into the Claude app to send the stop
+ message; I made no tool call from 22:54 until then). DrawingCanvas::focusOutEvent bakes a READY QuickShape (designed:
+ "Focus moving elsewhere bakes a READY temporary shape"); activeShapeChanged(false) clears m_qsEditing, so the type
+ bar hides ("button '6' / '8' missing"); the test's rotated block then calls setEditedGeometry, which revives a Ready
+ shape without edit mode (third_party/QuickShapeKit quickshape_session.cpp:308) - "button 'Rectangle' / '6' missing"
+ and the stale-race pair (not Polygon 6; byte equality). GA-b and PM touch no QuickShape or focus code (the bar's
+ buttons are canvas children, not FloatingToolWindows). The same Debug exe run alone: 19 of 19
+ (build/_probe/split/qsg_debug_rerun.txt, 09:10:53-09:11:28, exit 0, no focus loss); Release 19 of 19 in the same
+ gate. Not reproduced by an injected FocusOut (that needs the test file changed, which is not allowed). MY SLIP: I
+ read the rerun's output file once before its notification came - a tool call during a check run; its stderr shows no
+ foreground loss and it stands, but it should not have happened.
+2. QUICK CHECK pm2 (Release, 09:12:45-09:42:44): Lifecycle 2467/0 (quick_pm2_lifecycle.txt), Camera 424/0
+ (quick_pm2_camera.txt). Focus lost once, 212.3 s in, to the check's own "SankoTV check - another program's window".
+3. FULL GATE PM2 (09:42:57-11:05:44): RED - ONE reading. Release ProjectLifecycle 2466 of 2467: (camh-1) "...JUST
+ OUTSIDE EACH CORNER of the camera's frame, as Windows shows it, the curved turning arrow..." - "3 of 4 right; outside
+ corner 2 at (959.6, 115.4): Windows shows 'arrow' (canvas curved, bent towards 315 deg, window 'arrow'), want curved
+ towards 315 deg". Every other family green in Release; Debug all green (FAMILIES FAILING 1 and 0). READ, NOT THE
+ APP: the canvas chose the right cursor; Qt's WINDOW cursor was the arrow. Qt puts on a window the cursor of the
+ widget it last ENTERED (qt_qpa_set_cursor's lastUnderMouse) and the pen's tablet events make no Enter, so Qt had
+ entered (or left to) another widget at that moment - only Windows' own messages for the real pointer do that in
+ (camh), which still reads wincur WITHOUT RealPointerUnheard (answer 2 cured (ut2r) only). The same code passed that
+ reading in the quick check and in Debug. The user's pointer rested at (1342, 697) after PM2 (read, never moved); the
+ sampler of PM3 (below) shows it there the whole gate, inside the CamHandles test window (0,0)-(1896,939) during
+ (camh) in both builds. Focus lost only to the check's own window (212.9 s and 286.7 s). Not proven by a control
+ (that would need (camh) changed - not asked).
+4. FULL GATE PM3 (11:09:45-12:32:43; the same sources: build/_probe/split/sha_PM3_gate.txt before, sha_PM3_after.txt
+ after, 16 of 16 the same): GREEN IN BOTH BUILDS - Release and Debug each: QuickShapeGeometryLock 19, DevRecorder 46,
+ CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2467,
+ Camera 424; FAMILIES FAILING 0 and 0. Exes: Release 11:12:17, Debug 11:14:30. Focus lost only to the check's own
+ window (213.4 s, 290.9 s). The read-only sampler (scratchpad under_pointer.ps1 -> under_pointer_PM3.txt): pointer at
+ (1342, 697) in all 2652 records. camera_test.txt copied to build/_probe/split/fullgate_PM3_camera_test.txt.
+5. EXE (gate PM3's clean build): Release SankoTV.exe built Dec  6 2026 11:11:56 (file 11:12:17), git fe0e1abfa+dirty,
+ sha256 0a1ebd35e4187a03bea0a973d36612a78aea7881bd5596a9c444104fa72df902.
+6. TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-b4" (make_gab_copy.py, as GA-b3's: the original's
+ 94 files hashed before and after, ca2972542a09... UNCHANGED; 98 files, missing none, old paths left 0; scene 6
+ layers Background, Ground, color_ball, ball, Ball; Ball animated, keys at frames 1 and 37; version 10; scene 6 is
+ the film's last scene, one panel).
+7. HAND-TEST LIST: C:\Users\User\Documents\SankoTV-Design\handtest_GA-b4.md - part A (answer 1: a cross move, three
+ strokes on "ball", a reset and a move between them, then six slow Ctrl+Z, one change per press; slow because of the
+ recorder's 250 ms dedupe), part B (PM a-e: Space over the timeline, Space pauses / plays, the play bar's First / Next
+ and the paused header's Last keep it, Esc / pen tap / click leave, every bar back as it was with the hidden Zoom bar
+ still hidden, the size pill, typing in Shot Info's notes keeps Space, Space over the canvas still pans, View > Clear
+ the Stage While the Film Plays off). Names checked against the code. CORRECTION: the Edit menu's entries are plain
+ "Undo" / "Redo" (MainWindow.cpp:834) - they do not name the step; handtest_GA-b3.md's step 1 ("Edit > Redo says
+ "Move Group Pivot"") was wrong; GA-b4's list describes what changes instead.
+NOT COMMITTED. NEXT: the user's hand test GA-b4. Then, on the user's word only, ONE commit naming GA-b and PM (they
+ share StoryboardPage.*, DrawingCanvas.* and ProjectLifecycleTest.cpp); after it, Figma GA-2 (814:757) marked BUILT.
+ Answer 3 (GA-c) stays recorded, not built: it starts with its Figma proposal in area 003 and stops for answers.
+ Offered, not done: (camh) read through wincur::RealPointerUnheard as (ut2r) is (a changed check, on the user's word).
+ Seen, not changed (no source edited after the gate): MainWindow.cpp:965-967's comment still says the bars "fade out on
+ Play" (PLAYBACK-2's words; PM removed the fade).
+
+## STATUS 2026-12-05 (23:05, STOPPED BY THE USER): ANSWERS 1 AND 2 DONE WITH CHECKS AND RED RUNS; ROUND PM (PLAYBACK MODE) BUILT, ITS CHECKS AND RED RUNS DONE, QUICK CHECK GREEN AFTER A CAMERA RE-PIN; FULL GATE PM1 STOPPED IN ITS DEBUG HALF (ITS RESULT DOES NOT COUNT - RUN IT AGAIN TOMORROW); NO TEST COPY, NO EXE STAMP, NO HAND-TEST LIST; NOTHING COMMITTED, NOTHING REVERTED
+THE USER'S WORD (2026-12-05, about 23:00; verbatim):
+"Stop here for today. Don't start anything new and don't commit.
+ If a quick check or the full gate is running, stop it and close every test SankoTV it started; its result won't
+ count, and it will be run again tomorrow.
+ Write in HANDOFF and in your notes exactly where you stopped: what is done, what is built but not checked yet, and
+ what is left of 1, 2 and PM. Leave every change in the working tree as it is, with no reverts.
+ ALL DONE when finished."
+WHERE I STOPPED: gate PM1 was in its Debug half. Its scheduler bash got a TERM (kill -TERM 1702); at 23:03:28 no
+ Sanko process and no fullgate shell were left. Nothing was started after that. HEAD is still fe0e1abfa (GA-a). The
+ working tree holds GA-b (with answers 1 and 2) and PM, uncommitted, exactly as built - modified: HANDOFF.md, the
+ skill's SKILL.md and rule-breaks.md, app/src/AnimaticPage.*, DrawingCanvas.*, FloatingToolWindow.*, ProjectIO.*,
+ ProjectResize.cpp, StageClear.*, StoryboardModel.h, StoryboardPage.*, app/tests/CameraTest.cpp and
+ ProjectLifecycleTest.cpp. No "// RED RUN" marker is left in any source.
+ The PM files as left (sha256 first 12, lines, CRs): FloatingToolWindow.h 4baabe6e0c6e 319/0 (LF),
+ FloatingToolWindow.cpp 0011cbcb14e5 1018/0 (LF), StageClear.h 92bb959f3ee2 76/76, StageClear.cpp 7a483264c2ef 86/86,
+ AnimaticPage.h 826878e75be8 676/676, AnimaticPage.cpp 6bed3cd74feb 3053/3053, DrawingCanvas.h b38feee9b64a
+ 2050/2050, DrawingCanvas.cpp 172339f7146f 12841/12841, StoryboardPage.h 14964ac7bc4e 1848/1848, StoryboardPage.cpp
+ 8c3d90ca47c2 20759/20759, ProjectLifecycleTest.cpp 2bc4c4a5bcd5 64304/64304, CameraTest.cpp ac724086fe69 4838/4838.
+ The first five sources' and the test's hashes equal build/_probe/split/pmgreen/sha_green2.txt (the green run after
+ the red runs); pre-PM copies of every PM file are in build/_probe/split/prePM/ (sha_before_PM.txt).
+
+DONE - ANSWER 1 (the undo oddity at 796-800 s of session 20261205-141817): NOT A BUG IN SANKOTV. The Dev Recorder's
+ logAction drops a second record of the SAME QAction within 250 ms (its menu-relay dedupe), so quick Ctrl+Z presses
+ were not logged. The steps that looked lost (B4, R703, M718, M743) were undone by those unlogged presses. The
+ 0.5 s pictures show it: at 797.040 the cross at M730's place; 797.541 at the centre; 798.043 M654's value with
+ strokes 3-4 gone; 798.541 no strokes. The presses at 839-846 s meet "nothing to undo", as this predicts. No app
+ change was needed. NEW CHECK (gab-16) (slice gab), its wording: "(gab-16) EVERY PIVOT MOVE AND RESET, MIXED WITH
+ BRUSH STROKES, IS ITS OWN UNDO STEP (your answer 1; hand test GA-b2's recording at 654-800 s played again): a move of
+ the cross, four strokes on Ball's "ball" layer at frame 0, then a press on Ball's key, Pivot Point and a reset, three
+ moves, a reset and a move at frame 0 - eleven actions, eleven steps, each named for what it did; then Ctrl+Z eleven
+ times through the window system: each press undoes one step and puts the layers back byte for byte as they were
+ before it (the cross where it was, the strokes' pixels as they were). Control: every action changed the layers'
+ bytes". Green: build/_probe/split/gab16_green2.txt (31 checks, 0 failures). Red run (a reset made no undo step):
+ gab16_red1.txt, (gab-6), (gab-16), (gab-13) FAIL; restored, hashes verified.
+ A possible follow-up, NOT asked for and NOT done: the recorder's 250 ms dedupe also hides quick repeated Ctrl+Z
+ presses in every recording.
+DONE - ANSWER 2: the test's wincur::RealPointerUnheard, a QAbstractNativeEventFilter that swallows Windows' own
+ messages for the real pointer at rest, so the (ut2r) readings no longer depend on where the user's pointer rests;
+ the pointer is never moved. CHANGED CHECK (ut2r-0), about line 56671 - OLD: "...once its Qt plugin was told which
+ window is under the mouse: inside the box..."; NEW: "...once its Qt plugin was told which window is under the mouse,
+ and deaf from then on to Windows' own messages for the real pointer at rest, wherever it rests: inside the box...".
+ NEW CONTROL (ut2r-3c), about line 57107: "(ut2r-3c) control for the reading, in gate GAb4's layout (your answer 2):
+ with the 3D bar up, Windows' message for a pointer resting under it sent as Windows sends it; at corner 1 of the 3D
+ layer's box the OLD reading (those messages heard) reads the bar's 'arrow' - it fails as GAb4 failed - and the NEW
+ one (unheard) reads the corner's own arrow; the real pointer never moved". (ut2r-31)..(ut2r-33) read through the
+ filter, their wordings unchanged. Green: ut2r_unheard1.txt (slice ut2r, 41 checks, 0 failures). Red run (the
+ filter off): ut2r_unheard_red.txt, (ut2r-3c), (ut2r-31), (ut2r-32), (ut2r-33) FAIL; restored, hashes verified.
+ Not done, not asked: (camh) still reads wincur without RealPointerUnheard.
+DONE - ROUND PM (Playback Mode), built to the user's a-e and the UI skill; no new control was needed, so no Figma:
+ - The hold: FloatingToolWindow::setStageHeld(anchor, held) hides or restores, in one batched walk, every bar
+ anchored to the canvas; hostAllows() adds !stageHeld(m_anchor); the bars' own intents are never touched, so they
+ come back exactly as they were (visible, hidden, place, switches). StageClear is rewritten as that hold (held
+ while the setting is on and the preview is up); its fades, idle timer, chrome and test seams are gone. The hold is
+ taken at the top of the previewShownChanged lambda, before the first frame; beforeRelease flushes the pending
+ layout (sendPostedEvents(nullptr, QEvent::LayoutRequest)). The brush-size pill ("sizeCtlPresetPill", a Qt::Tool
+ window) is hidden with them.
+ - The setting "Clear the Stage While the Film Plays" is kept (off: the bars stay - (pm9)).
+ - AnimaticPage: the caption chip over the picture is gone (UI rule 5); the status bar now says "PREVIEW · <caption>
+ · Esc or click to return to drawing" (with " · " and the film's frame note while a film runs), through
+ DrawingCanvas::toolNoteText's preview-note provider, whatever the tool. The PLAYBACK-2 pointer wake and fade are
+ gone. requestTransportStep() keeps Playback Mode when First / Prev / Next / Last or the compact bar is clicked while
+ paused (setSelectedPanel leaves the preview only when neither playing nor a transport step).
+ - Space in fields: Qt's own ShortcutOverride in QLineEdit / QTextEdit / QPlainTextEdit keeps Space for the field;
+ red run A proved my extra typing guard was dead code, so it was taken out (updateTimelineKeys is back to HEAD's
+ form); m_filmKeysArmed still covers the film-up case.
+ - Checks, slice playback (runStageClearPass, from about line 15034 of ProjectLifecycleTest.cpp, namespace pm):
+ (pm0) control for the reading; (pm1) Space (Windows' key) enters Playback Mode and at the first paint no bar or
+ window is shown by Windows and the screen over the preview equals its own picture; (pm2) the note; (pm3) Space
+ pauses and plays on; (pm4) clicks on the compact progress line, compact Next, header Next and header First keep it;
+ (pm5) Esc while playing brings back every bar, place, switch and the hidden Zoom bar, the box on screen with the
+ same pixels; (pm6) a pen tap leaves; (pm7) a click leaves; (pm8) typing keeps Space (Shot Info's notes), with a
+ control; (pm9) control, the setting off; (pm10) M marks a camera key in Playback Mode; (pm11) the size pill goes
+ too. Kept: "(ps) the workspace opened", "(ps3) the setting is remembered". Readings: IsWindowVisible at the first
+ Paint, the screen by DwmFlush x2 + QScreen::grabWindow against the widgets' own grabs; keys and clicks by
+ PostMessageW, each waited on until the app saw the spontaneous release; none judged by the clock.
+ Green: pm_play4.txt (33 checks, 0 failures; pm_play2/3 failed (pm5) only while the check itself was wrong - the
+ workspace came back on panel 3 because a paused header Next had selected it; mended by stepping back with First
+ in (pm4)). Red runs, each restored with hashes verified: A (no hold, transport guard off, typing guard off, the old
+ note words): 10 FAIL; B (the bar the artist hid shown again on release, "ZoomToolbar shown 0 -> 1"): (pm5)-(pm9)
+ 5 FAIL; C (the hold never let go): (pm5)-(pm9), (pm11) 6 FAIL; D (transport guard off, the notes field made not to
+ claim Space by a test-side filter): (pm4), (pm5), (pm8) 3 FAIL. Also pm_fc1.txt (slice fc) 33/0.
+ - RETIRED CHECKS (PLAYBACK-2's fades and chip, now untrue): (ps1), (ps2) and its control, (ps8) and its control,
+ (ps9) and its control, (ps7) and its control, (ps5), (ps4), (ps3) PAUSE, (ps3) leaving, (ps3) control - their old
+ wordings are in build/_probe/split/prePM/ProjectLifecycleTest.cpp. The four setStageFadeMsForTest calls are gone.
+ - CHANGED CHECK (fc16), about line 45515 - OLD: "(fc16) THE FILM'S FRAME NOTE: with the film paused in the preview
+ on HARBOUR panel 3 (the duplicate's Gull) at frame 8, the bar says Gull's frame there; on panel 1 at frame 10 it
+ says Bird's frame 5 - while the canvas still shows Bird's frame 1"; NEW: "...the bar says Playback Mode's words and
+ then Gull's frame there; on panel 1 at frame 10 Playback Mode's words and then Bird's frame 5 - while the canvas
+ still shows Bird's frame 1" (its condition expects the filmWords() prefix).
+ - CAMERA RE-PIN (the chip's removal only): the quick check's Camera run had 17 pin FAILs (quick_pm_camera.txt).
+ HEAD's and the current preview dumps were compared in a HEAD worktree: they differ only where the chip was (proof
+ picture: Documents\SankoTV-Design\PM_chip_gone_preview_pins_x2.png, HEAD's chip on top). CameraTest.cpp re-pinned
+ with "RE-PINNED 2026-12-05 (round PM...)" comments that keep the old values: preview.1920x1080 ea897a32.. ->
+ ceeceea4..; 2048x1080 60692753.. -> 93362931..; 3840x2160 919a13f3.. -> 5e37956c..; 1001x777 5ba3d9dd.. ->
+ 7e8dc3ee..; f50 moving and margin 1001 30b14e2d.. -> 64724144.., 1920 ca07a614.. -> 46b9829b.., 2048 97a72b08.. ->
+ e24cb555.., 3840 c9ad14cd.. -> e0d8eccf..; pb5's oldPin[] now 46b9829b.., 5d3a712b.., e0d8eccf.., 38ecb31d.. .
+ Check wordings unchanged. After it: pm_cam_repin.txt 424 PASS, 0 FAIL.
+ - QUICK CHECK (Release): Lifecycle 2467/0 (quick_pm_lifecycle.txt); Camera 424/0 after the re-pin.
+BUILT BUT NOT CHECKED - GATE PM1 (build/_probe/split/fullgate_PM1.log and fullgate_PM1/), STOPPED, DOES NOT COUNT:
+ Release (exe 22:26:18): every family green - QSG 19, DevRec 46, EdgeLock 74, SizeLock 170, BrushLib 187,
+ PaintPixel 13, CanvasBrush 3, Lifecycle 2467, Camera 424. Debug (build exit 0, exe 22:28:37): DevRec 46/0, BrushLib
+ 187/0, PaintPixel 13/0, CanvasBrush 3/0; QuickShapeGeometryLock Debug exit 7, 7 FAIL (buttons '6', '8',
+ 'Rectangle' missing; the stale-race pair) - NOT INVESTIGATED; its stderr says a test window lost the foreground
+ 5.9 s in to "Claude", not by the test, which by the test's own note can fail those checks alone. Debug EdgeLock,
+ SizeLock, Lifecycle and Camera NEVER RAN.
+LEFT, FOR TOMORROW, IN ORDER:
+ 1. The full gate again, every family in both builds (the user's app closed, or the worktree copy without the kill
+ line); the QSG Debug failures read if they come back.
+ 2. Of answer 1: nothing in the code; (gab-16) waits for the gate and for a step in the hand-test list.
+ 3. Of answer 2: nothing in the code; the (ut2r) checks wait for the gate.
+ 4. Of PM: the gate; then a fresh TEST COPY "small pirate, GA-b4" (C:\SankoTV-TestCopies, the three steps), the exe
+ stamp, handtest_GA-b4.md covering answer 1 and PM; the user's hand test; then the commit(s). GA-b and PM share
+ StoryboardPage.*, DrawingCanvas.* and ProjectLifecycleTest.cpp, so most likely ONE commit naming both, on the
+ user's word only. After GA-b's commit: Figma GA-2 marked BUILT.
+ 5. A QUESTION FOR THE USER (not asked yet): Space over the CANVAS is the pan (batch A's decisions). As built, Space
+ starts Playback Mode over the timeline and elsewhere off the canvas, never while typing in a field; once the film
+ is up, Space and Esc work anywhere. Options: (a) keep it as built; (b) over the canvas, a tap plays and a hold
+ pans; (c) Space plays everywhere and the pan moves to another key. (Note: the brush circle, PointerOutline, can
+ not show in Playback Mode as built - m_pointerIn needs !childAt() and the display is the canvas's child - which
+ matters only if (b) or (c) is chosen.)
+ 6. Answer 3 (GA-c): recorded, not built; GA-c starts with its Figma proposal in area 003 and stops for answers.
+
+## STATUS 2026-12-05 (20:03, started): HAND TEST GA-b3 SKIPPED (THE USER'S WORD) - ITS STEPS 0-13 NOT HAND-TESTED; THE USER'S ANSWERS 1 (FIND THE UNDO ODDITY'S CAUSE BEFORE GA-b IS COMMITTED), 2 ((ut2r) INDEPENDENT OF THE RESTING POINTER, INSIDE GA-b) AND 3 (GA-c: THE CROSS AS THE SWING POINT WHILE THE KEYS DO NOT DIFFER IN TURN OR SIZE - RECORDED, NOT BUILT); ROUND PM (PLAYBACK MODE) STARTED IN THE SAME BUILD; NOT COMMITTED
+THE USER'S WORD (pasted 2026-12-05 at about 20:00; verbatim):
+"I skipped hand test GA-b3. Record its steps in HANDOFF as not hand-tested. Do not commit GA-b yet.
+ My answers. Record them in HANDOFF:
+ 1. The undo oddity at 796-800 s in session 20261205-141817: find its cause before GA-b is committed. If a pivot move
+ or reset can lose its own undo step, or a brush stroke's undo can put back an unrelated change, fix it inside GA-b.
+ Add a check that every pivot move and reset, mixed with brush strokes, is its own undo step, restored byte for byte,
+ with a red run. If it is not a bug, explain it from the events.
+ 2. Make the (ut2r) checks independent of where the real pointer rests, now, inside GA-b, without ever moving my
+ pointer. Show with a control that the old reading fails in GAb4's layout and the new one passes, and report each
+ changed check's old and new wording.
+ 3. Record for GA-c (do not build it now): while a layer's or group's keys have no difference in turn or size, moving
+ the cross also moves its motion centre, so the cross becomes the swing point, and no frame changes. Once the keys
+ differ in turn or size, the cross is for posing only, as now. GA-c starts with a Figma proposal in area 003 for this,
+ including how the artist sees where the swing point is, and stops for my answers.
+ A new round in the same build, PM (Playback Mode), following the UI skill:
+ a. Space in the editing workspace (the timeline included, but not while typing in a field) switches the canvas to
+ Playback Mode, showing the camera's view, and starts playing at once.
+ b. In Playback Mode, Space pauses and resumes without leaving Playback Mode.
+ c. Esc leaves Playback Mode and returns to the editing workspace, and so does a click or pen tap on the picture. A
+ click on Playback Mode's own play bar never leaves it. The status-bar note says "Esc or click to return to drawing"
+ in place of "click to return to drawing".
+ d. Every floating toolbar and editing overlay hides at once on entering Playback Mode: the tool bars, the Move bar,
+ the Zoom/Rotate bar, the brush size and opacity sliders, the 3D bar, the transform box, the pivot cross, onion skins,
+ guides, the dotted path and any other editing mark. Today some stay visible or fade out slowly; there must be no
+ fade, no delay and no flicker. The docked panels, the timeline and Playback Mode's own play bar stay as they are.
+ e. On leaving Playback Mode, every one of them comes back exactly as it was before: visible, hidden, position and
+ on/off state.
+ Checks: judged from what Windows shows on screen, never by the clock. In the first frame painted after the key
+ press, no floating tool window or overlay is on screen. After leaving, each comes back as it was, including one that
+ was hidden before. Space, Esc and the tap are sent through the window system, as I use them, with controls and red
+ runs. If PM needs any new control, put a Figma proposal in area 003 first and stop for my answers on that part.
+ If nothing fails:
+ Build 1, 2 and PM. Checks with controls and red runs, none judged by the clock, quick check, full gate before
+ stopping (every family green in both builds), a fresh TEST COPY "small pirate, GA-b4", the exe stamp and a short
+ hand-test list (handtest_GA-b4.md) covering 1 and PM. Don't commit until my hand test passes. Then commit GA-b and
+ PM as two commits if their files allow, otherwise as one commit naming both.
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+HAND TEST GA-b3: SKIPPED by the user (2026-12-05). NOT HAND-TESTED: all of handtest_GA-b3.md - part A (GA-b2's steps
+ not tested: 5's Ctrl+Y on a cross move, 8's Esc while the pen is held, 11 the ball row's own diamond and "· moved by
+ Ball", 12 Animate off / drag / on and its two undos, 13's Ctrl+Z / Ctrl+Y on a dragged key, 14 a group's key pasted
+ on a drawing row -> amber note) and part B (the resize: steps 7-13, the ball against the ground and the cross on the
+ same point of the ball at frames 1, 18, 19, 37 after File > Project Settings... > Resize Project..., Space, a turn
+ about the cross at frame 37). The resize is judged by the checks (gab-15) only.
+THE USER'S ANSWERS (2026-12-05 evening, recorded as asked):
+ 1. The undo oddity at 796-800 s of session 20261205-141817: its cause is found before GA-b is committed; if a pivot
+ move or reset can lose its own undo step, or a brush stroke's undo can put back an unrelated change, it is fixed
+ inside GA-b, with a check (every pivot move and reset, mixed with brush strokes, its own undo step, restored byte for
+ byte) and a red run; if it is not a bug, it is explained from the events.
+ 2. The (ut2r) checks are made independent of where the real pointer rests, inside GA-b, never moving the user's
+ pointer; a control shows the old reading fails in GAb4's layout and the new one passes; each changed check's old and
+ new wording reported.
+ 3. FOR GA-c (NOT BUILT NOW): while a layer's or group's keys have no difference in turn or size, moving the cross
+ also moves its motion centre - the cross becomes the swing point - and no frame changes; once the keys differ in turn
+ or size, the cross is for posing only, as now. GA-c STARTS WITH A FIGMA PROPOSAL IN AREA 003 for this, including how
+ the artist sees where the swing point is, and stops for the user's answers.
+(Completed by the section above: the user stopped the work for the day at about 23:00, before the gate's end.)
+
+## STATUS 2026-12-05 (19:21, the gate's end): HAND TEST GA-b2 READ - NO STEP FAILED (SOME NOT TESTED); THE USER'S ANSWERS 1 (A GROUP'S PIVOTS MOVE WITH ITS ART ON A CANVAS RESIZE: FIXED IN GA-b) AND 2 (FILE VERSION 10 KEPT); FULL GATE GAb4 RED ((ut2r-31) TO (ut2r-33): THE RESTING REAL POINTER UNDER THE 3D BAR, NOT THE APP), FULL GATE GAb5 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST GA-b3; FIGMA GA-2 MARKED BUILT ONLY AFTER GA-b IS COMMITTED
+THE USER'S WORD (pasted 2026-12-05 in the afternoon, after the recording of 14:18; verbatim):
+"Hand test GA-b2 done: all steps looked right. Read every Dev Recorder session made after 12:47 on 5 December, oldest
+ first. Confirm from system.txt that it ran the Dec 5 2026 12:47:38 build (git fe0e1abfa+dirty) and that the title bar
+ named "TEST COPY - small pirate, GA-b2", then report pass, fail or "not tested" per step of handtest_GA-b2.md. Do not
+ commit GA-b yet.
+ My answers to your two questions. Record them in HANDOFF:
+ 1. Fix the resize bug now, inside GA-b: on a canvas resize, an animated group's motion centre and its posing pivot
+ move with its art by the same offset, as a drawing layer's do. Add a check of a group through a resize (every frame of
+ the panel the same relative to its art, and the cross on the same point of the art), with a red run.
+ 2. Keep file version 10.
+ If it ran the right build and nothing failed:
+ Build the resize fix. Checks with controls and red runs, none judged by the clock, quick check, full gate before
+ stopping (every family green in both builds), a fresh TEST COPY "small pirate, GA-b3", the exe stamp and a short
+ hand-test list (handtest_GA-b3.md) with the resize steps only, plus any GA-b2 step that was not tested. Don't commit
+ until my hand test passes.
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+THE USER'S ANSWERS (2026-12-05, recorded as asked):
+ 1. A canvas resize moves an animated GROUP's motion centre and its posing pivot with its art by the art's offset, as a
+ drawing layer's are moved - built in GA-b (below).
+ 2. The file version stays 10 (GA-b's: a group's motion, the posing pivot).
+HAND TEST GA-b2 READ (one Dev Recorder session after 12:47: 20261205-141817; system.txt: Release, built Dec  5 2026
+ 12:47:38, git fe0e1abfa+dirty - the right build; the title bar "SANKO TV — TEST COPY - small pirate, GA-b2" at 158.5 s;
+ the exit's question "Unsaved Changes" answered Discard at 1410.5 s). Frames as the events count them, from 0 (the list
+ counts from 1; Ball's panel starts at timeline frame 761). NOTHING ON THE LIST FAILED:
+ 0 pass. 1 pass (Ball's bar: Pivot Point, the divider, Group Opacity 100 %; Ground's whole bar at 119.0 s).
+ 2 pass (157.1 s, frame 17: Pivot Point on, the larger cross, the grey note "Ball · drag the pivot: you turn and size
+ the group about it"). 3 pass (256.5 s: the cross dragged ~140 px down at frame 17, "Move Group Pivot", keys and motion
+ centre unchanged; earlier presses at 219.5 / 223.3 / 226.7 s caught box handles and made keys about the moved cross,
+ undone 231-235 s). 4 pass (309.7 s at frame 18; Pivot Point had gone off at 282.0 s when the scrub entered the panel
+ before - designed - so the press at 303.9 s moved the box, undone 306.1 s, and Pivot Point was pressed again).
+ 5 pass for the motion (Space at 547 and 657 s, the second with the cross moved) and Ctrl+Z (291.0, 313.4 s); its
+ Ctrl+Y on a cross move NOT TESTED (Ctrl+Y only on "Reset Group Pivot", 437.7 s). 6 pass at the keys the user made
+ (frames 17, 14, 31: turns +3.3, -36.6, -60.2, +21.8 degrees and a size x1.351 about the cross, the cross's art point
+ moved 0.03-0.21 px), the first key unchanged; at frame 36 only box moves. 7 pass (Reset Group Pivot at frames 41, 0,
+ 17, 16; keys unchanged; Ctrl+Z 434.9 s, Ctrl+Y 437.7 s; double-clicks with Pivot Point off made nothing). 8 PARTLY:
+ its first half NOT TESTED (the pen was lifted at 453.3 s, Esc at 453.9 s: the move was kept, undone 456.9 s); its
+ second half pass (Esc turned Pivot Point off). 9 pass (488.5 / 489.3 / 492.7 s). 10 pass (live 47 %, key at frame 9
+ op 0.40, 40 % at frame 10, 100 % at frame 1, Ctrl+Z took the key). 11 NOT TESTED (the ball row chosen at 489.3 and
+ 669.8 s, its own diamond never clicked; 4 brush strokes on it at 676.9-681.6 s instead, later undone). 12 NOT TESTED
+ (Animate off 626.4 / on 630.9 s with no box drag between; undone 842.3 / 843.5 s). 13 PARTLY (the key dragged f29 to
+ f23 at 1336.6 s and to f31 at 1339.8 s; Ctrl+Z / Ctrl+Y not done). 14 NOT TESTED (Ctrl+V pasted onto Ball itself at
+ 867.7 and 877.9 s - the list's "ball row" was missed a third time: GA-b3's list now says "ball (small b), inside the
+ folder"). 15 pass (MP4 893.7-905.7 s, 809 frames; PNG 914.1-920.7 s, 17 files; S06_P01.png's ball at (560, 640) as
+ the canvas at frame 1).
+AN UNEXPLAINED UNDO CHAIN (outside the list, reported, NOT investigated further): at 796.5-800.0 s nine Ctrl+Z's on
+ the pushes of 654.8-783.2 s (Move 654.8, 4 brush strokes 676.9-681.6, Reset 703.2, Move 718.2 / 730.9 / 743.9,
+ Reset 752.7, Move 783.2) were labelled Move, Reset, Move, Move, Brush, Brush, Brush, Move, Set Group Key; the screenshots
+ show one brush undo taking 2 strokes, and after the first brush undo (798.0 s) the cross at about (715, 635) - the
+ state before Reset 703.2, not after Move 718.2 - so Reset 703.2 and Move 718.2 had no steps of their own there. The
+ end state was right (posing back at (560, 640), every stroke gone). Code read: ONE app-wide QUndoStack
+ (MainWindow.cpp:268), LayerStackCommand (whole-list snapshots, no mergeWith), SankoPaintStrokeCommand ("Brush
+ Stroke", on undo applyBrushCommitForUndo -> contentChanged / panelEdited); cause NOT found; possibly pre-existing
+ (GA-b's recording had an oddity at 615-620 s too, not looked at). Offered to the user as a separate investigation.
+THE RESIZE FIX (src/ProjectResize.cpp, resizePanel): the pivot shift moved to the top of the layer loop, before the
+ folder branch's `continue`, so a folder's motion centre (if it has motion data) and its posing pivot (if set) move by
+ the offset as every other layer's (comment cites the user's answer 1). `staged` is a copy: an out-of-memory failure
+ still leaves the panel as it was. Nothing else changed in the app.
+CHECKS (slice gab, ProjectLifecycleTest.cpp, at the end of the half-turn rig - a resize cannot be undone and clears the
+ undo history, so it is last there):
+ (gab-15) A GROUP THROUGH A CANVAS RESIZE: Ball's cross moved at frame 17, the canvas grown 960 x 540 -> 1100 x 600
+ (offset 70, 30: not the same both ways); all 48 frames' flatten and MP4 frame against the ones before at the offset -
+ byte for byte at the 14 frames where Ball squares with the stage (0, 18, 36-47: 0, 90 or 180 degrees); at the 34
+ turned frames no pixel more than 32 levels apart (measured: up to 63 pixels apart, by up to 24 levels); Ball's motion
+ centre and posing pivot moved by exactly the offset, every layer's that has them too, nothing else of the layers
+ changed. (gab-15) ...THE CROSS ON THE SAME POINT OF THE ART: all 48 frames, through the pose and as placed, the cross
+ where it was + the offset to 0.01 px on the stage (measured 0.0000), drawn where placed (to 1 px; 0.538 px) at frames
+ 0, 17, 18, 36, 47 before and after. Two controls: the old resize's way (Ball's two pivots put back by hand, restored)
+ - 47 frames beyond the allowance, the cross 76.16 px off at every frame; and QT'S OWN ROUNDING (a ball turned with
+ Ball's pose on a 960 x 540 layer against the same ball placed in a 1100 x 600 layer at the offset and turned about the
+ moved centre, Qt alone): byte for byte at the 14 square frames, apart at all 34 turned ones (up to 114 pixels, 14
+ levels). (gab-14)'s detail text only changed (judging unchanged): old "(Ball, a folder: its motion centre moved %7 - a
+ folder's pivot is not moved by a resize, GA-a's, reported)", new "(Ball, a folder: its motion centre moved %7 - a group
+ through a resize is judged in (gab-15))"; it now reads "moved (50.0, 50.0)".
+ THE FIRST WORDING FAILED AND WAS CHANGED (reported to the user with both wordings): first "...the flatten ... and the
+ MP4's frame are the ones before, byte for byte, at the art's offset" - failed at 34 turned frames (5-19 px, up to 24
+ levels), exact at the 14 square ones. No Qt source here to read; the cause shown by the Qt-only control above: a
+ picture in a larger layer image, turned, is rounded differently by Qt's smooth drawing at a few edge pixels. A second
+ wording with a 60-pixel count allowance failed at frame 19 (63 px by up to 2 levels) and on Qt's own control (114
+ px): a count is not the measure, a level is. Final wording as above.
+ RED RUN (// RED RUN on the two shift lines: `&& !isGroupLayer(layer)`, the old behaviour for folders): both main
+ (gab-15) checks FAILED (square frames 1 of 14 the same, turned 0 of 34 within, up to 10640 px by 225 levels; the cross
+ 0 of 48, 76.16 px off; "layers wrong: Ball"); (gab-14) still passed (a drawing layer), reading Ball "moved (0.0,
+ 0.0)". Restored; all nine sources' sha256 equal to the list taken before (build/_probe/split/sha_GAb4_prered.txt);
+ every Release target rebuilt 15:13:54-56 before the quick check.
+QUICK CHECK GAb4q (build/_probe/split/quick_GAb4q.log): all 23 slices green, 602 checks (gab 30).
+FULL GATE GAb4 (15:25-16:47): RED - (ut2r-31), (ut2r-32), (ut2r-33) failed in BOTH builds (ProjectLifecycle 2464 of
+ 2467 each; every other family green). A 3D layer's box corners: "Windows shows 'arrow' (canvas '|', window '|'), want
+ '|'" - the canvas and its window had the right cursor, Windows showed the arrow. NOT GA-b's code: everything run up to
+ and through (ut2r) is the code of gate GAb3 (green 14:07); the resize is never called by (ut2r). The same exe passed
+ the ut2r slice twice after the gate (16:49, 16:51: 40 of 40). LIKELY CAUSE (read-only; the pointer never moved by
+ me; consistent with every reading, NOT proven by a control): after the gate the real pointer rested at (628, 562). In
+ a FULL run the 3D bar during (ut2r) (project "Answers") sits at (240,549)-(1444,601) and covers that point; in the
+ slice alone it sits ~33 px lower and misses it. wincur::adopt tells Qt once which window is under the mouse; with the
+ resting pointer under the floating 3D bar, Windows shows the bar's cursor (the arrow) and every later reading is it.
+ A dependence of (ut2r) on where the real pointer rests, not a fault of the app. No positive control: it needs the
+ pointer moved, which is not allowed (a later control could send WM_MOUSEMOVE to the bar's own window in a scratch
+ worktree). Offered to the user: make (ut2r)'s reading independent of the resting pointer - a changed check, on their
+ word only.
+A DISTURBED VERIFICATION RUN (the full Lifecycle alone, 16:53-17:58; NOT counted): the Claude app took the foreground
+ twice (17:08:08, 17:41:53 - my own tool calls during a run), the pointer was moved by hand to the taskbar at
+ 17:08:11, and a modal "Import 3D Model" box ("The 3D model was NOT copied into the project...",
+ StoryboardPage.cpp:14056; cause not found) stood from 676 s to past 2000 s; its 2 failures, (l3e) and (lpg-g), fall in
+ that stretch, and both passed in both builds of GAb4 and of GAb5. Lesson: NO tool calls at all while a gate or a
+ check runs.
+FULL GATE GAb5 (17:58:45-19:21:19, the same sources: sha256 checked against build/_probe/split/sha_GAb4_gate.txt
+ before and after, 11 OK): GREEN IN BOTH BUILDS - Release and Debug each: QuickShapeGeometryLock 19, DevRecorder 46,
+ CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2467,
+ Camera 424; FAMILIES FAILING 0 and 0. The foreground lost only to the check's own "SankoTV check - another program's
+ window" (213.5 and 287.9 s, as in GAb3 and GAb4). A read-only sampler (scratchpad under_pointer.ps1, nothing sent)
+ logged the pointer at (1298, 1063) on the taskbar for the whole gate, and the 3D bar during (ut2r) at (240,549)-
+ (1444,601) and (193,559)-(1490,601) in both builds - over (628, 562), as said above.
+EXE (after GAb5's clean build): Release SankoTV.exe built Dec  5 2026 18:00:57 (file 18:01:18), git fe0e1abfa+dirty,
+ sha256 a97a944a3614e1cd6b8f2e237f1bd0f36e4586e37e074680c6b3d841a321d3b6.
+TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-b3" (make_gab_copy.py; the original's 94 files hashed
+ before and after: ca2972542a09... UNCHANGED; scene 6 BALL: Background, Ground, color_ball, ball, Ball; Ball animated
+ frames 1 and 37; version 10).
+HAND-TEST LIST: C:\Users\User\Documents\SankoTV-Design\handtest_GA-b3.md - part A first (GA-b2's untested: 5's Ctrl+Y,
+ 8's Esc while holding, 11, 12, 13's Ctrl+Z / Ctrl+Y, 14 with "ball (small b), inside the folder"), then part B, the
+ resize (File > Project Settings... > Resize Project..., +200 x +100, "Save first?" No): the ball against the ground and
+ the cross on the same point of the ball at frames 1, 18, 19, 37; Space; a turn about the cross at frame 37.
+NEXT: the user's hand test GA-b3. Then commit GA-b on the user's word (how it is split into commits is theirs to say),
+ and only after the commit mark Figma GA-2 (814:757) BUILT. Offered, waiting for the user: the undo-chain
+ investigation, and the (ut2r) reading fix. NOT committed now.
+
+## STATUS 2026-12-05 (14:07, the gate's end): HAND TEST GA-b READ - STEPS 3 AND 4 FAILED (THE PIVOT AS A PIN ON THE ART; A SINGULAR MAP BETWEEN KEYS); GA-b REWORKED WITH THE USER'S DECISIONS a TO h - THE PIVOT IS FOR POSING ONLY AND CHANGES NO FRAME; FULL GATE GAb3 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST GA-b2; FIGMA GA-2 MARKED BUILT ONLY AFTER GA-b IS COMMITTED
+THE USER'S WORD (pasted 2026-12-05 in the morning, after the recording of 10:56; verbatim):
+"Hand test GA-b stopped at the pivot. Read the Dev Recorder session 20261205-105605 (started 10:56 on 5 December).
+ Confirm from system.txt that it ran the Dec 4 2026 21:00:47 build (git fe0e1abfa+dirty) and that the title bar named
+ "TEST COPY - small pirate, GA-b", then report pass, fail or "not tested" per step of handtest_GA-b.md. Do not commit
+ GA-b.
+ What I found in that recording; confirm it from the code and the events:
+ 1. The key pictures stayed put, but every pivot move changed the in-between frames, because the pivot works as a pin
+ on the art. With Ball's half turn, a pin put about 215 px under the ball at frame 1 sits above it at frame 37, and the
+ in-between ball rises about 58 px, then dips about 31 px below its line. The hand-test list's "like a stone on a
+ string" was wrong.
+ 2. A bug between keys: the pivot drag's map goes singular when the keys' turns cancel at the playhead. At 261.6 s a
+ "Move Group Pivot" at frame 17 set key f36 to (-58.6, -9301.9) and the ball left the canvas. At frame 18 (w = 0.5 with
+ a half turn) the cross does not move with the pivot at all. The list asked for frame 18. Explain why checks (gab-3)
+ and (gab-4) missed this.
+ My decisions; they replace GA-2's in-between behaviour. Record them in HANDOFF:
+ a. The pivot is for posing only. Moving it (a drag or the double-click reset) changes no frame of the panel: every key
+ and every in-between frame stays the same, on the canvas, in the preview and in the MP4.
+ b. The pivot sets where the art turns and sizes when I pose a key with the Move box, on a layer or a group. There is
+ still one pivot per layer or group for all its keys (GA-2 answer 2).
+ c. In-between frames always turn and size about the art's own motion centre: the centre of its drawn art when it
+ first animated, as stored before GA-b. The cross never changes it, and the dotted path keeps showing that path and
+ never moves when the cross moves.
+ d. Between keys and on a key alike, the art stays still while I drag: the cross follows the pen and lands on the art
+ as shown at the playhead. Nothing else moves, during the drag or on release.
+ e. A double-click on the cross puts it back at the centre of the art at the playhead (GA-2 answer 4), changing no
+ frame.
+ f. A move or a reset stays one undo step with its current names. The project remembers the pivot. Old files open with
+ the cross at the motion centre. If this needs a new file version, that is fine; report it.
+ g. Change the grey note so it no longer promises that the animation turns about the pivot, for example "Ball · drag
+ the pivot: you turn and size the group about it".
+ h. Everything else in GA-b stays as built: Group Opacity, "· moved by Ball", the Animate undo-order mend and the Move
+ bar layout. Update the Phase 4 note in HANDOFF: the posing pivot is not part of the parent-transform chain.
+ Your differences from GA-2 are approved: the UI skill's "on" look for Pivot Point on an animated layer or group, the
+ larger cross while Pivot Point is on, the 3 px start, no pivot handle on a 3D layer or on a layer with no keys, the
+ bar hidden on a locked or hidden animated layer, and no undo step for a double-click where the pivot already is.
+ For GA-c later: the drawing's Move bar buttons (Pivot Point, Skew, Distort, Perspective, Warp and any other mode
+ button on that bar) change from solid purple to the UI skill's "on" look, a purple border with the light purple
+ ground, so the bar looks the same on drawings, layers and groups. Remove that rule-break from rule-breaks.md if it is
+ listed there. Change any older check that encodes the solid purple deliberately, and report its old and new wording.
+ Do not build this in GA-b.
+ Rework GA-b now with a to h, following the UI skill. Checks:
+ - Every frame of the panel is identical before and after a pivot move: on a key, between keys (frames 17 and 18
+ included) and after a reset, on the canvas, in the preview and in the MP4.
+ - The cross stays under the pen within 1 px at every frame of the panel.
+ - A turn and a size made with the Move box at a key go about the moved cross, and the other keys do not change.
+ - Add a red run for each check, including one for (gab-2)'s requirement that Pivot Point is shown on screen.
+ Then the quick check, and the full gate before stopping (every family green in both builds). Make a fresh TEST COPY
+ with the Ball group, give the exe stamp, and write a short hand-test list. The list must include a pivot drag at
+ frame 18, a turn about a moved pivot at a key, and Part E's untested steps. Don't commit until my hand test passes.
+ Mark Figma GA-2 (814:757) BUILT only after GA-b is committed, and add a short note on its frame giving the new pivot
+ rule (not while a check or the gate runs).
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+HAND TEST GA-b READ (Dev Recorder session 20261205-105605; system.txt: Release, built Dec  4 2026 21:00:47, git
+ fe0e1abfa+dirty - the right build; the title bar "SANKO TV — TEST COPY - small pirate, GA-b"; the exit's question
+ answered Discard at 822.4 s). Frames below as the events count them, from 0 (the list counts from 1):
+ 0 pass. 1 pass for Ball's bar (Pivot Point, the divider, Group Opacity 100 %); Ground's bar NOT TESTED (no row pressed
+ before 639 s). 2 pass (254.4 s: the skill's on look, the larger cross, the old note, at frame 17). 3 FAIL (261.6 s at
+ frame 17: key f36 became (-58.6, -9301.9), the ball left the canvas; 374.1 s at frame 18: the cross stood still, the
+ ball moved). 4 FAIL by the user's verdict (keys kept, in-betweens changed: the move at 287.3 s put f36 at (760.2,
+ -429.3), the pin q = (19.9, 214.7) from the ball's centre; the ball rose 58 px at w 0.22 and dipped 32.6 px at w 0.78).
+ 5 pass (Ctrl+Z "Undo Move Group Pivot" put the keys back; redo by Ctrl+Shift+Z at 292.7 s, not Ctrl+Y). 6 pass (375.4
+ s "Reset Group Pivot", keys back to 800,0; 370.2 s a double-click at the centre made no step, as approved; undone
+ 618.8 s). 7 NOT TESTED (no Esc in the session). 8 NOT TESTED. 9 PARTLY (499.7 s: the slider pressed to 0 %, a key at
+ frame 9, the live fade seen; the 100 % / 40 % read-back not tested; the key removed with the LAYER row's "Delete Key",
+ not Ctrl+Z). 10 NOT TESTED. 11 NOT TESTED (Animate off 640.6 s, on 659.0 s, Undo/Redo Animate Group 665.4 / 672.0 s -
+ no box drag between). 12 PARTLY (the key dragged f36 -> f26 -> f39 at 727.9 / 730.0 s; its Ctrl+Z / Ctrl+Y not done).
+ 13 pass (a turn at f39, 180 -> 225.8 degrees, the place kept, 763.2 s; Ctrl+Z 764.7 s). 14 NOT TESTED (the key copied
+ at 780.2 s, pasted on Ball itself at frame 17). 15 NOT TESTED (the File menu opened, then the exit).
+THE FINDINGS, CONFIRMED FROM THE CODE AND THE EVENTS:
+ 1. The old setLayerPivot corrected every key (layerKeysForPivot: d' = d + (R.S - I)(p' - p)) so each key's picture
+    stayed, but the in-betweens turned about the new pivot: a pin on the art. With the half turn (keys 0 and 180
+    degrees) the pin q = (19.9, 214.7) from the ball's centre at frame 0 sits at -q at frame 36; between, the ball's
+    centre leaves its straight line by (R(w.180) - I)q - w.(R(180) - I)q: up about 58 px near w 0.22, down about 32 px
+    near w 0.78 - the user's numbers.
+ 2. The old drag solved the pivot under the pen through the map q -> q + d(q) at the playhead, every key corrected for
+    q and mixed with one weight: its linear part is I + (1 - w)(R0 S0 - I) + w (R1 S1 - I). With R0 = I and R1 a half
+    turn, that is I + w(-2 I) = (1 - 2w) I: at w = 0.5 (frame 18) it is 0 - the cross does not move whatever the pivot
+    does; at frame 17 (w 0.472) it is 0.056 I, so each px of the pen asked for 18 px of pivot, and the keys'
+    correction (R1 - I)(q - p) = -2(q - p) threw key f36 to (-58.6, -9301.9). The old code fell back to the view's map
+    only when the map's determinant was under 1e-6 (widget px squared): at frame 18 (w exactly 0.5) it did, and the
+    pivot then moved as the view shows - but the cross, with no linear part left, stood still; at frame 17 the
+    determinant was about 0.001 (0.056 squared at the view's 0.6), far above it, and the near-singular map was used.
+ WHY (gab-3) AND (gab-4) MISSED IT: their fixture's keys (-30 degrees x0.8 and 90 degrees x1.5) never cancel - the map's
+ linear part has no small value on any frame; they dragged at frame 7 only; (gab-4)'s control compared the canvas's
+ solve with the view-only map, not with the map's condition; and (gab-3) required the in-between to move - it encoded
+ GA-2's in-between behaviour, which the user has now replaced. Nothing tried a half turn or a frame near w 0.5.
+THE REWORK (decisions a to h; the app):
+ - StoryboardModel.h: Layer::posingPivot (frame space) and posingPivotSet - the POSING PIVOT, one per layer or group
+   for all its keys (b). Layer::pivot stays the MOTION CENTRE (c): set by the first key, never by the cross.
+   Panel::posingPivotOnStage (the posing pivot, or the motion centre while none is set). layerKeysForPivot removed.
+ - DrawingCanvas: posePivot() is always the motion centre (the box, the faint copies, the dotted path and the key
+   diamonds use it, as before GA-b); posingPivot() is the cross's point (while dragged, where the pen has it);
+   crossFor(pose) draws it through the layer's pose at the playhead (at the motion centre exactly as before: pivot plus
+   the move). THE DRAG (d): the map from the art as drawn to the screen - the pose at the playhead, the group's, the
+   view - is fixed at the press and inverted once; always a turn and a size above 0.01, so always invertible: the cross
+   follows the pen on a key, between keys, at every frame. Nothing else is drawn differently while it moves; the box's
+   drag override is not used for it. THE BOX'S TURN AND SIZE (b): about the cross - after the turn or size, the key's
+   move takes what keeps the cross's point of the art where it was (live.d += cross(start) - cross(live); exact, since
+   the cross is affine in d); with the cross at the motion centre nothing is added (as before). THE RESET (e): a
+   double-click puts the posing pivot at artCentreOf at the playhead (a group's: its layers' art, each through its own
+   pose there) - drawn at the art's centre as shown; no frame changes. The note (g): "Ball  ·  drag the pivot: you turn
+   and size the group about it" ("the layer" for a layer).
+ - StoryboardPage::setLayerPivot: writes the posing pivot only (no key, not the motion centre) - one step, "Move Group
+   Pivot" / "Move Layer Pivot" / "Reset Group Pivot" / "Reset Layer Pivot" (f); none where the cross already is. A new
+   first key (writeLayerKeyAtPlayhead) clears the posing pivot with the new motion centre; Add Panel's 3D-layer copy
+   clears it. reportLayerMotion's recorder line adds "pivot" and "posingPivot".
+ - ProjectIO (f): "posingPivot": [x, y] inside a layer's "motion", only when set, written in projectToJson and NOT in
+   layerMotionJson (the flatten's fingerprint, flattenContent: moving the cross rewrites no picture); read back exactly.
+   NO NEW FILE VERSION (10 stays): an older build ignores the key and opens with the cross at the motion centre - which
+   is what decision f asks of old files here; every frame is the same in both builds, so nothing an older build shows
+   is wrong. (If the user prefers version 11, it is one line.)
+ - ProjectResize: a layer's posing pivot moves with its art on a canvas resize, as its motion centre does.
+ - Kept as built (h): Group Opacity, "· moved by Ball", the Animate switch's undo order, the Move bar's three layouts,
+   and the approved differences from GA-2 (the skill's on look on an animated layer's or group's bar, the larger cross
+   while Pivot Point is on, the 3 px start, no handle on a 3D layer or a layer with no keys, the bar hidden on a locked
+   or hidden animated layer, no step for a double-click where the cross already is).
+A PRE-EXISTING FAULT FOUND (GA-a's, not mended - for the user's word): ProjectResize skips a FOLDER before moving its
+ pivot, so after a canvas resize with an offset an animated group's motion centre stays where it was while its layers'
+ art moves - its turn and size then go about the wrong point. (gab-14) shows it: Ball's motion centre moved (0, 0) while
+ the art moved (50, 50). Its posing pivot follows the same rule for now (not moved either), so the two stay together.
+ The mend is moving the folder's pivot and posing pivot before the folder's `continue`, with a check of a group's
+ frames through a resize.
+FOR GA-c LATER (the user's word; not built): the drawing's Move bar mode buttons (Pivot Point, Skew, Distort,
+ Perspective, Warp and any other) from solid purple to the UI skill's on look. It was not listed in rule-breaks.md; it
+ is now, in section 3, marked GA-c, to be taken out when built. The older check that encodes the solid purple on
+ purpose: "(gab-2) control: on Ground's bar (a drawing's) Pivot Point on is the solid purple it always was - the look
+ the pixel box's modes keep" - it changes in GA-c (old and new wording reported then).
+THE PARENT TRANSFORM FOR CAMERA PHASE 4 (replaces the 22:17 section's note): the chain is unchanged - own pose, then the
+ group's (Panel::folderMotionAt; every consumer through motionAt), each about its MOTION CENTRE: the parent node's
+ local origin, its anchor, fixed when the layer or group first animates. In Phase 4 the parent's 4x4 is T(p + d) R S
+ T(-p) with p that anchor. THE POSING PIVOT IS NOT PART OF THE CHAIN: it is an editing aid - where the Move box turns
+ and sizes a key, the key's move absorbing the difference - like a 3D program's temporary manipulator pivot, never the
+ node's anchor; moving it changes no transform and no frame. The opacity key stays a factor of the parent.
+CHECKS: slice "gab" (26), runGroupPivotPass. On the GA-a fixture (Ball keyed at 0 and 0.5: -100,0 -30 degrees x0.8;
+ 300,50 90 degrees x1.5; 24 frames) and, new, a HALF-TURN fixture (Ball keyed at 0 and 0.75: 0,0 and 400,0 180 degrees;
+ 48 frames - hand test GA-b's Ball):
+ (gab-0), (gab-1), (gab-7), (gab-9), (gab-10), (gab-11) unchanged;
+ (gab-2) its note now decision g's;
+ (gab-3) the cross dragged with the pen at frame 7: under the pen mid-drag and at the let-go, where the canvas places it
+  (0.5 px) and AS DRAWN (1 px: the centre of the pixels its dark ring darkens, gab::drawnCross); no pixel of the canvas
+  outside the two crosses' 17 px discs changes, the dotted path, the box and the faint copies the same polygons; one
+  step; keys and motion centre the same, the posing pivot set; every frame's flatten the same; undo / redo byte for byte;
+ (gab-4) a turn at key 2 with the pen (30 degrees round the moved cross: its point of the art fixed to 1e-6 px, the
+  cross to 0.5 px, key 1 the same) and a size at key 1 (x1.3 about it, the same, key 2 the same); undone byte for byte;
+  controls: the same turn about the motion centre would move the point 88.8 px (the test's own chain), and with no
+  posing pivot the same pen turn keeps the key's move to the bit;
+ (gab-5) the file: saved, Ball's "posingPivot" exact and no other layer's, version 10, the fixture's file (none) opened
+  with the cross at the motion centre; and at the pass's end the saved file reopened: the same number, the cross drawn
+  there (0.01 px), not at the motion centre;
+ (gab-6) the double-click: the cross to the centre of the art at the playhead (the test's own chain, 1e-6 px; on the
+  screen 0.5 px), "Reset Group Pivot", keys and motion centre the same, every frame the same, byte undo / redo, a second
+  one nothing; control (Pivot Point off) unchanged;
+ (gab-8) shine's own cross at frame 13 through Ball's pose (90 degrees, x1.5): where the pen let go and where the test's
+  chain draws it, "Move Layer Pivot", shine's and Ball's keys and centres the same, every frame the same, byte undo/redo;
+ (gab-12) on the half turn, at EVERY ONE of the 48 frames (17 and 18 among them), the cross moved first at frame 0: a pen
+  drag of the cross - (gab-3)'s conditions at each frame - then undone byte for byte;
+ (gab-13) on the half turn: the cross moved at frame 0 (a key), 17 and 18 and reset with a double-click; after each, all
+  48 frames against the first capture: the canvas (every pixel outside the two crosses), the flatten, the MP4
+  (renderMovieFrameAt) and the preview (paused, every frame) - none differs; the four undos and the redos byte for byte;
+  control: Ball's box moved at frame 17 (a key, "Set Group Key") changes that frame in all four;
+ (gab-14) a canvas resize: shine's posing pivot moves by its art's offset, as its motion centre.
+CHANGED CHECKS (old / new verbatim; 12 titles unchanged; every change follows the user's decisions a to h, which
+ replace GA-2's in-between behaviour the old ones encoded):
+ (gab-2) OLD: "(gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: it is on - in the UI skill's look, the purple
+  border and the accent at 28 % as its ground (not the drawing bar's solid purple); the canvas's pivot is a handle, its
+  cross drawn larger (white on its arms 10 to 12 px out, none before); the bar says, grey, "Ball · drag the pivot: the
+  group turns and sizes about it"; the keyboard stays with the canvas"
+  NEW: "(gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: it is on - in the UI skill's look, the purple border and
+  the accent at 28 % as its ground (not the drawing bar's solid purple); the canvas's pivot is a handle, its cross drawn
+  larger (white on its arms 10 to 12 px out, none before); the bar says, grey, "Ball · drag the pivot: you turn and
+  size the group about it" (your decision g); the keyboard stays with the canvas"
+ (gab-3) OLD: "(gab-3) THE PIVOT DRAGGED WITH THE PEN at frame 7: the cross stays under the pen while held (to 0.5 px)
+  and the canvas shows the in-between about the moving pivot (to 1.5 px); let go, Ball's pivot is there - one step,
+  "Move Group Pivot"; the art at both keys is where it was (every key's move corrected: the group's transform to 1e-6
+  px); the in-between at frame 7 has moved; every frame's flatten is the chain's, byte for byte"
+  NEW: "(gab-3) THE CROSS DRAGGED WITH THE PEN at frame 7 (between Ball's keys; your decisions a, c and d): while held
+  the cross is under the pen - where the canvas places it (to 0.5 px) and as it is drawn (to 1 px) - and nothing else
+  on the canvas moves (no pixel outside the two crosses: not the art, the faint copies, the dotted path or the box);
+  let go, the same, one step, "Move Group Pivot"; Ball's keys and motion centre as they were, its posing pivot moved;
+  every frame of the panel's flatten as before, byte for byte"
+ (gab-4) OLD (replaced): "(gab-4) control: a pivot moved as the view alone shows the pen's move would draw the cross
+  more than 10 px from the pen at frame 7 - the canvas's solve is what keeps it under the pen"
+  NEW: "(gab-4) A TURN AND A SIZE WITH THE MOVE BOX ABOUT THE MOVED CROSS (your decision b): at key 2 (frame 13) a pen
+  drag just outside the box turns Ball 30 degrees round the cross - the cross's point of the art stays put (to 1e-6 px
+  on the stage; the cross to 0.5 px on the screen), one step, "Set Group Key", key 1 as it was; at key 1 (frame 1) a
+  drag on a corner sizes Ball 1.3 times about it, the same way, key 2 as it was; the motion centre and the posing pivot
+  unchanged; the two undos put the layers back byte for byte"
+  NEW: "(gab-4) control, by the test's own chain: the same turn about the motion centre (the key's move as it was)
+  would have taken the cross's point of the art more than 10 px away"
+  NEW: "(gab-4) control, with the pen: no posing pivot - the same turn at key 2 is about the motion centre, the key's
+  move as it was (to the bit), key 1 as it was"
+ (gab-5) OLD (replaced): "(gab-5) THE SAME PICTURE EVERYWHERE with Ball's pivot moved: at frame 7 the canvas (to 1.5
+  px), the MP4 (to 1 px) and the preview (to 3 px) put the ring where the chain does (the strip, the SHOTS clips, the
+  PNG and the PDF are the flatten: (gab-3))" - its ground is now (gab-13), every frame in all four
+  NEW: "(gab-5) THE FILE (your decision f): saved, Ball's posing pivot is in its "motion" as "posingPivot" - the number
+  it has, exactly - and in no other layer's; the file's version stays 10; the fixture's file (none in it, as every file
+  before GA-b) opened with the cross at the motion centre (Ball's pivot plus its move at frame 7, to 1e-6 px)"
+  NEW: "(gab-5) ...REOPENED: the file saved in (gab-5) opened again - Ball's posing pivot is the number saved, exactly,
+  and the cross is drawn there at frame 7 (to 0.01 px), not at the motion centre (more than 20 px from it)"
+ (gab-6) OLD: "(gab-6) A DOUBLE-CLICK WITH THE PEN ON THE CROSS (your answer 4): Ball's pivot goes back to the centre
+  of its layers' art at the playhead - one step, "Reset Group Pivot", the art at both keys where it was; undo and redo
+  byte for byte; a second double-click there does nothing"
+  NEW: "(gab-6) A DOUBLE-CLICK WITH THE PEN ON THE CROSS (your answer 4, decision e): Ball's cross goes back to the
+  centre of its layers' art at the playhead (the test's own chain to 1e-6 px; on the screen to 0.5 px) - one step,
+  "Reset Group Pivot"; its keys and motion centre as they were, every frame of the panel's flatten as before; undo and
+  redo byte for byte; a second double-click there does nothing"
+ (gab-8), its second check, OLD: "(gab-8) SHINE'S OWN PIVOT DRAGGED WITH THE PEN at frame 13 (a layer of Ball, Ball
+  turned 90 degrees and at 150 % there): the cross is where the pen let go (through the group's pose); one step, "Move
+  Layer Pivot"; its keys' art where it was; undo and redo byte for byte"
+  NEW: "(gab-8) SHINE'S OWN CROSS DRAGGED WITH THE PEN at frame 13 (a layer of Ball, Ball turned 90 degrees and at 150 %
+  there): the cross is where the pen let go (to 0.5 px), and there the test's own chain - shine's posing pivot through
+  its pose and Ball's - draws it (to 0.5 px); one step, "Move Layer Pivot"; shine's keys and motion centre, and Ball's,
+  as they were; every frame of the panel's flatten as before; undo and redo byte for byte"
+ ADDED: "(gab-12) THE HALF-TURN FIXTURE OPENS: Ball still at frame 0, turned 180 degrees at frame 36, on a 48-frame
+  panel; the Move tool's button and Pivot Point"; "(gab-12) THE CROSS UNDER THE PEN AT EVERY FRAME (your decision d):
+  at each of the half turn's 48 frames (frames 17 and 18 among them) a pen drag of Ball's cross - while held and let go
+  the cross is under the pen where the canvas places it (to 0.5 px) and as it is drawn (to 1 px), nothing else on the
+  canvas moves (no pixel outside the two crosses; the dotted path, the faint copies and the box the same), one step
+  "Move Group Pivot", Ball's keys and motion centre as they were; its undo puts the layers back byte for byte";
+  "(gab-13) EVERY FRAME AS BEFORE AFTER A PIVOT MOVE (your decision a): Ball's cross moved with the pen at frame 0 (a
+  key), at frames 17 and 18 (between the keys: w 0.47 and 0.5 of the half turn) and put back with a double-click
+  ("Move Group Pivot" three times, "Reset Group Pivot") - after each, all 48 frames the same as before any move: on the
+  canvas (every pixel but the two crosses'), in the preview, in the MP4 and in the flatten (the strip, the SHOTS clips,
+  the PNG and the PDF draw it), byte for byte; the four undos put the layers back byte for byte, the redos too";
+  "(gab-13) control: a real change - Ball's box moved with the pen at frame 17 (a new key, "Set Group Key") - changes
+  that frame on the canvas, in the preview, in the MP4 and in the flatten; its undo puts the layers back byte for
+  byte"; "(gab-14) A CANVAS RESIZE (your decision f: the project remembers the pivot): shine's cross moved with the pen
+  ("Move Layer Pivot"), the canvas grown 100 x 100 px - its posing pivot moves with its art, by the art's offset, as
+  its motion centre does".
+ ALSO: gaui::bytesOf (the "byte for byte" of the (ga-*) and (gab-*) checks) now streams posingPivot and posingPivotSet
+  too - a stronger comparison, not a weaker one.
+RED RUNS (each "// RED RUN", built into the check program alone, run on the gab slice, restored - the touched sources
+ hashed the same as before them, app/build/_probe/split/sha_GAb2_before_red.txt and sha_GAb2_resize.txt; outputs
+ red_GAb2_*.txt):
+ A (setLayerPivot also moves the motion centre - GA-b's pin on the art): 7 of 25 fail - (gab-3) (let go, 18322 px
+  elsewhere moved, frames differ), (gab-4) control by the chain (0.00 px: the turn about the centre IS about the cross
+  then - consistent with the fault), (gab-6) (cross 46 px from the art's centre as shown), (gab-8) (kept 0), (gab-12)
+  (0 of 48 frames; let go 4003 px moved at frame 0), (gab-13) (every frame changed on the canvas, flatten and MP4
+  after the move at frame 0), (gab-5) reopened.
+ B (the drag through the view's map alone + Pivot Point hidden + posingPivot not written): 13 of 25 fail; confounded -
+  with Pivot Point hidden the pen could not turn it on and later drags moved the box - but it is (gab-1)'s and
+  (gab-2)'s red run for "shown": (gab-2) "shown 0, checked 0, handle 0, edge #212121".
+ B2 (the view's map alone + posingPivot not written; Pivot Point shown): 5 of 25 fail - (gab-3) (the cross 26 px from
+  the pen mid-drag, 184 px moved), (gab-5) (no "posingPivot" in the file), (gab-8) (90 px from the let-go), (gab-12)
+  (1 of 48 frames right - frame 0 only, where the pose is the motion centre's; the farthest 150 px), (gab-5) reopened.
+ C (the box's turn and size about the motion centre + the reset to posePivot() + the press map without the group's
+  pose): 3 of 25 fail - (gab-4) (the cross's point moved 88.8 px by the turn, 27.4 px by the size), (gab-6) (the cross
+  at the motion centre, 13 px from the art's centre), (gab-8) (90 px off through Ball's pose).
+ D (posePivot() answers the live cross while it is dragged - the box, path and copies follow the pen): 2 of 25 fail -
+  (gab-3) (14239 px moved elsewhere), (gab-12) (0 of 48).
+ E (ProjectResize does not move the posing pivot): 1 of 26 fails - (gab-14) (the art moved (50, 50), the posing pivot
+  (0, 0)).
+QUICK CHECK GAb2 (12:32 to 12:43, Release, the restored build): all 23 slices green, 598 checks - gab 26, ga 32, camh
+ 19, motion 26, i1b 30, i1b2 32, i2 36, i2b 23, lr 22, fc 33, l3 40, l3c 41, l3d 20, l3e 21, l3k 14, ut 9, ut2 25,
+ ut2r 40, uirules 10, pn 9, lt 10, os 23, panels 57 (app/build/_probe/split/quick_GAb2.log).
+FULL GATE GAb3 (12:45 to 14:07, 4914 s; clean builds, Release exe 12:47:59, Debug 12:50:18): GREEN IN BOTH BUILDS -
+ nine families each, none failing; SankoProjectLifecycle 2463 checks in each (Release 1669 s, Debug 2274 s), Camera
+ 424, BrushLibrary 187, CanvasSizeLock 170, CanvasEdgeLock 74, DevRecorder 46, QuickShapeGeometryLock 19,
+ PaintPixelLock 13, CanvasBrushLock 3 (app/build/_probe/split/fullgate_GAb3.log). The eleven changed files hashed
+ the same before and after the gate (sha_GAb3_gate.txt); no "RED RUN" left in app/src or app/tests (outside
+ _backups).
+HAND TEST GA-b2: the list C:\Users\User\Documents\SankoTV-Design\handtest_GA-b2.md (steps 0 to 15: drags at frames 18
+ and 19 as the timeline counts them - the half turn's w 0.47 and 0.5 - a turn about the moved cross at key frame 37,
+ the reset, Esc, the row change, Group Opacity read back, "· moved by Ball", the Animate order, and Part E: the key
+ drag's undo / redo, the paste refusal, export); the copy "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-b2"
+ (98 files; the original's 94 hashed the same before and after the copy); the exe: Release built Dec  5 2026
+ 12:47:38, git fe0e1abfa+dirty, sha256 cf7a7804553d462310aeadb23d7b30ceb02aa1c8810097bae8e6414f5453d0ac. Not read
+ yet.
+NOT COMMITTED. Commit GA-b on the user's word after hand test GA-b2 passes. Figma GA-2 (814:757): a note with the new
+ pivot rule added 2026-12-05 after the gate (section 821:757, "6 · Changed 2026-12-05 ... the pivot is for posing
+ only. Section 3 no longer holds."; area 002's rectangle 571:698 lengthened to end at 49832); marked BUILT only after
+ GA-b is committed; GA-1 (766:757) after GA-d.
+
+## STATUS 2026-12-04 (22:17, the gate's end) - SUPERSEDED 2026-12-05 BY THE SECTION ABOVE (THE PIVOT REWORKED FOR POSING ONLY; THIS SECTION'S IN-BETWEEN BEHAVIOUR, layerKeysForPivot AND PHASE 4 NOTE NO LONGER HOLD): GROUP ANIMATION ROUND GA-b BUILT (FIGMA GA-2 814:757 WITH THE USER'S FOUR ANSWERS; THE GROUP'S PIVOT BY HAND, GROUP OPACITY, "MOVED BY BALL"; REQUIREMENTS b, d AND e KEPT); FULL GATE GAb1 RED (TWO NEW CHECKS' READINGS, NOT THE APP: MENDED), FULL GATE GAb2 GREEN IN BOTH BUILDS; NOT COMMITTED - WAITS FOR HAND TEST GA-b; FIGMA GA-2 MARKED BUILT ONLY AFTER GA-b IS COMMITTED
+The user's word is the 18:35 section below (pasted about 18:20, verbatim). GA-a is commit fe0e1abfa (pushed); git
+ status was clean after it. The area-003 rule is in the UI skill's section 0 (this round's SKILL.md change).
+THE ROUND (round GA-b):
+ - StoryboardModel.h: layerKeysForPivot(keys, from, to) - every key's move corrected for a pivot moved from `from` to
+   `to`: d' = d + (R.S - I)(to - from), R and S that key's turn and size. The picture at every key stays exactly where
+   it was; between keys with different turns or sizes the in-between turns and sizes about the new pivot. One pivot for
+   all the keys (answer 2), as a layer's.
+ - DrawingCanvas: THE PIVOT BY HAND on an animated layer or group (posePivotOn: the Move tool's pose box with Pivot
+   Point on, the layer has keys, not a 3D layer). The cross is a handle (12 px reach) and drawn larger while Pivot
+   Point is on (ring 7.5 px, arms 4 to 13 px, white 2 px on a black 4 px halo; off as before: 5.5, 3 to 9, 1.4 / 3);
+   the move pointer over it. A pen drag (after 3 px) moves the pivot with the cross UNDER THE PEN through the
+   playhead's pose: the cross's place is affine in the pivot (each key's move corrected linearly, the keys mixed with
+   one weight), so 1 px steps along x and y give its map and the inverse puts the pivot under the pen; where the keys'
+   turns cancel at the playhead (no map), the view's. While dragged the faint copies, the path, the key diamonds and the
+   picture come from the corrected keys (the PoseOverride the box's drag uses). Let go: the page's step. Esc during
+   the drag: back, nothing changed; Esc with nothing dragged: Pivot Point off (the bar hears it as a Warp's commit).
+   A double-click on the cross (answer 4): the pivot to the centre of the art at the playhead (artCentreOf - a group's:
+   its layers' art, each through its own pose there), one step; none where it already is. The status note while on:
+   "Ball  ·  drag the pivot: the group turns and sizes about it" ("the layer" for a layer). "  ·  moved by Ball" is
+   added to a group member's own run note and to its pose note (movedByText; GA-1 section 6).
+ - StoryboardPage: the Move bar in three layouts - a drawing's (668 x 66, the seven buttons, as before); an animated
+   LAYER's (84 x 66, Pivot Point alone at the same 24 px from the bar's left; answer 1); an animated GROUP's (263 x 66:
+   Pivot Point, the bar's divider 1 x 24 #4d4d4d at x 75, the standard slider "Group Opacity" 160 x 25 at x 86; answer
+   3). On those two Pivot Point's "on" is the UI skill's (section 3: the 1.5 px #7c6ef6 border, the accent at 28 % as
+   ground - ToolButton::setSkillOnLook); on a drawing's bar the same button keeps the solid purple of the pixel box's
+   modes (a STAYS design). Another layer, or the bar changing between a drawing's and an animated layer's, ends Pivot
+   Point (GA-2 section 2: "choose another tool or layer to finish"); so does another tool (as before). setLayerPivot:
+   one step "Move Group Pivot" / "Move Layer Pivot" / "Reset Group Pivot" / "Reset Layer Pivot". GROUP OPACITY: the
+   group's key at the playhead (made there if there is none, with the place, turn and size the frame had), live while
+   dragged, one step per drag "Set Group Key", showing the key's opacity at the playhead; it multiplies the folder's own
+   Opacity (the Layers panel's slider, unchanged), as GA-1's answer 6. layerToggleAnimate lands a pixel move under way
+   FIRST, as its own step (the finding in hand test GA-a's recording): the first Ctrl+Z takes back the switch, the
+   second the move.
+ - The UI skill: section 0, the Figma area 003 (the user's word at 18:20).
+A CORRECTION: GA-2's arithmetic and this file's GA-a section ("a. THE PIVOT") wrote d' = d + (I - R.S)(p' - p). That
+ sign is wrong: with x -> R.S(x - p) + p + d, the picture at a key is unchanged when R.S(-p) + p + d = R.S(-p') + p' + d',
+ so d' = d + (R.S - I)(p' - p). Built with the right one; (gab-3) and (gab-6) check every key's transform to 1e-6 px.
+NOT IN GA-2, OR DIFFERENT FROM IT (for the user):
+ - Pivot Point's "on" on an animated layer's or group's bar is the UI skill's look (border and 28 % ground); a
+   drawing's keeps the solid purple.
+ - The cross is drawn about 1.4 times larger while Pivot Point is on, so the pen can take it.
+ - A drag moves the pivot only after 3 px: a tap on the cross moves nothing.
+ - No pivot handle on a 3D layer (its 3D bar stands there) or on an animated layer with no keys (its first key puts
+   the pivot at the centre of its art).
+ - The bar hides on a locked or hidden animated layer (the Move tool has no box for it).
+ - A double-click where the pivot already is makes no step.
+ - "moved by Ball" is on the member's own run note and its pose note; a member with no run, with the Brush, shows the
+   drawing's note as before.
+ - A Group Opacity drag is a step when the group's keys changed (a drag back to its start that made a key is a step).
+THE PARENT TRANSFORM FOR CAMERA PHASE 4 (requirement e; GA-a's design unchanged): the pivot is the parent node's local
+ origin, its anchor; moving it with every key's picture kept is motion graphics' "pan behind" - each key's translation
+ takes (R.S - I)(p' - p). In Phase 4 the parent's 4x4 is T(p + d) R S T(-p) with p the anchor, and moving the anchor
+ corrects every key's d the same way, in 3D (R a 3D turn, S its size). The opacity key stays a factor of the parent
+ (the folder's Opacity x the group's keyed opacity). The chain, own pose then the group's, is unchanged: one place
+ (Panel::folderMotionAt), every consumer through motionAt.
+CHECKS: slice "gab" (18), runGroupPivotPass, on the GA-a fixture (Ball animated at 0 and 0.5: -100,0 -30 degrees x0.8;
+ 300,50 90 degrees x1.5): (gab-0) the fixture; (gab-1) the bar on Ball, shine (a member with its own Animate on), ball (its
+ own Animate off), Kite (not animated), Ground and Ball again - layouts, places and sizes; (gab-2) Pivot Point pressed with
+ the pen (shown on the screen, the skill's look read from its pixels, the cross's arms white 10 to 12 px out only when on,
+ the grey note, the keyboard still at the canvas) and its control (on a drawing's bar the solid purple); (gab-3) the pivot
+ dragged with the pen at frame 7: the cross under the pen mid-drag and the ball's fill where the check's own solve puts it, one
+ step, every key's transform to 1e-6 px and its flatten as before, frame 7 moved, the flatten the chain's byte for byte
+ at 0, 0.25, 0.5, 0.75; undo / redo byte for byte; (gab-4) control: the view-only solve would leave the cross 68 px off;
+ (gab-5) the same picture: the canvas, the MP4, the preview at frame 7 against the chain; (gab-6) the double-click reset
+ (one step, the centre, keys kept, byte undo / redo, a second one nothing) and its control (Pivot Point off: nothing);
+ (gab-7) Esc, a real key, during a drag (back, no step, the release adds none) and Esc again (off, the note); (gab-8)
+ another layer or tool ends it; shine's own pivot dragged at frame 13 through Ball's pose (90 degrees, x1.5), "Move Layer
+ Pivot", byte undo / redo; (gab-9) Group Opacity dragged with the pen 100 to 40 % at frame 7 (live at 70 mid-drag, a key
+ holding 0.4 with the frame's place, "Set Group Key", the folder's Opacity untouched, the chain byte for byte, the slider
+ 40 / 100), byte undo / redo; (gab-10) "moved by Ball" on color_ball's run note and shine's pose note, and its control
+ (Ball's Animate off: no words); (gab-11) Kite's pixel box dragged, then its diamond pressed: two steps, "Animate Group"
+ above the box's work, the first undo the switch, the second the work, byte for byte.
+CHANGED CHECKS (old / new verbatim):
+ - (mb1) in slice i1b (the bar on an animated layer; the user's answer 1 changes batch I-1b's note 3):
+   OLD "(mb1) THE MOVE BAR ON AN ANIMATED LAYER (your note 3): with the Move tool on the Boat, Animate on, the whole bar
+   is hidden (all seven of its buttons would hide); on the Ground, a normal layer, it shows; back on the Boat, hidden"
+   NEW "(mb1) THE MOVE BAR ON AN ANIMATED LAYER (your note 3, and your answer 1 to Figma GA-2): with the Move tool on the
+   Boat, Animate on, the bar shows Pivot Point alone - 84 x 66, its six other buttons and their captions hidden; on the
+   Ground, a normal layer, the whole bar (668 x 66, all seven); back on the Boat, Pivot Point alone"
+   OLD "(mb1) ...and Animate on again (an undo of the diamond's click): hidden"
+   NEW "(mb1) ...and Animate on again (an undo of the diamond's click): Pivot Point alone"
+   OLD "(mb1) control: the Boat with Animate off is a normal layer to the Move tool - the bar shows, as before"
+   NEW "(mb1) control: the Boat with Animate off is a normal layer to the Move tool - the whole bar shows, as before"
+   Each now compares the bar's shown size and its visible buttons and captions. Positive control: red run 1 (the bar
+   hidden as before) fails the first two; the third passes in it (a drawing's bar, unchanged).
+ - New checks changed before they first passed (their first run, quick_gab1: 6 of 18 failed): (gab-3), (gab-4) and
+   (gab-8)'s drag failed on the CANVAS (the solve's inverse read by columns: the cross 81 px from the pen mid-drag, 135 px at the let-go) -
+   fixed in DrawingCanvas, the checks unchanged. (gab-7): the Esc reached no widget - now a press on a free spot of the canvas
+   first (QApplication::widgetAt; the corner is the brush size bar's) and Qt's pointer moved to the cross (Qt drops a
+   press's double-click only on a mouse move: without it the pen's press there was a double-click - the reset); it
+   requires the keyboard at the canvas and Pivot Point on after that press. (gab-8): Pivot Point pressed only when off.
+   (gab-11): it predicted a MOVE, but the 24 px kite is 16 px on the rig's screen and a press at its middle may take a
+   side's size handle - it now judges what the box did (the kite changed, the first undo leaves the picture of both
+   steps, the second gives the start back) and re-reads the view (0.6385 at (gab-2), 0.6510 after the preview).
+   (gab-2): it now also requires Pivot Point shown on the screen (red run 1 showed a press reaches a hidden button).
+RED RUNS (each marked "// RED RUN", built into the check program, run, restored; app/build/_probe/split/quick_red1_*.txt
+ to quick_red3_*.txt): RED 1 (alone) the bar hidden on an animated layer as before - (gab-1), (mb1) x2 failed; RED 2 no
+ key correction in setLayerPivot, no double-click, movedByText empty, the skill's on-look off - (gab-2), (gab-3), (gab-4),
+ (gab-6), (gab-10) failed; RED 3 the solve replaced by the view's, no Esc-off, the slider writing the folder's Opacity,
+ the Animate switch's old order, the cross drawn small, no uncheck on a layer change - (gab-2) and its control, (gab-3),
+ (gab-4), (gab-7), (gab-8), (gab-9) x2, (gab-11) failed. Not red-run on its own: (gab-5) (every picture is drawn by the
+ one chain; a red run would need one renderer broken) and (gab-2)'s "shown" (added after red 1). No "// RED RUN" left
+ (grep, outside _backups). The gab slice also green in Debug before the gate (18 of 18).
+QUICK CHECK (19:16 to 19:25; app/build/_probe/split/quick_GAb.log): 23 slices, 590 checks, every one green - gab 18,
+ ga 32, camh 19, motion 26, i1b 30, i1b2 32, i2 36, i2b 23, lr 22, fc 33, l3 40, l3c 41, l3d 20, l3e 21, l3k 14, ut 9,
+ ut2 25, ut2r 40, uirules 10, pn 9, lt 10, os 23, panels 57.
+FULL GATE GAb1 (19:27 to 20:45; app/build/_probe/split/fullgate_GAb1.log): every family green in both builds BUT
+ Lifecycle - 2453 of 2455 in each, (gab-2) and (gab-3) failed in Release AND Debug. Both had passed in the quick check
+ and in Debug alone. The difference: in the full suite the rig's canvas fits the stage at 0.5990 (the earlier passes
+ leave it smaller - which setting does it was not traced), the slice alone at 0.6385. Reproduced in the slice alone by
+ setting the view to 0.599 (a temporary "// DIAG" setViewZoom, removed): both failed there as in the gate. Read first:
+ the canvas's code is right in both - the checks' READINGS were wrong at that view:
+ - (gab-2) read the arms' white in the pixel at the cross's ROUNDED place. A 2 px arm always covers the pixel that
+   HOLDS its centre line whole, but when the centre is past a pixel's middle (the gate's cross at (786.6, 205.7)) the
+   rounded pixel is the next one, only 60 to 70 % covered: white 0 of 12, though the larger cross was drawn (the pixel
+   holding the centre: white 12 of 12).
+ - (gab-3) read the in-between's place on the ball's red RING. The Move tool's key diamond and dotted path are drawn
+   over the art at a fixed size; at 0.599 they lie on the ring's lower left and take about 7 % of its pixels (658
+   counted where about 700 were due), pulling its centre 1.8 px up and right (the picture:
+   app/build/_probe/split/gab3_mid_view0599_x4.png, and gab3_mid_view06385_x4.png beside it, where the diamond sits
+   just off the ring - 0.1 px).
+ CHANGED CHECKS AFTER GAb1 (old / new verbatim; the checks' titles and tolerances unchanged):
+ - (gab-2), the arms' reading:
+   OLD "const QPoint at = c.toPoint() + d;"
+   NEW "const QPoint cell(int(std::floor(c.x())), int(std::floor(c.y())));" ... "const QPoint at = cell + d;"
+   Off it still requires 0 (a 1.4 px arm ending at 9 px covers at most 70 % of a pixel 10 px out: never white).
+ - (gab-3), mid-drag, the ball's centre read on its blue FILL (inside the ring, clear of the marks):
+   OLD "ringMid = colourNear(rp->canvas->grab().toImage(), kRing, ringMidWant, 60, &nMid);" and
+       "closeBy(ringMid, ringMidWant, 1.5)", detail "ring %4 (%5 px; want %6)"
+   NEW "fillMid = colourNear(rp->canvas->grab().toImage(), kFill, fillMidWant, 60, &nMid);" and
+       "closeBy(fillMid, fillMidWant, 1.5)", detail "the ball's fill %4 (%5 px; want %6)"
+   (the want is the same point, kBallAt through the chain: the fill and the ring share their centre).
+ Positive controls, the slice alone at six views (0.556, 0.571, 0.585, 0.599, 0.6385, 0.751): the fill within 0.4 px
+ of the solve at each (the ring 1.4 to 1.9 px off at 0.599 and below), the arms white 12 of 12 at each, off 0; 18 of 18.
+ RED RUN 4 (both at once, at 0.599 and at 0.6385; "// RED RUN", restored - DrawingCanvas.cpp hashed the same as
+ before, 3659c69672f1): the cross drawn small with Pivot Point on - (gab-2) failed (white on 0); the art drawn about the
+ OLD pivot while the cross is dragged (PoseOverride's pivot) - (gab-3) failed (the fill (697.6, 228.4) for (722.9,
+ 195.1) at 0.599; (694.6, 229.1) for (719.7, 195.8) at 0.6385); the other 16 passed. No "// RED RUN" or "// DIAG" left.
+FULL GATE GAb2 (20:58 to 22:17; app/build/_probe/split/fullgate_GAb2.log; clean builds, Release exe 21:01:10, Debug
+ 21:03:24, errors 0): EVERY FAMILY GREEN IN BOTH BUILDS. Release: QuickShapeGeometryLock 19, DevRecorder 46,
+ CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibrary 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2455
+ (1632 s), Camera 424 - FAMILIES FAILING 0. Debug: the same counts (Lifecycle 2143 s, Camera 474 s) - FAMILIES FAILING
+ 0. Total 4742 s.
+HAND TEST GA-b: Documents\SankoTV-Design\handtest_GA-b.md (16 steps, 0 to 15; part E carries GA-a's untested parts) on
+ "TEST COPY - small pirate, GA-b" (C:\SankoTV-TestCopies; the small pirate copied - its 94 files hashed the same before
+ and after, ca2972542a09... - with the sixth scene BALL as in GA-a's copy, and Ball ANIMATED: keys at frames 1 and 37,
+ 800 px right and a half turn, its pivot at the ball's centre; version 10). Exe app\build\Release\SankoTV.exe built
+ Dec  4 2026 21:00:47, git fe0e1abfa+dirty, sha256 698cc9ba00103682... (written 21:01:10, by gate GAb2's Release build).
+NOT COMMITTED. Commit GA-b on the user's word after hand test GA-b passes. Hash list app/build/_probe/split/
+ sha_GAb_gate2.txt (sha256, taken at 20:58 before gate GAb2, all seven OK again at 22:17 after it):
+ .claude/skills/sankotv-ui/SKILL.md d0cafc6ea18d, app/src/DrawingCanvas.cpp 3659c69672f1, DrawingCanvas.h
+ f5b8374699c8, StoryboardModel.h 6d530fc2d109, StoryboardPage.cpp 4a1a740f3de0, StoryboardPage.h 46aafb7061a8,
+ app/tests/ProjectLifecycleTest.cpp 4c4e0feadd93; with this HANDOFF. Figma GA-2 (814:757) is marked BUILT only after
+ GA-b is committed; GA-1 (766:757) after GA-d.
+
 ## 2026-12-04 (18:35): ROUND GA-a COMMITTED (THIS COMMIT) ON THE USER'S WORD AFTER HAND TEST GA-a - NOTHING FAILED; THE PARTS NOT HAND-TESTED LISTED BELOW; THE SPLIT GA-a TO GA-d AND GA-a'S DIFFERENCES FROM GA-1 APPROVED; FIGMA GA-2 (814:757) APPROVED WITH THE USER'S FOUR ANSWERS; A NEW FIGMA AREA (003). NEXT: ROUND GA-b
 THE USER'S WORD (pasted 2026-12-04 about 18:20, verbatim):
 "Hand test GA-a done: all steps looked right. Read every Dev Recorder session made after 15:53 on 4 December, oldest

@@ -79,44 +79,12 @@ public:
     }
 
     std::function<void()> onDismissed; // a click anywhere on the preview
-    std::function<void()> onPointerMoved; // a pointer move over it (StageClear)
-    // The gate (AnimaticPage::setRealPointerIgnoredForTest): a REAL pointer move - the
-    // machine's own pointer resting where the preview opens - is not the test's and wakes
-    // nothing; the moves a check sends itself still do. Off outside the tests.
-    bool realPointerIgnoredForTest = false;
-    bool pointerMoveCounts(const QEvent *event) const
-    {
-        return !(realPointerIgnoredForTest && event->spontaneous());
-    }
 
-    // The caption chip shown or not: while the stage is clear (StageClear,
-    // the film playing) the picture is the whole preview.
-    void setChromeShown(bool shown)
-    {
-        if (m_chrome == shown)
-            return;
-        m_chrome = shown;
-        update();
-    }
-    bool chromeShown() const { return m_chrome; }
-    // Bottom-right: the corner the floating toolbars leave free by default
-    // (Layers top-left, Brush top-right, Zoom bottom-left). At top-left it
-    // sat underneath the Layers toolbar, unreadable.
-    QRect captionChipRect() const
-    {
-        QFont f = font();
-        f.setPixelSize(11);
-        const int chipW = QFontMetrics(f).horizontalAdvance(captionText()) + 20;
-        return QRect(qMax(12, width() - chipW - 12), qMax(12, height() - 36), chipW, 24);
-    }
-    // Says what this is and how to leave it.
-    QString captionText() const
-    {
-        return m_caption.isEmpty()
-            ? QStringLiteral("PREVIEW")
-            : QStringLiteral("PREVIEW  \xC2\xB7  %1  \xC2\xB7  click to return to "
-                             "drawing").arg(m_caption);
-    }
+    // (Its caption chip - "PREVIEW · Scene 1 — Panel 2 · click to return to drawing", painted
+    // over the picture's bottom-right corner - went in round PM: what it said is the status
+    // bar's note in Playback Mode, "... · Esc or click to return to drawing", the UI rule that
+    // nothing is written over the canvas. The caption stays, for that note.)
+    QString caption() const { return m_caption; }
 
     // `stage` (Phase 2A): the panel's, its frame and its margins.
     void setPixmap(const QPixmap &pixmap, const QString &caption, const shotcam::Stage &stage)
@@ -266,21 +234,6 @@ protected:
         if (area != rect())
             for (const QRect &band : QRegion(rect()).subtracted(QRegion(area)))
                 painter.fillRect(band, Qt::black);
-        // An OPAQUE chip: it sits over artwork of any colour and cannot
-        // borrow contrast from it. Not while the stage is clear.
-        if (!m_chrome)
-            return;
-        const QString text = captionText();
-        QFont f = font();
-        f.setPixelSize(11);
-        painter.setFont(f);
-        const QRect chip = captionChipRect();
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1));
-        painter.setBrush(QColor(0x16, 0x16, 0x16));
-        painter.drawRoundedRect(chip, 6, 6);
-        painter.setPen(QColor(0xdd, 0xdd, 0xdd));
-        painter.drawText(chip, Qt::AlignCenter, text);
     }
     // Every pointer event is ACCEPTED so none of it reaches the canvas
     // underneath - an ignored tablet event in particular propagates to the
@@ -292,12 +245,7 @@ protected:
         event->accept();
         m_pressed = event->button() == Qt::LeftButton;
     }
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        event->accept();
-        if (onPointerMoved && pointerMoveCounts(event))
-            onPointerMoved();
-    }
+    void mouseMoveEvent(QMouseEvent *event) override { event->accept(); }
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         event->accept();
@@ -311,8 +259,6 @@ protected:
             m_pressed = true;
         else if (event->type() == QEvent::TabletRelease)
             finishPress();
-        else if (event->type() == QEvent::TabletMove && onPointerMoved && pointerMoveCounts(event))
-            onPointerMoved();
     }
 
 private:
@@ -332,7 +278,6 @@ private:
     shotcam::Stage m_stage;
     QString m_caption;
     bool m_pressed = false;
-    bool m_chrome = true; // the caption chip; off while the stage is clear
     bool m_barsOpenForTest = false;
     double m_fitShare = 1.0; // the share of the widget the picture is fitted to
     shotcam::CameraState m_camera;
@@ -575,9 +520,8 @@ AnimaticPage::AnimaticPage(QWidget *parent)
     // the drawing canvas (attachPreview).
     m_display = new PanelDisplay;
     m_display->hide();
-    m_display->setMouseTracking(true); // its moves wake the cleared stage
+    m_display->setMouseTracking(true); // the workspace follows the pointer over it (whose keys)
     m_display->onDismissed = [this] { leavePreview(); };
-    m_display->onPointerMoved = [this] { emit previewPointerMoved(); };
     // It is re-parented out of this widget (onto the canvas), so it may be
     // destroyed before this object is: never keep a pointer to a dead one.
     connect(m_display, &QObject::destroyed, this, [this] { m_display = nullptr; });
@@ -688,10 +632,9 @@ void AnimaticPage::leavePreview()
     emit previewShownChanged(false);
 }
 
-void AnimaticPage::setPreviewChromeShown(bool shown)
+QString AnimaticPage::previewCaption() const
 {
-    if (m_display)
-        m_display->setChromeShown(shown);
+    return m_display && m_previewShown ? m_display->caption() : QString();
 }
 
 QWidget *AnimaticPage::previewDisplayForTest() const
@@ -742,9 +685,7 @@ bool AnimaticPage::previewMovingForTest() const
 
 QRect AnimaticPage::previewCaptionRectForTest() const
 {
-    if (!m_display || !m_previewShown || !m_display->chromeShown())
-        return QRect();
-    return m_display->captionChipRect();
+    return QRect(); // no chip over the picture since round PM (its words are the status bar's)
 }
 
 void AnimaticPage::showPreviewFrame()
@@ -760,6 +701,7 @@ void AnimaticPage::showPreviewFrame()
                          stageFor(it.panel));
     m_display->setPanel(it.panel);
     updatePreviewCamera();
+    emit previewPanelShown(); // the status bar's note names it (round PM)
 }
 
 void AnimaticPage::setStageMargin(const QSize &margin)
@@ -1930,12 +1872,6 @@ bool AnimaticPage::audioMutedForTest() const
     return m_audioOutput && m_audioOutput->isMuted();
 }
 
-void AnimaticPage::setRealPointerIgnoredForTest(bool ignored)
-{
-    if (m_display)
-        m_display->realPointerIgnoredForTest = ignored;
-}
-
 
 
 // --- The tracks' lock / visibility / mute (Part B) ---------------------------
@@ -2134,8 +2070,20 @@ void AnimaticPage::setSelectedPanel(int flatIndex)
     if (flatIndex < 0)
         return;
     seekTo(flatIndex);
-    if (!m_playing)
+    // A step of Playback Mode's own play bar keeps Playback Mode, paused too (round PM, the
+    // user's word: "a click on Playback Mode's own play bar never leaves it").
+    if (!m_playing && !m_transportStep)
         leavePreview();
+}
+
+// First, Previous, Next, Last (the play bar's, the compact bar's, Up and Down): the panel
+// asked for, through the workspace - which keeps Playback Mode while it is up.
+void AnimaticPage::requestTransportStep(int flatIndex)
+{
+    const bool was = m_transportStep;
+    m_transportStep = m_previewShown;
+    emit panelSelectRequested(flatIndex);
+    m_transportStep = was;
 }
 
 // The playhead, and whatever shows it: the timeline, the timecode, and the
@@ -2584,32 +2532,32 @@ void AnimaticPage::advance()
 // select that panel, exactly as a click on its clip does, and the selection
 // comes back through setSelectedPanel (which moves the playhead). Stepping
 // is relative to the playhead, so during playback it steps from what is
-// being watched.
+// being watched. In Playback Mode, playing or paused, they keep it (round PM).
 void AnimaticPage::goFirst()
 {
     if (!m_items.isEmpty())
-        emit panelSelectRequested(0);
+        requestTransportStep(0);
 }
 
 void AnimaticPage::goLast()
 {
     if (!m_items.isEmpty())
-        emit panelSelectRequested(int(m_items.size()) - 1);
+        requestTransportStep(int(m_items.size()) - 1);
 }
 
 void AnimaticPage::goPrev()
 {
     if (m_items.isEmpty())
         return;
-    emit panelSelectRequested(qMax(0, (m_current < 0 ? 0 : m_current) - 1));
+    requestTransportStep(qMax(0, (m_current < 0 ? 0 : m_current) - 1));
 }
 
 void AnimaticPage::goNext()
 {
     if (m_items.isEmpty())
         return;
-    emit panelSelectRequested(qMin(int(m_items.size()) - 1,
-                                   (m_current < 0 ? 0 : m_current) + 1));
+    requestTransportStep(qMin(int(m_items.size()) - 1,
+                              (m_current < 0 ? 0 : m_current) + 1));
 }
 
 // One frame on from the playhead, or back: past a panel's last frame the next panel's first,

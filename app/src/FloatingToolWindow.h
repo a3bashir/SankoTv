@@ -95,7 +95,8 @@ public:
 
     // Records the caller's intent (tool toggles call this / show() / hide());
     // the window is effectively visible only while the anchor and the main
-    // window allow it (anchor shown, window shown and not minimized).
+    // window allow it (anchor shown, window shown and not minimized, the
+    // stage not held by Playback Mode: setStageHeld).
     void setVisible(bool visible) override;
     // The caller's intent, independent of whether the host currently allows
     // showing. This is what suppression captures and restores: reading
@@ -126,6 +127,17 @@ public:
     static void suppressFloatingBars(QWidget *anchor,
                                      const QVector<FloatingToolWindow *> &except = {});
     static void restoreFloatingBars(QWidget *anchor);
+
+    // --- PLAYBACK MODE holds the stage (round PM, the user's word of 2026-12-05) ----------
+    // While held, every floating window over `anchor` is hidden - at once, the moment it is
+    // held: no fade, no delay - and each comes back as it was when the hold is let go. The
+    // hold is a condition of the HOST, as a minimized window or another page is: it touches
+    // no intent, so a bar the user had hidden stays hidden, one shown comes back, and a
+    // choice made while held (a tool's bar asked for, View > Toolbars) is what shows after.
+    // One pass over the bars and one re-pack at the end, as the suppression's walk (exact
+    // places). The activation goes to the anchor's window first, as there (2026-11-24).
+    static void setStageHeld(QWidget *anchor, bool held);
+    static bool stageHeld(const QWidget *anchor);
 
     // The MODAL-SURFACE role: a floating window that suppresses every
     // other floating bar over its anchor while it is effectively visible

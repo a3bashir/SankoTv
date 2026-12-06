@@ -222,6 +222,15 @@ bool g_suppressionWalking = false;
 // checks' red run.
 bool g_activationGuard = true;
 
+// The anchors whose stage Playback Mode holds (setStageHeld; round PM), each with the
+// connection that forgets it if it is destroyed while held - a later anchor at the same
+// address must not read as held (the manager's own landmine, above).
+QHash<const QObject *, QMetaObject::Connection> &stageHeldAnchors()
+{
+    static QHash<const QObject *, QMetaObject::Connection> held;
+    return held;
+}
+
 // Whether `w` is the window that holds activation - as Windows has it, which Qt hears of a
 // moment later (the Library still "active" in Qt as it hid, in the hand test's recording).
 bool holdsActivationNow(const QWidget *w)
@@ -384,6 +393,52 @@ void FloatingToolWindow::restoreFloatingBars(QWidget *anchor)
     g_suppressionWalking = false;
 }
 
+// PLAYBACK MODE HOLDS THE STAGE (round PM; the header). Held: every window over the anchor
+// is hidden in this one call - Windows takes each off the screen before the call returns,
+// so the first frame painted after it shows none of them. Let go: each comes back as its
+// intent says, at the place the one re-pack at the end gives it.
+void FloatingToolWindow::setStageHeld(QWidget *anchor, bool held)
+{
+    if (!anchor || stageHeldAnchors().contains(anchor) == held)
+        return;
+    const QVector<FloatingToolWindow *> all = FloatingToolWindowManager::instance()->windows();
+    if (held) {
+        // Activation to the anchor's window before a window that holds it is hidden (as in
+        // suppressFloatingBars): hiding the active one would make Windows activate another
+        // program's.
+        if (g_activationGuard) {
+            for (FloatingToolWindow *w : all)
+                if (w->m_anchor == anchor && holdsActivationNow(w)) {
+                    if (QWidget *win = anchor->window())
+                        win->activateWindow();
+                    break;
+                }
+        }
+        const QObject *key = anchor;
+        stageHeldAnchors().insert(key, QObject::connect(anchor, &QObject::destroyed,
+                                                        [key] { stageHeldAnchors().remove(key); }));
+    } else {
+        QObject::disconnect(stageHeldAnchors().take(anchor));
+    }
+    // A transition the hold makes is no holder's to act on (the Brush Settings studio's
+    // capture stays as it was: it is the studio's when the hold lets go), and the group is
+    // re-packed once, at the end - never against a half-shown set.
+    const bool walking = g_suppressionWalking;
+    g_suppressionWalking = true;
+    g_batchingPlacement = true;
+    for (FloatingToolWindow *w : all)
+        if (w->m_anchor == anchor)
+            w->applyEffectiveVisibility();
+    g_batchingPlacement = false;
+    repositionManagedGroup(anchor);
+    g_suppressionWalking = walking;
+}
+
+bool FloatingToolWindow::stageHeld(const QWidget *anchor)
+{
+    return anchor && stageHeldAnchors().contains(anchor);
+}
+
 void FloatingToolWindow::setUserVisible(bool visible)
 {
     auto it = suppressedBars().find(m_anchor);
@@ -401,7 +456,7 @@ void FloatingToolWindow::applyEffectiveVisibility()
 {
     QWidget *win = m_anchor ? m_anchor->window() : nullptr;
     const bool hostAllows = m_anchor && m_anchor->isVisible() && win && win->isVisible()
-        && !(win->windowState() & Qt::WindowMinimized);
+        && !(win->windowState() & Qt::WindowMinimized) && !stageHeld(m_anchor);
     const bool effective = m_wantVisible && hostAllows;
     bool changed = false;
     if (effective && !isVisible()) {

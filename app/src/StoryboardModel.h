@@ -196,6 +196,13 @@ struct Layer : LayerPixels
     bool animate = false;
     QVector<shotcam::LayerKey> keys;
     QPointF pivot;
+    // THE POSING PIVOT (group animation round GA-b, reworked 2026-12-05 with the user's decisions a to h after hand
+    // test GA-b): the cross the Move bar's Pivot Point moves - where the Move box turns and sizes a key of this layer
+    // (or group). A point of the art as drawn, in frame space as `pivot`; unset, `pivot` itself (an older file opens
+    // so). It changes NO frame: the in-betweens always turn and size about `pivot`, the motion centre (decision c).
+    // Saved as "posingPivot" in "motion" when set; in no picture's fingerprint.
+    QPointF posingPivot;
+    bool posingPivotSet = false;
     // The keys are in use: Animate on, at least one key, a layer that has pixels to move.
     bool moves() const
     {
@@ -1041,6 +1048,11 @@ struct Panel
         return shotcam::poseFromKeys(layer.keys, at, layer.opacity);
     }
     QPointF pivotOnStage(const Layer &layer) const { return layer.pivot + QPointF(frameAt()); }
+    // The posing pivot (round GA-b, reworked): stage px, the art as drawn - the motion centre until moved.
+    QPointF posingPivotOnStage(const Layer &layer) const
+    {
+        return layer.posingPivotSet ? layer.posingPivot + QPointF(frameAt()) : pivotOnStage(layer);
+    }
     // Stage px to stage px: sized and turned about the pivot, then moved.
     QTransform motionOf(const Layer &layer, const shotcam::LayerPose &pose) const
     {

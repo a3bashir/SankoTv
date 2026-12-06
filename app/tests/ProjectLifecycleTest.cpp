@@ -99,6 +99,7 @@
 #include "ZoomToolbar.h"
 
 #include <QAbstractButton>
+#include <QAbstractNativeEventFilter> // wincur::RealPointerUnheard: Windows' own messages for a pointer at rest
 #include <QHelpEvent>
 #include <QWindow>
 #include <qpa/qwindowsysteminterface.h>
@@ -15030,28 +15031,199 @@ void runCameraBarFitPass(const QString &scratch)
     r.window.markCleanForTest();
 }
 
-// ---- (ps) CLEAR THE STAGE while the film plays (2026-11-02, Figma PLAYBACK-2) ---
-// Option A as approved: on Play every bar over the canvas and the preview's
-// caption chip fade out; a pointer move over the stage brings them back and
-// the idle timer clears them again; pause brings everything back at once;
-// the setting off is the old behaviour. The user's rule: a click on a faded
-// bar never presses a control - it only wakes the stage. No fade in the
-// gate (opacity set at once) and the idle timer fired by hand: nothing
-// here waits on the clock.
+// ---- (ps) PLAYBACK MODE CLEARS THE STAGE (round PM, the user's word of 2026-12-05) ------------------------------------
+// Until round PM "clear the stage while the film plays" (2026-11-02, Figma PLAYBACK-2 Option A): on Play the bars
+// faded out in 150 ms, came back on a pointer move, faded again 1.5 s later and came back on a pause. Now the preview
+// up - Playback Mode, playing or paused in it - HOLDS the stage: every bar over the canvas is off the screen at once,
+// and each comes back as it was when Playback Mode ends. JUDGED FROM WHAT WINDOWS SHOWS: whether Windows has each
+// bar's window shown (IsWindowVisible) at the first paint after the key, and the screen as composed (DwmFlush)
+// against the widgets' own pictures - the bar over what is under it, or what is under it alone. SPACE AND ESC are
+// Windows' key messages posted to the window with the keyboard, as the keyboard's come; a CLICK is Windows' mouse
+// messages posted to the window; the PEN'S TAP is the pen's way (Qt's window-system entry, as l3k::penClick). The
+// real pointer is never moved. Nothing waits on the clock: a pump waits for a paint or a state.
+namespace pm {
+// Pumps until `done` says so, or gives up: a wait for a state, never a judgement by the clock (l3k::until's twin;
+// that one is defined further down the file).
+bool until(const std::function<bool()> &done, int tries = 150)
+{
+    for (int i = 0; i < tries && !done(); ++i)
+        pump(20);
+    return done();
+}
+
+// The window system's own event of `type` (of `key`, for a key) reaching Qt: what was posted to Windows has been
+// handled, its press before it.
+struct Seen : QObject
+{
+    QEvent::Type type;
+    int key = 0;
+    int count = 0;
+    Seen(QEvent::Type t, int k = 0) : type(t), key(k) { qApp->installEventFilter(this); }
+    ~Seen() override { qApp->removeEventFilter(this); }
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() == type && e->spontaneous() && (!key || static_cast<QKeyEvent *>(e)->key() == key))
+            ++count;
+        return false;
+    }
+};
+
+// Windows' key, down and up, posted to the window with the keyboard - the keyboard's way (the Windows plugin turns it
+// into Qt's key; the shortcuts get it first, then the widget with the keys). Returns once Qt has had its release.
+bool winKey(UINT vk, UINT scan, int qtKey)
+{
+    QWidget *focus = QApplication::focusWidget();
+    QWidget *to = focus ? focus->window() : QApplication::activeWindow();
+    if (!to)
+        return false;
+    Seen up(QEvent::KeyRelease, qtKey);
+    const HWND h = reinterpret_cast<HWND>(to->winId());
+    PostMessageW(h, WM_KEYDOWN, WPARAM(vk), LPARAM(1u | (scan << 16)));
+    PostMessageW(h, WM_KEYUP, WPARAM(vk), LPARAM(quint32(1u | (scan << 16) | (1u << 30) | (1u << 31))));
+    return until([&] { return up.count > 0; }, 100);
+}
+bool space() { return winKey(VK_SPACE, 0x39, Qt::Key_Space); }
+bool escape() { return winKey(VK_ESCAPE, 0x01, Qt::Key_Escape); }
+
+// Windows' left button, down and up, at `at` in `w`, posted to its window as the mouse's come. Returns once Qt has
+// had the release.
+bool winClick(QWidget *w, const QPointF &at)
+{
+    QWidget *win = w->window();
+    const HWND h = reinterpret_cast<HWND>(win->winId());
+    const QPoint client = (QPointF(w->mapTo(win, at.toPoint())) * win->devicePixelRatioF()).toPoint();
+    const LPARAM where = MAKELPARAM(client.x(), client.y());
+    Seen up(QEvent::MouseButtonRelease);
+    PostMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, where);
+    PostMessageW(h, WM_LBUTTONUP, 0, where);
+    return until([&] { return up.count > 0; }, 100);
+}
+
+// The test's pen (its own id: the playback pass's).
+constexpr qint64 kPen = 7051;
+
+// The pen touching `w` at `at` and lifting, the pen's way (as lr::penOver hovers it), both handled before this
+// returns: the caller lets the window system's pointer be heard around it (a lift is a pen with no button).
+void penTap(QWidget *w, const QPointF &at)
+{
+    QWindow *target = w->window()->windowHandle();
+    if (!target)
+        return;
+    const QPointF global = w->mapToGlobal(at);
+    const QPointF local = global - QPointF(target->mapToGlobal(QPoint(0, 0)));
+    QWindowSystemInterface::handleTabletEvent(target, local, global, int(QInputDevice::DeviceType::Stylus),
+                                              int(QPointingDevice::PointerType::Pen), Qt::LeftButton, 0.5, 0, 0, 0, 0,
+                                              0, kPen);
+    QWindowSystemInterface::handleTabletEvent(target, local, global, int(QInputDevice::DeviceType::Stylus),
+                                              int(QPointingDevice::PointerType::Pen), Qt::NoButton, 0.0, 0, 0, 0, 0,
+                                              0, kPen);
+    QWindowSystemInterface::flushWindowSystemEvents();
+}
+
+// The first paint of `on` from now (with `when` given, the first while it holds): `atFirst` runs as it begins.
+struct FirstPaint : QObject
+{
+    QPointer<QWidget> on;
+    int paints = 0;
+    std::function<void()> atFirst;
+    std::function<bool()> when;
+    FirstPaint(QWidget *w, std::function<void()> f, std::function<bool()> onlyWhen = {})
+        : on(w), atFirst(std::move(f)), when(std::move(onlyWhen))
+    {
+        w->installEventFilter(this);
+    }
+    ~FirstPaint() override
+    {
+        if (on)
+            on->removeEventFilter(this);
+    }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o == on && e->type() == QEvent::Paint && (!when || when()) && paints++ == 0 && atFirst)
+            atFirst();
+        return false;
+    }
+    // Events handled until the paint has happened (and so has its flush to the screen): a wait for a state.
+    bool waitFor(int tries = 300)
+    {
+        for (int i = 0; i < tries && paints == 0; ++i)
+            pump(10);
+        return paints > 0;
+    }
+};
+
+// The screen as composed now in `global` (logical px): what the compositor shows once what was flushed is up.
+QImage screenNow(const QRect &global)
+{
+    DwmFlush();
+    DwmFlush();
+    QScreen *s = QGuiApplication::screenAt(global.center());
+    if (!s)
+        s = QGuiApplication::primaryScreen();
+    const QRect g = s->geometry();
+    return s->grabWindow(0, global.x() - g.x(), global.y() - g.y(), global.width(), global.height())
+        .toImage().convertToFormat(QImage::Format_RGB32);
+}
+
+// How much of `shown` is `own` - a pixel alike when no channel is more than 8 levels apart ((rn6)'s measure: both are
+// Qt's pictures of the same moment).
+double alike(const QImage &shown, QImage own)
+{
+    own = own.convertToFormat(QImage::Format_RGB32);
+    if (shown.isNull() || own.isNull())
+        return 0.0;
+    if (own.size() != shown.size())
+        own = own.scaled(shown.size());
+    qint64 n = 0, same = 0;
+    for (int y = 0; y < shown.height(); ++y)
+        for (int x = 0; x < shown.width(); ++x) {
+            const QRgb a = shown.pixel(x, y), b = own.pixel(x, y);
+            ++n;
+            if (qAbs(qRed(a) - qRed(b)) <= 8 && qAbs(qGreen(a) - qGreen(b)) <= 8 && qAbs(qBlue(a) - qBlue(b)) <= 8)
+                ++same;
+        }
+    return n ? double(same) / double(n) : 0.0;
+}
+
+// The main window's own picture in `global` (no floating window is in it), and with `bar` over it as the
+// compositor lays a translucent window over another.
+QImage windowPicture(QWidget *window, const QRect &global)
+{
+    return window->grab(QRect(window->mapFromGlobal(global.topLeft()), global.size())).toImage()
+        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+QImage withBar(QImage under, QWidget *bar)
+{
+    const QImage top = bar->grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QPainter p(&under);
+    p.drawImage(QRect(QPoint(0, 0), under.size()), top);
+    return under;
+}
+
+QRect windowsRect(QWidget *w)
+{
+    RECT rc{};
+    GetWindowRect(reinterpret_cast<HWND>(w->winId()), &rc);
+    return QRect(QPoint(rc.left, rc.top), QPoint(rc.right - 1, rc.bottom - 1));
+}
+bool windowsShows(QWidget *w)
+{
+    return IsWindowVisible(reinterpret_cast<HWND>(w->winId())) != FALSE;
+}
+
+QString nameOf(const QWidget *w)
+{
+    return w->objectName().isEmpty() ? QString::fromLatin1(w->metaObject()->className()) : w->objectName();
+}
+} // namespace pm
+
 void runStageClearPass(const QString &scratch)
 {
     using namespace workspace;
     using namespace camtool;
-    out() << "--- (ps) clear the stage while the film plays ---" << Qt::endl;
-    // THE WHOLE (ps) PASS IS DEAF TO THE MACHINE'S OWN POINTER (2026-12-01, the user's answer after
-    // hand test 3D: "make them ignore the real pointer, so where my pen rests can never fail them";
-    // RealPointerDeaf above). (ps1) and (ps3) failed in gates D1, S3 and 3D - in both builds, and on
-    // the committed build each time - with the pointer at rest on the test screen, and passed with it
-    // elsewhere. setRealPointerIgnoredForTest ((ps8)) only skips what Qt marks as the window system's;
-    // the Leave Qt hands a bar when the bar moves from under a resting pointer (Play folds the
-    // timeline, the canvas grows, the bars follow it) is not marked so, and a bar's Leave wakes a
-    // clear stage ((ps9) shows it heard). Deaf, no Enter, Leave, hover or pen proximity of the real
-    // pointer reaches the app while the pass runs; (ps8) lifts it only around its own moves.
+    out() << "--- (ps) Playback Mode clears the stage (round PM) ---" << Qt::endl;
+    // Deaf to the machine's own pointer at rest (2026-12-01, the user's answer after hand test 3D; RealPointerDeaf):
+    // nothing of where the user's pen rests reaches the app while the pass runs.
     RealPointerDeaf deaf;
     const QString project = writeProject(scratch + QStringLiteral("/stage"),
                                          QStringLiteral("Stage"), QSize(1920, 1080), 24, 1, 4);
@@ -15059,295 +15231,557 @@ void runStageClearPass(const QString &scratch)
     check(QStringLiteral("(ps) the workspace opened"), r.ok);
     if (!r.ok)
         return;
-    auto *camBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera"));
+    auto *moveBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolMove"));
     auto *brushBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush"));
     Scene *s0 = r.window.scenesForTest().value(0);
     QUndoStack *stack = r.window.undoStackForTest();
-    if (!camBtn || !brushBtn || !s0 || !stack) {
-        check(QStringLiteral("(ps) found the tool buttons, the scene and the history"), false);
+    QWidget *display = r.animatic->previewDisplayForTest();
+    if (!moveBtn || !brushBtn || !s0 || !stack || !display) {
+        check(QStringLiteral("(pm) found the tool buttons, the scene, the history and the preview"), false);
         return;
     }
-    r.storyboard->setStageFadeMsForTest(0); // the opacity at once: no clock
     r.storyboard->setClearStageOnPlay(true);
-    auto bars = [&] {
-        QVector<FloatingToolWindow *> v;
-        for (FloatingToolWindow *w : FloatingToolWindow::windowsOver(r.canvas))
-            if (w->isVisible() && !w->isModalSurface())
-                v.append(w);
-        return v;
-    };
-    auto opacities = [&] {
-        QStringList s;
-        for (FloatingToolWindow *w : bars())
-            s << QStringLiteral("%1=%2").arg(w->objectName().isEmpty()
-                                                 ? QString::fromLatin1(w->metaObject()->className())
-                                                 : w->objectName())
-                                            .arg(w->windowOpacity(), 0, 'f', 2);
-        return s.join(QLatin1Char(' '));
-    };
-    auto allAt = [&](qreal o) {
-        const QVector<FloatingToolWindow *> v = bars();
-        for (FloatingToolWindow *w : v)
-            if (qAbs(w->windowOpacity() - o) > 0.01)
-                return false;
-        return !v.isEmpty();
-    };
+    const bool zoomWas = r.storyboard->toolbarShown(StoryboardPage::Toolbar::Zoom);
     auto cleared = [&] { return r.storyboard->stageClearedForTest(); };
     auto polled = [&] {
         return r.storyboard->shotCamToolDevrecState().value(QStringLiteral("preview.stageClear")).toBool();
     };
-    auto chipRect = [&] { return r.animatic->previewCaptionRectForTest(); };
+    auto inPm = [&] { return r.animatic->previewVisible() && display->isVisible(); };
+    // The keyboard at the main window, as at the artist's desk.
+    auto keysHere = [&] {
+        r.window.activateWindow();
+        pm::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+    };
+    auto barsOver = [&] { return FloatingToolWindow::windowsOver(r.canvas); };
+    // Each bar as Windows has it: shown or not, and where.
+    struct BarState
+    {
+        QPointer<FloatingToolWindow> bar;
+        bool shown = false;
+        QRect at;
+        QVector<bool> switches; // its checkable buttons, on or off
+    };
+    auto barStates = [&] {
+        QVector<BarState> v;
+        for (FloatingToolWindow *w : barsOver()) {
+            BarState s{w, pm::windowsShows(w), pm::windowsRect(w), {}};
+            for (QAbstractButton *b : w->findChildren<QAbstractButton *>())
+                if (b->isCheckable())
+                    s.switches << b->isChecked();
+            v << s;
+        }
+        return v;
+    };
+    auto shownNames = [&](const QVector<BarState> &v) {
+        QStringList s;
+        for (const BarState &b : v)
+            if (b.bar && b.shown)
+                s << pm::nameOf(b.bar);
+        return s.join(QLatin1Char(','));
+    };
+    // The other windows of the app Windows shows (a tooltip, a pill...): none but the main window in Playback Mode.
+    auto otherWindowsShown = [&] {
+        QStringList s;
+        for (QWidget *w : QApplication::topLevelWidgets())
+            if (w != &r.window && w->internalWinId() && pm::windowsShows(w) && !barsOver().contains(qobject_cast<FloatingToolWindow *>(w)))
+                s << pm::nameOf(w);
+        return s;
+    };
+    // Is the bar on the screen? Its place as composed, against the main window's own picture there with the bar laid
+    // over it (shown) and without it (not shown).
+    struct OnScreen
+    {
+        double withBar = 0.0, without = 0.0;
+        bool shown() const { return withBar >= 0.95 && without < 0.95; }
+        bool gone() const { return without >= 0.99; }
+        QString text() const { return QStringLiteral("%1/%2").arg(withBar, 0, 'f', 3).arg(without, 0, 'f', 3); }
+    };
+    auto barOnScreen = [&](FloatingToolWindow *bar, const QRect &global) {
+        OnScreen s;
+        const QImage shown = pm::screenNow(global);
+        const QImage under = pm::windowPicture(&r.window, global);
+        s.withBar = pm::alike(shown, pm::withBar(under, bar));
+        s.without = pm::alike(shown, under);
+        return s;
+    };
+    auto globalRectOf = [](QWidget *w) { return QRect(w->mapToGlobal(QPoint(0, 0)), w->size()); };
+
+    // THE STAGE AS THE ARTIST LEAVES IT: panel 1, the Move tool (its bar up, and its box on the canvas - an editing
+    // mark), and the Zoom / Rotate bar HIDDEN by the artist (View > Toolbars) - a bar that must stay hidden.
     clickThumb(r, 0);
-    camBtn->click(); // the Camera bar is up too
+    brushBtn->click();
+    pump(150);
+    const QImage canvasNoBox = r.canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    moveBtn->click();
     pump(200);
-    const int barCount = bars().size();
+    r.storyboard->setToolbarShown(StoryboardPage::Toolbar::Zoom, false);
+    pump(150);
+    r.canvas->expireNoteForTest();
+    keysHere();
+    const QVector<BarState> before = barStates();
+    QVector<FloatingToolWindow *> shownBefore;
+    for (const BarState &b : before)
+        if (b.bar && b.shown)
+            shownBefore << b.bar;
+    QWidget *zoomWidget = r.storyboard->toolbarWindowForTest(StoryboardPage::Toolbar::Zoom);
+    FloatingToolWindow *zoomBar = zoomWidget ? qobject_cast<FloatingToolWindow *>(zoomWidget->window()) : nullptr;
+    const bool zoomHiddenBefore = zoomBar && !pm::windowsShows(zoomBar);
 
-    // --- (ps1) Play clears -------------------------------------------------------
-    r.animatic->togglePlay();
-    pump(200);
-    QWidget *display = r.animatic->previewDisplayForTest();
-    const bool playing = r.animatic->isPlaying() && r.animatic->previewVisible() && display
-        && display->isVisible();
-    const QRect previewGeom = display ? display->geometry() : QRect();
-    check(QStringLiteral("(ps1) PLAY CLEARS THE STAGE: every bar over the canvas (%1 of them: the "
-                         "Brush bar, Layers, Zoom / Rotate, the Camera bar...) at opacity 0, the "
-                         "preview's caption chip gone, the stage reported clear, the recorder's "
-                         "preview.stageClear true; nothing moved - the bars are still shown at "
-                         "their places and the preview keeps its geometry").arg(barCount),
-          playing && barCount >= 3 && allAt(0.0) && chipRect().isEmpty() && cleared() && polled()
-              && r.storyboard->stageFadedBarsForTest().size() == barCount
-              && [&] {
-                     for (FloatingToolWindow *w : bars())
-                         if (!w->isVisible())
-                             return false;
-                     return true;
-                 }(),
-          QStringLiteral("playing %1 bars %2 cleared %3 chip %4x%5 | %6").arg(playing).arg(barCount)
-              .arg(cleared()).arg(chipRect().width()).arg(chipRect().height()).arg(opacities()));
-
-    // --- (ps2) a pointer move over the preview brings them back; idle clears ---
-    if (display)
-        mouse(display, QEvent::MouseMove, QPointF(display->width() / 2.0, display->height() / 2.0),
-              Qt::NoButton, Qt::NoButton);
-    pump(60);
-    const bool back = !cleared() && allAt(1.0) && !chipRect().isEmpty() && !polled()
-        && r.storyboard->stageIdleArmedForTest();
-    const QRect geomAfter = display ? display->geometry() : QRect();
-    r.storyboard->fireStageIdleForTest();
-    pump(60);
-    check(QStringLiteral("(ps2) A POINTER MOVE over the preview brings every bar back to opacity 1 "
-                         "and the chip with them, and arms the idle timer; the timer fired, the "
-                         "stage clears again; the preview's geometry is unchanged throughout"),
-          back && cleared() && allAt(0.0) && chipRect().isEmpty() && geomAfter == previewGeom
-              && !previewGeom.isEmpty(),
-          QStringLiteral("back %1 then cleared %2 | %3").arg(back).arg(cleared()).arg(opacities()));
-    // Control: a move elsewhere (the timeline) wakes nothing.
-    mouse(r.surface, QEvent::MouseMove, QPointF(300, 20), Qt::NoButton, Qt::NoButton);
-    pump(60);
-    check(QStringLiteral("(ps2) control: a pointer move over the timeline, not the stage, leaves "
-                         "it clear"),
-          cleared() && allAt(0.0));
-
-    // --- (ps8) the machine's own pointer is not the test's ---------------------------
-    // Gate D1 (2026-11-13): (ps1) and (ps3) failed in both builds, and on the committed build
-    // too, with the machine's pointer resting where the preview opens - a REAL move there
-    // woke the stage the moment Play cleared it. The Rig's setRealPointerIgnoredForTest now
-    // reaches the preview and the bars: a move at the WINDOW-SYSTEM level (as the real
-    // pointer's arrives) over the preview and over the Brush bar leaves the stage clear,
-    // while the moves a check sends itself ((ps2), (ps5)) still wake it.
-    {
-        // The pass is deaf to the window system's pointer at rest (RealPointerDeaf, above): these two
-        // moves are the check's own, let through one at a time (each is delivered before the call
-        // returns), so what is measured is the product's own switch, as before.
-        const bool clearBefore = cleared();
-        bool wokeByPreview = true, wokeByBar = true;
-        if (display && display->window()->windowHandle()) {
-            const QPointF g(display->mapToGlobal(display->rect().center()));
-            deaf.setDeaf(false);
-            wsMouse(display->window()->windowHandle(), g, QEvent::MouseMove, Qt::NoButton);
-            deaf.setDeaf(true);
-            pump(60);
-            wokeByPreview = !cleared();
-        }
-        if (brushBtn->window()->windowHandle()) {
-            const QPointF g(brushBtn->mapToGlobal(brushBtn->rect().center()));
-            deaf.setDeaf(false);
-            wsMouse(brushBtn->window()->windowHandle(), g, QEvent::MouseMove, Qt::NoButton);
-            deaf.setDeaf(true);
-            pump(60);
-            wokeByBar = !cleared();
-        }
-        check(QStringLiteral("(ps8) THE MACHINE'S POINTER IS NOT THE TEST'S: a real (window-system) pointer move "
-                             "over the preview, and one over the Brush bar, leave the clear stage clear"),
-              clearBefore && !wokeByPreview && !wokeByBar && cleared() && allAt(0.0),
-              QStringLiteral("clear %1; woke by the preview %2, by the bar %3; playing %4, preview %5 | %6")
-                  .arg(clearBefore).arg(wokeByPreview).arg(wokeByBar).arg(r.animatic->isPlaying())
-                  .arg(r.animatic->previewVisible()).arg(opacities()));
-        // Control: the same move sent by the check (not the window system) still wakes it - the
-        // switch tells the two apart, it does not deafen the preview.
-        if (display)
-            mouse(display, QEvent::MouseMove, QPointF(display->width() / 2.0, display->height() / 2.0),
-                  Qt::NoButton, Qt::NoButton);
-        pump(60);
-        const bool wokeBySent = !cleared() && allAt(1.0);
-        r.storyboard->fireStageIdleForTest(); // clear again, as the checks below start
-        pump(60);
-        check(QStringLiteral("(ps8) control: the same move sent by the check wakes the stage, and the idle "
-                             "timer clears it again"),
-              wokeBySent && cleared() && allAt(0.0),
-              QStringLiteral("woke %1, cleared again %2").arg(wokeBySent).arg(cleared()));
+    // CONTROL FOR THE READING: in the workspace every bar Windows shows reads as on the screen, and the Move tool's box
+    // reads as on the screen over the canvas - the reader sees a bar and a mark when they are there.
+    QStringList seenBefore, unseenBefore;
+    for (FloatingToolWindow *w : shownBefore) {
+        const OnScreen s = barOnScreen(w, globalRectOf(w));
+        (s.shown() ? seenBefore : unseenBefore) << pm::nameOf(w) + QLatin1Char(' ') + s.text();
     }
-
-    // --- (ps9) the machine's pointer at rest is not heard at all -----------------------
-    // What Windows says when a bar moves from under a pointer at rest (Play folds the timeline and
-    // the bars follow the canvas): a Leave for the bar's window. The check speaks for the machine's
-    // pointer through the window system, as the real Leave comes: unheard while the pass is deaf;
-    // heard (the control), it wakes the clear stage - the way (ps1) and (ps3) failed in gates D1, S3
-    // and 3D with the pointer resting on the test screen.
+    // THE MOVE TOOL'S BOX AS THE SCREEN SHOWS IT: its pixels are where the canvas's own picture now differs from the
+    // one without the box (taken with the Brush), away from every bar; how many of them the screen shows as the canvas
+    // paints them.
+    struct BoxReading
     {
-        auto *bar = qobject_cast<FloatingToolWindow *>(brushBtn->window());
-        QWindow *barWindow = bar ? bar->windowHandle() : nullptr;
-        auto pointerLeavesBar = [&] {
-            QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(barWindow);
+        int px = 0, onScreen = 0;
+        bool seen() const { return px >= 100 && onScreen >= px * 9 / 10; }
+        QString text() const { return QStringLiteral("%1 of its %2 px on the screen").arg(onScreen).arg(px); }
+    };
+    auto boxReading = [&] {
+        BoxReading b;
+        const QImage withBox = r.canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const QRect canvasGlobal = globalRectOf(r.canvas);
+        QImage shown = pm::screenNow(canvasGlobal);
+        if (shown.size() != withBox.size())
+            shown = shown.scaled(withBox.size());
+        const double sx = double(withBox.width()) / qMax(1, r.canvas->width());
+        auto underABar = [&](int x, int y) {
+            const QPoint g = canvasGlobal.topLeft() + QPoint(int(x / sx), int(y / sx));
+            for (FloatingToolWindow *w : shownBefore)
+                if (globalRectOf(w).adjusted(-2, -2, 2, 2).contains(g))
+                    return true;
+            return false;
         };
-        const bool clearBefore = cleared();
-        int unheard = -1, heard = -1;
-        bool wokeDeaf = true, wokeHeard = false;
-        if (barWindow) {
-            const int before = deaf.unheard();
-            pointerLeavesBar(); // not heard
-            unheard = deaf.unheard() - before;
-            pump(60);
-            wokeDeaf = !cleared();
-        }
-        check(QStringLiteral("(ps9) THE MACHINE'S POINTER AT REST IS NOT HEARD: with the stage clear, the "
-                             "Leave Windows sends for a bar's window when the bar moves from under a "
-                             "resting pointer (sent here through the window system, as the real one "
-                             "comes) reaches nothing - the stage stays clear, every bar at 0"),
-              clearBefore && barWindow && unheard == 1 && !wokeDeaf && cleared() && allAt(0.0),
-              QStringLiteral("clear before %1, bar window %2, unheard %3, woke %4 | %5").arg(clearBefore)
-                  .arg(barWindow != nullptr).arg(unheard).arg(wokeDeaf).arg(opacities()));
-        if (barWindow) {
-            const int before = deaf.unheard();
-            deaf.setDeaf(false);
-            pointerLeavesBar(); // heard: this time it reaches the app
-            deaf.setDeaf(true);
-            heard = deaf.unheard() - before; // 0: it went through
-            pump(60);
-            wokeHeard = !cleared() && allAt(1.0);
-        }
-        r.storyboard->fireStageIdleForTest(); // clear again, as the checks below start
-        pump(60);
-        check(QStringLiteral("(ps9) control: the same Leave HEARD (the pass not deaf) wakes the clear "
-                             "stage, every bar back at 1 - what made (ps1) and (ps3) depend on where the "
-                             "pointer rested; the idle timer clears it again"),
-              barWindow && heard == 0 && wokeHeard && cleared() && allAt(0.0),
-              QStringLiteral("unheard %1, woke %2, cleared again %3 | %4").arg(heard).arg(wokeHeard)
-                  .arg(cleared()).arg(opacities()));
+        auto differs = [](QRgb a, QRgb c) {
+            return qAbs(qRed(a) - qRed(c)) > 8 || qAbs(qGreen(a) - qGreen(c)) > 8 || qAbs(qBlue(a) - qBlue(c)) > 8;
+        };
+        if (canvasNoBox.size() == withBox.size())
+            for (int y = 0; y < withBox.height(); ++y)
+                for (int x = 0; x < withBox.width(); ++x)
+                    if (differs(withBox.pixel(x, y), canvasNoBox.pixel(x, y)) && !underABar(x, y)) {
+                        ++b.px;
+                        if (!differs(shown.pixel(x, y), withBox.pixel(x, y)))
+                            ++b.onScreen;
+                    }
+        return b;
+    };
+    const BoxReading boxBefore = boxReading();
+    const bool boxSeen = r.canvas->moveBoxOpen() && boxBefore.seen();
+    check(QStringLiteral("(pm0) control for the reading: in the workspace, every bar Windows shows (%1) reads as on the "
+                         "screen - the screen where it is is the main window's picture with the bar over it, not "
+                         "without - and the Move tool's box reads as on the screen over the canvas; the Zoom / Rotate "
+                         "bar the artist hid is not shown").arg(shownBefore.size()),
+          shownBefore.size() >= 3 && unseenBefore.isEmpty() && boxSeen && zoomHiddenBefore,
+          QStringLiteral("seen [%1]; not seen [%2]; the box %3: %4; Zoom hidden %5")
+              .arg(seenBefore.join(QStringLiteral("; ")), unseenBefore.join(QStringLiteral("; ")))
+              .arg(r.canvas->moveBoxOpen()).arg(boxBefore.text()).arg(zoomHiddenBefore));
+
+    // --- (pm1) Space: Playback Mode, and in its first frame no bar and no mark on the screen --------------------------
+    // Space with the pen over the timeline (where Space plays as built; see the HANDOFF on Space over the canvas).
+    hover(r, r.animatic, true);
+    QStringList shownAtFirstPaint, othersAtFirstPaint;
+    bool displayUpAtFirstPaint = false;
+    {
+        pm::FirstPaint first(display, [&] {
+            displayUpAtFirstPaint = display->isVisible() && display->geometry() == r.canvas->rect();
+            for (FloatingToolWindow *w : barsOver())
+                if (pm::windowsShows(w))
+                    shownAtFirstPaint << pm::nameOf(w);
+            othersAtFirstPaint = otherWindowsShown();
+        });
+        pm::space();
+        first.waitFor();
+    }
+    // The first frame, as the screen shows it: over the whole preview its own picture (no mark over it), and where
+    // each bar was the main window's picture alone.
+    const QRect previewGlobal = globalRectOf(display);
+    const double previewAlike = pm::alike(pm::screenNow(previewGlobal), display->grab().toImage());
+    QStringList barsStillSeen;
+    for (FloatingToolWindow *w : shownBefore) {
+        const OnScreen s = barOnScreen(w, globalRectOf(w));
+        if (!s.gone())
+            barsStillSeen << pm::nameOf(w) + QLatin1Char(' ') + s.text();
+    }
+    const bool playing = r.animatic->isPlaying() && inPm();
+    check(QStringLiteral("(pm1) SPACE ENTERS PLAYBACK MODE AND NOTHING OF THE EDITING IS ON THE SCREEN IN ITS FIRST FRAME: "
+                         "Space (Windows' key) with the pen over the timeline - the film plays over the canvas, and as "
+                         "its first frame is painted Windows shows none of the %1 bars that were up and no other window "
+                         "of SankoTV; the screen over the preview is the preview's own picture (no box, no mark over "
+                         "it) and where each bar was, the main window's picture alone; the stage reported held, the "
+                         "recorder's preview.stageClear true").arg(shownBefore.size()),
+          playing && displayUpAtFirstPaint && shownAtFirstPaint.isEmpty() && othersAtFirstPaint.isEmpty()
+              && previewAlike >= 0.999 && barsStillSeen.isEmpty() && cleared() && polled()
+              && r.storyboard->stageHiddenBarsForTest().size() == shownBefore.size(),
+          QStringLiteral("playing %1; at the first paint: the preview up %2, bars shown [%3], other windows [%4]; the "
+                         "screen over the preview %5 its own; bars still seen [%6]; held %7")
+              .arg(playing).arg(displayUpAtFirstPaint).arg(shownAtFirstPaint.join(QLatin1Char(',')),
+                                                           othersAtFirstPaint.join(QLatin1Char(',')))
+              .arg(previewAlike, 0, 'f', 4).arg(barsStillSeen.join(QStringLiteral("; "))).arg(cleared()));
+
+    // --- (pm2) the status bar's note ---------------------------------------------------------------------------------
+    {
+        r.canvas->expireNoteForTest();
+        pm::until([&] { return r.canvas->noteBarText().startsWith(QStringLiteral("PREVIEW")); }, 30);
+        const QString note = r.canvas->noteBarText();
+        const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+        const QString want = QStringLiteral("PREVIEW") + dot + r.animatic->previewCaption() + dot
+            + QStringLiteral("Esc or click to return to drawing");
+        check(QStringLiteral("(pm2) PLAYBACK MODE'S NOTE IS THE STATUS BAR'S: \"PREVIEW · Scene 1 — Panel 1 · Esc or "
+                             "click to return to drawing\", whatever the tool (the Move tool here); no chip over the "
+                             "picture"),
+              note == want && r.animatic->previewCaption().startsWith(QStringLiteral("Scene 1"))
+                  && r.animatic->previewCaptionRectForTest().isEmpty(),
+              QStringLiteral("the bar says '%1'").arg(note));
     }
 
-    // --- (ps7) THE USER'S RULE: a click on a faded bar presses nothing ---------
-    {
-        const DrawingCanvas::Tool before = r.canvas->tool();
-        const QPointF c(brushBtn->width() / 2.0, brushBtn->height() / 2.0);
-        mouse(brushBtn, QEvent::MouseButtonPress, c, Qt::LeftButton, Qt::LeftButton);
-        mouse(brushBtn, QEvent::MouseButtonRelease, c, Qt::LeftButton, Qt::NoButton);
-        pump(60);
-        const bool woke = !cleared() && allAt(1.0) && !chipRect().isEmpty();
-        check(QStringLiteral("(ps7) THE USER'S RULE: with the stage clear, a click on the Brush "
-                             "button of the faded Brush bar does NOT select the Brush tool (the "
-                             "tool stays Camera) - it only brings the bars back"),
-              woke && r.canvas->tool() == before && before == DrawingCanvas::Camera,
-              QStringLiteral("woke %1 tool %2 -> %3").arg(woke).arg(int(before)).arg(int(r.canvas->tool())));
-        // Control: the bars visible, the same click selects the Brush.
-        mouse(brushBtn, QEvent::MouseButtonPress, c, Qt::LeftButton, Qt::LeftButton);
-        mouse(brushBtn, QEvent::MouseButtonRelease, c, Qt::LeftButton, Qt::NoButton);
-        pump(60);
-        check(QStringLiteral("(ps7) control: the bars visible, the same click selects the Brush tool"),
-              r.canvas->tool() == DrawingCanvas::Brush && !cleared(),
-              QStringLiteral("tool %1").arg(int(r.canvas->tool())));
-        camBtn->click();
-        pump(100);
-    }
-
-    // --- (ps5) the bar under the pointer stays ---------------------------------
-    {
-        // The pointer is still on the Brush bar as far as the stage knows
-        // (ps7's clicks; no Leave was sent): off it, onto the preview, first.
-        if (display)
-            mouse(display, QEvent::MouseMove, QPointF(display->width() / 2.0, display->height() / 2.0),
-                  Qt::NoButton, Qt::NoButton);
-        pump(30);
-        r.storyboard->fireStageIdleForTest();
-        pump(60);
-        const bool clearedAgain = cleared();
-        // A move over the Brush bar: back, and the pointer is on a bar.
-        mouse(brushBtn, QEvent::MouseMove, QPointF(2, 2), Qt::NoButton, Qt::NoButton);
-        pump(60);
-        const bool backOnBar = !cleared() && allAt(1.0);
-        r.storyboard->fireStageIdleForTest(); // the pointer rests on the bar: no clear
-        pump(60);
-        const bool stayed = !cleared() && allAt(1.0) && r.storyboard->stageIdleArmedForTest();
-        // The pointer leaves the bar: the next idle clears.
-        if (FloatingToolWindow *bar = qobject_cast<FloatingToolWindow *>(brushBtn->window())) {
-            QEvent leave(QEvent::Leave);
-            QCoreApplication::sendEvent(bar, &leave);
+    // Windows shows no bar over the canvas, and no other window of SankoTV.
+    auto noBarShown = [&] {
+        for (FloatingToolWindow *w : barsOver())
+            if (pm::windowsShows(w))
+                return false;
+        return otherWindowsShown().isEmpty();
+    };
+    // How the bars are now against how the artist left them: shown or hidden, where (a shown one), the switches.
+    auto differences = [&](const QVector<BarState> &now) {
+        QStringList d;
+        for (const BarState &a : before) {
+            const QString name = a.bar ? pm::nameOf(a.bar) : QStringLiteral("(a bar deleted)");
+            const BarState *b = nullptr;
+            for (const BarState &n : now)
+                if (n.bar == a.bar)
+                    b = &n;
+            if (!b) {
+                d << name + QStringLiteral(" missing");
+                continue;
+            }
+            if (a.shown != b->shown)
+                d << QStringLiteral("%1 shown %2 -> %3").arg(name).arg(a.shown).arg(b->shown);
+            else if (a.shown && a.at != b->at)
+                d << QStringLiteral("%1 at %2,%3 %4x%5 -> %6,%7 %8x%9").arg(name).arg(a.at.x()).arg(a.at.y())
+                         .arg(a.at.width()).arg(a.at.height()).arg(b->at.x()).arg(b->at.y()).arg(b->at.width())
+                         .arg(b->at.height());
+            if (a.switches != b->switches)
+                d << name + QStringLiteral(" switches changed");
         }
-        pump(30);
-        r.storyboard->fireStageIdleForTest();
-        pump(60);
-        check(QStringLiteral("(ps5) THE BAR UNDER THE POINTER STAYS: with the stage clear a move "
-                             "over the Brush bar brings the bars back; the idle timer fired while "
-                             "the pointer rests on the bar clears nothing and re-arms; the pointer "
-                             "leaving the bar, the next idle clears"),
-              clearedAgain && backOnBar && stayed && cleared() && allAt(0.0),
-              QStringLiteral("cleared %1 back %2 stayed %3 then %4").arg(clearedAgain).arg(backOnBar)
-                  .arg(stayed).arg(cleared()));
+        if (now.size() != before.size())
+            d << QStringLiteral("%1 bars, were %2").arg(now.size()).arg(before.size());
+        return d;
+    };
+    // Each bar that was up, as the screen shows it now.
+    auto barsSeenNow = [&](QStringList *unseen) {
+        QStringList seen;
+        for (FloatingToolWindow *w : shownBefore) {
+            const OnScreen s = barOnScreen(w, globalRectOf(w));
+            (s.shown() ? seen : *unseen) << pm::nameOf(w) + QLatin1Char(' ') + s.text();
+        }
+        return seen;
+    };
+    // Space with the pen over the timeline, from the workspace: Playback Mode, playing; then the pen off it.
+    auto enterPm = [&] {
+        keysHere();
+        hover(r, r.animatic, true);
+        pm::space();
+        const bool in = pm::until([&] { return inPm() && r.animatic->isPlaying(); });
+        hover(r, r.animatic, false);
+        return in;
+    };
+    const QPointF previewMiddle(display->width() / 2.0, display->height() / 2.0);
+
+    // --- (pm3) Space pauses and plays on, in Playback Mode -----------------------------------------------------------
+    {
+        hover(r, r.animatic, false); // the pen off the timeline: while the film is up, its keys are armed anywhere
+        keysHere();
+        pm::space();
+        const bool paused = pm::until([&] { return !r.animatic->isPlaying(); });
+        const bool pausedInPm = paused && inPm() && noBarShown() && cleared();
+        const double pausedAlike = pm::alike(pm::screenNow(globalRectOf(display)), display->grab().toImage());
+        pm::space();
+        const bool playsOn = pm::until([&] { return r.animatic->isPlaying(); });
+        const bool playsInPm = playsOn && inPm() && noBarShown() && cleared();
+        check(QStringLiteral("(pm3) SPACE PAUSES AND PLAYS ON IN PLAYBACK MODE: with the pen off the timeline, Space "
+                             "(Windows' key) pauses and the preview stays up - Windows shows no bar again and the "
+                             "screen over the preview is its own picture - and Space again plays on, still in Playback "
+                             "Mode with no bar shown"),
+              pausedInPm && pausedAlike >= 0.999 && playsInPm,
+              QStringLiteral("paused %1, in Playback Mode with no bar %2 (the screen %3 its own); plays on %4, in "
+                             "Playback Mode with no bar %5")
+                  .arg(paused).arg(pausedInPm).arg(pausedAlike, 0, 'f', 4).arg(playsOn).arg(playsInPm));
     }
 
-    // --- (ps4) keys work while the stage is clear --------------------------------
+    // --- (pm4) Playback Mode's own play bar never leaves it ----------------------------------------------------------
     {
+        QWidget *compact = r.animatic->compactBarForTest();
+        auto *compactNext = compact ? compact->findChild<QAbstractButton *>(QStringLiteral("compactNext")) : nullptr;
+        QWidget *progress = compact ? compact->findChild<QWidget *>(QStringLiteral("compactProgress")) : nullptr;
+        auto *headerNext = r.animatic->findChild<QAbstractButton *>(QStringLiteral("animaticNext"));
+        auto *headerFirst = r.animatic->findChild<QAbstractButton *>(QStringLiteral("animaticFirst"));
+        const bool compactUp = compact && compact->isVisible() && compactNext && progress && r.animatic->isPlaying();
+        bool progressKept = false, nextKept = false, headerKept = false, firstKept = false;
+        int atProgress = -1, atNext = -1, headerFrom = -1, atHeader = -1, atFirst = -1;
+        QString upAfter; // Playback Mode up (1) or not (0) after each click, in order
+        if (compactUp) {
+            // The progress line near its start: the film goes back to its first panel.
+            pm::winClick(progress, QPointF(progress->width() * 0.02, progress->height() / 2.0));
+            pm::until([&] { return r.animatic->currentFlatIndex() == 0; }, 50);
+            atProgress = r.animatic->currentFlatIndex();
+            upAfter += QString::number(int(inPm()));
+            progressKept = atProgress == 0 && r.animatic->isPlaying() && inPm() && noBarShown() && cleared();
+            pm::winClick(compactNext, QPointF(compactNext->width() / 2.0, compactNext->height() / 2.0));
+            pm::until([&] { return r.animatic->currentFlatIndex() == 1; }, 50);
+            atNext = r.animatic->currentFlatIndex();
+            upAfter += QString::number(int(inPm()));
+            nextKept = atNext == 1 && r.animatic->isPlaying() && inPm() && noBarShown() && cleared();
+        }
+        keysHere();
+        pm::space(); // paused: the timeline's own header is back
+        pm::until([&] { return !r.animatic->isPlaying() && headerNext && headerNext->isVisible(); });
+        if (headerNext && headerNext->isVisible() && !r.animatic->isPlaying()) {
+            headerFrom = r.animatic->currentFlatIndex();
+            pm::winClick(headerNext, QPointF(headerNext->width() / 2.0, headerNext->height() / 2.0));
+            pm::until([&] { return r.animatic->currentFlatIndex() != headerFrom; }, 50);
+            atHeader = r.animatic->currentFlatIndex();
+            upAfter += QString::number(int(inPm()));
+            headerKept = atHeader == headerFrom + 1 && !r.animatic->isPlaying() && inPm() && noBarShown() && cleared();
+            // ...and its First, back to the first panel (where the workspace comes back to, (pm5)).
+            if (headerFirst && headerFirst->isVisible()) {
+                pm::winClick(headerFirst, QPointF(headerFirst->width() / 2.0, headerFirst->height() / 2.0));
+                pm::until([&] { return r.animatic->currentFlatIndex() == 0; }, 50);
+                atFirst = r.animatic->currentFlatIndex();
+                upAfter += QString::number(int(inPm()));
+                firstKept = atFirst == 0 && !r.animatic->isPlaying() && inPm() && noBarShown() && cleared();
+            }
+        }
+        check(QStringLiteral("(pm4) A CLICK ON PLAYBACK MODE'S OWN PLAY BAR NEVER LEAVES IT: playing, a click "
+                             "(Windows' mouse) on the compact bar's progress line goes back to the first panel and one "
+                             "on its Next to the second; paused, a click on the timeline's Next goes on a panel and one "
+                             "on its First back to the first - each time still in Playback Mode, no bar shown"),
+              compactUp && progressKept && nextKept && headerKept && firstKept,
+              QStringLiteral("compact bar up %1; the line: panel %2, kept %3; Next: panel %4, kept %5; paused, the "
+                             "header's Next %6 -> %7, kept %8; its First -> %9, kept %10; Playback Mode up after each "
+                             "click: %11")
+                  .arg(compactUp).arg(atProgress).arg(progressKept).arg(atNext).arg(nextKept).arg(headerFrom)
+                  .arg(atHeader).arg(headerKept).arg(atFirst).arg(firstKept).arg(upAfter));
+    }
+
+    // --- (pm5) Esc leaves, and every bar comes back as it was ---------------------------------------------------------
+    {
+        keysHere();
+        pm::space(); // playing again: Esc from a playing film (the compact layout ends with Playback Mode)
+        const bool playingAgain = pm::until([&] { return r.animatic->isPlaying() && inPm(); });
+        QVector<BarState> atFirstPaint;
+        bool painted = false;
+        {
+            pm::FirstPaint first(
+                r.canvas, [&] { atFirstPaint = barStates(); }, [&] { return !display->isVisible(); });
+            pm::escape();
+            painted = first.waitFor();
+        }
+        const bool left = !inPm() && !r.animatic->isPlaying() && !cleared() && !polled();
+        const QStringList diffAtPaint = painted ? differences(atFirstPaint) : QStringList{QStringLiteral("no paint")};
+        const QStringList diffNow = differences(barStates());
+        QStringList unseen;
+        const QStringList seen = barsSeenNow(&unseen);
+        const BoxReading box = boxReading();
+        const int panelBack = r.animatic->currentFlatIndex(); // the workspace's own panel, the first (pm4)
+        check(QStringLiteral("(pm5) ESC LEAVES PLAYBACK MODE AND EVERY BAR COMES BACK AS IT WAS: playing, Esc (Windows' "
+                             "key) - back in the workspace; at the canvas's first paint Windows shows each bar that was "
+                             "up, at the same place, with its switches as they were, and the Zoom / Rotate bar the "
+                             "artist hid stays hidden; the screen shows each bar and the Move tool's box again"),
+              playingAgain && left && diffAtPaint.isEmpty() && diffNow.isEmpty() && unseen.isEmpty()
+                  && panelBack == 0 && r.canvas->moveBoxOpen() && box.seen() && box.px == boxBefore.px && zoomBar
+                  && !pm::windowsShows(zoomBar),
+              QStringLiteral("playing %1, left %2 to panel %3; at the first paint [%4]; now [%5]; seen [%6]; not seen "
+                             "[%7]; the box %8 (before Playback Mode %9 px)")
+                  .arg(playingAgain).arg(left).arg(panelBack)
+                  .arg(diffAtPaint.join(QStringLiteral("; ")), diffNow.join(QStringLiteral("; ")),
+                       seen.join(QStringLiteral("; ")), unseen.join(QStringLiteral("; ")))
+                  .arg(box.text()).arg(boxBefore.px));
+    }
+
+    // --- (pm6) a pen tap on the picture leaves ------------------------------------------------------------------------
+    {
+        const bool entered = enterPm() && noBarShown();
+        deaf.setDeaf(false); // the lift is a pen with no button: heard, as the artist's is
+        pm::penTap(display, previewMiddle);
+        deaf.setDeaf(true);
+        const bool left = pm::until([&] { return !inPm(); });
+        pump(60);
+        const QStringList diff = differences(barStates());
+        check(QStringLiteral("(pm6) A PEN TAP ON THE PICTURE LEAVES PLAYBACK MODE: playing, the pen touches the preview "
+                             "and lifts (the pen's way, through the window system) - back in the workspace, every bar as "
+                             "it was"),
+              entered && left && !cleared() && diff.isEmpty(),
+              QStringLiteral("entered %1, left %2; [%3]").arg(entered).arg(left).arg(diff.join(QStringLiteral("; "))));
+    }
+
+    // --- (pm7) a click on the picture leaves --------------------------------------------------------------------------
+    {
+        const bool entered = enterPm() && noBarShown();
+        pm::winClick(display, previewMiddle);
+        const bool left = pm::until([&] { return !inPm(); });
+        pump(60);
+        const QStringList diff = differences(barStates());
+        check(QStringLiteral("(pm7) A CLICK ON THE PICTURE LEAVES PLAYBACK MODE: playing, a click (Windows' mouse) on the "
+                             "preview - back in the workspace, every bar as it was"),
+              entered && left && !cleared() && diff.isEmpty(),
+              QStringLiteral("entered %1, left %2; [%3]").arg(entered).arg(left).arg(diff.join(QStringLiteral("; "))));
+    }
+
+    // --- (pm8) typing in a field: Space is the field's ----------------------------------------------------------------
+    {
+        auto *notes = r.storyboard->findChild<QPlainTextEdit *>();
+        if (auto *shotInfo = r.storyboard->findChild<QDockWidget *>(QStringLiteral("dockShotInfo")))
+            shotInfo->raise();
+        pump(150);
+        bool focused = false, typed = false, stayed = false, controlIn = false, controlLeft = false;
+        QString text0, text1;
+        if (notes) {
+            keysHere();
+            notes->setFocus(Qt::OtherFocusReason);
+            pump(100);
+            hover(r, r.animatic, true); // where Space plays as built
+            focused = QApplication::focusWidget() == notes;
+            text0 = notes->toPlainText();
+            pm::space();
+            pm::until([&] { return notes->toPlainText() != text0; }, 50);
+            text1 = notes->toPlainText();
+            typed = text1.size() == text0.size() + 1
+                && text1.count(QLatin1Char(' ')) == text0.count(QLatin1Char(' ')) + 1;
+            stayed = !inPm() && !r.animatic->isPlaying() && differences(barStates()).isEmpty();
+            // Control: the keyboard on the canvas, the same Space enters Playback Mode.
+            keysHere();
+            pm::space();
+            controlIn = pm::until([&] { return inPm(); }) && noBarShown();
+            hover(r, r.animatic, false);
+            pm::escape();
+            controlLeft = pm::until([&] { return !inPm(); });
+        }
+        check(QStringLiteral("(pm8) TYPING KEEPS SPACE: with Shot Info's notes typed in and the pen over the timeline, "
+                             "Space (Windows' key) types a space there and Playback Mode does not start - every bar as "
+                             "it was; control: the keyboard on the canvas, the same Space enters Playback Mode (and Esc "
+                             "leaves it)"),
+              notes && focused && typed && stayed && controlIn && controlLeft,
+              QStringLiteral("field %1 focused %2; typed a space %3 ('%4' -> '%5'); stayed in the workspace %6; "
+                             "control: in %7, out %8")
+                  .arg(notes != nullptr).arg(focused).arg(typed).arg(text0.left(40), text1.left(40)).arg(stayed)
+                  .arg(controlIn).arg(controlLeft));
+    }
+
+    // --- (pm9) control: the setting off, Playback Mode keeps every bar -----------------------------------------------
+    {
+        r.storyboard->setClearStageOnPlay(false);
+        QStringList shownAtFirst;
+        bool entered = false, painted = false;
+        {
+            keysHere();
+            hover(r, r.animatic, true);
+            pm::FirstPaint first(display, [&] {
+                for (FloatingToolWindow *w : shownBefore)
+                    if (pm::windowsShows(w))
+                        shownAtFirst << pm::nameOf(w);
+            });
+            pm::space();
+            painted = first.waitFor();
+            entered = inPm() && r.animatic->isPlaying();
+            hover(r, r.animatic, false);
+        }
+        QStringList unseen;
+        const QStringList seen = barsSeenNow(&unseen);
+        const bool heldNot = !cleared();
+        keysHere();
+        pm::escape();
+        pm::until([&] { return !inPm(); });
+        r.storyboard->setClearStageOnPlay(true);
+        check(QStringLiteral("(pm9) control: with \"Clear the Stage While the Film Plays\" off, Space enters Playback "
+                             "Mode and every bar that was up stays - Windows shows each at the preview's first paint "
+                             "and the screen shows each where it is: the reading sees a bar in Playback Mode"),
+              entered && painted && heldNot && shownAtFirst.size() == shownBefore.size() && unseen.isEmpty(),
+              QStringLiteral("entered %1; at the first paint %2 of %3 shown [%4]; seen [%5]; not seen [%6]")
+                  .arg(entered).arg(shownAtFirst.size()).arg(shownBefore.size())
+                  .arg(shownAtFirst.join(QLatin1Char(',')), seen.join(QStringLiteral("; ")),
+                       unseen.join(QStringLiteral("; "))));
+    }
+
+    // --- (pm10) keys work in Playback Mode ----------------------------------------------------------------------------
+    {
+        auto *camBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera"));
+        if (camBtn)
+            camBtn->click();
+        pump(150);
+        const bool entered = camBtn && enterPm();
         const int keys = s0->camera.keys.size();
         const int count = stack->index();
-        startWindowKeys::press(&r.window, Qt::Key_M, Qt::NoModifier);
-        pump(100);
-        check(QStringLiteral("(ps4) KEYS WORK WHILE CLEAR: M marks a pinned camera key (\"Mark Camera "
-                             "Key\") and the stage stays clear - a key is not a pointer"),
-              s0->camera.keys.size() == keys + 1 && stack->index() == count + 1
-                  && stack->text(count) == QStringLiteral("Mark Camera Key") && cleared() && allAt(0.0),
-              QStringLiteral("keys %1 -> %2, +%3, cleared %4").arg(keys).arg(s0->camera.keys.size())
-                  .arg(stack->index() - count).arg(cleared()));
+        keysHere();
+        pm::winKey('M', 0x32, Qt::Key_M);
+        pm::until([&] { return s0->camera.keys.size() != keys; }, 50);
+        const bool marked = s0->camera.keys.size() == keys + 1 && stack->index() == count + 1
+            && stack->text(count) == QStringLiteral("Mark Camera Key");
+        const bool kept = inPm() && noBarShown() && cleared();
+        pm::escape();
+        pm::until([&] { return !inPm(); });
+        moveBtn->click();
+        pump(150);
+        check(QStringLiteral("(pm10) KEYS WORK IN PLAYBACK MODE: with the Camera tool, playing in Playback Mode, M "
+                             "(Windows' key) marks a pinned camera key (\"Mark Camera Key\") and Playback Mode stays, no "
+                             "bar shown"),
+              entered && marked && kept,
+              QStringLiteral("entered %1; keys %2 -> %3, +%4; kept %5").arg(entered).arg(keys)
+                  .arg(s0->camera.keys.size()).arg(stack->index() - count).arg(kept));
     }
 
-    // --- (ps3) pause restores at once ---------------------------------------------
-    r.animatic->togglePlay(); // paused
-    pump(60);
-    check(QStringLiteral("(ps3) PAUSE brings everything back at once: every bar at 1, the chip back, "
-                         "the stage not clear, no idle timer running, the recorder false"),
-          !r.animatic->isPlaying() && !cleared() && allAt(1.0) && !chipRect().isEmpty()
-              && !r.storyboard->stageIdleArmedForTest() && !polled(),
-          opacities());
-    // Esc (leaving the preview) from a cleared stage.
-    r.animatic->togglePlay();
-    pump(100);
-    const bool clearedOnPlay = cleared();
-    r.animatic->leavePreview();
-    pump(60);
-    check(QStringLiteral("(ps3) leaving the preview from a clear stage restores every bar and "
-                         "ends the preview"),
-          clearedOnPlay && !cleared() && allAt(1.0) && !r.animatic->previewVisible()
-              && !r.storyboard->stageIdleArmedForTest());
-    // Control: the setting off, Play clears nothing (the old behaviour).
+    // --- (pm11) the size pill goes too --------------------------------------------------------------------------------
+    // ] shows the Brush's size in a pill of its own beside the size bar, for a second after the key: a window that is
+    // none of the bars over the canvas. Space straight after it: the pill goes with the bars, at once.
+    {
+        brushBtn->click();
+        pump(150);
+        QWidget *pill = r.storyboard->findChild<QWidget *>(QStringLiteral("sizeCtlPresetPill"));
+        keysHere();
+        hover(r, r.animatic, true);
+        pm::winKey(VK_OEM_6, 0x1B, Qt::Key_BracketRight);
+        const bool pillUp = pill && pm::until([&] { return pm::windowsShows(pill); }, 25);
+        bool pillAtFirstPaint = true, painted = false, entered = false;
+        QStringList othersAtFirst;
+        {
+            pm::FirstPaint first(display, [&] {
+                pillAtFirstPaint = pill && pm::windowsShows(pill);
+                othersAtFirst = otherWindowsShown();
+                for (FloatingToolWindow *w : barsOver())
+                    if (pm::windowsShows(w))
+                        othersAtFirst << pm::nameOf(w);
+            });
+            pm::space();
+            painted = first.waitFor();
+            entered = inPm();
+        }
+        hover(r, r.animatic, false);
+        keysHere();
+        pm::escape();
+        const bool left = pm::until([&] { return !inPm(); });
+        keysHere();
+        pm::winKey(VK_OEM_4, 0x1A, Qt::Key_BracketLeft); // the size back
+        moveBtn->click();
+        pump(150);
+        check(QStringLiteral("(pm11) THE SIZE PILL GOES TOO: with the Brush, ] (Windows' key) shows the size in its "
+                             "pill; Space straight after it enters Playback Mode, and at the preview's first paint "
+                             "Windows shows neither the pill nor any bar; control: Windows showed the pill as Space was "
+                             "pressed"),
+              pill && pillUp && painted && entered && !pillAtFirstPaint && othersAtFirst.isEmpty() && left,
+              QStringLiteral("pill %1, up before Space %2; at the first paint: the pill %3, others [%4]; left %5")
+                  .arg(pill != nullptr).arg(pillUp).arg(pillAtFirstPaint).arg(othersAtFirst.join(QLatin1Char(',')))
+                  .arg(left));
+    }
+
+    // The setting is remembered, and the View menu's action follows it (unchanged from PLAYBACK-2).
     r.storyboard->setClearStageOnPlay(false);
-    r.animatic->togglePlay();
-    pump(150);
-    check(QStringLiteral("(ps3) control: with \"Clear the stage while the film plays\" off, Play "
-                         "leaves every bar at 1 and the chip shown"),
-          r.animatic->isPlaying() && !cleared() && allAt(1.0) && !chipRect().isEmpty() && !polled(),
-          opacities());
-    r.animatic->leavePreview();
-    pump(60);
-    // The setting is remembered, and the View menu's action follows it.
     const bool stored = !sankoSettings().value(QStringLiteral("storyboard/clearStageOnPlay"), true).toBool();
     auto *viewAct = r.window.findChild<QAction *>(QStringLiteral("viewClearStage"));
     r.storyboard->setClearStageOnPlay(true);
@@ -15355,6 +15789,8 @@ void runStageClearPass(const QString &scratch)
                          "\"Clear the Stage While the Film Plays\" is the checkable action"),
           stored && viewAct && viewAct->isCheckable()
               && sankoSettings().value(QStringLiteral("storyboard/clearStageOnPlay"), false).toBool());
+    r.storyboard->setToolbarShown(StoryboardPage::Toolbar::Zoom, zoomWas); // the Zoom / Rotate bar as it was
+    pump(60);
     r.window.markCleanForTest();
 }
 
@@ -15383,7 +15819,6 @@ void runCompactBarPass(const QString &scratch)
         check(QStringLiteral("(pc) found the work splitter, the strip dock and the preview"), false);
         return;
     }
-    r.storyboard->setStageFadeMsForTest(0);
     r.storyboard->setClearStageOnPlay(true);
     auto polled = [&](const char *key) {
         return r.storyboard->shotCamToolDevrecState().value(QLatin1String(key));
@@ -17067,7 +17502,6 @@ void runCameraGuidesPass(const QString &scratch)
     at(0, f0 / 2);
     const bool guidesUp = r.canvas->shotCameraGuidesForTest().value(QStringLiteral("drawn")).toBool();
     const int onCanvas = accentPixels(r.canvas->grab().toImage());
-    r.storyboard->setStageFadeMsForTest(0);
     r.animatic->togglePlay();
     pump(200);
     QWidget *display = r.animatic->previewDisplayForTest();
@@ -32310,7 +32744,6 @@ void runStageModePass(const QString &scratch)
     }
     {
         // The film over the canvas ends the session.
-        r.storyboard->setStageFadeMsForTest(0);
         clickThumb(r, 0);
         pump(40);
         enter();
@@ -32868,7 +33301,6 @@ void runPlaybackShotPass(const QString &scratch)
         check(QStringLiteral("(pb) found the scene and the Camera tool"), false);
         return;
     }
-    r.storyboard->setStageFadeMsForTest(0);
     const int fps = 24;
     const int len = shotcam::panelFrames(*scene->panels.at(0), fps);
     using shotcam::CameraState;
@@ -37518,24 +37950,42 @@ void runI1bPass(const QString &scratch)
               boxAtSelect);
     }
 
-    // (mb1) THE MOVE BAR ON AN ANIMATED LAYER (note 3, answer 2).
+    // (mb1) THE MOVE BAR ON AN ANIMATED LAYER (note 3, answer 2; changed by the user's answer 1 to Figma GA-2, round
+    // GA-b: the bar shows there again with Pivot Point alone).
     {
         clickThumb(r, 0);
         moveBtn->click();
+        // What the bar shows: its size, and the words of its visible buttons' tooltips (each button's name).
+        auto barShows = [&]() {
+            QStringList shown;
+            for (QPushButton *b : moveBar->findChildren<QPushButton *>())
+                if (b->isVisibleTo(moveBar))
+                    shown << b->toolTip();
+            QStringList captions;
+            for (QLabel *l : moveBar->findChildren<QLabel *>())
+                if (l->isVisibleTo(moveBar))
+                    captions << l->text();
+            return QStringLiteral("%1 %2x%3 [%4] [%5]").arg(moveBar->isVisible() ? "shown" : "hidden")
+                .arg(moveBar->width()).arg(moveBar->height()).arg(shown.join(QLatin1Char(',')), captions.join(QLatin1Char(',')));
+        };
+        const QString pivotAlone = QStringLiteral("shown 84x66 [Pivot Point] [Pivot Point]");
+        const QString wholeBar = QStringLiteral("shown 668x66 [Pivot Point,Skew,Distort,Perspective,Warp,Flip Horizontal,"
+                                                "Flip Vertical] [Pivot Point,Skew,Distort,Perspective,Warp,Flip H,Flip V]");
         r.storyboard->layerRowClickedForTest(2); // the Boat, Animate on
         pump(150);
-        const bool hiddenOnBoat = !moveBar->isVisible();
+        const QString onBoat = barShows();
         r.storyboard->layerRowClickedForTest(1); // the Ground
         pump(150);
-        const bool shownOnGround = moveBar->isVisible();
+        const QString onGround = barShows();
         r.storyboard->layerRowClickedForTest(2);
         pump(150);
-        const bool hiddenAgain = !moveBar->isVisible();
-        check(QStringLiteral("(mb1) THE MOVE BAR ON AN ANIMATED LAYER (your note 3): with the Move tool on the Boat, "
-                             "Animate on, the whole bar is hidden (all seven of its buttons would hide); on the Ground, "
-                             "a normal layer, it shows; back on the Boat, hidden"),
-              hiddenOnBoat && shownOnGround && hiddenAgain,
-              QStringLiteral("Boat %1, Ground %2, Boat %3").arg(!hiddenOnBoat).arg(shownOnGround).arg(!hiddenAgain));
+        const QString onBoatAgain = barShows();
+        check(QStringLiteral("(mb1) THE MOVE BAR ON AN ANIMATED LAYER (your note 3, and your answer 1 to Figma GA-2): with "
+                             "the Move tool on the Boat, Animate on, the bar shows Pivot Point alone - 84 x 66, its six "
+                             "other buttons and their captions hidden; on the Ground, a normal layer, the whole bar (668 x "
+                             "66, all seven); back on the Boat, Pivot Point alone"),
+              onBoat == pivotAlone && onGround == wholeBar && onBoatAgain == pivotAlone,
+              QStringLiteral("Boat '%1'; Ground '%2'; Boat '%3'").arg(onBoat, onGround, onBoatAgain));
         r.storyboard->rebuildLayerPanelForTest();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         pump(80);
@@ -37543,15 +37993,17 @@ void runI1bPass(const QString &scratch)
         if (boatDiamond)
             boatDiamond->click(); // Animate off
         pump(150);
-        const bool shownOff = moveBar->isVisible() && !pa->layers.at(2).animate;
+        const QString off = barShows();
+        const bool shownOff = off == wholeBar && !pa->layers.at(2).animate;
         stack->undo(); // Animate on again
         pump(150);
-        const bool hiddenOn = !moveBar->isVisible() && pa->layers.at(2).animate;
-        check(QStringLiteral("(mb1) ...and Animate on again (an undo of the diamond's click): hidden"),
-              boatDiamond && hiddenOn, QStringLiteral("on: bar %1").arg(!hiddenOn));
-        check(QStringLiteral("(mb1) control: the Boat with Animate off is a normal layer to the Move tool - the bar "
+        const QString on = barShows();
+        const bool pivotOn = on == pivotAlone && pa->layers.at(2).animate;
+        check(QStringLiteral("(mb1) ...and Animate on again (an undo of the diamond's click): Pivot Point alone"),
+              boatDiamond && pivotOn, QStringLiteral("on: '%1'").arg(on));
+        check(QStringLiteral("(mb1) control: the Boat with Animate off is a normal layer to the Move tool - the whole bar "
                              "shows, as before"),
-              boatDiamond && shownOff, QStringLiteral("off: bar %1").arg(shownOff));
+              boatDiamond && shownOff, QStringLiteral("off: '%1'").arg(off));
     }
 
     // (dk1) THE DIAMOND'S CLICK MAKES A KEY (note 4, answer 3).
@@ -45132,22 +45584,34 @@ void runFcPass(const QString &scratch)
         pump(200);
         const bool up = r.animatic->previewVisible();
         const int gullFlat = 2;
+        // Round PM: Playback Mode's own words come first in the bar ("PREVIEW · <the panel> · Esc or click to return
+        // to drawing"), then the frame note.
+        auto filmWords = [&] {
+            return QStringLiteral("PREVIEW") + dot + r.animatic->previewCaption() + dot
+                + QStringLiteral("Esc or click to return to drawing") + dot;
+        };
         r.animatic->setPlayheadFrameInPanel(gullFlat, 7);
         pump(200);
         const QString onGull = barNow();
+        const QString wordsGull = filmWords();
         r.animatic->setPlayheadFrameInPanel(0, 9);
         pump(200);
         const QString onBird = barNow();
+        const QString wordsBird = filmWords();
         const int canvasShows = pa->layers.at(bird).shown;
         r.animatic->leavePreview();
         pump(250);
         place(0, 0);
         const QString back = barNow();
         check(QStringLiteral("(fc16) THE FILM'S FRAME NOTE: with the film paused in the preview on HARBOUR panel 3 (the "
-                             "duplicate's Gull) at frame 8, the bar says Gull's frame there; on panel 1 at frame 10 it says "
-                             "Bird's frame 5 - while the canvas still shows Bird's frame 1"),
-              up && onGull == QStringLiteral("Gull") + dot + QStringLiteral("frame 2 of 3") + dot + QStringLiteral("held 6 frames")
-                  && onBird == QStringLiteral("Bird") + dot + QStringLiteral("frame 5 of 7") + dot + QStringLiteral("held 2 frames")
+                             "duplicate's Gull) at frame 8, the bar says Playback Mode's words and then Gull's frame there; "
+                             "on panel 1 at frame 10 Playback Mode's words and then Bird's frame 5 - while the canvas still "
+                             "shows Bird's frame 1"),
+              up && wordsGull != wordsBird
+                  && onGull == wordsGull + QStringLiteral("Gull") + dot + QStringLiteral("frame 2 of 3") + dot
+                                   + QStringLiteral("held 6 frames")
+                  && onBird == wordsBird + QStringLiteral("Bird") + dot + QStringLiteral("frame 5 of 7") + dot
+                                   + QStringLiteral("held 2 frames")
                   && canvasShows == 0,
               QStringLiteral("preview %1; '%2'; '%3' (the canvas shows %4)").arg(up).arg(onGull, onBird).arg(canvasShows + 1));
         check(QStringLiteral("(fc16) control: in the workspace the bar names the canvas's own frame, as before"),
@@ -55661,6 +56125,60 @@ void adopt(QWidget *over, const QPointF &at)
     }
 }
 
+// THE REAL POINTER UNHEARD (the user's answer 2, 2026-12-05 evening; gate GAb4). Windows sends a move with no button to
+// the window under its own pointer at rest whenever a window is shown, moved or hidden over that pointer - "Windows sends
+// a mouse move with no buttons pressed to signal 'Enter' when a window is shown over the cursor", as Qt's Windows plugin
+// says where it reads it (qwindowspointerhandler.cpp). The plugin then takes THAT window for the one under the mouse and
+// puts its cursor on screen, and from then on what the canvas sets never reaches Windows: in gate GAb4 the 3D bar opened
+// over the user's pointer at rest and (ut2r-31) to (ut2r-33) read the bar's 'arrow'. While one of these lives and is on,
+// such messages - a move with no button, a hover, a leave, from the mouse or from a pen not touching - are taken off the
+// queue before the plugin reads them, so the window under the mouse stays the one the checks named (adopt: its message
+// goes to the window procedure directly, never through the queue, and passes). Nothing moves the pointer.
+class RealPointerUnheard : public QAbstractNativeEventFilter
+{
+public:
+    RealPointerUnheard() { QCoreApplication::instance()->installNativeEventFilter(this); }
+    ~RealPointerUnheard() override { QCoreApplication::instance()->removeNativeEventFilter(this); }
+    void setOn(bool on) { m_on = on; }
+    int unheard() const { return m_unheard; }
+    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override
+    {
+        if (!m_on || type != QByteArrayLiteral("windows_generic_MSG") || !message)
+            return false;
+        const MSG *msg = static_cast<const MSG *>(message);
+        bool atRest = false;
+        switch (msg->message) {
+        case WM_MOUSEMOVE:
+            atRest = (msg->wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) == 0;
+            break;
+        case WM_NCMOUSEMOVE:
+        case WM_MOUSELEAVE:
+        case WM_NCMOUSELEAVE:
+        case WM_MOUSEHOVER:
+        case WM_NCMOUSEHOVER:
+        case WM_POINTERENTER:
+        case WM_POINTERLEAVE:
+            atRest = true;
+            break;
+        case WM_POINTERUPDATE:
+            atRest = !IS_POINTER_INCONTACT_WPARAM(msg->wParam);
+            break;
+        default:
+            break;
+        }
+        if (!atRest)
+            return false;
+        ++m_unheard;
+        if (result)
+            *result = 0;
+        return true;
+    }
+
+private:
+    bool m_on = true;
+    int m_unheard = 0;
+};
+
 // Degrees on screen: 0 to the right, 90 down; 0 to 360.
 double screenDeg(const QPointF &d)
 {
@@ -55862,6 +56380,9 @@ void runUt2rPass(const QString &scratch)
         return;
     }
     rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    // The whole pass is deaf to Windows' own messages for the pointer at rest, wherever it rests (the user's answer 2;
+    // gate GAb4): see wincur::RealPointerUnheard. (ut2r-3c) reads with it off, as before, and on.
+    wincur::RealPointerUnheard unheard;
     // Hero: a 400 x 260 block in the frame's middle, as the (ut2) checks have it.
     {
         Layer &hero = pa->layers[heroAt];
@@ -56148,12 +56669,15 @@ void runUt2rPass(const QString &scratch)
                 pen(mid + (box0.at(3) - mid) * 0.5, Qt::NoButton);
                 const Seen again = seen();
                 check(QStringLiteral("(ut2r-0) THE READER READS WHAT WINDOWS SHOWS - its own cursor for SankoTV (GetCursor), "
-                                     "once its Qt plugin was told which window is under the mouse: inside the box the four "
-                                     "arrows (IDC_SIZEALL), over its up-left corner \"\\\" (IDC_SIZENWSE), inside again the "
-                                     "four arrows - each a change the canvas made, reaching Windows"),
+                                     "once its Qt plugin was told which window is under the mouse, and deaf from then on to "
+                                     "Windows' own messages for the real pointer at rest, wherever it rests: inside the box "
+                                     "the four arrows (IDC_SIZEALL), over its up-left corner \"\\\" (IDC_SIZENWSE), inside "
+                                     "again the four arrows - each a change the canvas made, reaching Windows"),
                       inside.windows.name == QLatin1String("+") && corner.windows.name == QLatin1String("\\")
                           && again.windows.name == QLatin1String("+"),
-                      seenText(inside) + QStringLiteral(" / ") + seenText(corner) + QStringLiteral(" / ") + seenText(again));
+                      seenText(inside) + QStringLiteral(" / ") + seenText(corner) + QStringLiteral(" / ") + seenText(again)
+                          + QStringLiteral("; Windows' messages for the pointer at rest unheard so far: %1")
+                                .arg(unheard.unheard()));
             }
             // (ut2r-m0) As it opens: the rule and the names agree - the controls (and the reader's four bends).
             judgeBox(QStringLiteral("ut2r-m0"), QStringLiteral("A DRAWING'S MOVE BOX, THE VIEW AS IT OPENS (the controls)"),
@@ -56545,6 +57069,51 @@ void runUt2rPass(const QString &scratch)
                   false, QStringLiteral("imported %1, layer %2, animated %3, box of %4 points, in view %5").arg(imported)
                              .arg(roomAt).arg(rp->canvas->poseModeForTest()).arg(b.size()).arg(inView(b)));
         } else {
+            // (ut2r-3c) THE READING IN GATE GAb4'S LAYOUT (the user's answer 2): the 3D bar up, as it was over the user's
+            // pointer at rest. What Windows does then - WM_SETCURSOR sent to the bar, and the move with no button it queues
+            // for the bar - is done here as Windows does it, at the bar's middle; then the pen hovers the box's middle and
+            // its corner 1. The OLD reading (Windows' messages for the pointer at rest heard, as until this round) reads
+            // the bar's arrow at the corner - it fails as GAb4 failed; the NEW one (unheard) reads the corner's own arrow,
+            // the message taken off the queue. The real pointer is never moved.
+            {
+                QWidget *bar3d = rp->storyboard->model3DBarForTest();
+                const bool barUp = bar3d && bar3d->isVisible();
+                auto strayOverBar = [&](const QPoint &inBar) {
+                    QWidget *top = bar3d->window();
+                    const HWND bh = reinterpret_cast<HWND>(top->winId());
+                    const QPointF px = QPointF(bar3d->mapTo(top, inBar)) * top->devicePixelRatioF();
+                    SendMessageW(bh, WM_SETCURSOR, WPARAM(bh), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+                    PostMessageW(bh, WM_MOUSEMOVE, 0, MAKELPARAM(qRound(px.x()), qRound(px.y())));
+                    pump(150);
+                };
+                const Want want = cornerWant(b, 0);
+                Seen oldReading, newReading;
+                int taken = 0;
+                if (barUp) {
+                    unheard.setOn(false);
+                    strayOverBar(bar3d->rect().center());
+                    pen(middleOf(b), Qt::NoButton);
+                    pen(b.at(0), Qt::NoButton);
+                    oldReading = seen();
+                    wincur::adopt(rp->canvas, middleOf(b)); // the plugin told again of the main window, as the pass had it
+                    unheard.setOn(true);
+                    const int before = unheard.unheard();
+                    strayOverBar(bar3d->rect().center() + QPoint(7, 3));
+                    pen(middleOf(b), Qt::NoButton);
+                    pen(b.at(0), Qt::NoButton);
+                    newReading = seen();
+                    taken = unheard.unheard() - before;
+                }
+                check(QStringLiteral("(ut2r-3c) control for the reading, in gate GAb4's layout (your answer 2): with the 3D "
+                                     "bar up, Windows' message for a pointer resting under it sent as Windows sends it; at "
+                                     "corner 1 of the 3D layer's box the OLD reading (those messages heard) reads the bar's "
+                                     "'arrow' - it fails as GAb4 failed - and the NEW one (unheard) reads the corner's own "
+                                     "arrow; the real pointer never moved"),
+                      barUp && oldReading.windows.name == QLatin1String("arrow") && !meets(oldReading.windows, want)
+                          && meets(newReading.windows, want) && taken >= 1,
+                      QStringLiteral("the 3D bar up %1; want %2; old reading: %3; new reading: %4; unheard %5")
+                          .arg(barUp).arg(wantText(want), seenText(oldReading), seenText(newReading)).arg(taken));
+            }
             judgeBox(QStringLiteral("ut2r-31"),
                      QStringLiteral("A 3D LAYER'S BOX, THE VIEW TURNED 45 DEGREES WITH THE ZOOM TOOLBAR'S ROTATE"), b,
                      qAbs(turned - 45.0) < 0.01, viewSaid(), kCorners);
@@ -57077,8 +57646,10 @@ QVector<shotcam::LayerKey> ballKeys()
     return {key(0.0, -100, 0, -30, 0.8), key(0.5, 300, 50, 90, 1.5)};
 }
 
-// `groupMotion` false: the same project with Ball's motion taken out (its Animate off, no keys) - the controls.
-QString writeGroupProject(const QString &dir, bool groupMotion)
+// `groupMotion` false: the same project with Ball's motion taken out (its Animate off, no keys) - the controls. `ball`
+// and `frames`: Ball's keys and the panel's length ((gab-12): a half turn on 48 frames, as hand test GA-b's Ball).
+QString writeGroupProject(const QString &dir, bool groupMotion, const QVector<shotcam::LayerKey> &ball = ballKeys(),
+                          int frames = 24)
 {
     QDir(dir).removeRecursively();
     QDir().mkpath(dir);
@@ -57134,14 +57705,14 @@ QString writeGroupProject(const QString &dir, bool groupMotion)
     if (groupMotion) {
         ballFolder.animate = true;
         ballFolder.pivot = kBallAt;
-        ballFolder.keys = ballKeys();
+        ballFolder.keys = ball;
     }
     a->layers.append(fill);
     a->layers.append(ring);
     a->layers.append(shine);
     a->layers.append(ballFolder);
     a->activeLayerIndex = iBall;
-    a->setLength(24, 24);
+    a->setLength(frames, 24);
     scene->panels.append(a);
     ProjectIO::SaveData data;
     data.projectName = QStringLiteral("Group");
@@ -57253,15 +57824,18 @@ int differing(const QImage &a, const QImage &b, int *largest = nullptr)
     return n;
 }
 // Everything an undo must put back, byte for byte: every layer's fields, every key's numbers as their bits, and a hash of
-// every layer's pixels.
-QByteArray bytesOf(const Panel &panel)
+// every layer's pixels. `withActive` false: not which layer is chosen - a choice of layer is no step, and a brush
+// stroke's undo leaves it as it is ((gab-16)).
+QByteArray bytesOf(const Panel &panel, bool withActive = true)
 {
     QByteArray b;
     QDataStream s(&b, QIODevice::WriteOnly);
-    s << panel.activeLayerIndex << int(panel.layers.size());
+    if (withActive)
+        s << panel.activeLayerIndex;
+    s << int(panel.layers.size());
     for (const Layer &l : panel.layers) {
         s << l.id << l.name << l.type << l.groupId << l.visible << l.opacity << l.locked << l.parallax << l.animate
-          << l.pivot << int(l.keys.size());
+          << l.pivot << l.posingPivot << l.posingPivotSet << int(l.keys.size());
         for (const shotcam::LayerKey &k : l.keys)
             s << k.at << k.pose.dx << k.pose.dy << k.pose.rotation << k.pose.scale << k.pose.opacity << int(k.ease);
         const QImage &img = l.image;
@@ -58272,6 +58846,1881 @@ void runGroupAnimPass(const QString &scratch)
                   .arg(root.value(QStringLiteral("version")).toInt()).arg(pt(ringAt)).arg(labelFolder, labelRing));
         p.window.markCleanForTest();
     }
+}
+
+// ---- (gab) GROUP ANIMATION ROUND GA-b (2026-12-04; Figma GA-2 814:757 with the user's four answers): the Move bar's
+// Pivot Point on an animated group or layer, the pivot dragged and double-clicked, the "Group Opacity" slider, the
+// member's "moved by Ball", the Animate switch's undo order with a pixel move under way - each change one undo step put
+// back byte for byte (b), the same picture in every drawing path (d), through the one chain (e).
+namespace gab {
+// A DRAG ON A WIDGET OF A FLOATING BAR the pen's way: the window asked what Windows asks it before a press (as
+// l3k::penClick), then a press, `steps` moves and a release through the window system. `midway` is called once halfway,
+// the button still held.
+void penDrag(QWidget *w, const QPointF &from, const QPointF &to, int steps, const std::function<void()> &midway = nullptr)
+{
+    libbox::pointerTo(w, from, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+    QWindow *handle = w->window()->windowHandle();
+    if (handle && QGuiApplication::focusWindow() != handle) {
+        const QPoint global = w->mapToGlobal(from.toPoint());
+        FloatingToolWindow::setPressPointForTest(&global);
+        const HWND hwnd = reinterpret_cast<HWND>(w->window()->winId());
+        const LRESULT answer = SendMessageW(hwnd, WM_MOUSEACTIVATE, WPARAM(hwnd), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
+        FloatingToolWindow::setPressPointForTest(nullptr);
+        if (answer != MA_NOACTIVATE && answer != MA_NOACTIVATEANDEAT) {
+            handle->requestActivate();
+            l3k::until([handle] { return QGuiApplication::focusWindow() == handle; }, 100);
+        }
+    }
+    libbox::pointerTo(w, from, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= steps; ++i) {
+        libbox::pointerTo(w, from + (to - from) * (double(i) / steps), QEvent::MouseMove, Qt::LeftButton, Qt::NoButton);
+        pump(15);
+        if (midway && i == steps / 2)
+            midway();
+    }
+    libbox::pointerTo(w, to, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+    pump(60);
+}
+
+// What the Move bar shows: shown or not, its size, its visible buttons' names and captions.
+QString barShows(QWidget *bar)
+{
+    if (!bar)
+        return QStringLiteral("no bar");
+    QStringList buttons, captions;
+    for (QPushButton *b : bar->findChildren<QPushButton *>())
+        if (b->isVisibleTo(bar))
+            buttons << b->toolTip();
+    for (QLabel *l : bar->findChildren<QLabel *>())
+        if (l->isVisibleTo(bar))
+            captions << l->text();
+    bool slider = false;
+    for (QWidget *s : bar->findChildren<SankoStandardSlider *>())
+        slider = slider || s->isVisibleTo(bar);
+    return QStringLiteral("%1 %2x%3 [%4] [%5]%6").arg(bar->isVisible() ? "shown" : "hidden").arg(bar->width())
+        .arg(bar->height()).arg(buttons.join(QLatin1Char(',')), captions.join(QLatin1Char(',')))
+        .arg(slider ? QStringLiteral(" +slider") : QString());
+}
+
+// Pixels that differ at all between two grabs of the canvas OUTSIDE discs of `radius` px round `centres` - the crosses,
+// which move (round GA-b, reworked 2026-12-05: nothing else may).
+int differingOutside(const QImage &a, const QImage &b, const QVector<QPointF> &centres, double radius)
+{
+    const QImage x = a.convertToFormat(QImage::Format_ARGB32), y = b.convertToFormat(QImage::Format_ARGB32);
+    if (x.size() != y.size() || x.isNull())
+        return x.width() * x.height() + 1;
+    int n = 0;
+    for (int row = 0; row < x.height(); ++row) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(row));
+        const QRgb *q = reinterpret_cast<const QRgb *>(y.constScanLine(row));
+        for (int col = 0; col < x.width(); ++col) {
+            if (p[col] == q[col])
+                continue;
+            const QPointF c(col + 0.5, row + 0.5);
+            bool masked = false;
+            for (const QPointF &m : centres)
+                masked = masked || QLineF(c, m).length() <= radius;
+            if (!masked)
+                ++n;
+        }
+    }
+    return n;
+}
+
+// THE CROSS AS DRAWN (not where the canvas says it is): the centre of the pixels its dark ring darkens - `with` (the
+// cross there) against `without` (the same canvas, the cross elsewhere), within 13 px of `around`. Its white ring and
+// arms only lighten, and vanish on white paper; the dark ring darkens whatever lies under it, round the whole circle.
+QPointF drawnCross(const QImage &with, const QImage &without, const QPointF &around, int *count)
+{
+    const QImage x = with.convertToFormat(QImage::Format_ARGB32), y = without.convertToFormat(QImage::Format_ARGB32);
+    double sx = 0, sy = 0;
+    int n = 0;
+    const QRect box = QRectF(around - QPointF(14, 14), QSizeF(28, 28)).toAlignedRect().intersected(x.rect());
+    for (int row = box.top(); x.size() == y.size() && row <= box.bottom(); ++row)
+        for (int col = box.left(); col <= box.right(); ++col) {
+            const QPointF c(col + 0.5, row + 0.5);
+            if (QLineF(c, around).length() > 13.0)
+                continue;
+            const QRgb p = x.pixel(col, row), q = y.pixel(col, row);
+            const int dark = qMax(qMax(qRed(q) - qRed(p), qGreen(q) - qGreen(p)), qBlue(q) - qBlue(p));
+            if (dark < 40)
+                continue;
+            sx += c.x();
+            sy += c.y();
+            ++n;
+        }
+    if (count)
+        *count = n;
+    return n ? QPointF(sx / n, sy / n) : QPointF(-1000, -1000);
+}
+
+QByteArray imageHash(const QImage &image)
+{
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+    return QCryptographicHash::hash(QByteArray::fromRawData(reinterpret_cast<const char *>(img.constBits()),
+                                                            img.isNull() ? 0 : int(img.sizeInBytes())),
+                                    QCryptographicHash::Sha1);
+}
+
+// Every frame's flatten (the strip, the SHOTS clips, the PNG and the PDF draw it), as hashes.
+QVector<QByteArray> flattenHashes(const Panel &panel, int frames)
+{
+    QVector<QByteArray> out;
+    for (int f = 0; f < frames; ++f)
+        out << imageHash(panel.flattenedImage(shotcam::panelAt(f, frames)));
+    return out;
+}
+
+// A layer's keys and its motion centre - what a pivot move must leave as they were - and its posing pivot.
+bool sameMotion(const Layer &a, const Layer &b)
+{
+    return a.keys == b.keys && a.pivot == b.pivot && a.animate == b.animate;
+}
+} // namespace gab
+
+void runGroupPivotPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace gaui;
+    using lmui::centroidOf;
+    using lmui::pt;
+    out() << "--- (gab) group animation, round GA-b: the Move bar's Pivot Point on an animated group or layer, the pivot "
+             "dragged and double-clicked, the Group Opacity slider, \"moved by Ball\", the Animate switch's undo order "
+             "- one undo step each, byte for byte; the same picture everywhere ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/group_pivot");
+    const QString project = writeGroupProject(dir, true);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        pump(50);
+    };
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Panel *pa = scene && !scene->panels.isEmpty() ? scene->panels.at(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *moveBtn = rp->ok ? rp->window.findChild<QPushButton *>(QStringLiteral("toolMove")) : nullptr;
+    auto *brushBtn = rp->ok ? rp->window.findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    QWidget *moveBar = rp->ok ? rp->storyboard->moveModToolbarForTest() : nullptr;
+    QAbstractButton *pivotBtn = rp->ok ? rp->storyboard->movePivotButtonForTest() : nullptr;
+    auto *groupOpacity = rp->ok ? qobject_cast<SankoStandardSlider *>(rp->storyboard->groupOpacitySliderForTest()) : nullptr;
+    const bool shaped = pa && pa->layers.size() == 8 && isGroupLayer(pa->layers.at(iBall)) && pa->layers.at(iBall).animate
+        && pa->layers.at(iBall).keys == ballKeys() && pa->layers.at(iBall).pivot == kBallAt;
+    check(QStringLiteral("(gab-0) THE FIXTURE OPENS: the folder Ball animated (its two keys, its pivot at the ball's centre) "
+                         "with ball, color_ball and shine; Kite; Ground; the Move tool's button, the Move bar, its Pivot "
+                         "Point and its Group Opacity slider"),
+          rp->ok && stack && win && shaped && moveBtn && brushBtn && moveBar && pivotBtn && groupOpacity,
+          QStringLiteral("rig %1, layers %2, slider %3").arg(rp->ok).arg(pa ? pa->layers.size() : -1).arg(groupOpacity != nullptr));
+    if (!rp->ok || !stack || !win || !shaped || !moveBtn || !brushBtn || !moveBar || !pivotBtn || !groupOpacity) {
+        finish();
+        return;
+    }
+    clickThumb(*rp, 0);
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    rp->storyboard->layerRowClickedForTest(iBall);
+    rp->animatic->setPlayheadFrameInPanel(0, 6);
+    pump(200);
+    const int steps0 = stack->index();
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        while (stack->index() < steps && stack->canRedo())
+            stack->redo();
+        pump(150);
+    };
+    auto closeBy = [](const QPointF &a, const QPointF &b, double tol) { return QLineF(a, b).length() <= tol; };
+    auto stepText = [&](int before) { return stack->index() == before + 1 ? stack->text(stack->index() - 1) : QString(); };
+    // The pen on the canvas, through the window system (as (ga-6)).
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto line = [](const QPointF &a, const QPointF &b, int n) {
+        QVector<QPointF> out;
+        for (int i = 1; i <= n; ++i)
+            out << a + (b - a) * (double(i) / n);
+        return out;
+    };
+    auto drag = [&](const QPointF &from, const QVector<QPointF> &path, const std::function<void()> &midway = nullptr) {
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        for (int i = 0; i < path.size(); ++i) {
+            pen(path.at(i), Qt::LeftButton);
+            if (midway && i == path.size() / 2)
+                midway();
+        }
+        pen(path.isEmpty() ? from : path.last(), Qt::NoButton);
+        pump(150);
+    };
+    auto doubleTap = [&](const QPointF &at) {
+        pen(at, Qt::NoButton);
+        pen(at, Qt::LeftButton);
+        pen(at, Qt::NoButton);
+        pen(at, Qt::LeftButton);
+        pen(at, Qt::NoButton);
+        pump(150);
+    };
+    auto colourNear = [&](const QImage &img, const QColor &colour, const QPointF &at, int half, int *n) {
+        const QRect window(at.toPoint() - QPoint(half, half), QSize(2 * half, 2 * half));
+        const QPointF c = centroidOf(img.copy(window), colour, n);
+        return *n ? c + QPointF(window.topLeft()) : c;
+    };
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    const QString moveLayout = QStringLiteral("shown 668x66 [Pivot Point,Skew,Distort,Perspective,Warp,Flip Horizontal,"
+                                              "Flip Vertical] [Pivot Point,Skew,Distort,Perspective,Warp,Flip H,Flip V]");
+    const QString groupLayout = QStringLiteral("shown 263x66 [Pivot Point] [Pivot Point] +slider");
+    const QString layerLayout = QStringLiteral("shown 84x66 [Pivot Point] [Pivot Point]");
+
+    // (gab-1) THE MOVE BAR, layer by layer (GA-2 sections 2 and 4, the user's answers 1 and 3).
+    l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+    pump(200);
+    QStringList shownOn;
+    QString onBall, onShine, onRing, onKite, onGround, onBallAgain;
+    QWidget *divider = moveBar->findChild<QWidget *>(QStringLiteral("moveGroupDivider"));
+    auto selectRow = [&](int i) {
+        rp->storyboard->layerRowClickedForTest(i);
+        pump(150);
+        return gab::barShows(moveBar);
+    };
+    onBall = selectRow(iBall);
+    const QRect sliderAt = groupOpacity->geometry(), dividerAt = divider ? divider->geometry() : QRect();
+    const QRect pivotAt = QRect(pivotBtn->pos(), pivotBtn->size());
+    onShine = selectRow(iShine);
+    onRing = selectRow(iRing);
+    onKite = selectRow(iKite);
+    onGround = selectRow(iGround);
+    onBallAgain = selectRow(iBall);
+    check(QStringLiteral("(gab-1) THE MOVE BAR ON BALL (an animated group): Pivot Point alone at 24 px from the bar's left, "
+                         "then the divider (1 x 24 #4d4d4d) and the standard slider \"Group Opacity\" (160 x 25) - 263 x 66; "
+                         "on shine (a layer of it, its own Animate on) Pivot Point alone, 84 x 66 (your answer 1); on ball "
+                         "(a layer of it, its own Animate off: the pixel box), on Kite (a folder not animated) and on Ground "
+                         "the whole bar as before; on Ball again, the group's"),
+          onBall == groupLayout && onShine == layerLayout && onRing == moveLayout && onKite == moveLayout
+              && onGround == moveLayout && onBallAgain == groupLayout && pivotAt == QRect(24, 8, 36, 36)
+              && dividerAt == QRect(75, 21, 1, 24) && sliderAt == QRect(86, 20, 160, SankoStandardSlider::kHeight)
+              && groupOpacity->label() == QLatin1String("Group Opacity") && groupOpacity->value() == 100,
+          QStringLiteral("Ball '%1'; shine '%2'; ball '%3'; Kite '%4'; Ground '%5'; Ball '%6'; Pivot Point %7,%8 %9x%10, "
+                         "divider %11,%12 %13x%14, slider %15,%16 %17x%18 '%19' %20")
+              .arg(onBall, onShine, onRing, onKite, onGround, onBallAgain).arg(pivotAt.x()).arg(pivotAt.y())
+              .arg(pivotAt.width()).arg(pivotAt.height()).arg(dividerAt.x()).arg(dividerAt.y()).arg(dividerAt.width())
+              .arg(dividerAt.height()).arg(sliderAt.x()).arg(sliderAt.y()).arg(sliderAt.width()).arg(sliderAt.height())
+              .arg(groupOpacity->label()).arg(groupOpacity->value()));
+
+    // (gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: on, in the UI skill's look; the cross drawn larger; the bar's
+    // grey note; the keyboard stays with the canvas.
+    const QTransform view = rp->canvas->viewTransformForTest();
+    const double at6 = 0.25;
+    // The cross as the file opened - a file with no posing pivot, as every file before GA-b (read in (gab-5)).
+    rp->canvas->repaint();
+    const QPointF crossAtOpen = rp->canvas->posePivotForTest();
+    const shotcam::LayerPose poseAtOpen = shotcam::poseFromKeys(pa->layers.at(iBall).keys, at6, 1.0);
+    const QPointF crossAtOpenWant = view.map(pa->pivotOnStage(pa->layers.at(iBall)) + QPointF(poseAtOpen.dx, poseAtOpen.dy));
+    const bool posingUnsetAtOpen = !pa->layers.at(iBall).posingPivotSet;
+    {
+        rp->canvas->repaint();
+        // White on the cross's arms 10 to 12 px from its centre (the art under it is the ball's blue fill). Read in the
+        // pixel that HOLDS the centre (floor), the one a 2 px arm always covers whole: the rounded one is half off the arm
+        // when the centre is past a pixel's middle (gate GAb1, the rig's view at 0.599: white 0 of 12 there, 12 here).
+        auto armWhite = [&]() {
+            rp->canvas->repaint();
+            const QImage img = rp->canvas->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            const QPointF c = rp->canvas->posePivotForTest();
+            const QPoint cell(int(std::floor(c.x())), int(std::floor(c.y())));
+            int n = 0;
+            for (int r = 10; r <= 12; ++r)
+                for (const QPoint d : {QPoint(r, 0), QPoint(-r, 0), QPoint(0, r), QPoint(0, -r)}) {
+                    const QPoint at = cell + d;
+                    if (!img.rect().contains(at))
+                        continue;
+                    const QRgb px = img.pixel(at);
+                    if (qRed(px) >= 200 && qGreen(px) >= 200 && qBlue(px) >= 200)
+                        ++n;
+                }
+            return n;
+        };
+        const int whiteOff = armWhite();
+        // The keyboard at the canvas first, the user's way: a pen tap on its corner (outside Ball's box: nothing moves).
+        pen(QPointF(6, 6), Qt::NoButton);
+        pen(QPointF(6, 6), Qt::LeftButton);
+        pen(QPointF(6, 6), Qt::NoButton);
+        pump(100);
+        auto grabAt = [&](const QPoint &p) {
+            return pivotBtn->grab().toImage().convertToFormat(QImage::Format_ARGB32).pixel(p);
+        };
+        rp->storyboard->clearNoteForTest();
+        rp->canvas->expireNoteForTest();
+        const bool shown = pivotBtn->isVisible(); // on the screen: a press reaches a hidden button too
+        const bool had = l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(200);
+        const QRgb edge = grabAt(QPoint(0, 18)), ground = grabAt(QPoint(3, 18));
+        const int whiteOn = armWhite();
+        rp->canvas->expireNoteForTest();
+        pump(60);
+        const QString note = barNote(*rp);
+        const QString wantNote = QStringLiteral("Ball") + dot + QStringLiteral("drag the pivot: you turn and size the group about it");
+        const QString keysAt = l3k::keysAt();
+        const bool canvasKeys = QApplication::focusWidget() == rp->canvas
+            && QGuiApplication::focusWindow() == rp->canvas->window()->windowHandle();
+        auto purple = [](QRgb c, int tol) {
+            return qAbs(qRed(c) - 0x7c) <= tol && qAbs(qGreen(c) - 0x6e) <= tol && qAbs(qBlue(c) - 0xf6) <= tol;
+        };
+        const bool skillLook = purple(edge, 12) && qAlpha(edge) >= 240 && !(purple(ground, 12) && qAlpha(ground) >= 240)
+            && ground != qRgb(0x21, 0x21, 0x21);
+        check(QStringLiteral("(gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: it is on - in the UI skill's look, the "
+                             "purple border and the accent at 28 % as its ground (not the drawing bar's solid purple); the "
+                             "canvas's pivot is a handle, its cross drawn larger (white on its arms 10 to 12 px out, none "
+                             "before); the bar says, grey, \"Ball · drag the pivot: you turn and size the group about it\" "
+                             "(your decision g); the keyboard stays with the canvas"),
+              shown && pivotBtn->isChecked() && rp->canvas->posePivotOnForTest() && skillLook && whiteOff == 0
+                  && whiteOn >= 8 && note == wantNote && !barWarns(*rp) && canvasKeys,
+              QStringLiteral("shown %1, checked %2, handle %3, edge #%4 a%5, ground #%6 a%7, arms' white off %8 / on %9, "
+                             "note '%10', keys at %11 (canvas %12; the bar's window had them %13)")
+                  .arg(shown).arg(pivotBtn->isChecked()).arg(rp->canvas->posePivotOnForTest())
+                  .arg(edge & 0xffffff, 6, 16, QLatin1Char('0')).arg(qAlpha(edge))
+                  .arg(ground & 0xffffff, 6, 16, QLatin1Char('0')).arg(qAlpha(ground)).arg(whiteOff).arg(whiteOn)
+                  .arg(note, keysAt).arg(canvasKeys).arg(had));
+        // Control: on Ground's (a drawing's) bar the same button, on, is the solid purple it always was.
+        selectRow(iGround);
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(150);
+        const QRgb solid = grabAt(QPoint(3, 18));
+        const bool solidOn = pivotBtn->isChecked() && purple(solid, 6) && qAlpha(solid) >= 250;
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center()); // off again
+        pump(120);
+        check(QStringLiteral("(gab-2) control: on Ground's bar (a drawing's) Pivot Point on is the solid purple it always "
+                             "was - the look the pixel box's modes keep"),
+              solidOn && !pivotBtn->isChecked(), QStringLiteral("on %1, ground #%2 a%3").arg(solidOn)
+                                                    .arg(solid & 0xffffff, 6, 16, QLatin1Char('0')).arg(qAlpha(solid)));
+        selectRow(iBall);
+    }
+
+    // (gab-3) THE CROSS DRAGGED WITH THE PEN at frame 7 (between Ball's two keys; your decisions a, c and d): the cross
+    // under the pen all the way - where the canvas places it and as it is drawn; nothing else on the canvas moves while
+    // held or let go; Ball's posing pivot alone changed, one step; every frame of the panel as before; byte for byte.
+    {
+        if (!pivotBtn->isChecked()) {
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(150);
+        }
+        rp->canvas->repaint();
+        const QPointF crossW = rp->canvas->posePivotForTest();
+        const QPointF to = crossW + QPointF(0, 80);
+        const QByteArray before = bytesOf(*pa);
+        const int s0 = stack->index();
+        const Layer ballBefore = pa->layers.at(iBall); // a copy: an undo below replaces the list
+        const QVector<QByteArray> flatBefore = gab::flattenHashes(*pa, 24);
+        const QImage canvasBefore = rp->canvas->grab().toImage();
+        const QPolygonF pathBefore = rp->canvas->posePathForTest(), boxBefore = rp->canvas->poseBoxForTest();
+        const QVector<QPolygonF> ghostsBefore = rp->canvas->poseGhostsForTest();
+        QPointF penMid, crossMid, drawnMid(-1000, -1000);
+        int nMid = 0, movedMid = -1;
+        bool draggingMid = false, marksMid = false;
+        const QVector<QPointF> path = line(crossW, to, 10);
+        drag(crossW, path, [&] {
+            penMid = path.at(path.size() / 2); // 48 px from where the cross was: the two crosses' discs apart
+            draggingMid = rp->canvas->posePivotDraggingForTest();
+            crossMid = rp->canvas->posePivotForTest();
+            rp->canvas->repaint();
+            const QImage mid = rp->canvas->grab().toImage();
+            drawnMid = gab::drawnCross(mid, canvasBefore, penMid, &nMid);
+            movedMid = gab::differingOutside(canvasBefore, mid, {crossW, penMid}, 17.0);
+            marksMid = rp->canvas->posePathForTest() == pathBefore && rp->canvas->poseBoxForTest() == boxBefore
+                && rp->canvas->poseGhostsForTest() == ghostsBefore;
+        });
+        const QByteArray after = bytesOf(*pa);
+        const Layer ballAfter = pa->layers.at(iBall);
+        const QString step = stepText(s0);
+        rp->canvas->repaint();
+        const QPointF crossAfter = rp->canvas->posePivotForTest();
+        const QImage canvasAfter = rp->canvas->grab().toImage();
+        int nAfter = 0;
+        const QPointF drawnAfter = gab::drawnCross(canvasAfter, canvasBefore, to, &nAfter);
+        const int movedAfter = gab::differingOutside(canvasBefore, canvasAfter, {crossW, to}, 17.0);
+        const bool marksAfter = rp->canvas->posePathForTest() == pathBefore && rp->canvas->poseBoxForTest() == boxBefore
+            && rp->canvas->poseGhostsForTest() == ghostsBefore;
+        const bool onlyPosing = gab::sameMotion(ballAfter, ballBefore) && ballAfter.posingPivotSet && !ballBefore.posingPivotSet;
+        const bool framesSame = gab::flattenHashes(*pa, 24) == flatBefore;
+        check(QStringLiteral("(gab-3) THE CROSS DRAGGED WITH THE PEN at frame 7 (between Ball's keys; your decisions a, c and "
+                             "d): while held the cross is under the pen - where the canvas places it (to 0.5 px) and as it "
+                             "is drawn (to 1 px) - and nothing else on the canvas moves (no pixel outside the two crosses: "
+                             "not the art, the faint copies, the dotted path or the box); let go, the same, one step, \"Move "
+                             "Group Pivot\"; Ball's keys and motion centre as they were, its posing pivot moved; every frame "
+                             "of the panel's flatten as before, byte for byte"),
+              draggingMid && closeBy(crossMid, penMid, 0.5) && nMid >= 20 && closeBy(drawnMid, penMid, 1.0) && movedMid == 0
+                  && marksMid && step == QLatin1String("Move Group Pivot") && closeBy(crossAfter, to, 0.5) && nAfter >= 20
+                  && closeBy(drawnAfter, to, 1.0) && movedAfter == 0 && marksAfter && onlyPosing && framesSame,
+              QStringLiteral("mid-drag %1: cross %2, drawn %3 (%4 px), pen %5; %6 px moved elsewhere, marks kept %7; step "
+                             "'%8'; cross after %9, drawn %10 (%11 px), let go at %12; %13 px moved elsewhere, marks kept "
+                             "%14; keys and centre kept, posing pivot set: %15; frames same %16")
+                  .arg(draggingMid).arg(pt(crossMid), pt(drawnMid)).arg(nMid).arg(pt(penMid)).arg(movedMid).arg(marksMid)
+                  .arg(step, pt(crossAfter), pt(drawnAfter)).arg(nAfter).arg(pt(to)).arg(movedAfter).arg(marksAfter)
+                  .arg(onlyPosing).arg(framesSame));
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        check(QStringLiteral("(gab-3) ...undo and redo put the layers back BYTE FOR BYTE"), undone && redone && before != after,
+              QStringLiteral("undo %1, redo %2").arg(undone).arg(redone));
+    }
+
+    // The cross's point of the art on the stage, by the test's own chain: Ball's posing pivot through a pose of Ball.
+    auto crossStage = [&](const Layer &ball, const shotcam::LayerPose &pose) {
+        return layerPoseTransform(pa->pivotOnStage(ball), pose).map(pa->posingPivotOnStage(ball));
+    };
+    auto keyAt = [](const Layer &ball, int frame) {
+        for (const shotcam::LayerKey &k : ball.keys)
+            if (layerKeyFrame(k, 24) == frame)
+                return k;
+        return shotcam::LayerKey();
+    };
+    // A pen drag that TURNS the Move box: pressed 14 px outside the middle of the edge farthest from `about`, taken 30
+    // degrees round it (on the screen) in six steps.
+    auto turnAround = [&](const QPointF &about) {
+        const QPolygonF box = rp->canvas->poseBoxForTest();
+        if (box.size() < 4)
+            return;
+        const QPointF centre = (box.at(0) + box.at(1) + box.at(2) + box.at(3)) / 4.0;
+        QPointF press(-1, -1);
+        double best = -1.0;
+        for (int i = 0; i < 4; ++i) {
+            const QPointF mid = (box.at(i) + box.at((i + 1) % 4)) / 2.0;
+            const QPointF out = mid - centre;
+            const QPointF at = mid + out / qMax(1e-9, QLineF(QPointF(), out).length()) * 14.0;
+            if (QLineF(at, about).length() > best) {
+                best = QLineF(at, about).length();
+                press = at;
+            }
+        }
+        QVector<QPointF> arc;
+        for (int i = 1; i <= 6; ++i) {
+            QTransform r;
+            r.translate(about.x(), about.y());
+            r.rotate(30.0 * i / 6.0);
+            r.translate(-about.x(), -about.y());
+            arc << r.map(press);
+        }
+        drag(press, arc);
+    };
+
+    // (gab-4) A TURN AND A SIZE WITH THE MOVE BOX AT A KEY, ABOUT THE MOVED CROSS (your decision b): the cross's point of
+    // the art stays where it is, and the other key does not change.
+    {
+        const QByteArray start = bytesOf(*pa);
+        const int s0 = stack->index();
+        // TURN at key 2 (frame 13: 90 degrees, 150 %).
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        pump(150);
+        rp->canvas->repaint();
+        const Layer turnBefore = pa->layers.at(iBall);
+        const QPointF c12 = rp->canvas->posePivotForTest();
+        turnAround(c12);
+        const Layer turnAfter = pa->layers.at(iBall);
+        const QString turnStep = stepText(s0);
+        rp->canvas->repaint();
+        const QPointF c12After = rp->canvas->posePivotForTest();
+        const shotcam::LayerKey k2b = keyAt(turnBefore, 12), k2a = keyAt(turnAfter, 12);
+        const double turned = k2a.pose.rotation - k2b.pose.rotation;
+        const double turnSlip = QLineF(crossStage(turnBefore, k2b.pose), crossStage(turnAfter, k2a.pose)).length();
+        // Control, by the same chain: turned about the motion centre instead (the turn alone, the key's move as it was),
+        // the cross's point would have moved.
+        shotcam::LayerPose aboutCentre = k2b.pose;
+        aboutCentre.rotation = k2a.pose.rotation;
+        const double centreSlip = QLineF(crossStage(turnBefore, k2b.pose), crossStage(turnBefore, aboutCentre)).length();
+        const bool key1Kept = turnAfter.keys.size() == 2 && keyAt(turnAfter, 0) == keyAt(turnBefore, 0)
+            && turnAfter.pivot == turnBefore.pivot && turnAfter.posingPivot == turnBefore.posingPivot;
+        // SIZE at key 1 (frame 1: -30 degrees, 80 %): the box's corner farthest from the cross taken 1.3 times as far.
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        rp->canvas->repaint();
+        const int s1 = stack->index();
+        const Layer sizeBefore = pa->layers.at(iBall);
+        const QPointF c0 = rp->canvas->posePivotForTest();
+        const QPolygonF box0 = rp->canvas->poseBoxForTest();
+        QPointF corner(-1, -1);
+        for (int i = 0; box0.size() >= 4 && i < 4; ++i)
+            if (corner.x() < 0 || QLineF(box0.at(i), c0).length() > QLineF(corner, c0).length())
+                corner = box0.at(i);
+        const QPointF sizeTo = c0 + (corner - c0) * 1.3;
+        drag(corner, line(corner, sizeTo, 6));
+        const Layer sizeAfter = pa->layers.at(iBall);
+        const QString sizeStep = stepText(s1);
+        rp->canvas->repaint();
+        const QPointF c0After = rp->canvas->posePivotForTest();
+        const shotcam::LayerKey k1b = keyAt(sizeBefore, 0), k1a = keyAt(sizeAfter, 0);
+        const double sized = k1a.pose.scale / qMax(1e-9, k1b.pose.scale);
+        const double sizeSlip = QLineF(crossStage(sizeBefore, k1b.pose), crossStage(sizeAfter, k1a.pose)).length();
+        const bool key2Kept = sizeAfter.keys.size() == 2 && keyAt(sizeAfter, 12) == keyAt(sizeBefore, 12)
+            && sizeAfter.pivot == sizeBefore.pivot && sizeAfter.posingPivot == sizeBefore.posingPivot;
+        backTo(s0);
+        const bool undone = bytesOf(*pa) == start;
+        check(QStringLiteral("(gab-4) A TURN AND A SIZE WITH THE MOVE BOX ABOUT THE MOVED CROSS (your decision b): at key 2 "
+                             "(frame 13) a pen drag just outside the box turns Ball 30 degrees round the cross - the cross's "
+                             "point of the art stays put (to 1e-6 px on the stage; the cross to 0.5 px on the screen), one "
+                             "step, \"Set Group Key\", key 1 as it was; at key 1 (frame 1) a drag on a corner sizes Ball 1.3 "
+                             "times about it, the same way, key 2 as it was; the motion centre and the posing pivot "
+                             "unchanged; the two undos put the layers back byte for byte"),
+              turnStep == QLatin1String("Set Group Key") && qAbs(turned - 30.0) < 0.5 && turnSlip < 1e-6
+                  && closeBy(c12After, c12, 0.5) && key1Kept && sizeStep == QLatin1String("Set Group Key")
+                  && qAbs(sized - 1.3) < 0.02 && qAbs(k1a.pose.rotation - k1b.pose.rotation) < 1e-9 && sizeSlip < 1e-6
+                  && closeBy(c0After, c0, 0.5) && key2Kept && undone,
+              QStringLiteral("turn: step '%1', turned %2 degrees, the cross's point moved %3 px (screen %4 -> %5), key 1 "
+                             "kept %6; size: step '%7', by %8, the cross's point moved %9 px (screen %10 -> %11), key 2 kept "
+                             "%12; undone %13")
+                  .arg(turnStep).arg(turned, 0, 'f', 3).arg(turnSlip, 0, 'g', 3).arg(pt(c12), pt(c12After)).arg(key1Kept)
+                  .arg(sizeStep).arg(sized, 0, 'f', 4).arg(sizeSlip, 0, 'g', 3).arg(pt(c0), pt(c0After)).arg(key2Kept)
+                  .arg(undone));
+        check(QStringLiteral("(gab-4) control, by the test's own chain: the same turn about the motion centre (the key's move "
+                             "as it was) would have taken the cross's point of the art more than 10 px away"),
+              centreSlip > 10.0, QStringLiteral("it would have moved %1 px").arg(centreSlip, 0, 'f', 2));
+    }
+
+    // (gab-5) THE FILE (your decision f): the posing pivot is saved - Ball's "motion" says "posingPivot", no other layer's
+    // does (none was moved) - and the version stays 10; the fixture's file, written with none (as every file before
+    // GA-b), opened with the cross at the motion centre. The saved file is opened again at the end of the pass.
+    const QString saved = dir + QStringLiteral("/Saved/Group.sankotv");
+    const QPointF posingSaved = pa->layers.at(iBall).posingPivot;
+    {
+        QDir().mkpath(dir + QStringLiteral("/Saved"));
+        const bool wrote = rp->window.saveProjectForTest(saved);
+        pump(150);
+        const QJsonObject root = l3::readJson(saved);
+        QStringList withPosing;
+        QJsonArray ballPosing;
+        for (const QJsonValue &s : root.value(QStringLiteral("scenes")).toArray())
+            for (const QJsonValue &p : s.toObject().value(QStringLiteral("panels")).toArray())
+                for (const QJsonValue &l : p.toObject().value(QStringLiteral("layers")).toArray()) {
+                    const QJsonObject motion = l.toObject().value(QStringLiteral("motion")).toObject();
+                    const QString name = l.toObject().value(QStringLiteral("name")).toString();
+                    if (motion.contains(QStringLiteral("posingPivot")))
+                        withPosing << name;
+                    if (name == QLatin1String("Ball"))
+                        ballPosing = motion.value(QStringLiteral("posingPivot")).toArray();
+                }
+        const bool savedRight = ballPosing.size() == 2 && ballPosing.at(0).toDouble() == posingSaved.x()
+            && ballPosing.at(1).toDouble() == posingSaved.y();
+        const bool oldHasNone = !l3::bytesOf(project).isEmpty() && !l3::bytesOf(project).contains("posingPivot");
+        check(QStringLiteral("(gab-5) THE FILE (your decision f): saved, Ball's posing pivot is in its \"motion\" as "
+                             "\"posingPivot\" - the number it has, exactly - and in no other layer's; the file's version stays "
+                             "10; the fixture's file (none in it, as every file before GA-b) opened with the cross at the "
+                             "motion centre (Ball's pivot plus its move at frame 7, to 1e-6 px)"),
+              wrote && savedRight && withPosing == QStringList{QStringLiteral("Ball")}
+                  && root.value(QStringLiteral("version")).toInt() == 10 && oldHasNone && posingUnsetAtOpen
+                  && closeBy(crossAtOpen, crossAtOpenWant, 1e-6),
+              QStringLiteral("saved %1; Ball's \"posingPivot\" [%2, %3] (has %4); layers with one: %5; version %6; the old "
+                             "file has none %7, opened unset %8, its cross %9 (want %10)")
+                  .arg(wrote).arg(ballPosing.at(0).toDouble(), 0, 'g', 17).arg(ballPosing.at(1).toDouble(), 0, 'g', 17)
+                  .arg(pt(posingSaved), withPosing.join(QLatin1Char(','))).arg(root.value(QStringLiteral("version")).toInt())
+                  .arg(oldHasNone).arg(posingUnsetAtOpen).arg(pt(crossAtOpen), pt(crossAtOpenWant)));
+    }
+
+    // (gab-6) A DOUBLE-CLICK ON THE CROSS (the user's answer 4): the pivot back at the centre of the art at the playhead.
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        if (!pivotBtn->isChecked()) {
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(150);
+        }
+        rp->canvas->repaint();
+        const QPointF cross = rp->canvas->posePivotForTest();
+        // The centre of the art at the playhead, by the test's own chain: Ball's layers' art (their drawn pixels' bounds),
+        // each through its own pose at frame 7 - the box Ball's pose then carries to the screen.
+        QRectF art;
+        for (const int i : {iFill, iRing, iShine}) {
+            const Layer &m = pa->layers.at(i);
+            const QRectF own = ownT(*pa, m, at6).mapRect(QRectF(opaqueRect(m.image)));
+            art = art.isEmpty() ? own : art.united(own);
+        }
+        const QPointF centre = art.center();
+        const QPointF centreW = view.map(groupT(*pa, pa->layers.at(iRing), at6).map(centre));
+        const QByteArray before = bytesOf(*pa);
+        const Layer ballBefore = pa->layers.at(iBall);
+        const QVector<QByteArray> flatBefore = gab::flattenHashes(*pa, 24);
+        const int s0 = stack->index();
+        doubleTap(cross);
+        const QByteArray after = bytesOf(*pa);
+        const Layer ballAfter = pa->layers.at(iBall);
+        const QString step = stepText(s0);
+        rp->canvas->repaint();
+        const QPointF crossAfter = rp->canvas->posePivotForTest();
+        const bool kept = gab::sameMotion(ballAfter, ballBefore) && ballAfter.posingPivotSet;
+        const bool framesSame = gab::flattenHashes(*pa, 24) == flatBefore;
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        // Again: it is at the centre already - nothing, no step.
+        rp->canvas->repaint();
+        const int s1 = stack->index();
+        doubleTap(rp->canvas->posePivotForTest());
+        const bool again = stack->index() == s1 && bytesOf(*pa) == after;
+        check(QStringLiteral("(gab-6) A DOUBLE-CLICK WITH THE PEN ON THE CROSS (your answer 4, decision e): Ball's cross goes "
+                             "back to the centre of its layers' art at the playhead (the test's own chain to 1e-6 px; on the "
+                             "screen to 0.5 px) - one step, \"Reset Group Pivot\"; its keys and motion centre as they were, "
+                             "every frame of the panel's flatten as before; undo and redo byte for byte; a second "
+                             "double-click there does nothing"),
+              step == QLatin1String("Reset Group Pivot") && closeBy(pa->posingPivotOnStage(ballAfter), centre, 1e-6)
+                  && closeBy(crossAfter, centreW, 0.5) && kept && framesSame && undone && redone && before != after && again,
+              QStringLiteral("step '%1', posing pivot %2 (centre %3), cross %4 (want %5), keys and centre kept %6, frames "
+                             "same %7, undo %8, redo %9, again %10")
+                  .arg(step, pt(pa->posingPivotOnStage(ballAfter)), pt(centre), pt(crossAfter), pt(centreW)).arg(kept)
+                  .arg(framesSame).arg(undone).arg(redone).arg(again));
+        // Control: Pivot Point off - the same double-click leaves the pivot alone.
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(150);
+        rp->canvas->repaint();
+        const QByteArray b2 = bytesOf(*pa);
+        const int s2 = stack->index();
+        doubleTap(rp->canvas->posePivotForTest());
+        check(QStringLiteral("(gab-6) control: with Pivot Point off the double-click on the cross changes no pivot"),
+              !pivotBtn->isChecked() && bytesOf(*pa) == b2 && stack->index() == s2,
+              QStringLiteral("off %1, unchanged %2, steps %3 -> %4").arg(!pivotBtn->isChecked()).arg(bytesOf(*pa) == b2)
+                  .arg(s2).arg(stack->index()));
+    }
+    backTo(steps0);
+
+    // (gab-4) control, with the pen: no posing pivot (the cross at the motion centre, as the file opened) - the same turn
+    // at key 2 leaves the key's move as it was: the turn about the motion centre, as before GA-b.
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        pump(150);
+        rp->canvas->repaint();
+        const Layer before = pa->layers.at(iBall);
+        const int s0 = stack->index();
+        turnAround(rp->canvas->posePivotForTest());
+        const Layer after = pa->layers.at(iBall);
+        const QString step = stepText(s0);
+        const shotcam::LayerKey b = keyAt(before, 12), a = keyAt(after, 12);
+        const double turned = a.pose.rotation - b.pose.rotation;
+        check(QStringLiteral("(gab-4) control, with the pen: no posing pivot - the same turn at key 2 is about the motion "
+                             "centre, the key's move as it was (to the bit), key 1 as it was"),
+              !before.posingPivotSet && step == QLatin1String("Set Group Key") && qAbs(turned - 30.0) < 0.5
+                  && a.pose.dx == b.pose.dx && a.pose.dy == b.pose.dy && keyAt(after, 0) == keyAt(before, 0),
+              QStringLiteral("posing pivot set %1, step '%2', turned %3, move %4,%5 -> %6,%7")
+                  .arg(before.posingPivotSet).arg(step).arg(turned, 0, 'f', 3).arg(b.pose.dx).arg(b.pose.dy)
+                  .arg(a.pose.dx).arg(a.pose.dy));
+    }
+    backTo(steps0);
+
+    // (gab-7) ESC (real keys, through the window system): during a pivot drag it puts the pivot back - nothing changes;
+    // with nothing dragged it turns Pivot Point off.
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        if (!pivotBtn->isChecked()) {
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(150);
+        }
+        // The keyboard at the canvas first, the user's way: a press on the canvas, outside Ball's box (nothing moves),
+        // where nothing lies over the canvas (the canvas's top left corner is the brush size bar's: a press there opens
+        // its popup, and the pen's next press only closes it). The checks before it may leave no window with the
+        // keyboard; the user's own press on the canvas gives it back, as this one does.
+        const QString keysWere = l3k::keysAt();
+        const bool onBefore = pivotBtn->isChecked() && rp->canvas->posePivotOnForTest();
+        rp->canvas->repaint();
+        QPointF freeAt(-1, -1);
+        for (const QPointF &f : {QPointF(0.15, 0.5), QPointF(0.5, 0.15), QPointF(0.85, 0.5), QPointF(0.3, 0.7)}) {
+            const QPointF at(rp->canvas->width() * f.x(), rp->canvas->height() * f.y());
+            if (QApplication::widgetAt(rp->canvas->mapToGlobal(at.toPoint())) == rp->canvas
+                && QLineF(at, rp->canvas->posePivotForTest()).length() > 150.0) {
+                freeAt = at;
+                break;
+            }
+        }
+        const QWidget *under = QApplication::widgetAt(rp->canvas->mapToGlobal(freeAt.toPoint()));
+        const QString underName = !under ? QStringLiteral("none")
+            : under->objectName().isEmpty() ? QString::fromLatin1(under->metaObject()->className()) : under->objectName();
+        if (freeAt.x() >= 0)
+            l3k::penClick(rp->canvas, freeAt);
+        pump(100);
+        const bool keysAtCanvas = QApplication::focusWidget() == rp->canvas;
+        const bool onAfterPress = pivotBtn->isChecked() && rp->canvas->posePivotOnForTest();
+        const int activeAfterPress = pa->activeLayerIndex;
+        rp->canvas->repaint();
+        const QPointF cross = rp->canvas->posePivotForTest();
+        const QByteArray before = bytesOf(*pa);
+        const int s0 = stack->index();
+        const QString buttonsWere = QStringLiteral("buttons %1, grabber %2")
+                                        .arg(int(QGuiApplication::mouseButtons()))
+                                        .arg(QString::fromLatin1(QWidget::mouseGrabber()
+                                                                     ? QWidget::mouseGrabber()->metaObject()->className()
+                                                                     : "none"));
+        // Qt's pointer goes from the press above to the cross, as the user's does (Qt's own, never the real one): Qt
+        // drops a press's double-click only when the pointer moves away, and the pen's hover is no mouse move - without
+        // this the pen's press at the cross, a moment after the press above, is a double-click (the pivot's reset).
+        libbox::pointerTo(rp->canvas, cross, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        pump(30);
+        pen(cross, Qt::NoButton);
+        pen(cross, Qt::LeftButton);
+        const QString atPress = QStringLiteral("at the press: pivot drag %1, a drag %2, posed %3, on %4")
+                                    .arg(rp->canvas->posePivotDraggingForTest()).arg(rp->canvas->poseDraggingForTest())
+                                    .arg(rp->canvas->poseModeForTest()).arg(rp->canvas->posePivotOnForTest());
+        for (const QPointF &p : line(cross, cross + QPointF(50, 20), 6))
+            pen(p, Qt::LeftButton);
+        const bool wasDragging = rp->canvas->posePivotDraggingForTest();
+        const QString afterMoves = QStringLiteral("after the moves: a drag %1, keys at %2, steps %3")
+                                       .arg(rp->canvas->poseDraggingForTest()).arg(l3k::keysAt()).arg(stack->index() - s0);
+        l3k::key(Qt::Key_Escape);
+        pump(80);
+        const bool cancelled = !rp->canvas->posePivotDraggingForTest();
+        rp->canvas->repaint();
+        const QPointF crossBack = rp->canvas->posePivotForTest();
+        pen(cross + QPointF(60, 20), Qt::LeftButton);
+        pen(cross + QPointF(60, 20), Qt::NoButton);
+        pump(150);
+        const bool nothing = bytesOf(*pa) == before && stack->index() == s0;
+        const bool stillOn = pivotBtn->isChecked() && rp->canvas->posePivotOnForTest();
+        l3k::key(Qt::Key_Escape);
+        pump(120);
+        rp->canvas->expireNoteForTest();
+        pump(60);
+        const QString note = barNote(*rp);
+        const bool off = !pivotBtn->isChecked() && !rp->canvas->posePivotOnForTest()
+            && rp->canvas->xformUiMode() == DrawingCanvas::XformDefault;
+        check(QStringLiteral("(gab-7) ESC, A REAL KEY: during a pivot drag the cross goes back and nothing changes - no step, "
+                             "the pen's release after it adds none - and Pivot Point stays on; Esc again, nothing dragged: "
+                             "Pivot Point goes off (the button too), the bar's note is the key's again"),
+              freeAt.x() >= 0 && keysAtCanvas && onAfterPress && wasDragging && cancelled && closeBy(crossBack, cross, 0.5) && nothing && stillOn
+                  && off && note == rp->canvas->poseChipForTest(),
+              QStringLiteral("keys at %1, after the press on the canvas %2 (canvas %3; under the press: %4; Pivot Point on "
+                             "before it %5, after it %6; active layer %7); dragging %8, cancelled %9, cross %10 (was %11), "
+                             "nothing %12, still on %13; off %14, note '%15'")
+                  .arg(keysWere, l3k::keysAt()).arg(keysAtCanvas).arg(underName + QStringLiteral(" at ") + pt(freeAt))
+                  .arg(onBefore).arg(onAfterPress)
+                  .arg(activeAfterPress).arg(wasDragging).arg(cancelled).arg(pt(crossBack), pt(cross)).arg(nothing)
+                  .arg(stillOn).arg(off).arg(note)
+                  + QStringLiteral("; before the press ") + buttonsWere + QStringLiteral("; ") + atPress + QStringLiteral("; ")
+                  + afterMoves);
+    }
+
+    // (gab-8) ANOTHER LAYER OR TOOL ENDS IT; a LAYER's pivot (shine, in the moving group: the cross under the pen through
+    // the group's pose).
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        pump(120);
+        if (!pivotBtn->isChecked()) { // (gab-7) left it off; pressed only when off, so the press turns it on
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(120);
+        }
+        const bool onBall = pivotBtn->isChecked() && rp->canvas->posePivotOnForTest();
+        rp->storyboard->layerRowClickedForTest(iShine);
+        pump(150);
+        const bool offOnShine = !pivotBtn->isChecked() && !rp->canvas->posePivotOnForTest();
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(120);
+        const bool onShine = pivotBtn->isChecked() && rp->canvas->posePivotOnForTest();
+        l3k::penClick(brushBtn, QRectF(brushBtn->rect()).center());
+        pump(120);
+        l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+        pump(150);
+        const bool offAfterTool = !pivotBtn->isChecked() && !rp->canvas->posePivotOnForTest();
+        check(QStringLiteral("(gab-8) ANOTHER LAYER OR TOOL ENDS PIVOT POINT: on for Ball, off once shine is chosen; on for "
+                             "shine, off after the Brush and the Move tool again"),
+              onBall && offOnShine && onShine && offAfterTool,
+              QStringLiteral("Ball %1, shine chosen %2, shine %3, after a tool %4").arg(onBall).arg(offOnShine).arg(onShine)
+                  .arg(offAfterTool));
+        // Shine's own pivot at frame 13 (Ball turned 90 and at 150 % there): dragged with the pen.
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        pump(150);
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(150);
+        rp->canvas->repaint();
+        const QPointF cross = rp->canvas->posePivotForTest(), to = cross + QPointF(-40, 30);
+        const QByteArray before = bytesOf(*pa);
+        const int s0 = stack->index();
+        const Layer shineBefore = pa->layers.at(iShine), ballKept = pa->layers.at(iBall);
+        const QVector<QByteArray> flatBefore = gab::flattenHashes(*pa, 24);
+        drag(cross, line(cross, to, 8));
+        const QByteArray after = bytesOf(*pa);
+        const Layer shineAfter = pa->layers.at(iShine);
+        const QString step = stepText(s0);
+        rp->canvas->repaint();
+        const QPointF crossAfter = rp->canvas->posePivotForTest();
+        // Where the test's own chain draws shine's posing pivot: through its own pose, then Ball's, then the view.
+        const QPointF want = view.map(chainT(*pa, shineAfter, 0.5).map(pa->posingPivotOnStage(shineAfter)));
+        const bool kept = gab::sameMotion(shineAfter, shineBefore) && shineAfter.posingPivotSet
+            && gab::sameMotion(pa->layers.at(iBall), ballKept);
+        const bool framesSame = gab::flattenHashes(*pa, 24) == flatBefore;
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        check(QStringLiteral("(gab-8) SHINE'S OWN CROSS DRAGGED WITH THE PEN at frame 13 (a layer of Ball, Ball turned 90 "
+                             "degrees and at 150 % there): the cross is where the pen let go (to 0.5 px), and there the test's "
+                             "own chain - shine's posing pivot through its pose and Ball's - draws it (to 0.5 px); one step, "
+                             "\"Move Layer Pivot\"; shine's keys and motion centre, and Ball's, as they were; every frame of "
+                             "the panel's flatten as before; undo and redo byte for byte"),
+              step == QLatin1String("Move Layer Pivot") && closeBy(crossAfter, to, 0.5) && closeBy(want, to, 0.5) && kept
+                  && framesSame && undone && redone && before != after,
+              QStringLiteral("step '%1', cross %2 (let go at %3; the chain's %4), kept %5, frames same %6, undo %7, redo %8")
+                  .arg(step, pt(crossAfter), pt(to), pt(want)).arg(kept).arg(framesSame).arg(undone).arg(redone));
+    }
+    backTo(steps0);
+
+    // (gab-9) THE GROUP OPACITY SLIDER dragged with the pen (the user's answer 3): the group's key at the playhead.
+    {
+        rp->storyboard->layerRowClickedForTest(iBall);
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(200);
+        const QByteArray before = bytesOf(*pa);
+        const int s0 = stack->index();
+        const shotcam::LayerPose poseAt6 = pa->layerPoseAt(pa->layers.at(iBall), at6);
+        const double folderOpacity = pa->layers.at(iBall).opacity;
+        const QPointF from(groupOpacity->xForValue(100), groupOpacity->trackRect().center().y());
+        const QPointF to(groupOpacity->xForValue(40), groupOpacity->trackRect().center().y());
+        double midOpacity = -1.0;
+        int midValue = -1;
+        gab::penDrag(groupOpacity, from, to, 8, [&] {
+            midValue = groupOpacity->value();
+            midOpacity = pa->layerOpacityAt(pa->layers.at(iRing), at6);
+        });
+        pump(150);
+        const QByteArray after = bytesOf(*pa);
+        const Layer ball = pa->layers.at(iBall);
+        int k6 = -1;
+        for (int k = 0; k < ball.keys.size(); ++k)
+            if (layerKeyFrame(ball.keys.at(k), 24) == 6)
+                k6 = k;
+        const bool keyed = ball.keys.size() == 3 && k6 >= 0 && qAbs(ball.keys.at(k6).pose.opacity - 0.4) < 1e-9
+            && qAbs(ball.keys.at(k6).pose.dx - poseAt6.dx) < 1e-9 && qAbs(ball.keys.at(k6).pose.dy - poseAt6.dy) < 1e-9
+            && qAbs(ball.keys.at(k6).pose.rotation - poseAt6.rotation) < 1e-9
+            && qAbs(ball.keys.at(k6).pose.scale - poseAt6.scale) < 1e-9;
+        const QString step = stepText(s0);
+        const double ringOpacity = pa->layerOpacityAt(pa->layers.at(iRing), at6);
+        const bool chain = differing(pa->flattenedImage(at6), reference(*pa, at6)) == 0
+            && differing(pa->flattenedImage(0.125), reference(*pa, 0.125)) == 0;
+        const int shownAt6 = groupOpacity->value();
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        const int shownAt0 = groupOpacity->value();
+        rp->animatic->setPlayheadFrameInPanel(0, 6);
+        pump(150);
+        check(QStringLiteral("(gab-9) THE GROUP OPACITY SLIDER DRAGGED WITH THE PEN at frame 7 (no key there), 100 % to 40 %: "
+                             "live while held; let go, a group key at frame 7 holds 40 % with the place, turn and size the "
+                             "frame had - one step, \"Set Group Key\"; ball is drawn at 40 % there (the folder's own "
+                             "Opacity, 100 %, untouched); the flatten is the chain's byte for byte; the slider shows 40 at "
+                             "frame 7, 100 at frame 1"),
+              midValue > 40 && midValue < 100 && qAbs(midOpacity - midValue / 100.0) < 1e-9 && keyed
+                  && step == QLatin1String("Set Group Key") && qAbs(ringOpacity - 0.4) < 1e-9
+                  && pa->layers.at(iBall).opacity == folderOpacity && chain && shownAt6 == 40 && shownAt0 == 100,
+              QStringLiteral("mid-drag %1 (ball drawn at %2); keys %3, key at frame 7 %4 (opacity %5); step '%6'; ball at %7; "
+                             "folder Opacity %8; chain %9; slider %10 / %11")
+                  .arg(midValue).arg(midOpacity).arg(ball.keys.size()).arg(k6)
+                  .arg(k6 >= 0 ? ball.keys.at(k6).pose.opacity : -1.0).arg(step).arg(ringOpacity)
+                  .arg(pa->layers.at(iBall).opacity).arg(chain).arg(shownAt6).arg(shownAt0));
+        stack->undo();
+        pump(150);
+        const bool undone = bytesOf(*pa) == before;
+        stack->redo();
+        pump(150);
+        const bool redone = bytesOf(*pa) == after;
+        check(QStringLiteral("(gab-9) ...undo and redo put the layers back BYTE FOR BYTE"), undone && redone && before != after,
+              QStringLiteral("undo %1, redo %2").arg(undone).arg(redone));
+    }
+    backTo(steps0);
+
+    // (gab-10) "MOVED BY BALL" (GA-1 section 6): a layer of the moving group says it in the status bar - its run's note
+    // and the Move tool's key note; a layer in a still group does not.
+    {
+        const Layer fillWas = pa->layers.at(iFill);
+        {
+            // color_ball given a run of two drawings (the second from frame 13), for this check only.
+            Layer &fill = pa->layers[iFill];
+            LayerDrawing first, second;
+            first.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            second.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            second.start = 12;
+            second.px.image = fill.image.copy();
+            fill.drawings = {first, second};
+            fill.shown = 0;
+            fill.runRate = 24;
+        }
+        l3k::penClick(brushBtn, QRectF(brushBtn->rect()).center());
+        rp->storyboard->layerRowClickedForTest(iFill);
+        rp->animatic->setPlayheadFrameInPanel(0, 2);
+        pump(200);
+        rp->canvas->expireNoteForTest();
+        pump(60);
+        const QString runNote = barNote(*rp);
+        const QString wantRun = QStringLiteral("color_ball") + dot + QStringLiteral("frame 1 of 2") + dot
+            + QStringLiteral("held 12 frames") + dot + QStringLiteral("moved by Ball");
+        l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+        rp->storyboard->layerRowClickedForTest(iShine);
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        pump(200);
+        rp->canvas->expireNoteForTest();
+        pump(60);
+        const QString poseNote = barNote(*rp);
+        const QString wantPose = rp->canvas->poseChipForTest() + dot + QStringLiteral("moved by Ball");
+        // Control: Ball's Animate off (its keys kept) - a still group: the notes as before.
+        pa->layers[iBall].animate = false;
+        rp->storyboard->layerRowClickedForTest(iFill);
+        l3k::penClick(brushBtn, QRectF(brushBtn->rect()).center());
+        rp->animatic->setPlayheadFrameInPanel(0, 2);
+        pump(200);
+        rp->canvas->expireNoteForTest();
+        pump(60);
+        const QString stillNote = barNote(*rp);
+        pa->layers[iBall].animate = true;
+        pa->layers[iFill] = fillWas;
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(150);
+        check(QStringLiteral("(gab-10) \"MOVED BY BALL\" (GA-1 section 6): color_ball, a layer of the moving group with a run, "
+                             "says \"color_ball · frame 1 of 2 · held 12 frames · moved by Ball\"; shine with the Move tool "
+                             "says its key's note and \"· moved by Ball\""),
+              runNote == wantRun && poseNote == wantPose && wantPose.startsWith(QStringLiteral("shine")),
+              QStringLiteral("run '%1'; pose '%2' (want '%3')").arg(runNote, poseNote, wantPose));
+        check(QStringLiteral("(gab-10) control: with Ball's Animate off (a still group) color_ball's note is the run's alone"),
+              stillNote == QStringLiteral("color_ball") + dot + QStringLiteral("frame 1 of 2") + dot
+                               + QStringLiteral("held 12 frames"),
+              QStringLiteral("'%1'").arg(stillNote));
+    }
+    backTo(steps0);
+
+    // (gab-11) THE ANIMATE SWITCH WITH A PIXEL MOVE UNDER WAY (hand test GA-a's recording): the move lands first, as its own
+    // step, and the switch is the step above it - the first undo takes the switch back, the second the move.
+    {
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+        rp->storyboard->layerRowClickedForTest(iKite);
+        pump(250);
+        rp->canvas->repaint();
+        const QByteArray start = bytesOf(*pa);
+        const int s0 = stack->index();
+        const QPointF kiteStart = centroidOf(pa->flattenedImage(0.0), kKite);
+        // The view as it is now (the bars since (gab-2) may have changed it from (gab-2)'s). The kite is
+        // a 24 px square, some 16 px on the screen: a press at its middle may take a side's handle and size it rather than
+        // move it - either is the pixel box's work not yet landed, and the check judges what the box did, not a move.
+        const QTransform viewNow = rp->canvas->viewTransformForTest();
+        const QPointF kiteW = viewNow.map(kKiteAt);
+        drag(kiteW, line(kiteW, kiteW + QPointF(40, -20), 8)); // the pixel box, Animate off: not yet landed
+        rp->storyboard->rebuildLayerPanelForTest();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(100);
+        QAbstractButton *kiteDiamond = rp->storyboard->layerAnimateButtonForTest(iKite);
+        for (QWidget *up = kiteDiamond ? kiteDiamond->parentWidget() : nullptr; up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(kiteDiamond, 0, 0);
+                pump(40);
+                break;
+            }
+        if (kiteDiamond)
+            l3k::penClick(kiteDiamond, QPointF(kiteDiamond->rect().center()));
+        pump(250);
+        const int made = stack->index() - s0;
+        const QString top = stack->index() > 0 ? stack->text(stack->index() - 1) : QString();
+        const QString below = stack->index() > 1 ? stack->text(stack->index() - 2) : QString();
+        // Both steps made: the box's work landed and Animate on (a folder's first key holds it where it stands).
+        const QImage flatBoth = pa->flattenedImage(0.0);
+        const QPointF kiteBoth = centroidOf(flatBoth, kKite);
+        stack->undo();
+        pump(150);
+        const QImage flatFirst = pa->flattenedImage(0.0);
+        const QPointF kiteAfterFirst = centroidOf(flatFirst, kKite);
+        const bool animatedAfterFirst = pa->layers.at(iKite).animate;
+        const int firstDiffers = differing(flatFirst, flatBoth);
+        const bool boxWorked = QLineF(kiteAfterFirst, kiteStart).length() > 3.0;
+        const bool firstUndo = !animatedAfterFirst && firstDiffers == 0 && boxWorked;
+        stack->undo();
+        pump(150);
+        const bool secondUndo = bytesOf(*pa) == start;
+        check(QStringLiteral("(gab-11) THE ANIMATE SWITCH WITH A PIXEL MOVE UNDER WAY (hand test GA-a's recording): Kite's box "
+                             "dragged, not yet landed, then its diamond pressed with the pen - two steps, the box's work "
+                             "below, \"Animate Group\" on top: the first undo takes the switch back (the kite as the box left "
+                             "it, the picture unchanged by the undo), the second the box's work (the layers byte for byte as "
+                             "they began)"),
+              kiteDiamond && made == 2 && top == QLatin1String("Animate Group") && firstUndo && secondUndo,
+              QStringLiteral("steps made %1: '%2' over '%3'; the kite at %4, with both steps %5, after the first undo %6 "
+                             "(Kite animated %7, the picture differs from both steps' at %8 px); first undo %9, second undo "
+                             "%10; the view's scale %11 (at (gab-2) %12)")
+                  .arg(made).arg(top, below).arg(pt(kiteStart), pt(kiteBoth), pt(kiteAfterFirst)).arg(animatedAfterFirst)
+                  .arg(firstDiffers).arg(firstUndo).arg(secondUndo).arg(viewNow.m11(), 0, 'f', 4).arg(view.m11(), 0, 'f', 4));
+        pen(QPointF(5, 5), Qt::NoButton);
+    }
+    backTo(steps0);
+
+    // (gab-16) EVERY PIVOT MOVE AND RESET, MIXED WITH BRUSH STROKES, IS ITS OWN UNDO STEP (the user's answer 1, 2026-12-05
+    // evening). Hand test GA-b2's recording at 654-800 s played again on this fixture: the cross moved, four strokes on
+    // Ball's "ball" layer at frame 0, then by turns a press on Ball's key in the timeline's LAYER row, Pivot Point and a
+    // double-click on the cross (a reset) or a drag of it; then Ctrl+Z through the window system, one press at a time.
+    // Each action is one step with its own name, and each Ctrl+Z puts the layers back byte for byte as they were before
+    // that action (bytesOf without the choice of layer: every layer's fields - the cross among them - every key, every
+    // layer's pixels). Control: every action changed the layers' bytes, so an action missing from the history, or two
+    // undone by one press, shows.
+    {
+        auto layersNow = [&] { return bytesOf(*pa, false); };
+        auto stackNow = [&] {
+            QStringList t;
+            for (int i = 0; i < stack->count(); ++i)
+                t << (i < stack->index() ? QString() : QStringLiteral("~")) + stack->text(i);
+            return QStringLiteral("%1/%2 [%3]").arg(stack->index()).arg(stack->count())
+                .arg(t.mid(qMax(0, int(t.size()) - 14)).join(QStringLiteral(" | ")));
+        };
+        auto pivotOn = [&] {
+            if (!pivotBtn->isChecked()) {
+                l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+                pump(150);
+            }
+        };
+        // A press on Ball's own key at `frame` on the timeline's LAYER row, the pen's way (as at 700.1 s in the recording).
+        auto keyClick = [&](int frame) {
+            const QRect row = rp->timeline->layerRowForTest();
+            int x = -1;
+            for (const QVariant &kv : rp->timeline->layerKeysForTest()) {
+                const QVariantMap m = kv.toMap();
+                if (m.value(QStringLiteral("own")).toBool()
+                    && int(std::lround(m.value(QStringLiteral("frame")).toDouble())) == frame)
+                    x = m.value(QStringLiteral("x")).toInt();
+            }
+            if (x < 0 || row.isEmpty())
+                return false;
+            l3k::penClick(rp->surface, QPointF(x, row.top() + 8));
+            pump(200);
+            return true;
+        };
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+        rp->storyboard->layerRowClickedForTest(iBall);
+        pump(200);
+        // The layers' bytes and the history's place just BEFORE each action and just after it.
+        QVector<QByteArray> pre, post;
+        QVector<int> indexAt;
+        QStringList made, problems;
+        bool keysFound = true;
+        auto begin = [&] {
+            pre << layersNow();
+            indexAt << stack->index();
+        };
+        // After each action: exactly one step more, named as wanted, and the layers' bytes changed (the control).
+        auto took = [&](const QString &wanted) {
+            const int before = indexAt.last();
+            const int n = int(pre.size());
+            const QString got = stepText(before);
+            made << (got.isEmpty() ? QStringLiteral("(%1 steps)").arg(stack->index() - before) : got);
+            if (got != wanted)
+                problems << QStringLiteral("action %1 '%2' made %3").arg(n).arg(wanted, made.last());
+            post << layersNow();
+            if (post.last() == pre.last())
+                problems << QStringLiteral("action %1 '%2' changed no byte").arg(n).arg(wanted);
+        };
+        auto moveCross = [&](const QPointF &by) {
+            pivotOn();
+            rp->canvas->repaint();
+            begin();
+            const QPointF c = rp->canvas->posePivotForTest();
+            drag(c, line(c, c + by, 8));
+        };
+        auto resetCross = [&] {
+            pivotOn();
+            rp->canvas->repaint();
+            begin();
+            doubleTap(rp->canvas->posePivotForTest());
+        };
+        keysFound = keyClick(12) && keysFound;
+        moveCross(QPointF(30, 10));
+        took(QStringLiteral("Move Group Pivot")); // 1 (M654)
+        rp->animatic->setPlayheadFrameInPanel(0, 0); // the strokes at frame 0, as in the recording
+        rp->storyboard->layerRowClickedForTest(iRing);
+        l3k::penClick(brushBtn, QRectF(brushBtn->rect()).center());
+        pump(200);
+        const QTransform v = rp->canvas->viewTransformForTest();
+        const QPointF b = v.map(QPointF(600, 320));
+        const double r = v.m11() * 80.0;
+        const QVector<QPair<QPointF, QPointF>> strokes = {{b + QPointF(-r, -r), b + QPointF(r, -r)},
+                                                          {b + QPointF(r, -r), b + QPointF(r, r)},
+                                                          {b + QPointF(-r, -r), b + QPointF(-r, r)},
+                                                          {b + QPointF(-r, r), b + QPointF(r, r)}};
+        for (const auto &s : strokes) {
+            begin();
+            drag(s.first, line(s.first, s.second, 10));
+            rp->canvas->flushPaintCommit(3000);
+            pump(300);
+            took(QStringLiteral("Brush Stroke")); // 2 to 5 (B1 to B4)
+        }
+        rp->storyboard->layerRowClickedForTest(iBall);
+        l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+        pump(200);
+        keysFound = keyClick(12) && keysFound;
+        resetCross();
+        took(QStringLiteral("Reset Group Pivot")); // 6 (R703)
+        for (int i = 0; i < 3; ++i) {
+            keysFound = keyClick(12) && keysFound;
+            moveCross(QPointF(25, -20 + 15 * i));
+            took(QStringLiteral("Move Group Pivot")); // 7 to 9 (M718, M730, M743)
+        }
+        keysFound = keyClick(0) && keysFound;
+        resetCross();
+        took(QStringLiteral("Reset Group Pivot")); // 10 (R752)
+        moveCross(QPointF(-40, -30));
+        took(QStringLiteral("Move Group Pivot")); // 11 (M783)
+        const QString built = stackNow();
+        // Ctrl+Z as the keyboard sends it, to the main window (the Move bar never takes the keyboard).
+        QWindow *mainWin = rp->window.windowHandle();
+        if (mainWin && QGuiApplication::focusWindow() != mainWin) {
+            mainWin->requestActivate();
+            l3k::until([&] { return QGuiApplication::focusWindow() == mainWin; }, 100);
+        }
+        const bool keysToMain = mainWin && QGuiApplication::focusWindow() == mainWin;
+        QStringList undone;
+        int firstWrong = -1;
+        QString wrongHow;
+        const int actions = int(pre.size());
+        for (int k = actions - 1; k >= 0; --k) {
+            undone << (stack->index() > 0 ? stack->text(stack->index() - 1) : QStringLiteral("(none)"));
+            l3k::key(Qt::Key_Z, Qt::ControlModifier);
+            pump(150);
+            if (firstWrong < 0 && (stack->index() != indexAt.at(k) || layersNow() != pre.at(k))) {
+                firstWrong = k + 1;
+                int match = -1;
+                for (int j = 0; j < actions; ++j)
+                    if (layersNow() == pre.at(j))
+                        match = j + 1;
+                wrongHow = QStringLiteral("press %1 (undoing action %2): the history at %3 (wanted %4), the layers as before "
+                                          "action %5")
+                               .arg(actions - k).arg(k + 1).arg(stack->index()).arg(indexAt.at(k))
+                               .arg(match < 0 ? QStringLiteral("none") : QString::number(match));
+            }
+        }
+        const bool allBack = actions > 0 && layersNow() == pre.first() && stack->index() == indexAt.first();
+        check(QStringLiteral("(gab-16) EVERY PIVOT MOVE AND RESET, MIXED WITH BRUSH STROKES, IS ITS OWN UNDO STEP (your answer "
+                             "1; hand test GA-b2's recording at 654-800 s played again): a move of the cross, four strokes on "
+                             "Ball's \"ball\" layer at frame 0, then a press on Ball's key, Pivot Point and a reset, three "
+                             "moves, a reset and a move at frame 0 - eleven actions, eleven steps, each named for what it "
+                             "did; then Ctrl+Z eleven times through the window system: each press undoes one step and puts "
+                             "the layers back byte for byte as they were before it (the cross where it was, the strokes' "
+                             "pixels as they were). Control: every action changed the layers' bytes"),
+              keysFound && pre.size() == 11 && post.size() == 11 && problems.isEmpty() && keysToMain && firstWrong < 0
+                  && allBack,
+              QStringLiteral("keys found %1; made: %2; %3; the history after: %4; Ctrl+Z to the main window %5, undone: %6; "
+                             "first wrong %7; all back %8")
+                  .arg(keysFound).arg(made.join(QStringLiteral(", ")))
+                  .arg(problems.isEmpty() ? QStringLiteral("no problem") : problems.join(QStringLiteral("; ")))
+                  .arg(built).arg(keysToMain).arg(undone.join(QStringLiteral(", ")))
+                  .arg(firstWrong < 0 ? QStringLiteral("none") : wrongHow).arg(allBack));
+        pen(QPointF(5, 5), Qt::NoButton);
+    }
+    backTo(steps0);
+
+    // (gab-14) A CANVAS RESIZE (the project remembers the pivot - your decision f): a layer's posing pivot stays on its
+    // art, moved by the art's offset as its motion centre is (ProjectResize). Last on this fixture: the canvas grows.
+    {
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        rp->storyboard->layerRowClickedForTest(iShine);
+        pump(200);
+        if (!pivotBtn->isChecked()) {
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(150);
+        }
+        rp->canvas->repaint();
+        const QPointF c = rp->canvas->posePivotForTest();
+        const int s0 = stack->index();
+        drag(c, line(c, c + QPointF(-40, 30), 8));
+        const QString step = stepText(s0);
+        const Layer shineBefore = pa->layers.at(iShine), ballBefore = pa->layers.at(iBall);
+        const QRect artBefore = opaqueRect(shineBefore.image);
+        rp->window.resizeProjectForTest(QSize(1060, 640));
+        pump(300);
+        const Layer shineAfter = pa->layers.at(iShine), ballAfter = pa->layers.at(iBall);
+        const QPointF moved = shineAfter.pivot - shineBefore.pivot;
+        const QPoint artMoved = opaqueRect(shineAfter.image).topLeft() - artBefore.topLeft();
+        const QPointF posingMoved = shineAfter.posingPivot - shineBefore.posingPivot;
+        check(QStringLiteral("(gab-14) A CANVAS RESIZE (your decision f: the project remembers the pivot): shine's cross "
+                             "moved with the pen (\"Move Layer Pivot\"), the canvas grown 100 x 100 px - its posing pivot "
+                             "moves with its art, by the art's offset, as its motion centre does"),
+              step == QLatin1String("Move Layer Pivot") && shineBefore.posingPivotSet && shineAfter.posingPivotSet
+                  && moved == QPointF(artMoved) && posingMoved == moved && !moved.isNull()
+                  && shineAfter.image.size() == QSize(1060, 640),
+              QStringLiteral("step '%1'; the art moved %2, the motion centre %3, the posing pivot %4; image %5 x %6 (Ball, a "
+                             "folder: its motion centre moved %7 - a group through a resize is judged in (gab-15))")
+                  .arg(step, pt(QPointF(artMoved)), pt(moved), pt(posingMoved)).arg(shineAfter.image.width())
+                  .arg(shineAfter.image.height()).arg(pt(ballAfter.pivot - ballBefore.pivot)));
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+
+    // ---- THE HALF TURN (hand test GA-b's Ball, 2026-12-05): Ball still at frame 0, turned 180 degrees and 400 px right at
+    // frame 36, on a 48-frame panel. Frames counted from 0 here, as in the user's findings (the timeline counts from 1):
+    // at frame 17 the old cross's map gave the 9302 px key; at frame 18 (w = 0.5) the cross stood still.
+    const int kHalf = 48;
+    const QString halfProject = writeGroupProject(scratch + QStringLiteral("/group_pivot_half"), true,
+                                                  {key(0.0, 0, 0, 0, 1), key(0.75, 400, 0, 180, 1)}, kHalf);
+    rig = std::make_unique<Rig>(halfProject);
+    rp = rig.get();
+    scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    pa = scene && !scene->panels.isEmpty() ? scene->panels.at(0) : nullptr;
+    win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    moveBtn = rp->ok ? rp->window.findChild<QPushButton *>(QStringLiteral("toolMove")) : nullptr;
+    pivotBtn = rp->ok ? rp->storyboard->movePivotButtonForTest() : nullptr;
+    const bool halfShaped = pa && pa->layers.size() == 8 && isGroupLayer(pa->layers.at(iBall))
+        && pa->layers.at(iBall).keys.size() == 2 && layerKeyFrame(pa->layers.at(iBall).keys.at(1), kHalf) == 36
+        && shotcam::panelFrames(*pa, 24) == kHalf;
+    check(QStringLiteral("(gab-12) THE HALF-TURN FIXTURE OPENS: Ball still at frame 0, turned 180 degrees at frame 36, on a "
+                         "48-frame panel; the Move tool's button and Pivot Point"),
+          rp->ok && stack && win && moveBtn && pivotBtn && halfShaped,
+          QStringLiteral("rig %1, layers %2, frames %3").arg(rp->ok).arg(pa ? pa->layers.size() : -1)
+              .arg(pa ? shotcam::panelFrames(*pa, 24) : -1));
+    if (!rp->ok || !stack || !win || !moveBtn || !pivotBtn || !halfShaped) {
+        finish();
+        return;
+    }
+    clickThumb(*rp, 0);
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    rp->storyboard->layerRowClickedForTest(iBall);
+    rp->animatic->setPlayheadFrameInPanel(0, 0);
+    pump(200);
+    l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+    pump(200);
+    rp->storyboard->layerRowClickedForTest(iBall);
+    pump(150);
+    if (!pivotBtn->isChecked()) {
+        l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+        pump(150);
+    }
+    const QByteArray halfStart = bytesOf(*pa);
+    const int halfSteps0 = stack->index();
+    auto frameAtPlayhead = [&](int f) {
+        rp->animatic->setPlayheadFrameInPanel(0, f);
+        QCoreApplication::processEvents();
+        pump(20);
+        rp->canvas->repaint();
+    };
+    // Qt's pointer moved away and back: a press at the place of the last one is then no double-click (Qt keeps a press
+    // for a double-click until the pointer moves away; the pen's hover is no mouse move - (gab-7)).
+    auto freshPress = [&](const QPointF &at) {
+        libbox::pointerTo(rp->canvas, at + QPointF(40, 40), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(rp->canvas, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        pump(10);
+    };
+    // A frame as the canvas, the flatten and the MP4 show it; and where the cross is.
+    struct Shot
+    {
+        QImage canvas;
+        QPointF cross;
+        QByteArray flat, movie;
+    };
+    auto captureFrames = [&]() {
+        QVector<Shot> shots;
+        const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+        for (int f = 0; f < kHalf; ++f) {
+            frameAtPlayhead(f);
+            Shot s;
+            s.canvas = rp->canvas->grab().toImage();
+            s.cross = rp->canvas->posePivotForTest();
+            s.flat = gab::imageHash(pa->flattenedImage(shotcam::panelAt(f, kHalf)));
+            s.movie = rows.isEmpty() ? QByteArray() : gab::imageHash(sankoexport::renderMovieFrameAt(rows.first(), f, kSize));
+            shots << s;
+        }
+        return shots;
+    };
+    // The frames that differ from the first capture's: on the canvas (outside the two crosses), the flatten, the MP4.
+    auto framesDiffering = [&](const QVector<Shot> &base, const QVector<Shot> &now) {
+        QStringList out;
+        for (int f = 0; f < kHalf; ++f) {
+            if (f >= base.size() || f >= now.size()) {
+                out << QStringLiteral("frame %1: not captured").arg(f);
+                continue;
+            }
+            QStringList what;
+            const int d = gab::differingOutside(base.at(f).canvas, now.at(f).canvas, {base.at(f).cross, now.at(f).cross}, 17.0);
+            if (d)
+                what << QStringLiteral("canvas %1 px").arg(d);
+            if (base.at(f).flat != now.at(f).flat)
+                what << QStringLiteral("flatten");
+            if (base.at(f).movie != now.at(f).movie || now.at(f).movie.isEmpty())
+                what << QStringLiteral("MP4");
+            if (!what.isEmpty())
+                out << QStringLiteral("frame %1: %2").arg(f).arg(what.join(QStringLiteral(", ")));
+        }
+        return out;
+    };
+    // The preview, paused, at every frame: its picture's hash.
+    const bool clearOnPlay = rp->storyboard->clearStageOnPlay();
+    auto openPreview = [&]() {
+        rp->storyboard->setClearStageOnPlay(false);
+        rp->animatic->togglePlay();
+        pump(150);
+        if (rp->animatic->isPlaying())
+            rp->animatic->togglePlay();
+        pump(100);
+    };
+    auto closePreview = [&]() {
+        rp->animatic->leavePreview();
+        rp->storyboard->setClearStageOnPlay(clearOnPlay);
+        pump(150);
+    };
+    auto previewAt = [&](int f) {
+        rp->animatic->setPlayheadFrameInPanel(0, f);
+        QCoreApplication::processEvents();
+        QWidget *display = rp->animatic->previewDisplayForTest();
+        const QRect pic = rp->animatic->previewPictureRectForTest();
+        return display && !pic.isEmpty() ? gab::imageHash(display->grab().toImage().copy(pic)) : QByteArray();
+    };
+    auto previewFrames = [&]() {
+        QVector<QByteArray> out;
+        for (int f = 0; f < kHalf; ++f)
+            out << previewAt(f);
+        return out;
+    };
+    auto previewDiffering = [&](const QVector<QByteArray> &base, const QVector<QByteArray> &now) {
+        QStringList out;
+        for (int f = 0; f < kHalf; ++f)
+            if (f >= base.size() || f >= now.size() || base.at(f) != now.at(f) || now.at(f).isEmpty())
+                out << QString::number(f);
+        return out;
+    };
+    // A move of the cross with the pen at frame `f`, by `by` on the screen; its step's name.
+    auto moveCross = [&](int f, const QPointF &by) {
+        frameAtPlayhead(f);
+        const QPointF c = rp->canvas->posePivotForTest();
+        const int s0 = stack->index();
+        freshPress(c);
+        drag(c, line(c, c + by, 6));
+        return stepText(s0);
+    };
+
+    const QVector<Shot> base = captureFrames();
+    // M1: the cross moved at frame 0 (a key) - kept for (gab-12): there the cross starts away from the motion centre.
+    const QString stepM1 = moveCross(0, QPointF(40, 60));
+    const QStringList afterM1 = framesDiffering(base, captureFrames());
+
+    // (gab-12) THE CROSS UNDER THE PEN AT EVERY FRAME (your decision d): at each of the 48 frames a pen drag of the cross,
+    // then undone - between keys and on a key alike.
+    {
+        QStringList bad;
+        double worstPlaced = 0.0, worstDrawn = 0.0;
+        int good = 0;
+        for (int f = 0; f < kHalf; ++f) {
+            frameAtPlayhead(f);
+            const QPointF c = rp->canvas->posePivotForTest();
+            const QPointF to = c + QPointF(45, -60), penMid = c + QPointF(22.5, -30); // the crosses' discs apart
+            const QImage canvasBefore = rp->canvas->grab().toImage();
+            const QPolygonF pathBefore = rp->canvas->posePathForTest(), boxBefore = rp->canvas->poseBoxForTest();
+            const QVector<QPolygonF> ghostsBefore = rp->canvas->poseGhostsForTest();
+            auto marksKept = [&] {
+                return rp->canvas->posePathForTest() == pathBefore && rp->canvas->poseBoxForTest() == boxBefore
+                    && rp->canvas->poseGhostsForTest() == ghostsBefore;
+            };
+            const QByteArray before = bytesOf(*pa);
+            const Layer ballBefore = pa->layers.at(iBall);
+            const int s0 = stack->index();
+            freshPress(c);
+            pen(c, Qt::NoButton);
+            pen(c, Qt::LeftButton);
+            pen(c + QPointF(11.25, -15), Qt::LeftButton);
+            pen(penMid, Qt::LeftButton);
+            const bool dragging = rp->canvas->posePivotDraggingForTest();
+            const QPointF crossMid = rp->canvas->posePivotForTest();
+            rp->canvas->repaint();
+            const QImage mid = rp->canvas->grab().toImage();
+            int nMid = 0;
+            const QPointF drawnMid = gab::drawnCross(mid, canvasBefore, penMid, &nMid);
+            const int movedMid = gab::differingOutside(canvasBefore, mid, {c, penMid}, 17.0);
+            const bool marksMid = marksKept();
+            pen(c + QPointF(33.75, -45), Qt::LeftButton);
+            pen(to, Qt::LeftButton);
+            pen(to, Qt::NoButton);
+            pump(60);
+            const QString step = stepText(s0);
+            rp->canvas->repaint();
+            const QPointF crossAfter = rp->canvas->posePivotForTest();
+            const QImage canvasAfter = rp->canvas->grab().toImage();
+            int nAfter = 0;
+            const QPointF drawnAfter = gab::drawnCross(canvasAfter, canvasBefore, to, &nAfter);
+            const int movedAfter = gab::differingOutside(canvasBefore, canvasAfter, {c, to}, 17.0);
+            const bool marksAfter = marksKept();
+            const bool kept = gab::sameMotion(pa->layers.at(iBall), ballBefore);
+            stack->undo();
+            pump(40);
+            const bool undone = bytesOf(*pa) == before;
+            worstPlaced = std::max({worstPlaced, QLineF(crossMid, penMid).length(), QLineF(crossAfter, to).length()});
+            worstDrawn = std::max({worstDrawn, QLineF(drawnMid, penMid).length(), QLineF(drawnAfter, to).length()});
+            const bool ok = dragging && closeBy(crossMid, penMid, 0.5) && nMid >= 20 && closeBy(drawnMid, penMid, 1.0)
+                && movedMid == 0 && marksMid && step == QLatin1String("Move Group Pivot") && closeBy(crossAfter, to, 0.5)
+                && nAfter >= 20 && closeBy(drawnAfter, to, 1.0) && movedAfter == 0 && marksAfter && kept && undone;
+            if (ok)
+                ++good;
+            else if (bad.size() < 6)
+                bad << QStringLiteral("frame %1: dragging %2, held: cross %3 drawn %4 (%5 px) pen %6, %7 px moved, marks %8; "
+                                      "step '%9'; let go: cross %10 drawn %11 (%12 px) at %13, %14 px moved, marks %15; "
+                                      "kept %16, undone %17")
+                           .arg(f).arg(dragging).arg(pt(crossMid), pt(drawnMid)).arg(nMid).arg(pt(penMid)).arg(movedMid)
+                           .arg(marksMid).arg(step, pt(crossAfter), pt(drawnAfter)).arg(nAfter).arg(pt(to)).arg(movedAfter)
+                           .arg(marksAfter).arg(kept).arg(undone);
+        }
+        check(QStringLiteral("(gab-12) THE CROSS UNDER THE PEN AT EVERY FRAME (your decision d): at each of the half turn's 48 "
+                             "frames (frames 17 and 18 among them) a pen drag of Ball's cross - while held and let go the "
+                             "cross is under the pen where the canvas places it (to 0.5 px) and as it is drawn (to 1 px), "
+                             "nothing else on the canvas moves (no pixel outside the two crosses; the dotted path, the faint "
+                             "copies and the box the same), one step \"Move Group Pivot\", Ball's keys and motion centre as "
+                             "they were; its undo puts the layers back byte for byte"),
+              good == kHalf,
+              QStringLiteral("%1 of %2 frames right; the farthest placed %3 px, drawn %4 px from the pen%5")
+                  .arg(good).arg(kHalf).arg(worstPlaced, 0, 'f', 3).arg(worstDrawn, 0, 'f', 3)
+                  .arg(bad.isEmpty() ? QString() : QStringLiteral("; ") + bad.join(QStringLiteral("; "))));
+    }
+
+    // (gab-13) EVERY FRAME AS BEFORE AFTER A PIVOT MOVE (your decision a): the cross moved at frame 0 (a key: M1 above), at
+    // frames 17 and 18, and put back with a double-click - after each, all 48 frames on the canvas, in the flatten and in
+    // the MP4 against the first capture; the preview the same way below.
+    const QString stepM2 = moveCross(17, QPointF(-50, 30));
+    const QStringList afterM2 = framesDiffering(base, captureFrames());
+    const QString stepM3 = moveCross(18, QPointF(30, -45));
+    const QStringList afterM3 = framesDiffering(base, captureFrames());
+    QString stepReset;
+    {
+        frameAtPlayhead(18);
+        const QPointF c = rp->canvas->posePivotForTest();
+        const int s0 = stack->index();
+        freshPress(c);
+        doubleTap(c);
+        stepReset = stepText(s0);
+    }
+    const QStringList afterReset = framesDiffering(base, captureFrames());
+    const QByteArray movedBytes = bytesOf(*pa);
+    // Control: a real change - Ball's box moved at frame 17 with the pen (a new key) - changes that frame everywhere.
+    QStringList controlSeen;
+    QString controlStep;
+    QByteArray controlPreview;
+    {
+        frameAtPlayhead(17);
+        const QPointF c = rp->canvas->posePivotForTest();
+        const QPolygonF box = rp->canvas->poseBoxForTest();
+        QPointF press(-1, -1);
+        if (box.size() >= 4) {
+            const QPointF centre = (box.at(0) + box.at(1) + box.at(2) + box.at(3)) / 4.0;
+            for (int i = 0; i < 4; ++i) {
+                const QPointF inside = centre + ((box.at(i) + box.at((i + 1) % 4)) / 2.0 - centre) * 0.5;
+                if (press.x() < 0 || QLineF(inside, c).length() > QLineF(press, c).length())
+                    press = inside;
+            }
+        }
+        const int s0 = stack->index();
+        freshPress(press);
+        drag(press, line(press, press + QPointF(30, 0), 6));
+        controlStep = stepText(s0);
+        const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+        frameAtPlayhead(17);
+        if (gab::differingOutside(base.at(17).canvas, rp->canvas->grab().toImage(),
+                                  {base.at(17).cross, rp->canvas->posePivotForTest()}, 17.0) > 100)
+            controlSeen << QStringLiteral("canvas");
+        if (gab::imageHash(pa->flattenedImage(shotcam::panelAt(17, kHalf))) != base.at(17).flat)
+            controlSeen << QStringLiteral("flatten");
+        if (!rows.isEmpty() && gab::imageHash(sankoexport::renderMovieFrameAt(rows.first(), 17, kSize)) != base.at(17).movie)
+            controlSeen << QStringLiteral("MP4");
+        openPreview();
+        controlPreview = previewAt(17);
+        closePreview();
+        stack->undo();
+        pump(150);
+    }
+    const bool controlUndone = bytesOf(*pa) == movedBytes;
+    // Back to the start (the four moves undone), then the preview at every frame, as each move is redone.
+    backTo(halfSteps0);
+    const bool halfUndone = bytesOf(*pa) == halfStart;
+    openPreview();
+    const QVector<QByteArray> previewBase = previewFrames();
+    QStringList previewAfter[4];
+    for (int i = 0; i < 4; ++i) {
+        stack->redo();
+        pump(80);
+        previewAfter[i] = previewDiffering(previewBase, previewFrames());
+    }
+    const bool halfRedone = bytesOf(*pa) == movedBytes;
+    closePreview();
+    if (!controlPreview.isEmpty() && controlPreview != previewBase.value(17))
+        controlSeen << QStringLiteral("preview");
+    auto listed = [](const QStringList &l) { return l.isEmpty() ? QStringLiteral("none") : l.join(QStringLiteral("; ")); };
+    check(QStringLiteral("(gab-13) EVERY FRAME AS BEFORE AFTER A PIVOT MOVE (your decision a): Ball's cross moved with the "
+                         "pen at frame 0 (a key), at frames 17 and 18 (between the keys: w 0.47 and 0.5 of the half turn) "
+                         "and put back with a double-click (\"Move Group Pivot\" three times, \"Reset Group Pivot\") - "
+                         "after each, all 48 frames the same as before any move: on the canvas (every pixel but the two "
+                         "crosses'), in the preview, in the MP4 and in the flatten (the strip, the SHOTS clips, the PNG and "
+                         "the PDF draw it), byte for byte; the four undos put the layers back byte for byte, the redos too"),
+          stepM1 == QLatin1String("Move Group Pivot") && stepM2 == QLatin1String("Move Group Pivot")
+              && stepM3 == QLatin1String("Move Group Pivot") && stepReset == QLatin1String("Reset Group Pivot")
+              && afterM1.isEmpty() && afterM2.isEmpty() && afterM3.isEmpty() && afterReset.isEmpty()
+              && previewAfter[0].isEmpty() && previewAfter[1].isEmpty() && previewAfter[2].isEmpty()
+              && previewAfter[3].isEmpty() && previewBase.size() == kHalf && !previewBase.contains(QByteArray())
+              && halfUndone && halfRedone,
+          QStringLiteral("steps '%1', '%2', '%3', '%4'; frames changed - canvas, flatten, MP4: after the move at frame 0 "
+                         "%5; at 17 %6; at 18 %7; after the reset %8; preview frames changed: %9 / %10 / %11 / %12; "
+                         "undone %13, redone %14")
+              .arg(stepM1, stepM2, stepM3, stepReset, listed(afterM1), listed(afterM2), listed(afterM3), listed(afterReset),
+                   listed(previewAfter[0]))
+              .arg(listed(previewAfter[1]), listed(previewAfter[2]), listed(previewAfter[3]))
+              .arg(halfUndone).arg(halfRedone));
+    check(QStringLiteral("(gab-13) control: a real change - Ball's box moved with the pen at frame 17 (a new key, \"Set "
+                         "Group Key\") - changes that frame on the canvas, in the preview, in the MP4 and in the flatten; "
+                         "its undo puts the layers back byte for byte"),
+          controlStep == QLatin1String("Set Group Key")
+              && controlSeen == QStringList({QStringLiteral("canvas"), QStringLiteral("flatten"), QStringLiteral("MP4"),
+                                             QStringLiteral("preview")})
+              && controlUndone,
+          QStringLiteral("step '%1', changed: %2, undone %3").arg(controlStep, controlSeen.join(QLatin1Char(',')))
+              .arg(controlUndone));
+    backTo(halfSteps0);
+
+    // (gab-15) A GROUP THROUGH A CANVAS RESIZE (your answer 1 of 2026-12-05): an animated group's motion centre and its
+    // posing pivot move with its art by the art's offset, as a drawing layer's do ((gab-14)). Ball's cross is moved first
+    // (at frame 17), then the canvas grown to 1100 x 600 - an offset of 70, 30, not the same both ways. A resize cannot be
+    // undone (it clears the undo history): last on this fixture.
+    {
+        const QSize grown(1100, 600);
+        const QPoint offset(70, 30);
+        const QString stepCross = moveCross(17, QPointF(-50, 30));
+        // Where the cross's point of the art is on the stage at frame f: through Ball's pose there (the test's own chain).
+        auto crossModel = [&](int f) {
+            const Layer ball = pa->layers.at(iBall);
+            const shotcam::LayerPose pose = shotcam::poseFromKeys(ball.keys, shotcam::panelAt(f, kHalf), 1.0);
+            return layerPoseTransform(pa->pivotOnStage(ball), pose).map(pa->posingPivotOnStage(ball));
+        };
+        // Where the canvas places it at frame f, on the stage.
+        auto crossPlaced = [&](int f) {
+            frameAtPlayhead(f);
+            return rp->canvas->viewTransformForTest().inverted().map(rp->canvas->posePivotForTest());
+        };
+        // The cross as drawn at frames 0, 17, 18, 36 and 47 against where the canvas places it, on the screen: its dark ring
+        // in a grab with the cross there against one taken while the pen holds it 75 px away (as (gab-12)); the drag then
+        // undone.
+        QStringList drawnBad;
+        double worstDrawn = 0.0;
+        auto drawnRound = [&](const QString &when) {
+            for (int f : {0, 17, 18, 36, 47}) {
+                frameAtPlayhead(f);
+                const QPointF c = rp->canvas->posePivotForTest();
+                const QImage with = rp->canvas->grab().toImage();
+                const QByteArray before = bytesOf(*pa);
+                const int s0 = stack->index();
+                freshPress(c);
+                pen(c, Qt::NoButton);
+                pen(c, Qt::LeftButton);
+                pen(c + QPointF(22.5, -30), Qt::LeftButton);
+                pen(c + QPointF(45, -60), Qt::LeftButton);
+                rp->canvas->repaint();
+                const QImage without = rp->canvas->grab().toImage();
+                pen(c + QPointF(45, -60), Qt::NoButton);
+                pump(60);
+                const QString step = stepText(s0);
+                if (stack->index() > s0)
+                    stack->undo();
+                pump(40);
+                const bool undone = bytesOf(*pa) == before;
+                int n = 0;
+                const QPointF drawn = gab::drawnCross(with, without, c, &n);
+                worstDrawn = std::max(worstDrawn, QLineF(drawn, c).length());
+                if (n < 20 || !closeBy(drawn, c, 1.0) || step != QLatin1String("Move Group Pivot") || !undone)
+                    drawnBad << QStringLiteral("%1, frame %2: drawn %3 (%4 px) placed %5, step '%6', undone %7")
+                                    .arg(when).arg(f).arg(pt(drawn)).arg(n).arg(pt(c), step).arg(undone);
+            }
+        };
+        // The pixels of a grown picture's old rectangle (at the offset) that differ from the picture before; the largest
+        // difference in a channel.
+        auto offAt = [&](const QImage &now, const QImage &was, int *worst) {
+            *worst = 0;
+            if (now.isNull() || was.isNull())
+                return -1;
+            const QImage x = now.copy(QRect(offset, was.size())).convertToFormat(QImage::Format_ARGB32);
+            const QImage y = was.convertToFormat(QImage::Format_ARGB32);
+            int n = 0;
+            for (int row = 0; row < y.height(); ++row) {
+                const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(row));
+                const QRgb *q = reinterpret_cast<const QRgb *>(y.constScanLine(row));
+                for (int col = 0; col < y.width(); ++col)
+                    if (p[col] != q[col]) {
+                        ++n;
+                        *worst = std::max({*worst, std::abs(qRed(p[col]) - qRed(q[col])),
+                                           std::abs(qGreen(p[col]) - qGreen(q[col])), std::abs(qBlue(p[col]) - qBlue(q[col])),
+                                           std::abs(qAlpha(p[col]) - qAlpha(q[col]))});
+                    }
+            }
+            return n;
+        };
+        // Pixels of a grown flatten outside the old rectangle that are not white paper (reported, not judged).
+        auto borderInk = [&](const QImage &now) {
+            const QImage x = now.convertToFormat(QImage::Format_ARGB32);
+            const QRect old(offset, kSize);
+            int n = 0;
+            for (int row = 0; row < x.height(); ++row) {
+                const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(row));
+                for (int col = 0; col < x.width(); ++col)
+                    if (!old.contains(col, row) && p[col] != 0xffffffffu)
+                        ++n;
+            }
+            return n;
+        };
+
+        drawnRound(QStringLiteral("before"));
+        QVector<QImage> flatBefore, movieBefore;
+        QVector<QPointF> modelBefore, placedBefore;
+        {
+            const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+            for (int f = 0; f < kHalf; ++f) {
+                flatBefore << pa->flattenedImage(shotcam::panelAt(f, kHalf));
+                movieBefore << (rows.isEmpty() ? QImage() : sankoexport::renderMovieFrameAt(rows.first(), f, kSize));
+                modelBefore << crossModel(f);
+                placedBefore << crossPlaced(f);
+            }
+        }
+        const QVector<Layer> layersBefore = pa->layers;
+        const QRect ringBefore = opaqueRect(pa->layers.at(iRing).image);
+        rp->window.resizeProjectForTest(grown);
+        pump(300);
+        const bool pivotWasOn = pivotBtn->isChecked();
+        rp->storyboard->layerRowClickedForTest(iBall);
+        pump(150);
+        if (!pivotBtn->isChecked()) {
+            l3k::penClick(pivotBtn, QRectF(pivotBtn->rect()).center());
+            pump(150);
+        }
+        const QByteArray afterBytes = bytesOf(*pa);
+        const QPoint artMoved = opaqueRect(pa->layers.at(iRing).image).topLeft() - ringBefore.topLeft();
+        QStringList numbersBad;
+        for (int i = 0; i < layersBefore.size(); ++i) {
+            const Layer a = layersBefore.at(i), b = pa->layers.value(i);
+            const QPointF wantPivot = a.hasMotionData() ? a.pivot + QPointF(offset) : a.pivot;
+            const QPointF wantPosing = a.posingPivotSet ? a.posingPivot + QPointF(offset) : a.posingPivot;
+            if (b.id != a.id || b.pivot != wantPivot || b.posingPivot != wantPosing || b.posingPivotSet != a.posingPivotSet
+                || b.keys != a.keys || b.animate != a.animate)
+                numbersBad << QStringLiteral("%1: motion centre %2 -> %3, posing pivot %4 -> %5")
+                                  .arg(a.name, pt(a.pivot), pt(b.pivot), pt(a.posingPivot), pt(b.posingPivot));
+        }
+        // Ball's pose at frame f squares with the stage (turned 0, 90 or 180 degrees, not sized): there Qt draws a picture
+        // moved by whole pixels pixel for pixel; turned otherwise, its smooth drawing rounds a few edge pixels differently
+        // once the layer's picture is larger round the art (the control "Qt's own rounding" below).
+        auto squareAt = [&](int f) {
+            const shotcam::LayerPose pose =
+                shotcam::poseFromKeys(layersBefore.at(iBall).keys, shotcam::panelAt(f, kHalf), 1.0);
+            return std::fmod(std::abs(pose.rotation), 90.0) == 0.0 && pose.scale == 1.0;
+        };
+        // A turned frame's allowance: no pixel more than 32 levels (an eighth of the range) apart in any channel. Not a
+        // count: Qt rounds over a hundred edge pixels of a turned ball by a few levels (the control); a picture out of
+        // place by a pixel or more is 255 levels apart at its edges (the control "the old resize's way").
+        const int kAllowLevel = 32;
+        QStringList framesBad, crossBad, squareList;
+        int squareFrames = 0, squareSame = 0, turnedFrames = 0, turnedWithin = 0, mostPixels = 0, worstLevel = 0, ink = 0;
+        int mostAt = -1, crossSame = 0;
+        double worstModel = 0.0, worstPlaced = 0.0;
+        {
+            const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+            for (int f = 0; f < kHalf; ++f) {
+                const QImage flat = pa->flattenedImage(shotcam::panelAt(f, kHalf));
+                const QImage movie = rows.isEmpty() ? QImage() : sankoexport::renderMovieFrameAt(rows.first(), f, grown);
+                int wf = 0, wm = 0;
+                const int df = flat.size() == grown ? offAt(flat, flatBefore.at(f), &wf) : -1;
+                const int dm = movie.size() == grown ? offAt(movie, movieBefore.at(f), &wm) : -1;
+                ink += flat.isNull() ? 0 : borderInk(flat);
+                bool right = false;
+                if (squareAt(f)) {
+                    ++squareFrames;
+                    squareList << QString::number(f);
+                    right = df == 0 && dm == 0;
+                    squareSame += right ? 1 : 0;
+                } else {
+                    ++turnedFrames;
+                    worstLevel = std::max({worstLevel, wf, wm});
+                    if (std::max(df, dm) > mostPixels) {
+                        mostPixels = std::max(df, dm);
+                        mostAt = f;
+                    }
+                    right = df >= 0 && dm >= 0 && wf <= kAllowLevel && wm <= kAllowLevel;
+                    turnedWithin += right ? 1 : 0;
+                }
+                if (!right && framesBad.size() < 6)
+                    framesBad << QStringLiteral("frame %1: flatten %2 px differ (by up to %3), MP4 %4 px (by up to %5)")
+                                     .arg(f).arg(df).arg(wf).arg(dm).arg(wm);
+                const QPointF m = crossModel(f), p = crossPlaced(f);
+                const double em = QLineF(m, modelBefore.at(f) + QPointF(offset)).length();
+                const double ep = QLineF(p, placedBefore.at(f) + QPointF(offset)).length();
+                worstModel = std::max(worstModel, em);
+                worstPlaced = std::max(worstPlaced, ep);
+                if (em <= 0.01 && ep <= 0.01)
+                    ++crossSame;
+                else if (crossBad.size() < 6)
+                    crossBad << QStringLiteral("frame %1: through the pose %2 (was %3), placed %4 (was %5)")
+                                    .arg(f).arg(pt(m), pt(modelBefore.at(f)), pt(p), pt(placedBefore.at(f)));
+            }
+        }
+        drawnRound(QStringLiteral("after"));
+        // Control: Ball's motion centre and posing pivot put back where the old resize left a folder's (by hand on the
+        // model, then restored) - what the check must see.
+        int controlFrames = 0;
+        bool controlFrame0 = false;
+        double controlCross = 1e9;
+        {
+            const QPointF keepPivot = pa->layers.at(iBall).pivot, keepPosing = pa->layers.at(iBall).posingPivot;
+            pa->layers[iBall].pivot = keepPivot - QPointF(offset);
+            pa->layers[iBall].posingPivot = keepPosing - QPointF(offset);
+            for (int f = 0; f < kHalf; ++f) {
+                int w = 0;
+                const int d = offAt(pa->flattenedImage(shotcam::panelAt(f, kHalf)), flatBefore.at(f), &w);
+                if (w > kAllowLevel)
+                    ++controlFrames;
+                if (f == 0)
+                    controlFrame0 = d == 0;
+                controlCross = std::min(controlCross, QLineF(crossModel(f), modelBefore.at(f) + QPointF(offset)).length());
+            }
+            pa->layers[iBall].pivot = keepPivot;
+            pa->layers[iBall].posingPivot = keepPosing;
+        }
+        const bool controlRestored = bytesOf(*pa) == afterBytes;
+        // Control, Qt's own rounding: the resize's work done by hand with Qt alone - a ball drawn on a 960 x 540 layer and
+        // turned with Ball's pose at each frame about Ball's centre, against the same ball in a layer grown as the resize
+        // grows one (its pixels at the offset), turned about the centre moved with it.
+        int qtSquareSame = 0, qtTurnedDiffer = 0, qtMostPixels = 0, qtWorstLevel = 0;
+        {
+            QImage ballLayer(kSize, QImage::Format_ARGB32_Premultiplied);
+            ballLayer.fill(Qt::transparent);
+            {
+                QPainter p(&ballLayer);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.setPen(QPen(kRing, 12));
+                p.setBrush(kFill);
+                p.drawEllipse(kBallAt, 70.0, 70.0);
+            }
+            QImage ballGrown(grown, QImage::Format_ARGB32_Premultiplied);
+            ballGrown.fill(Qt::transparent);
+            {
+                QPainter p(&ballGrown);
+                p.drawImage(offset, ballLayer);
+            }
+            auto drawTurned = [](const QImage &layerImage, const QSize &size, const QTransform &motion) {
+                QImage out(size, QImage::Format_ARGB32_Premultiplied);
+                out.fill(Qt::white);
+                QPainter p(&out);
+                p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                p.setTransform(motion);
+                p.drawImage(0, 0, layerImage);
+                p.end();
+                return out;
+            };
+            for (int f = 0; f < kHalf; ++f) {
+                const shotcam::LayerPose pose =
+                    shotcam::poseFromKeys(layersBefore.at(iBall).keys, shotcam::panelAt(f, kHalf), 1.0);
+                const QImage was = drawTurned(ballLayer, kSize, layerPoseTransform(kBallAt, pose));
+                const QImage now = drawTurned(ballGrown, grown, layerPoseTransform(kBallAt + QPointF(offset), pose));
+                int w = 0;
+                const int d = offAt(now, was, &w);
+                if (squareAt(f)) {
+                    qtSquareSame += d == 0 ? 1 : 0;
+                } else if (d != 0) {
+                    ++qtTurnedDiffer;
+                    qtMostPixels = std::max(qtMostPixels, d);
+                    qtWorstLevel = std::max(qtWorstLevel, w);
+                }
+            }
+        }
+        const Layer ballB = layersBefore.at(iBall), ballA = pa->layers.at(iBall);
+        check(QStringLiteral("(gab-15) A GROUP THROUGH A CANVAS RESIZE (your answer 1 of 2026-12-05): Ball's cross moved with "
+                             "the pen at frame 17 (\"Move Group Pivot\"), the canvas grown from 960 x 540 to 1100 x 600 (the "
+                             "art moved 70, 30) - all 48 frames of the half turn the same relative to the art: the flatten "
+                             "(the strip, the SHOTS clips, the PNG and the PDF draw it) and the MP4's frame are the ones "
+                             "before at the art's offset - byte for byte where Ball squares with the stage (frames 0, 18 and "
+                             "36 to 47: turned 0, 90 or 180 degrees), and where it is turned otherwise to Qt's rounding of a "
+                             "turned picture (no pixel more than 32 levels apart: the control below); Ball's "
+                             "motion centre and posing pivot moved by exactly that offset, as every layer's that has them, "
+                             "and nothing else of the layers changed"),
+              stepCross == QLatin1String("Move Group Pivot") && ballB.posingPivotSet && artMoved == offset
+                  && squareList == QString(QStringLiteral("0,18,36,37,38,39,40,41,42,43,44,45,46,47")).split(QLatin1Char(','))
+                  && squareSame == squareFrames && turnedFrames == kHalf - squareFrames && turnedWithin == turnedFrames
+                  && numbersBad.isEmpty(),
+              QStringLiteral("step '%1'; the art moved %2; square frames (%3) byte for byte: %4 of %5; turned frames within "
+                             "the allowance: %6 of %7 (the most pixels apart %8 at frame %9, the largest difference %10 "
+                             "levels)%11; Ball's motion centre %12 -> %13, posing pivot %14 -> %15; layers wrong: %16; ink "
+                             "in the grown border %17 px")
+                  .arg(stepCross, pt(QPointF(artMoved)), squareList.join(QLatin1Char(','))).arg(squareSame)
+                  .arg(squareFrames).arg(turnedWithin).arg(turnedFrames).arg(mostPixels).arg(mostAt).arg(worstLevel)
+                  .arg(framesBad.isEmpty() ? QString() : QStringLiteral("; ") + framesBad.join(QStringLiteral("; ")))
+                  .arg(pt(ballB.pivot), pt(ballA.pivot), pt(ballB.posingPivot), pt(ballA.posingPivot))
+                  .arg(listed(numbersBad)).arg(ink));
+        check(QStringLiteral("(gab-15) ...THE CROSS ON THE SAME POINT OF THE ART: at all 48 frames Ball's cross is where it was "
+                             "plus the art's offset - through the pose and where the canvas places it (to 0.01 px on the "
+                             "stage) - and is drawn where it is placed (to 1 px) at frames 0, 17, 18, 36 and 47, before the "
+                             "resize and after (each a pen drag of the cross, \"Move Group Pivot\", undone byte for byte)"),
+              crossSame == kHalf && drawnBad.isEmpty(),
+              QStringLiteral("%1 of %2 frames right; the farthest through the pose %3 px, placed %4 px; drawn: the farthest %5 "
+                             "px from where placed%6; Pivot Point after the resize: %7")
+                  .arg(crossSame).arg(kHalf).arg(worstModel, 0, 'f', 4).arg(worstPlaced, 0, 'f', 4)
+                  .arg(worstDrawn, 0, 'f', 3)
+                  .arg(crossBad.isEmpty() && drawnBad.isEmpty()
+                           ? QString()
+                           : QStringLiteral("; ") + (crossBad + drawnBad).join(QStringLiteral("; ")))
+                  .arg(pivotWasOn ? QStringLiteral("on") : QStringLiteral("off, turned on")));
+        check(QStringLiteral("(gab-15) control: Ball's motion centre and posing pivot put back by hand where the old resize "
+                             "left a folder's (not moved), then restored - frames 1 to 47 differ from the ones before at the "
+                             "offset beyond the allowance (frame 0, Ball's first key, is not turned: the same), and the cross "
+                             "is off its point of the art by the offset's 76 px at every frame; restored, the layers byte for "
+                             "byte as the resize left them"),
+              controlFrames == kHalf - 1 && controlFrame0 && controlCross > 70.0 && controlRestored,
+              QStringLiteral("frames beyond the allowance %1 (frame 0 the same: %2), the cross off by at least %3 px; "
+                             "restored %4")
+                  .arg(controlFrames).arg(controlFrame0).arg(controlCross, 0, 'f', 2).arg(controlRestored));
+        check(QStringLiteral("(gab-15) control, Qt's own rounding: the resize's work done by hand with Qt alone - a ball on a "
+                             "960 x 540 layer turned with Ball's pose about its centre, against the same ball in a layer grown "
+                             "to 1100 x 600 (its pixels at the offset) turned about the centre moved with it - byte for byte "
+                             "at the square frames, a few edge pixels apart at turned ones, within the allowance"),
+              qtSquareSame == squareFrames && qtTurnedDiffer > 0 && qtWorstLevel <= kAllowLevel,
+              QStringLiteral("square frames byte for byte %1 of %2; turned frames apart %3 of %4, the most pixels %5, the "
+                             "largest difference %6 levels")
+                  .arg(qtSquareSame).arg(squareFrames).arg(qtTurnedDiffer).arg(turnedFrames).arg(qtMostPixels)
+                  .arg(qtWorstLevel));
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+
+    // (gab-5) ...REOPENED: the file saved in (gab-5) opened again - Ball's posing pivot as saved, its cross where it was.
+    rig = std::make_unique<Rig>(saved);
+    rp = rig.get();
+    scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    pa = scene && !scene->panels.isEmpty() ? scene->panels.at(0) : nullptr;
+    moveBtn = rp->ok ? rp->window.findChild<QPushButton *>(QStringLiteral("toolMove")) : nullptr;
+    {
+        QPointF cross(-1, -1), want(-2, -2), atCentre(-3, -3);
+        bool reread = false;
+        if (rp->ok && pa && moveBtn && pa->layers.size() == 8) {
+            clickThumb(*rp, 0);
+            rp->storyboard->layerRowClickedForTest(iBall);
+            rp->animatic->setPlayheadFrameInPanel(0, 6);
+            pump(200);
+            l3k::penClick(moveBtn, QRectF(moveBtn->rect()).center());
+            pump(200);
+            rp->storyboard->layerRowClickedForTest(iBall);
+            pump(150);
+            rp->canvas->repaint();
+            cross = rp->canvas->posePivotForTest();
+            const Layer &ball = pa->layers.at(iBall);
+            const shotcam::LayerPose pose = shotcam::poseFromKeys(ball.keys, at6, 1.0);
+            const QTransform viewR = rp->canvas->viewTransformForTest();
+            want = viewR.map(layerPoseTransform(pa->pivotOnStage(ball), pose).map(pa->posingPivotOnStage(ball)));
+            atCentre = viewR.map(pa->pivotOnStage(ball) + QPointF(pose.dx, pose.dy));
+            reread = ball.posingPivotSet && ball.posingPivot == posingSaved;
+        }
+        check(QStringLiteral("(gab-5) ...REOPENED: the file saved in (gab-5) opened again - Ball's posing pivot is the number "
+                             "saved, exactly, and the cross is drawn there at frame 7 (to 0.01 px), not at the motion "
+                             "centre (more than 20 px from it)"),
+              reread && closeBy(cross, want, 0.01) && QLineF(cross, atCentre).length() > 20.0,
+              QStringLiteral("rig %1, posing pivot read back %2 (saved %3), cross %4 (want %5; the motion centre's %6)")
+                  .arg(rp->ok).arg(reread).arg(pt(posingSaved), pt(cross), pt(want), pt(atCentre)));
+    }
+    finish();
 }
 
 // ---- (ut2pics) PICTURES FOR ROUND UT2'S REPORT (2026-12-03). Not a check: nothing is counted or judged. The same pass is
@@ -61153,6 +63602,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gab")) {
+        runGroupPivotPass(scratch); // group animation, round GA-b: the pivot by hand, Group Opacity, "moved by Ball"
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ga")) {
         runGroupAnimPass(scratch); // group animation, round GA-a: a folder's keys move every layer in it
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -61586,6 +64043,7 @@ int main(int argc, char **argv)
     runUt2rPass(scratch);         // hand test UT2's three faults: the pointer as Windows shows it over a box's handles
     runCamHandlesPass(scratch);   // the shot camera's frame follows the UI skill's handle rule (group animation round 1)
     runGroupAnimPass(scratch);    // group animation, round GA-a: a folder's keys move every layer in it
+    runGroupPivotPass(scratch);   // group animation, round GA-b: the pivot by hand, Group Opacity, "moved by Ball"
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

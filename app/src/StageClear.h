@@ -1,42 +1,34 @@
 #pragma once
 
-// CLEAR THE STAGE WHILE THE FILM PLAYS (2026-11-02; the user's approval of
-// Figma PLAYBACK-2, Option A, Documents\SankoTV-Design\proposals-2026-11-02.md).
+// PLAYBACK MODE CLEARS THE STAGE (round PM, the user's word of 2026-12-05; until then
+// "clear the stage while the film plays", Figma PLAYBACK-2 Option A of 2026-11-02).
 //
-// The preview is a widget over the drawing canvas, but every bar that floats
-// over the canvas is a top-level tool window (FloatingToolWindow), so the
-// preview cannot cover it: in the 2E hand test five of them sat on the
-// picture while it played. On Play every canvas-anchored bar and the
-// preview's own caption chip FADE OUT together (150 ms) and stay out while
-// the film runs. A pointer move over the stage - the preview or a bar -
-// brings them back (120 ms); 1.5 s after the last move they fade again,
-// unless the pointer rests on a bar. Pause, Stop, Esc and leaving the
-// preview bring everything back at once, no fade: the artist is going to
-// draw. Nothing moves or resizes: the bars keep their places and the
-// preview its size; the fade is window opacity, so a bar that is coming
-// back is usable as soon as it can be seen.
+// The preview is a widget over the drawing canvas, so it covers every mark the canvas
+// paints - the Move tool's box, the pivot cross, the onion skins, the guides, the dotted
+// path. Every bar that floats over the canvas is a top-level tool window
+// (FloatingToolWindow), which the preview cannot cover. So while the preview is up -
+// Playback Mode, playing or paused in it - the stage is HELD
+// (FloatingToolWindow::setStageHeld): every bar over the canvas is hidden at once on
+// entering, with no fade and no delay, and stays hidden however the pointer moves; on
+// leaving, each comes back as it was - shown or hidden, where it was, its switches as they
+// were. (Until round PM the bars faded out in 150 ms while the film ran, came back on a
+// pointer move and faded again 1.5 s later, and came back on a pause; a click on a faded
+// bar only woke them. The user: "there must be no fade, no delay and no flicker".)
 //
-// THE USER'S RULE (batch 1): while a bar is faded, a click on it never
-// presses a control - the first click, like the first move, only brings
-// the bars back. The application event filter below consumes a press on a
-// faded bar and restores the stage instead.
+// The compact bar and the strip stepping aside follow the film PLAYING in Playback Mode,
+// as before (stageActiveChanged).
 //
-// The setting "Clear the stage while the film plays" (View menu and
-// Preferences > Playback; storyboard/clearStageOnPlay, default on); off is
-// exactly the behaviour before this.
+// The setting "Clear the stage while the film plays" (View menu and Preferences >
+// Playback; storyboard/clearStageOnPlay, default on); off, the bars stay up in Playback
+// Mode and the timeline stays as it is - the behaviour before 2026-11-02.
 //
-// Nothing here depends on the wall clock in the gate: the fades take a
-// duration the checks set to 0 and the idle timer is fired through a seam.
+// Nothing here depends on the clock: the hold is one call, made as the preview comes or
+// goes.
 
-#include <QHash>
 #include <QObject>
 #include <QPointer>
-#include <QTimer>
 #include <QVector>
 
-#include <functional>
-
-class QVariantAnimation;
 class QWidget;
 class FloatingToolWindow;
 
@@ -45,10 +37,6 @@ class StageClear : public QObject
     Q_OBJECT
 
 public:
-    static constexpr int kFadeOutMs = 150;
-    static constexpr int kFadeInMs = 120;
-    static constexpr int kIdleMs = 1500;
-
     explicit StageClear(QWidget *canvas, QObject *parent = nullptr);
     ~StageClear() override;
 
@@ -58,54 +46,31 @@ public:
     // The film's state, from the animatic page.
     void setPlaying(bool playing);
     void setPreviewShown(bool shown);
-    // A pointer move over the stage: the preview (onBar false) or a bar.
-    void pointerActivity(bool onBar);
 
-    bool cleared() const { return m_cleared; }
-    QVector<QWidget *> fadedBars() const;
+    // The stage held (Playback Mode, the setting on), and the bars the hold took off the
+    // screen as it began - those that were shown then.
+    bool cleared() const { return m_held; }
+    QVector<QWidget *> hiddenBars() const;
 
-    // The preview's own chrome (its caption chip) follows the bars.
-    std::function<void(bool shown)> onChromeShown;
-
-    // The gate's seams: no fade (opacity set at once) and the idle timer
-    // fired by hand.
-    void setFadeMsForTest(int ms) { m_fadeMs = ms; }
-    void fireIdleForTest() { onIdle(); }
-    bool idleArmedForTest() const { return m_idle.isActive(); }
-    // The gate's pointer (StoryboardPage::setRealPointerIgnoredForTest): a REAL pointer
-    // move over a bar - the machine's own pointer resting where a bar shows - wakes
-    // nothing; the moves a check sends itself still do. Presses are not touched.
-    void setRealPointerIgnoredForTest(bool ignored) { m_realPointerIgnoredForTest = ignored; }
+    // Called just before the hold lets go: the layout the film's end changes (the
+    // timeline back from its compact bar, the strip back) is applied first, so that each
+    // bar comes back at its own place in the canvas as it will stay - not at a place for
+    // the larger canvas the film had, for a frame.
+    std::function<void()> beforeRelease;
 
 signals:
-    void clearedChanged(bool cleared);
-    // The stage is PLAYING (enabled, the film running, the preview shown)
-    // or not: what the compact bar and the strip follow (StoryboardPage),
-    // independent of the bars' wake-and-fade cycle.
+    // The stage is PLAYING (enabled, the film running, the preview shown) or not: what the
+    // compact bar and the strip follow (StoryboardPage).
     void stageActiveChanged(bool active);
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     bool stageActive() const { return m_enabled && m_playing && m_preview; }
-    void clear();
-    void restore(bool animate);
-    void onIdle();
-    void armIdle();
-    FloatingToolWindow *barOf(QObject *object) const;
-    void fadeTo(FloatingToolWindow *bar, qreal opacity, bool animate);
+    void applyHold();
 
     QPointer<QWidget> m_canvas;
     bool m_enabled = true;
     bool m_playing = false;
     bool m_preview = false;
-    bool m_cleared = false;
-    bool m_pointerOnBar = false;
-    int m_fadeMs = -1; // -1: the constants above; >= 0: the gate's duration
-    bool m_realPointerIgnoredForTest = false; // off outside the tests
-    quint64 m_realPointerStamp = 0;           // the gate: the last real pointer event's time
-    QTimer m_idle;
-    QVector<QPointer<FloatingToolWindow>> m_faded;
-    QHash<FloatingToolWindow *, QPointer<QVariantAnimation>> m_fades;
+    bool m_held = false;
+    QVector<QPointer<FloatingToolWindow>> m_hidden;
 };

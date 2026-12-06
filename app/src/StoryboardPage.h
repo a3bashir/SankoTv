@@ -331,6 +331,9 @@ public:
     bool thumbRefreshPendingForTest() const;
     void addPanelForTest() { addPanelAfterSelected(); }
     QWidget *moveModToolbarForTest() const { return m_moveModToolbar; } // batch F1's chip check
+    // Round GA-b: the Move bar's Pivot Point button, and its "Group Opacity" slider (an animated group's).
+    QAbstractButton *movePivotButtonForTest() const { return m_movePivotButton; }
+    QWidget *groupOpacitySliderForTest() const { return m_groupOpacitySlider; }
     // The floating bar at the top centre (Layers, Perspective, Scenes, ...): batch I-1b's note
     // slot sits 8 px below it.
     void duplicateSelectedPanelForTest() { duplicatePanel(); }
@@ -412,16 +415,12 @@ public:
     // For the Dev Recorder's statePoll: shotCam.animate, shotCam.toolActive,
     // preview.stageClear.
     QVariantMap shotCamToolDevrecState() const;
-    // CLEAR THE STAGE while the film plays (StageClear.h): the setting, and
-    // the gate's seams - the state, the faded bars, no fade, the idle timer
-    // fired by hand.
+    // PLAYBACK MODE CLEARS THE STAGE (StageClear.h; round PM): the setting, and the gate's
+    // seams - the stage held, and the bars the hold took off the screen.
     void setClearStageOnPlay(bool on);
     bool clearStageOnPlay() const;
     bool stageClearedForTest() const;
-    QVector<QWidget *> stageFadedBarsForTest() const;
-    void setStageFadeMsForTest(int ms);
-    void fireStageIdleForTest();
-    bool stageIdleArmedForTest() const;
+    QVector<QWidget *> stageHiddenBarsForTest() const;
     bool stripSteppedAsideForTest() const { return m_stripSteppedAside; }
     // The panels the undo history still holds, by id (Clean Up Project
     // Folder keeps their files; 2026-11-04).
@@ -744,6 +743,11 @@ public:
     // stage px: the centre of its art). What the Move box and the opacity slider write.
     void setLayerKeyAtPlayhead(int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot,
                                const QString &text);
+    // THE POSING PIVOT BY HAND (round GA-b; Figma GA-2 814:757, the user's answers 1, 2 and 4, reworked 2026-12-05
+    // with their decisions a to h): `layerIndex`'s one posing pivot to `pivotOnStage` (stage px, the art as drawn) -
+    // where the Move box turns and sizes its keys. No key and no frame changes. One undo step, "Move Group Pivot" /
+    // "Move Layer Pivot" ("Reset ..." for the double-click's).
+    void setLayerPivot(int layerIndex, const QPointF &pivotOnStage, bool reset);
     // The LAYER row's requests (batch I-1): the playhead to a key (its panel and layer
     // chosen); a key moved in its panel; its menu (Delete Key); its move's five eases.
     void layerGoToKey(int flat, int layerIndex, int keyIndex);
@@ -1682,6 +1686,17 @@ private:
     // layer with Animate on (refreshMoveBar).
     bool m_moveToolOn = false;
     void refreshMoveBar();
+    // THE MOVE BAR ON AN ANIMATED LAYER OR GROUP (round GA-b; Figma GA-2 814:757, the user's answers 1 and 3):
+    // Pivot Point alone; a group's adds a divider and the "Group Opacity" slider (its key's opacity at the
+    // playhead). m_layoutMoveBar lays the bar out: 0 a drawing's seven buttons, 1 Pivot Point alone, 2 with
+    // the slider. m_moveBarPoseId: the animated layer the bar was last laid out for - another layer, or a
+    // drawing again, turns Pivot Point off.
+    std::function<void(int)> m_layoutMoveBar;
+    std::function<void()> m_syncGroupOpacity;
+    int m_moveBarLayout = 0;
+    QString m_moveBarPoseId;
+    QAbstractButton *m_movePivotButton = nullptr;
+    QWidget *m_groupOpacitySlider = nullptr;
     // THE 3D BAR and a 3D layer's live changes (round 3C): see setModelNumber above.
     QWidget *m_model3DBar = nullptr;
     std::function<void()> m_syncModel3DBar;                       // the bar shows what the layer has

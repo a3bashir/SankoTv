@@ -1482,6 +1482,13 @@ QString DrawingCanvas::toolNoteText() const
 {
     if (m_stageMode)
         return QString();
+    // PLAYBACK MODE (round PM): the film's note - what the preview shows, how to leave it, and its
+    // layer's frame there - whatever the tool; the canvas and its tool are under the picture.
+    if (m_previewNoteProvider) {
+        const QString film = m_previewNoteProvider();
+        if (!film.isNull())
+            return film;
+    }
     if (const QString camera = shotCameraChipForTest(); !camera.isEmpty())
         return camera;
     // A ROOM'S GUIDES WITH THE PERSPECTIVE TOOL (round PG; Figma PG-1 section 2's grey note): where they
@@ -1501,11 +1508,24 @@ QString DrawingCanvas::toolNoteText() const
         if (!poseMode())
             return modelRestNoteText();
     }
-    if (poseMode())
-        return poseChipText();
-    // A layer with a run of drawings (batch I-2): which drawing is on the canvas.
-    if (const QString run = runNoteText(); !run.isEmpty())
-        return run;
+    if (poseMode()) {
+        const Layer *posed = poseLayer();
+        // THE POSING PIVOT BY HAND (round GA-b; Figma GA-2 section 2, the user's decision g of 2026-12-05): what
+        // Pivot Point on does, grey - the user poses about it; it promises nothing of the animation.
+        if (posePivotOn())
+            return posed->name + QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  drag the pivot: you turn and size the ")
+                + (isGroupLayer(*posed) ? QStringLiteral("group") : QStringLiteral("layer")) + QStringLiteral(" about it");
+        // A layer of a moving group (round GA-b; GA-1 section 6): "... · moved by Ball".
+        return poseChipText() + movedByText(*posed);
+    }
+    // A layer with a run of drawings (batch I-2): which drawing is on the canvas - and, in a moving group,
+    // "color_ball · frame 3 of 7 · held 2 frames · moved by Ball" (round GA-b; GA-1 section 6).
+    if (const QString run = runNoteText(); !run.isEmpty()) {
+        const Layer *active = m_panel ? m_panel->activeLayer() : nullptr;
+        const bool ownRun = active && m_panel->layerHasRun(*active) && m_frameSelectionNote.isEmpty()
+            && !(m_previewNoteProvider && !m_previewNoteProvider().isNull());
+        return ownRun ? run + movedByText(*active) : run;
+    }
     // (The Perspective tool's "Tap anywhere to create the first Vanishing Point." is not a note of
     // the bar's: it is painted at the canvas's centre - the user's deliberate exception, paintEvent.)
     if (shotCameraDrawingViewChip())
@@ -2661,7 +2681,8 @@ shotcam::LayerPose DrawingCanvas::poseNow() const
     const Layer *layer = poseLayer();
     if (!layer)
         return shotcam::LayerPose();
-    if (m_poseDrag != PoseNone)
+    // (Not while the cross is dragged - round GA-b, reworked: the art stays still, so its pose is the keys'.)
+    if (m_poseDrag != PoseNone && m_poseDrag != PosePivot)
         return m_poseLive;
     return m_panel->layerPoseAt(*layer, motionView().at);
 }
@@ -2671,9 +2692,52 @@ QPointF DrawingCanvas::posePivot() const
     const Layer *layer = poseLayer();
     if (!layer)
         return QPointF();
-    // Its pivot once it has a key; before, the centre of its art as it is now - the pivot
-    // the first key gives it (the user's answer 2).
+    // Its pivot (the motion centre: the in-betweens turn and size about it) once it has a key; before, the centre of
+    // its art as it is now - the pivot the first key gives it (the user's answer 2). The cross Pivot Point moves is
+    // another point, the posing pivot (round GA-b, reworked: posingPivot) - this one never moves with it.
     return layer->keys.isEmpty() ? artCentreOf(*layer) : m_panel->pivotOnStage(*layer);
+}
+
+// THE POSING PIVOT BY HAND (group animation round GA-b; Figma GA-2 814:757, the user's answers 1, 2 and 4, reworked
+// 2026-12-05 with their decisions a to h).
+bool DrawingCanvas::posePivotOn() const
+{
+    const Layer *layer = poseLayer();
+    // Not on a 3D layer: its 3D bar stands in the Move bar's place (round 3C), so no Pivot Point reaches it.
+    return layer && m_xformUiMode == XformPivot && !layer->keys.isEmpty() && !layer->is3D();
+}
+
+QPointF DrawingCanvas::posingPivot() const
+{
+    const Layer *layer = poseLayer();
+    if (!layer)
+        return QPointF();
+    if (m_poseDrag == PosePivot) // dragged by hand: where the pen has it
+        return m_pivotLive;
+    return layer->keys.isEmpty() ? posePivot() : m_panel->posingPivotOnStage(*layer);
+}
+
+QPointF DrawingCanvas::crossFor(const shotcam::LayerPose &pose) const
+{
+    const QPointF pivot = posePivot(), posing = posingPivot();
+    // At the motion centre (every layer until its cross is moved) the cross is where it always was: the pivot plus
+    // the move - written so, not through the turn, so nothing of the older drawing shifts by a rounding.
+    if (posing == pivot)
+        return pivot + QPointF(pose.dx, pose.dy);
+    return layerPoseTransform(pivot, pose).map(posing);
+}
+
+bool DrawingCanvas::posePivotHandleAt(const QPointF &widgetPos) const
+{
+    return posePivotOn() && QLineF(posePivotForTest(), widgetPos).length() <= 12.0;
+}
+
+QString DrawingCanvas::movedByText(const Layer &layer) const
+{
+    const Layer *group = m_panel ? m_panel->movingFolderOf(layer) : nullptr;
+    if (!group || !m_panel->layerDrawn(layer))
+        return QString();
+    return QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  moved by ") + group->name;
 }
 
 QRect DrawingCanvas::poseArt() const
@@ -2832,8 +2896,7 @@ QPointF DrawingCanvas::posePivotForTest() const
 {
     if (!poseMode())
         return QPointF();
-    const shotcam::LayerPose p = poseNow();
-    return (poseParent() * viewTransform()).map(posePivot() + QPointF(p.dx, p.dy));
+    return (poseParent() * viewTransform()).map(crossFor(poseNow()));
 }
 
 // The box, its four corners, the pivot, the dotted path with a diamond at each key, and
@@ -2889,17 +2952,21 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
             painter.drawRect(QRectF(p.x() - 4, p.y() - 4, 8, 8));
         }
     }
-    // The pivot: a ringed cross, where the turn and the size are about.
-    const QPointF pw = toWidget.map(pivot + QPointF(pose.dx, pose.dy));
+    // The posing pivot: a ringed cross, where the box's turn and size are about. With Pivot Point on it is a handle
+    // (round GA-b; Figma GA-2 section 2): drawn larger - its ring, arms and lines 1.4 times as large. Moved, it is a
+    // point of the art (round GA-b, reworked): the dotted path and the key diamonds above stay the motion centre's.
+    const QPointF pw = toWidget.map(crossFor(pose));
+    const bool handle = posePivotOn();
+    const qreal ring = handle ? 7.5 : 5.5, armIn = handle ? 4.0 : 3.0, armOut = handle ? 13.0 : 9.0;
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(QColor(0, 0, 0, 150), 3.0));
-    painter.drawEllipse(pw, 5.5, 5.5);
-    painter.setPen(QPen(Qt::white, 1.4));
-    painter.drawEllipse(pw, 5.5, 5.5);
-    painter.drawLine(QPointF(pw.x() - 9, pw.y()), QPointF(pw.x() - 3, pw.y()));
-    painter.drawLine(QPointF(pw.x() + 3, pw.y()), QPointF(pw.x() + 9, pw.y()));
-    painter.drawLine(QPointF(pw.x(), pw.y() - 9), QPointF(pw.x(), pw.y() - 3));
-    painter.drawLine(QPointF(pw.x(), pw.y() + 3), QPointF(pw.x(), pw.y() + 9));
+    painter.setPen(QPen(QColor(0, 0, 0, 150), handle ? 4.0 : 3.0));
+    painter.drawEllipse(pw, ring, ring);
+    painter.setPen(QPen(Qt::white, handle ? 2.0 : 1.4));
+    painter.drawEllipse(pw, ring, ring);
+    painter.drawLine(QPointF(pw.x() - armOut, pw.y()), QPointF(pw.x() - armIn, pw.y()));
+    painter.drawLine(QPointF(pw.x() + armIn, pw.y()), QPointF(pw.x() + armOut, pw.y()));
+    painter.drawLine(QPointF(pw.x(), pw.y() - armOut), QPointF(pw.x(), pw.y() - armIn));
+    painter.drawLine(QPointF(pw.x(), pw.y() + armIn), QPointF(pw.x(), pw.y() + armOut));
     // The key's words ("Boat - key 2 of 3 - frame 93 - ...") are said in the status bar since
     // batch I-1b round 1 (toolNoteText; it was a chip just above the box, over the art, then at
     // the top centre). They follow the box while it is dragged (the user's answer 5).
@@ -4253,6 +4320,10 @@ QString DrawingCanvas::toolCursorKind() const
         // Over a corner handle of a 3D layer's Move box, no button down: the same arrow (the user's A); of
         // an animated drawing's keys' box too (round UT2, the user's answer 3).
         const bool still = m_modelDrag == ModelNone && m_poseDrag == PoseNone;
+        // Over the pivot's handle, Pivot Point on (round GA-b; Figma GA-2 section 2): the move pointer - before a
+        // corner's arrow or a turn's, as the handle takes the press before them.
+        if (still && posePivotHandleAt(m_pointerPos))
+            return QStringLiteral("move");
         const Qt::CursorShape corner = still ? boxCornerCursorAt(m_pointerPos) : Qt::ArrowCursor;
         if (!cornerKindOf(corner).isEmpty())
             return cornerKindOf(corner);
@@ -10326,7 +10397,8 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         painter.save();
         painter.setClipRect(canvasR);
         shotcam::PoseOverride override;
-        if (poseView && m_poseDrag != PoseNone) {
+        // (The cross dragged - round GA-b, reworked: no override, the art is drawn exactly as at rest.)
+        if (poseView && m_poseDrag != PoseNone && m_poseDrag != PosePivot) {
             override.layerIndex = activeIdx;
             override.pose = m_poseLive;
             override.pivot = posePivot();
@@ -11210,6 +11282,13 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
         syncWindowCursor();
         return;
     }
+    // Esc with Pivot Point on and nothing dragged (round GA-b; Figma GA-2 section 2): Pivot Point goes off - the
+    // Move bar hears it as it hears a Warp's commit.
+    if (event->key() == Qt::Key_Escape && posePivotOn()) {
+        setXformUiMode(XformDefault);
+        emit xformUiModeReset();
+        return;
+    }
     // Esc: a pick waiting or under way goes, taking nothing (batch D).
     if (event->key() == Qt::Key_Escape && (m_pickArmed || m_picking)) {
         const bool wasPicking = m_picking;
@@ -11612,6 +11691,27 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
     // LAYER MOTION (batch I-1): the Move box on an animated layer - a press inside moves it,
     // on a corner sizes it, just outside turns it; nothing anywhere else.
     if (event->button() == Qt::LeftButton && poseMode()) {
+        // THE POSING PIVOT BY HAND (round GA-b, reworked 2026-12-05): with Pivot Point on, the cross is a handle - it
+        // wins over the box under it, as the drawing's Pivot Point marker does (hitTestBox).
+        if (posePivotHandleAt(event->position())) {
+            m_pivotStart = posingPivot();
+            m_pivotLive = m_pivotStart;
+            m_pivotPressW = event->position();
+            m_pivotMoved = false;
+            // The art stays still while the cross is dragged (decision d), so the map from the art as drawn to the
+            // screen is fixed for the drag: the layer's pose at the playhead, its group's, the view. Always a turn
+            // and a size above 0, so always undone: the cross follows the pen at every frame, keys or no keys there.
+            // (Before, the pivot moved the in-betweens and the cross's map went singular where the keys' turns
+            // cancelled - hand test GA-b's 9302 px key.)
+            const QTransform toWidget = layerPoseTransform(posePivot(), poseNow()) * poseParent() * viewTransform();
+            m_pivotCrossW = toWidget.map(m_pivotStart);
+            m_pivotFromWidget = toWidget.inverted();
+            m_cornerShapeHeld = Qt::ArrowCursor;
+            m_poseTurnCorner = -1;
+            m_poseDrag = PosePivot;
+            update();
+            return;
+        }
         PoseDrag hit = poseHit(event->position());
         // An animated 3D layer: inside the rings' circle, where the keys' box does not reach, a drag
         // moves it as a drag inside the box does - no dead spots on the gizmo (the user's answer after
@@ -11629,7 +11729,9 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
             // In a moving group the layer's own pose is under the group's (round GA-a): the drag is read
             // back through the group's pose at the playhead, so the art follows the pen.
             m_posePressC = poseParent().inverted().map(toCanvasF(event->position()));
-            m_posePivotC = posePivot() + QPointF(m_poseStart.dx, m_poseStart.dy);
+            // A turn and a size go about the CROSS - the posing pivot as posed now (round GA-b, reworked: decision b);
+            // the motion centre's place until the cross is moved, as before.
+            m_posePivotC = crossFor(m_poseStart);
             update();
         }
         return;
@@ -12000,6 +12102,22 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
             queueNoteBarSync();
         }
     }
+    // THE POSING PIVOT BY HAND (round GA-b, reworked 2026-12-05: decision d): the cross follows the pen and lands on the
+    // art as shown at the playhead. Nothing else moves - not the art, the faint copies, the dotted path or a key.
+    if (m_poseDrag == PosePivot) {
+        if (!poseLayer()) {
+            m_poseDrag = PoseNone;
+            update();
+            return;
+        }
+        const QPointF d = event->position() - m_pivotPressW;
+        if (!m_pivotMoved && QLineF(QPointF(), d).length() < 3.0)
+            return; // not yet a drag: a double-click's two presses wobble (the answer 4's double-click)
+        m_pivotMoved = true;
+        m_pivotLive = m_pivotFromWidget.map(m_pivotCrossW + d);
+        update();
+        return;
+    }
     // LAYER MOTION (batch I-1): the Move box's drag on an animated layer, live.
     if (m_poseDrag != PoseNone) {
         const QPointF p = poseParent().inverted().map(toCanvasF(event->position())); // through its group (GA-a)
@@ -12019,6 +12137,14 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
             if (event->modifiers() & Qt::ShiftModifier)
                 turn = std::round(turn / 15.0) * 15.0;
             live.rotation = m_poseStart.rotation + turn;
+        }
+        // About a MOVED cross (round GA-b, reworked: decision b): the key's move takes what keeps the cross's point of
+        // the art where it is - the art turns and sizes about the cross. At the motion centre nothing to take: the
+        // turn and the size about it leave the move as it was, as always.
+        if (m_poseDrag != PoseMove && posingPivot() != posePivot()) {
+            const QPointF slip = m_posePivotC - crossFor(live);
+            live.dx += slip.x();
+            live.dy += slip.y();
         }
         m_poseLive = live;
         update();
@@ -12195,6 +12321,19 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
         modelRelease(false);
         return;
     }
+    // THE POSING PIVOT BY HAND (round GA-b, reworked): let go somewhere new - the page keeps it, one undo step, no
+    // key changed. Where it was: nothing.
+    if (m_poseDrag == PosePivot && event->button() == Qt::LeftButton) {
+        m_poseDrag = PoseNone;
+        const QPointF made = m_pivotLive;
+        const int layerIndex = m_panel ? m_panel->activeLayerIndex : -1;
+        if (made != m_pivotStart && layerIndex >= 0 && poseLayer())
+            emit layerPivotEdited(layerIndex, made, false);
+        update();
+        refreshToolCursor();
+        syncWindowCursor();
+        return;
+    }
     // LAYER MOTION (batch I-1): the Move box let go - the pose it made is the key at the
     // playhead, which the page writes (one undo step). Unchanged: nothing.
     if (m_poseDrag != PoseNone && event->button() == Qt::LeftButton) {
@@ -12321,6 +12460,18 @@ void DrawingCanvas::mouseDoubleClickEvent(QMouseEvent *event)
     if (m_qsEditing && event->button() == Qt::LeftButton) {
         quickShapeEditDoubleClick(event->position());
         return; // an editing double-click never begins a brush stroke
+    }
+
+    // THE POSING PIVOT BY HAND (round GA-b; the user's answer 4 to GA-2 and decision e): a double-click on the cross,
+    // Pivot Point on, puts it back at the centre of the art at the playhead (a group's: its layers' art, each through
+    // its own pose there) - the page keeps it, one step, no frame changed.
+    if (event->button() == Qt::LeftButton && m_poseDrag != PosePivot && posePivotHandleAt(event->position())) {
+        const Layer *layer = poseLayer();
+        const int layerIndex = m_panel ? m_panel->activeLayerIndex : -1;
+        if (layer && layerIndex >= 0)
+            emit layerPivotEdited(layerIndex, artCentreOf(*layer), true);
+        update();
+        return;
     }
 
     // The Symmetry axis's grip (batch H): a double-click puts the axis back in the middle of

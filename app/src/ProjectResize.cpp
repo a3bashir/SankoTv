@@ -150,6 +150,15 @@ bool resizePanel(Panel *panel, const QSize &newSize, const QPoint &offset)
     // The panel itself is not touched until every allocation has succeeded.
     QVector<Layer> staged = panel->layers;
     for (Layer &layer : staged) {
+        // A layer's pivot (batch I-1) stays on its art: the art moves by the offset, and the
+        // panel's margin - where frame space starts - does not. Its posing pivot too (round
+        // GA-b, reworked 2026-12-05): a point of the same art. A group's both alike (the
+        // user's answer 1 of 2026-12-05): its art is its members', and they move by the same
+        // offset. (staged is a copy: a failure below leaves the panel as it was.)
+        if (layer.hasMotionData())
+            layer.pivot += QPointF(offset);
+        if (layer.posingPivotSet)
+            layer.posingPivot += QPointF(offset);
         if (isGroupLayer(layer)) {
             layer.image = QImage(); // folders stay imageless
             continue;
@@ -187,10 +196,6 @@ bool resizePanel(Panel *panel, const QSize &newSize, const QPoint &offset)
         });
         if (failed)
             return false; // out of memory: the panel is left exactly as it was
-        // A layer's pivot (batch I-1) stays on its art: the art moved by the offset, and the
-        // panel's margin - where frame space starts - did not.
-        if (layer.hasMotionData())
-            layer.pivot += QPointF(offset);
     }
 
     // SWAP. A vector move: no allocation, no I/O, nothing that can fail.

@@ -478,6 +478,17 @@ public:
         m_pressedBg = pressed;
         update();
     }
+    // ON IN THE UI SKILL'S LOOK (section 3: the purple border, 1.5 px, and the accent at 28 % as its ground,
+    // nothing added to the icon) instead of the solid purple - the Move bar's Pivot Point on an animated layer
+    // or group (round GA-b; Figma GA-2 section 2). Off: the solid fill, as the tools bar's.
+    void setSkillOnLook(bool on)
+    {
+        if (on != m_skillOnLook) {
+            m_skillOnLook = on;
+            update();
+        }
+    }
+    bool skillOnLook() const { return m_skillOnLook; }
 
 protected:
     void enterEvent(QEnterEvent *) override { update(); }
@@ -498,15 +509,24 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         QColor bg(0x21, 0x21, 0x21); // Default
+        const bool skillOn = m_skillOnLook && isChecked() && !isDown();
         if (isDown())
             bg = m_pressedBg; // Pressed
-        else if (isChecked())
+        else if (skillOn) {
+            bg = SankoTheme::kPurple; // the UI skill's "on": the accent at 28 %
+            bg.setAlpha(71);
+        } else if (isChecked())
             bg = SankoTheme::kPurple; // Active tool
         else if (isEnabled() && underMouse())
             bg = m_hoverBg; // Hover
         p.setPen(Qt::NoPen);
         p.setBrush(bg);
         p.drawRoundedRect(QRectF(0, 0, width(), height()), 6, 6);
+        if (skillOn) { // ...and its purple border, 1.5 px, inside the button
+            p.setPen(QPen(SankoTheme::kPurple, 1.5));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(QRectF(0.75, 0.75, width() - 1.5, height() - 1.5), 5.25, 5.25);
+        }
         // Icon centred (by its own logical size); dimmed only when disabled.
         p.setOpacity(isEnabled() ? 1.0 : 0.4);
         const QPixmap &icon = isChecked() && !m_checkedIcon.isNull() ? m_checkedIcon : m_icon;
@@ -521,6 +541,7 @@ private:
     QPixmap m_checkedIcon;                // its own icon when checked, if one is set
     QColor m_hoverBg{0x4c, 0x4c, 0x4c};   // #4C4C4C
     QColor m_pressedBg{0x7c, 0x6e, 0xf6}; // #7C6EF6
+    bool m_skillOnLook = false;           // on: the UI skill's look (setSkillOnLook)
 };
 
 // Frameless flyout popup (Figma "Select shapes" 128:374): a Qt::Popup window
@@ -4082,12 +4103,15 @@ void StoryboardPage::createFloatingToolbar()
     QFont moveCapFont(QStringLiteral("Segoe UI"));
     moveCapFont.setPixelSize(9);
     moveCapFont.setWeight(QFont::DemiBold);
+    QVector<QWidget *> moveDrawingOnly; // what an animated layer's bar hides (round GA-b): all but Pivot Point
     for (const auto &c : moveCaps) {
         QLabel *cap = new QLabel(c.text, moveBar);
         cap->setFont(moveCapFont);
         cap->setStyleSheet(QStringLiteral("color:#cccccc;background:transparent;"));
         cap->adjustSize();
         cap->move(c.btn->x() + c.btn->width() / 2 - cap->width() / 2, 8 + 41);
+        if (c.btn != pivotBtn)
+            moveDrawingOnly << c.btn << cap;
     }
 
     // One mode at a time (Active = #7C6EF6); clicking the active mode again
@@ -4116,6 +4140,96 @@ void StoryboardPage::createFloatingToolbar()
         for (ToolButton *b : {pivotBtn, skewBtn, distortBtn, perspBtn, warpBtn})
             b->setChecked(false);
     });
+
+    // THE MOVE BAR ON AN ANIMATED LAYER OR GROUP (round GA-b; Figma GA-2 814:757 with the user's answers 1 and 3;
+    // until then the whole bar hid there - batch I-1b's note 3). Pivot Point alone: the same button and caption at
+    // the same 24 px from the bar's left (so 24 px either side: 84 wide), its "on" in the UI skill's look (the
+    // purple border and ground). A GROUP's bar adds the bar's divider (1 x 24 #4d4d4d, as the Camera bar's) and
+    // the standard slider "Group Opacity" (SankoStandardSlider, 160 px): the group's key's opacity at the playhead,
+    // live as it is dragged, one undo step per drag ("Set Group Key"), a key made there if there is none, as the
+    // box does. It multiplies the folder's own Opacity (the Layers panel's slider), as the key does (GA-1's answer 6).
+    m_movePivotButton = pivotBtn;
+    auto *groupDivider = new QFrame(moveBar);
+    groupDivider->setObjectName(QStringLiteral("moveGroupDivider"));
+    groupDivider->setFixedSize(1, 24);
+    groupDivider->setStyleSheet(QStringLiteral("background:#4d4d4d;border:none;"));
+    groupDivider->hide();
+    auto *groupOpacity = new SankoStandardSlider(QStringLiteral("Group Opacity"), SankoStandardSlider::Kind::Value,
+                                                 moveBar);
+    groupOpacity->setObjectName(QStringLiteral("moveGroupOpacity"));
+    groupOpacity->setRange(0, 100);
+    groupOpacity->setValueSuffix(QStringLiteral("%"));
+    groupOpacity->setFixedWidth(SankoStandardSlider::kStandardWidth);
+    groupOpacity->hide();
+    m_groupOpacitySlider = groupOpacity;
+    m_layoutMoveBar = [moveBar, pivotBtn, groupDivider, groupOpacity, moveDrawingOnly](int layout) {
+        for (QWidget *w : moveDrawingOnly)
+            w->setVisible(layout == 0);
+        pivotBtn->setSkillOnLook(layout != 0);
+        groupDivider->setVisible(layout == 2);
+        groupOpacity->setVisible(layout == 2);
+        if (layout == 0) {
+            moveBar->setFixedSize(668, 66);
+        } else if (layout == 1) {
+            moveBar->setFixedSize(84, 66);
+        } else {
+            groupDivider->move(75, (66 - 24) / 2);
+            groupOpacity->move(86, (66 - SankoStandardSlider::kHeight) / 2);
+            moveBar->setFixedSize(86 + SankoStandardSlider::kStandardWidth + 17, 66);
+        }
+        moveBar->reposition(); // bottom-centre for its new width
+    };
+    // The group's opacity key, live while dragged; one step per drag.
+    connect(groupOpacity, &SankoStandardSlider::valueChanged, this, [this](int v) {
+        Panel *panel = currentPanel();
+        const Layer *folder = panel ? panel->activeLayer() : nullptr;
+        if (!folder || !isGroupLayer(*folder) || !folder->animate)
+            return;
+        shotcam::LayerPose pose = panel->layerPoseAt(*folder, motionView().at);
+        pose.opacity = v / 100.0;
+        const QPointF pivot = folder->keys.isEmpty() ? m_canvas->artCentreOf(*folder) : panel->pivotOnStage(*folder);
+        writeLayerKeyAtPlayhead(panel, panel->activeLayerIndex, pose, pivot);
+        refreshLayerCanvas();
+        refreshLayerMotionUi();
+    });
+    auto groupOpacityBefore = std::make_shared<QVector<Layer>>();
+    auto groupOpacityBeforeActive = std::make_shared<int>(0);
+    auto groupOpacityStart = std::make_shared<int>(-1);
+    connect(groupOpacity, &SankoStandardSlider::dragStarted, this,
+            [this, groupOpacityBefore, groupOpacityBeforeActive, groupOpacityStart, groupOpacity] {
+        if (Panel *p = currentPanel()) {
+            m_canvas->commitQuickShape();
+            *groupOpacityBefore = p->layers;
+            *groupOpacityBeforeActive = p->activeLayerIndex;
+            *groupOpacityStart = groupOpacity->value();
+        }
+    });
+    connect(groupOpacity, &SankoStandardSlider::dragFinished, this,
+            [this, groupOpacityBefore, groupOpacityBeforeActive, groupOpacityStart] {
+        Panel *p = currentPanel();
+        const int start = *groupOpacityStart;
+        *groupOpacityStart = -1;
+        if (!p || start < 0)
+            return;
+        // A step when the group's keys changed - a drag that came back to where it began may still have made a
+        // key at the playhead, and that is kept as a step too (nothing changes outside the undo stack).
+        const int at = p->activeLayerIndex;
+        if (at < 0 || at >= p->layers.size() || at >= groupOpacityBefore->size()
+            || groupOpacityBefore->at(at).keys == p->layers.at(at).keys)
+            return;
+        pushLayerCommand(p, *groupOpacityBefore, *groupOpacityBeforeActive, QStringLiteral("Set Group Key"));
+        reportLayerMotion(QStringLiteral("Set Group Key"), p, p->activeLayerIndex);
+    });
+    // The slider shows the group's key's opacity at the playhead (silent: showing it writes nothing).
+    m_syncGroupOpacity = [this, groupOpacity] {
+        Panel *panel = currentPanel();
+        const Layer *folder = panel ? panel->activeLayer() : nullptr;
+        if (!folder || !isGroupLayer(*folder) || groupOpacity->isDragging())
+            return;
+        const int pct = qRound(qBound(0.0, panel->layerPoseAt(*folder, motionView().at).opacity, 1.0) * 100.0);
+        const QSignalBlocker quiet(groupOpacity);
+        groupOpacity->setValue(pct);
+    };
 
     // (The canvas's drawing-view chip kept clear of both modifier bars - batch F1 - and the
     // I-1b note slot of every floating window. Since batch I-1b round 1 every note is said in
@@ -5601,6 +5715,8 @@ QWidget *StoryboardPage::createCameraPanel()
                 setLayerKeyAtPlayhead(layerIndex, pose, pivot,
                                       folder ? QStringLiteral("Set Group Key") : QStringLiteral("Set Layer Key"));
             });
+    // The pivot moved by hand, or put back by a double-click (round GA-b).
+    connect(m_canvas, &DrawingCanvas::layerPivotEdited, this, &StoryboardPage::setLayerPivot);
     connect(m_canvas, &DrawingCanvas::shotCameraEditRequested, this,
             &StoryboardPage::onShotCameraEdit);
     connect(m_canvas, &DrawingCanvas::shotCameraEditRefused, this, [this] {
@@ -5750,26 +5866,9 @@ bool StoryboardPage::stageClearedForTest() const
     return m_stageClear && m_stageClear->cleared();
 }
 
-QVector<QWidget *> StoryboardPage::stageFadedBarsForTest() const
+QVector<QWidget *> StoryboardPage::stageHiddenBarsForTest() const
 {
-    return m_stageClear ? m_stageClear->fadedBars() : QVector<QWidget *>();
-}
-
-void StoryboardPage::setStageFadeMsForTest(int ms)
-{
-    if (m_stageClear)
-        m_stageClear->setFadeMsForTest(ms);
-}
-
-void StoryboardPage::fireStageIdleForTest()
-{
-    if (m_stageClear)
-        m_stageClear->fireIdleForTest();
-}
-
-bool StoryboardPage::stageIdleArmedForTest() const
-{
-    return m_stageClear && m_stageClear->idleArmedForTest();
+    return m_stageClear ? m_stageClear->hiddenBars() : QVector<QWidget *>();
 }
 
 void StoryboardPage::applyCompact(bool on)
@@ -9822,6 +9921,16 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
     });
     // The Camera bar is disabled while the preview covers the canvas.
     connect(m_animatic, &AnimaticPage::previewShownChanged, this, [this] {
+        // PLAYBACK MODE HOLDS THE STAGE (round PM): coming up, the bars go before anything
+        // here can show one (StageClear; its own connection below lets them go, last).
+        if (m_stageClear && m_animatic->previewVisible()) {
+            m_stageClear->setPreviewShown(true);
+            // The size pill still showing a [ or ] of a moment ago is no bar of the canvas's (a window
+            // of its own, gone a second after the key): it goes with them, at once.
+            if (m_stageClear->cleared())
+                if (QWidget *pill = findChild<QWidget *>(QStringLiteral("sizeCtlPresetPill")))
+                    pill->hide();
+        }
         if (m_syncCameraBar)
             m_syncCameraBar();
         // Back in the workspace (batch I-2): the canvas shows the drawing where the film stopped.
@@ -9853,22 +9962,24 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
         if (m_canvas)
             m_canvas->showNote(text, DrawingCanvas::kNoteMs, warning);
     });
-    // CLEAR THE STAGE while the film plays (2026-11-02, Figma PLAYBACK-2):
-    // every bar over the canvas and the preview's caption chip fade out on
-    // Play and come back on a pointer move, on pause, or when the preview
-    // goes. The setting is remembered; off is the old behaviour.
+    // PLAYBACK MODE CLEARS THE STAGE (round PM, the user's word of 2026-12-05; StageClear.h):
+    // while the preview is up every bar over the canvas is hidden - at once, no fade - and
+    // each comes back as it was when it goes. The setting is remembered; off, the bars stay.
     m_stageClear = new StageClear(m_canvas, this);
     m_stageClear->setEnabled(sankoSettings().value(kClearStageKey, true).toBool());
-    m_stageClear->onChromeShown = [this](bool shown) {
-        if (m_animatic)
-            m_animatic->setPreviewChromeShown(shown);
-    };
+    // Before the bars come back: the layout the film's end changed (the timeline back from
+    // its compact bar, the strip back) is applied now, so each bar is placed once, in the
+    // canvas as it will be - not for a frame in the larger one the film had.
+    m_stageClear->beforeRelease = [] { QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest); };
     connect(m_animatic, &AnimaticPage::playingChanged, this,
             [this](bool playing) { m_stageClear->setPlaying(playing); });
     connect(m_animatic, &AnimaticPage::previewShownChanged, this,
             [this](bool shown) { m_stageClear->setPreviewShown(shown); });
-    connect(m_animatic, &AnimaticPage::previewPointerMoved, this,
-            [this] { m_stageClear->pointerActivity(false); });
+    // Playback Mode's note names the panel the preview shows, while the film plays too.
+    connect(m_animatic, &AnimaticPage::previewPanelShown, this, [this] {
+        if (m_canvas)
+            m_canvas->refreshNoteBar();
+    });
     // THE COMPACT BAR and THE STRIP STEPPING ASIDE (2026-11-03): with the
     // stage playing, the timeline section is its compact bar and the strip
     // an 8 px handle; the chevron opens the timeline until the film stops.
@@ -10267,28 +10378,35 @@ bool StoryboardPage::keepSpaceFromButton(QObject *receiver, QKeyEvent *event)
     return true;
 }
 
-// THE PREVIEW'S FRAME NOTE (the user's word after hand test LT): with the film up, the panel under
-// the playhead - the one the preview shows, the canvas's own too (its drawings stay where the
-// workspace left them while the film is up) - its selected layer and that layer's frame at the
-// playhead, worked out as the canvas works out its own (DrawingCanvas::runNoteFor). A null string
-// with no film up: the canvas's own note.
+// PLAYBACK MODE'S NOTE (round PM, the user's word: "The status-bar note says 'Esc or click to return
+// to drawing' in place of 'click to return to drawing'"): what the preview shows and how to leave
+// it - the words of the chip that was painted over the picture until then, now in the status bar
+// (the UI rule: nothing is written over the canvas) - and after them THE PREVIEW'S FRAME NOTE (the
+// user's word after hand test LT): the panel under the playhead - the one the preview shows, the
+// canvas's own too (its drawings stay where the workspace left them while the film is up) - its
+// selected layer and that layer's frame at the playhead, worked out as the canvas works out its own
+// (DrawingCanvas::runNoteFor). "PREVIEW · Scene 1 — Panel 3 · Esc or click to return to drawing ·
+// Gull · frame 2 of 3 · held 6 frames". A null string with no film up: the canvas's own note.
 QString StoryboardPage::previewRunNoteText() const
 {
     if (!m_animatic || !m_animatic->previewVisible())
         return QString();
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    const QString caption = m_animatic->previewCaption();
+    const QString mode = QStringLiteral("PREVIEW") + (caption.isEmpty() ? QString() : dot + caption) + dot
+        + QStringLiteral("Esc or click to return to drawing");
     const Panel *panel = m_animatic->playheadPanel();
-    if (!panel)
-        return QString();
-    const Layer *layer = panel->activeLayer();
+    const Layer *layer = panel ? panel->activeLayer() : nullptr;
     if (!layer || !panel->layerHasRun(*layer))
-        return QStringLiteral(""); // nothing of a run to name: no frame note (not the canvas's)
+        return mode; // nothing of a run to name: no frame note (not the canvas's)
     const int fps = cameraFps();
     const int frames = qMax(1, shotcam::panelFrames(*panel, fps));
     const double at = shotcam::panelAt(qBound(0, m_animatic->playheadFrameInPanel(), frames - 1), frames);
     if (layer->hasCycles()) // (round FC-b: on a repeat, which time through)
-        return DrawingCanvas::runNoteAt(*layer, panel->runFrameAtPlace(*layer, at),
-                                        qMax(1, int(std::lround(double(frames) * qMax(1, layer->runRate) / fps))), fps);
-    return DrawingCanvas::runNoteFor(*layer, panel->drawingAtPlace(*layer, at), fps);
+        return mode + dot
+            + DrawingCanvas::runNoteAt(*layer, panel->runFrameAtPlace(*layer, at),
+                                       qMax(1, int(std::lround(double(frames) * qMax(1, layer->runRate) / fps))), fps);
+    return mode + dot + DrawingCanvas::runNoteFor(*layer, panel->drawingAtPlace(*layer, at), fps);
 }
 
 // TAB (batch C): see the header. Only where the key was sent (the widget with its window's
@@ -10689,14 +10807,8 @@ void StoryboardPage::setPointerDeviceForTest(qint64 uniqueId)
 void StoryboardPage::setRealPointerIgnoredForTest(bool ignored)
 {
     m_ignoreRealPointerForTest = ignored;
-    if (m_animatic) {
-        // A real move over its preview, or over a bar, would wake a clear stage
-        // ((ps1) failed with the machine's pointer resting over the preview, 2026-11-13).
-        // (Its notes are never said at the pointer since the UI tidy-up round.)
-        m_animatic->setRealPointerIgnoredForTest(ignored);
-    }
-    if (m_stageClear)
-        m_stageClear->setRealPointerIgnoredForTest(ignored);
+    // (A real move over the preview or a bar woke a clear stage until round PM, which wakes
+    // nothing: the preview and StageClear no longer hear the pointer.)
     if (m_canvas) // the Brush's circle and the cursor follow the test's pointer only (batch G)
         m_canvas->setRealPointerIgnoredForTest(ignored);
     m_pointerOverTimeline = false;
@@ -15249,6 +15361,8 @@ QStringList StoryboardPage::carry3DLayers(const Panel *from, Panel *to)
         copy.animate = false; // the angle comes, not the move: a new panel starts still
         copy.keys.clear();
         copy.pivot = QPointF();
+        copy.posingPivot = QPointF(); // (round GA-b: no keys, no cross)
+        copy.posingPivotSet = false;
         copy.modelSharp = QImage();
         copy.modelSharpBy = 1.0;
         set.append(copy);
@@ -17829,8 +17943,13 @@ bool StoryboardPage::writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const
     // The first key gives the layer its pivot: the centre of its art (the user's answer 2),
     // kept in frame space so a margin change leaves it on the art. A FOLDER (round GA-a): the
     // group's key, its pivot the centre of its layers' art (GA-1 section 4).
-    if (layer.keys.isEmpty())
+    if (layer.keys.isEmpty()) {
         layer.pivot = pivot - QPointF(panel->frameAt());
+        // A new first key: the cross starts at the new motion centre (round GA-b, reworked) - a posing pivot kept
+        // from keys deleted since was a point of the art as it then was.
+        layer.posingPivotSet = false;
+        layer.posingPivot = QPointF();
+    }
     const int k = layerKeyAtPlayhead(*panel, layer);
     if (k >= 0) {
         layer.keys[k].pose = pose;
@@ -17873,7 +17992,15 @@ void StoryboardPage::reportLayerMotion(const QString &what, const Panel *panel, 
                             {QStringLiteral("frame"), panel == currentPanel() && v.valid ? v.frame : -1},
                             {QStringLiteral("frames"), frames},
                             {QStringLiteral("animate"), layer.animate},
-                            {QStringLiteral("keys"), keys.join(QStringLiteral("; "))}});
+                            {QStringLiteral("keys"), keys.join(QStringLiteral("; "))},
+                            // The motion centre and the posing pivot (round GA-b, reworked), frame space: a hand
+                            // test's recording tells a pivot move by these, its keys being the same.
+                            {QStringLiteral("pivot"), QStringLiteral("%1,%2").arg(layer.pivot.x(), 0, 'f', 1)
+                                                          .arg(layer.pivot.y(), 0, 'f', 1)},
+                            {QStringLiteral("posingPivot"),
+                             layer.posingPivotSet ? QStringLiteral("%1,%2").arg(layer.posingPivot.x(), 0, 'f', 1)
+                                                        .arg(layer.posingPivot.y(), 0, 'f', 1)
+                                                  : QStringLiteral("at pivot")}});
 }
 
 void StoryboardPage::setLayerKeyAtPlayhead(int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot,
@@ -17892,6 +18019,36 @@ void StoryboardPage::setLayerKeyAtPlayhead(int layerIndex, const shotcam::LayerP
     reportLayerMotion(text, p, layerIndex);
 }
 
+void StoryboardPage::setLayerPivot(int layerIndex, const QPointF &pivotOnStage, bool reset)
+{
+    Panel *p = currentPanel();
+    if (!p || layerIndex < 0 || layerIndex >= p->layers.size())
+        return;
+    const Layer &layer = p->layers.at(layerIndex);
+    if (layer.keys.isEmpty() || layer.type == QLatin1String("background"))
+        return;
+    const QPointF was = p->posingPivotOnStage(layer);
+    if (was == pivotOnStage) // already there (a double-click on a cross at the centre): nothing, no step
+        return;
+    const bool folder = isGroupLayer(layer);
+    const QVector<Layer> before = p->layers;
+    const int beforeActive = p->activeLayerIndex;
+    Layer &edited = p->layers[layerIndex];
+    // THE POSING PIVOT ONLY (round GA-b, reworked 2026-12-05 with the user's decisions a to h): one for all the keys
+    // (answer 2), where the Move box turns and sizes a key. No key and not the motion centre (`pivot`): every frame
+    // of the panel stays as it was - the in-betweens turn and size about the motion centre (decision c). Frame space,
+    // as `pivot` (a margin change leaves it on the art).
+    edited.posingPivot = pivotOnStage - QPointF(p->frameAt());
+    edited.posingPivotSet = true;
+    const QString text = reset ? (folder ? QStringLiteral("Reset Group Pivot") : QStringLiteral("Reset Layer Pivot"))
+                               : (folder ? QStringLiteral("Move Group Pivot") : QStringLiteral("Move Layer Pivot"));
+    pushLayerCommand(p, before, beforeActive, text);
+    if (m_canvas)
+        m_canvas->update(); // the cross; no picture changed - no thumbnail, clip or preview to draw again
+    refreshLayerMotionUi();
+    reportLayerMotion(text, p, layerIndex);
+}
+
 void StoryboardPage::layerToggleAnimate(int index)
 {
     Panel *p = currentPanel();
@@ -17900,6 +18057,11 @@ void StoryboardPage::layerToggleAnimate(int index)
     if (p->layers.at(index).type == QLatin1String("background"))
         return;
     m_canvas->commitQuickShape();
+    // A PIXEL MOVE UNDER WAY LANDS FIRST, as its own step, before the switch's snapshot (round GA-b: hand test
+    // GA-a's finding - it landed after the switch's step, so the first undo took the move back and the second
+    // the switch). Its box is lifted again round the same layer, untouched (no step); the second call below
+    // drops it or keeps it for the switched layer.
+    m_canvas->refreshTransformBox();
     // A FOLDER (round GA-a; GA-1 section 1): the group's Animate, as a layer's - every layer in it moves
     // with the group's keys.
     const bool folder = isGroupLayer(p->layers.at(index));
@@ -17964,7 +18126,34 @@ void StoryboardPage::refreshMoveBar()
     // Perspective, Warp and Flip bend a drawing's pixels - on a 3D layer the 3D bar stands in its
     // place (Orbit, Tilt, Roll, Lens, Distance, Ground, Reset), with its Animate diamond on or off.
     const bool model = active && active->is3D();
-    m_moveModToolbar->setVisible(m_moveToolOn && !animated && !model);
+    // ROUND GA-b (Figma GA-2 814:757, the user's answers 1 and 3): an animated drawing layer or group - its box
+    // poses it, and the bar shows again with Pivot Point alone (a group's with its "Group Opacity" slider). Not
+    // while it is locked or hidden: the Move tool has no box for it then.
+    const bool posed = animated && !model && !active->locked && active->visible;
+    const int layout = !posed ? 0 : (isGroupLayer(*active) ? 2 : 1);
+    const QString poseId = posed ? active->id : QString();
+    // Another animated layer, or a drawing again, ends Pivot Point (GA-2 section 2: "choose another tool or layer
+    // to finish"); so does the bar changing between a drawing's and an animated layer's - the drawing's Pivot
+    // Point moves its pixel box's pivot, a different thing.
+    if (poseId != m_moveBarPoseId || layout != m_moveBarLayout) {
+        const bool wasPose = !m_moveBarPoseId.isEmpty() || m_moveBarLayout != 0;
+        if (wasPose || layout != 0) {
+            if (m_movePivotButton && m_movePivotButton->isChecked()) {
+                m_movePivotButton->setChecked(false);
+                if (m_canvas && m_canvas->xformUiMode() == DrawingCanvas::XformPivot)
+                    m_canvas->setXformUiMode(DrawingCanvas::XformDefault);
+            }
+        }
+        m_moveBarPoseId = poseId;
+        if (layout != m_moveBarLayout) {
+            m_moveBarLayout = layout;
+            if (m_layoutMoveBar)
+                m_layoutMoveBar(layout);
+        }
+    }
+    if (layout == 2 && m_syncGroupOpacity)
+        m_syncGroupOpacity();
+    m_moveModToolbar->setVisible(m_moveToolOn && (!animated || posed) && !model);
     if (m_model3DBar) {
         if (m_syncModel3DBar)
             m_syncModel3DBar();

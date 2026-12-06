@@ -17,9 +17,11 @@ the user's word: leave them, and do not copy them into new work.
 
 1. **Use the existing SankoTV widget** (section 10 lists them). Open the neighbouring control's
    code and copy its class, numbers and helpers. Never a stock Qt control, never a new look.
-2. **If there is none: propose it in Figma and STOP** for the user's approval (the area
-   "Claude Code please Start new design here 002"; memory note *Figma Proposal Frames*). Nothing
-   is built before the answer.
+2. **If there is none: propose it in Figma and STOP** for the user's approval. Since 2026-12-04
+   every new proposal goes in the area **"Claude Code please Start new design here 003"** (label
+   804:757, area rectangle 804:758, arrow 804:759): the first at its top, under the arrow, each
+   next one below the last. The frames in area 002 stay where they are. Memory note *Figma
+   Proposal Frames*. Nothing is built before the answer.
 3. Read numbers, never guess them: colours and line weights come from the neighbours' SVGs and
    code; sizes from the Figma frame, divided by the frame's scale.
 

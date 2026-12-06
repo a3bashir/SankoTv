@@ -248,10 +248,21 @@ const Pin kPins[] = {
     {"png.3840x2160", "2b933bb5f1842d088ba0220a78d5a9e1b80c7e3c18906be88f0712b5a992aad7"},
     {"png.1001x777", "d133429b56cf8ae72391ca821ed1617d443191a2adcf90b2a2acc829757397b3"},
     {"pdf.page0", "4a36b2e8f12da291f43808406b390552d5071801a12e3561e4501f48c81fb322"},
-    {"preview.1920x1080", "ea897a327d36a091eb79790b29909ef76b171878f1f5e3996a85556088665e62"},
-    {"preview.2048x1080", "606927537aa6e0c6d3892709da1061d1b41858f5dbd148dda484391ede18ab1f"},
-    {"preview.3840x2160", "919a13f3f8a94de2a3e9018634836b22d5e89cae8c258fe1c4a9e0ecdf505141"},
-    {"preview.1001x777", "5ba3d9dd3b6391b058d63d701c561b19a13460e2efcb0311a26418d68295ed47"},
+    // THE PREVIEWS RE-PINNED (2026-12-05, round PM): the preview's caption chip ("PREVIEW · Scene 1 —
+    // Panel 1 · click to return to drawing", painted over the picture at its bottom right) went to the
+    // status bar's note (the UI rule: nothing is written over the canvas). Proof: every picture this
+    // test hashes, dumped from fe0e1abfa's build and from this one - 358 in the same order: 310 the same
+    // bytes; the 48 that differ are 960 x 540 previews that differ only inside x 627-948, y 503-528, the
+    // chip's place (8321 to 8324 px each); each old value became one new value wherever it was rendered
+    // (PM_chip_gone_preview_pins_x2.png in SankoTV-Design). Before:
+    // 1920x1080 ea897a327d36a091eb79790b29909ef76b171878f1f5e3996a85556088665e62,
+    // 2048x1080 606927537aa6e0c6d3892709da1061d1b41858f5dbd148dda484391ede18ab1f,
+    // 3840x2160 919a13f3f8a94de2a3e9018634836b22d5e89cae8c258fe1c4a9e0ecdf505141,
+    // 1001x777 5ba3d9dd3b6391b058d63d701c561b19a13460e2efcb0311a26418d68295ed47.
+    {"preview.1920x1080", "ceeceea48ca55da9786100d5a3ba03e1d81f98cd628d048a30513484e10ef074"},
+    {"preview.2048x1080", "93362931fd914cc29c01f09b1af7def8e876bf805ea2d879e8b85e171640a49d"},
+    {"preview.3840x2160", "5e37956c9e38eeb06b7f14557d4a3b757f035c3614897c9a1574290d5b9ee3b3"},
+    {"preview.1001x777", "7e8dc3ee3c71f2b2bae88c8d81c7c09c1839f0e4a199c6ef9af96bd42fe696b5"},
     // THE CLIPS RE-PINNED (2026-11-18, SCENES + SHOTS, Figma 621:716): a scene's clips touch, so
     // a clip's body is its whole span (it was the span less 2 px) and its thumbnail - the body
     // less 6 px each side - 2 px wider: new bytes for the same picture code. Before:
@@ -359,10 +370,15 @@ const Pin kMovingPins[] = {
     // new paint without its black bars is still the old bytes:
     // 1001x777 was 78286c3d49e1acce4dfa1c0736acbc5332e39cf48ac46f32916aae6c14f3ee54,
     // 2048x1080 was a913f1a95fc39bbb81388c4cb1c88242bf3c56610f4fee67363d13a5a2c5ee9a.
-    {"preview.1001x777.f50", "30b14e2d5ceaef8881f81232d9a764fb0f3722edd71f45ae571605fb9e58b141"},
-    {"preview.1920x1080.f50", "ca07a614060b69d8bbc1ac7272872d245da9393ad5ae6d029d6cf0d3a3021ae6"},
-    {"preview.2048x1080.f50", "97a72b08a99eeaf550c09dac65c194692a7bc0430066b0d2d61933d87434b53e"},
-    {"preview.3840x2160.f50", "c9ad14cd60f502785bec5be4f81b6c1e3333f59cae6f088c3a6655036cdd821a"},
+    // RE-PINNED 2026-12-05, all four (round PM: the caption chip went to the status bar - see kPins).
+    // Before: 1001x777 30b14e2d5ceaef8881f81232d9a764fb0f3722edd71f45ae571605fb9e58b141,
+    // 1920x1080 ca07a614060b69d8bbc1ac7272872d245da9393ad5ae6d029d6cf0d3a3021ae6,
+    // 2048x1080 97a72b08a99eeaf550c09dac65c194692a7bc0430066b0d2d61933d87434b53e,
+    // 3840x2160 c9ad14cd60f502785bec5be4f81b6c1e3333f59cae6f088c3a6655036cdd821a.
+    {"preview.1001x777.f50", "647241449b5a00358ba37d8dfc56bccb25db45fbdb30bb9c877085823659638a"},
+    {"preview.1920x1080.f50", "46b9829bdeb60035991a45f9807cb29c092ff71186095bef8c81f310011fbd6e"},
+    {"preview.2048x1080.f50", "e24cb55563ce5e87987ebe882fd406b68358ac1403f64f7607021f70f9527563"},
+    {"preview.3840x2160.f50", "e0d8eccfe156ca99c34bb216579eaeedc6c38679215e834bfd39de966143b6a5"},
 };
 
 // THE FILM'S PINS BEFORE THE BLACK BARS (2026-11-07), the two sizes not 16:9:
@@ -459,11 +475,12 @@ const QMap<QString, QString> kMarginPins = {
     {"png.2048x1080.p2", "e850bb8385904be35d23b58170e7e5e15163139c451b0e0e1d42924afc37c23b"},
     {"png.3840x2160.p1", "2b933bb5f1842d088ba0220a78d5a9e1b80c7e3c18906be88f0712b5a992aad7"},
     {"png.3840x2160.p2", "958c12bf319fbf7ff8e976aa0d3b5e6e54d3e82b21f66e2effbbdf62efc63aad"},
-    // CHANGED 2026-11-07, as in kMovingPins and for the same reason.
-    {"preview.1001x777.f50", "30b14e2d5ceaef8881f81232d9a764fb0f3722edd71f45ae571605fb9e58b141"},
-    {"preview.1920x1080.f50", "ca07a614060b69d8bbc1ac7272872d245da9393ad5ae6d029d6cf0d3a3021ae6"},
-    {"preview.2048x1080.f50", "97a72b08a99eeaf550c09dac65c194692a7bc0430066b0d2d61933d87434b53e"},
-    {"preview.3840x2160.f50", "c9ad14cd60f502785bec5be4f81b6c1e3333f59cae6f088c3a6655036cdd821a"},
+    // CHANGED 2026-11-07, as in kMovingPins and for the same reason. RE-PINNED 2026-12-05 as in
+    // kMovingPins (round PM: the caption chip went to the status bar), from the same four values.
+    {"preview.1001x777.f50", "647241449b5a00358ba37d8dfc56bccb25db45fbdb30bb9c877085823659638a"},
+    {"preview.1920x1080.f50", "46b9829bdeb60035991a45f9807cb29c092ff71186095bef8c81f310011fbd6e"},
+    {"preview.2048x1080.f50", "e24cb55563ce5e87987ebe882fd406b68358ac1403f64f7607021f70f9527563"},
+    {"preview.3840x2160.f50", "e0d8eccfe156ca99c34bb216579eaeedc6c38679215e834bfd39de966143b6a5"},
 };
 
 // THE ROW PINS' EVALUATION HALF (rp; the Phase 2 spec's 8.1, before 2D):
@@ -2206,11 +2223,17 @@ int main(int argc, char **argv)
             // them they differ only outside the frame.
             const QVector<Scene *> pinned = buildMoving(0.0);
             {
+                // RE-PINNED 2026-12-05 (round PM: the caption chip went to the status bar - see kPins;
+                // each value below is the one rendered where the old one was, the chip's place alone
+                // differing). Before: ca07a614060b69d8bbc1ac7272872d245da9393ad5ae6d029d6cf0d3a3021ae6,
+                // a913f1a95fc39bbb81388c4cb1c88242bf3c56610f4fee67363d13a5a2c5ee9a,
+                // c9ad14cd60f502785bec5be4f81b6c1e3333f59cae6f088c3a6655036cdd821a,
+                // 78286c3d49e1acce4dfa1c0736acbc5332e39cf48ac46f32916aae6c14f3ee54.
                 const char *const oldPin[4] = {
-                    "ca07a614060b69d8bbc1ac7272872d245da9393ad5ae6d029d6cf0d3a3021ae6",
-                    "a913f1a95fc39bbb81388c4cb1c88242bf3c56610f4fee67363d13a5a2c5ee9a",
-                    "c9ad14cd60f502785bec5be4f81b6c1e3333f59cae6f088c3a6655036cdd821a",
-                    "78286c3d49e1acce4dfa1c0736acbc5332e39cf48ac46f32916aae6c14f3ee54"};
+                    "46b9829bdeb60035991a45f9807cb29c092ff71186095bef8c81f310011fbd6e",
+                    "5d3a712b6828e561394feaa92400faca5d74ea7f6addc4aab9dee01895ffc61e",
+                    "e0d8eccfe156ca99c34bb216579eaeedc6c38679215e834bfd39de966143b6a5",
+                    "38ecb31d07e54457b5433d602b21c94ec62d064b42ecef697a209eea23e6c167"};
                 QWidget host;
                 host.setAttribute(Qt::WA_DontShowOnScreen, true);
                 host.resize(960, 540);

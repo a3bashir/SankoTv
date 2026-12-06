@@ -254,6 +254,9 @@ inline constexpr int kFileVersion3DLayers = 9;
 // own pose, then the group's. Only a project with a folder that has motion kept is written so - an older
 // build refuses it rather than drop the group's motion silently - and one without stays the version it
 // was. Reads 1 to 10.
+// (Round GA-b, 2026-12-05: a layer's or folder's "motion" may also say "posingPivot": [x, y] in frame space - where
+// the Move box turns and sizes its keys, the cross Pivot Point moves. No new version: it changes no frame, and an
+// older build that drops it shows the cross at the motion centre, as a file without it opens here.)
 inline constexpr int kFileVersionGroupMotion = 10;
 // The newest version this build reads (MainWindow refuses a later one).
 inline constexpr int kFileVersionNewest = kFileVersionGroupMotion;

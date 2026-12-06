@@ -143,7 +143,8 @@ public:
     // are selected on the FRAMES lane; empty: none (round FC-a).
     void setFrameSelectionNote(const QString &note);
     QString frameSelectionNoteForTest() const { return m_frameSelectionNote; }
-    // The film's frame note: the page's previewRunNoteText - a null string while the film is not up.
+    // Playback Mode's note and the film's frame note: the page's previewRunNoteText - a null string
+    // while the film is not up; the bar's note before every tool's while it is (round PM).
     void setPreviewNoteProvider(std::function<QString()> provider);
 
     // Light table: the neighbouring panels behind the current drawing - the panel before as
@@ -953,6 +954,16 @@ public:
     QPolygonF posePathForTest() const;  // the dotted path, widget px
     QString poseChipForTest() const { return poseChipText(); }
     bool poseDraggingForTest() const { return m_poseDrag != PoseNone; }
+    // THE POSING PIVOT BY HAND (group animation round GA-b; Figma GA-2 814:757 with the user's answers 1, 2 and 4,
+    // reworked 2026-12-05 with their decisions a to h after hand test GA-b): the Move bar's Pivot Point on, with the
+    // Move tool on an animated layer or group that has keys - the cross is a handle (drawn larger). A drag moves the
+    // ONE posing pivot of all its keys (Layer::posingPivot): the cross follows the pen and lands on the art as shown
+    // at the playhead; nothing else moves, and no frame changes - it is where the Move box turns and sizes a key, and
+    // the in-betweens still turn about the motion centre (Layer::pivot). On release the page keeps it as one step
+    // (layerPivotEdited). A double-click on the cross puts it at the centre of the art at the playhead. Esc ends a
+    // drag; Esc with none turns Pivot Point off.
+    bool posePivotOnForTest() const { return posePivotOn(); }
+    bool posePivotDraggingForTest() const { return m_poseDrag == PosePivot; }
 
     // A 3D LAYER WITH THE MOVE TOOL (Camera Phase 3, round 3C, 2026-12-01; Figma C3-2 784:757, approved
     // with the user's seven answers). The Move tool on a 3D layer needs no Animate diamond: its box
@@ -1018,6 +1029,10 @@ signals:
     // LAYER MOTION (batch I-1): the Move box let go on an animated layer - the pose it
     // made at the playhead, and the pivot it turned and sized about (stage px).
     void layerPoseEdited(int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot);
+    // THE POSING PIVOT BY HAND (round GA-b, reworked): the cross let go somewhere new, or double-clicked (`reset`:
+    // the centre of the art at the playhead) - the new posing pivot, stage px, a point of the art as drawn; the page
+    // keeps it, one step, no key changed.
+    void layerPivotEdited(int layerIndex, const QPointF &pivotOnStage, bool reset);
     // The eraser preset changed (library selection): the Size CTL bar
     // mirrors size/opacity the way paintBrushChanged mirrors the brush.
     void eraserBrushChanged();
@@ -1817,7 +1832,7 @@ private:
     std::function<ShotCameraView()> m_shotCamProvider;
     ShotCameraView shotCameraView() const;
     // LAYER MOTION (batch I-1): see setMotionProvider.
-    enum PoseDrag { PoseNone, PoseMove, PoseScale, PoseRotate };
+    enum PoseDrag { PoseNone, PoseMove, PoseScale, PoseRotate, PosePivot };
     std::function<MotionView()> m_motionProvider;
     MotionView motionView() const { return m_motionProvider ? m_motionProvider() : MotionView(); }
     bool poseMode() const;                       // the Move tool on a layer whose Animate is on
@@ -1837,6 +1852,19 @@ private:
     void paintPoseGhosts(QPainter &painter) const; // canvas space: copies at the other keys, the path
     void paintPoseBox(QPainter &painter) const;    // widget space: the box, the pivot, the chip
     QString poseChipText() const;
+    // THE POSING PIVOT BY HAND (round GA-b, reworked; see posePivotOnForTest).
+    bool posePivotOn() const;                      // Pivot Point on, the Move tool on a posed layer with keys
+    bool posePivotHandleAt(const QPointF &widgetPos) const; // the cross's handle under the pen (12 px)
+    QPointF posingPivot() const;                   // stage px, the art as drawn: the cross's point (live while dragged)
+    // Stage px before the group's pose: where the cross is with the layer at `pose` - the posing pivot through it.
+    QPointF crossFor(const shotcam::LayerPose &pose) const;
+    // "  ·  moved by Ball" for a layer of a moving group, else empty (GA-1 section 6).
+    QString movedByText(const Layer &layer) const;
+    QPointF m_pivotStart, m_pivotLive; // stage px, the art as drawn: the posing pivot at the press, and now
+    QPointF m_pivotPressW;             // the press, widget px
+    QPointF m_pivotCrossW;             // the cross at the press, widget px
+    bool m_pivotMoved = false;         // the pen has gone 3 px from the press (a double-click's wobble is not a move)
+    QTransform m_pivotFromWidget;      // widget px to the art as drawn, at the playhead (the cross's map, inverted)
     // A 3D LAYER WITH THE MOVE TOOL (round 3C): see modelMode above.
     struct ModelRings // widget px
     {
@@ -1919,7 +1947,7 @@ private:
     PoseDrag m_poseDrag = PoseNone;
     shotcam::LayerPose m_poseStart, m_poseLive;
     QPointF m_posePressC;  // canvas px
-    QPointF m_posePivotC;  // the pivot as posed at the press, canvas px
+    QPointF m_posePivotC;  // the cross (the posing pivot) as posed at the press, canvas px: the turn's and size's centre
     mutable qint64 m_poseArtKey = 0;
     mutable QRect m_poseArtRect;
     mutable QHash<QString, QPair<qint64, QRect>> m_artBoundsCache; // a group's layers' art (round GA-a), by id

@@ -141,9 +141,6 @@ public:
     // with whether it is a refusal (amber). With no sink (a page with no workspace) they are
     // tooltips at the pointer, as before.
     void setNoteSink(std::function<void(const QString &, bool warning)> sink);
-    // The gate's pointer (StoryboardPage::setRealPointerIgnoredForTest): the preview's REAL
-    // pointer moves wake no stage (StageClear) - only the moves a check sends.
-    void setRealPointerIgnoredForTest(bool ignored);
     QRect transportPillRectForTest() const;
     bool audioMutedForTest() const; // what the player itself reports
     int audioVolumeForTest() const { return m_tracks.audioVolume; }
@@ -253,9 +250,10 @@ public:
     // For the Dev Recorder's statePoll: "shotCam." keys (the recorder's own
     // "camera" events are the canvas VIEW).
     QVariantMap shotCamDevrecState() const;
-    // The preview's caption chip shown or not (StageClear: off while the
-    // stage is clear), and its rect for the gate (empty when not shown).
-    void setPreviewChromeShown(bool shown);
+    // What the preview shows, "Scene 1 — Panel 2" (null while it is not up): the status
+    // bar's note in Playback Mode (round PM; until then a chip over the picture said it).
+    QString previewCaption() const;
+    // The chip's rect for the gate: empty since round PM (no chip over the picture).
     QRect previewCaptionRectForTest() const;
     // The paint without its black bars (the old bleed), so a check can show
     // what they take away and that they take nothing else.
@@ -351,10 +349,11 @@ signals:
     // The preview came over the canvas (true) or went (false). The Camera
     // bar is disabled while it covers the canvas (Phase 1B follow-up).
     void previewShownChanged(bool shown);
-    // The film started or stopped (play / pause); a pointer move over the
-    // preview. Both feed StageClear (the stage clears while the film plays).
+    // The film started or stopped (play / pause): StageClear's compact bar follows it.
     void playingChanged(bool playing);
-    void previewPointerMoved();
+    // The preview shows a panel (it came up, or the film reached another): the status bar's
+    // note in Playback Mode names it (round PM).
+    void previewPanelShown();
     // The compact bar (see setCompact): its state, and its chevron pressed.
     void compactChanged(bool compact);
     void compactExpandRequested();
@@ -510,6 +509,8 @@ private:
     void onCameraTick();        // 60 Hz while playing: a move is smooth
     void enterPreview();
     void showPreviewFrame();
+    // First / Previous / Next / Last asked for: Playback Mode kept while it is up (round PM).
+    void requestTransportStep(int flatIndex);
     void updateTotalLabel();
     QString formatTime(int seconds) const;
 
@@ -568,6 +569,7 @@ private:
     PanelDisplay *m_display = nullptr;  // the preview, a child of m_previewHost
     QPointer<QWidget> m_previewHost;    // the drawing canvas
     bool m_previewShown = false;
+    bool m_transportStep = false;       // a step of the play bar is selecting (requestTransportStep)
     QWidget *m_body = nullptr;          // everything below the header row
     QPushButton *m_collapseButton = nullptr;
     bool m_collapsed = false;

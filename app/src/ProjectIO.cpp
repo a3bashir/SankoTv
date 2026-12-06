@@ -323,6 +323,11 @@ int layerMotionFromJson(const QJsonObject &motion, Layer *layer)
     if (pivot.size() == 2 && pivot.at(0).isDouble() && pivot.at(1).isDouble()
         && std::isfinite(pivot.at(0).toDouble()) && std::isfinite(pivot.at(1).toDouble()))
         layer->pivot = QPointF(pivot.at(0).toDouble(), pivot.at(1).toDouble());
+    // The posing pivot (round GA-b, reworked): absent (an older file), the cross is at the motion centre.
+    const QJsonArray posing = motion.value(QStringLiteral("posingPivot")).toArray();
+    layer->posingPivotSet = posing.size() == 2 && posing.at(0).isDouble() && posing.at(1).isDouble()
+        && std::isfinite(posing.at(0).toDouble()) && std::isfinite(posing.at(1).toDouble());
+    layer->posingPivot = layer->posingPivotSet ? QPointF(posing.at(0).toDouble(), posing.at(1).toDouble()) : QPointF();
     layer->keys.clear();
     for (const QJsonValue &v : motion.value(QStringLiteral("keys")).toArray()) {
         const QJsonObject k = v.toObject();
@@ -1658,7 +1663,15 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                 // the file is version 6. A FOLDER'S (round GA-a): the group's, in the same form;
                 // with one, the file is version 10 (the user's answer 5 to GA-1).
                 if (layer.hasMotionData() && layer.type != QLatin1String("background")) {
-                    layerObj[QStringLiteral("motion")] = layerMotionJson(layer);
+                    QJsonObject motion = layerMotionJson(layer);
+                    // THE POSING PIVOT (round GA-b, reworked 2026-12-05; the user's decision f): where the Move box
+                    // turns and sizes a key, frame space - only when moved. It changes no frame, so it is written
+                    // here and not in layerMotionJson (the flatten's content, flattenContent): moving it rewrites no
+                    // picture. No new version: an older build drops it and shows the cross at the motion centre,
+                    // as an older file opens here.
+                    if (layer.posingPivotSet)
+                        motion[QStringLiteral("posingPivot")] = QJsonArray{layer.posingPivot.x(), layer.posingPivot.y()};
+                    layerObj[QStringLiteral("motion")] = motion;
                     anyMotion = true;
                     if (layer.type == QLatin1String("group"))
                         anyGroupMotion = true;
