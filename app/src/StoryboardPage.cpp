@@ -6646,9 +6646,10 @@ void StoryboardPage::applyPanelMargin(Panel *panel, const QMargins &margin)
         if (m_canvas)
             m_canvas->stageChanged();
     }
-    if (m_animatic) {
-        m_animatic->leavePreview();
+    if (m_animatic) { // Playback Mode kept, its picture shown again (round PM-b, the user's answer 4)
+        m_animatic->stopForEdit();
         m_animatic->refreshThumbnails();
+        m_animatic->refreshPreviewPicture();
     }
     updateOnionGhost();
     updateLightTable();
@@ -9860,6 +9861,7 @@ protected:
         auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Alt && !key->isAutoRepeat()) // never taken: the menu bar's too
             m_page->noteAltKey(receiver, event->type() == QEvent::KeyPress);
+        m_page->noteSpaceDown(key); // never taken: where Space went down (round PM-b)
         // ...then, what no one else took: Esc for the frames selected, and Space - never a
         // button's press (round FC-a, the user's word after hand test LT).
         return m_page->routeToolbarsKey(receiver, key) || m_page->routeCanvasKey(receiver, key)
@@ -10166,6 +10168,19 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
     // (updateTimelineKeys). With no film up, the pointer decides as before.
     addKey(QKeySequence(Qt::Key_Space), true,
            [this] { m_animatic->togglePlay(); }, true);
+    // SPACE OVER THE CANVAS: A TAP PLAYS, A HOLD PANS (round PM-b, the user's answer 1 of
+    // 2026-12-06; until then Space over the canvas only panned). Pressed and let go over the
+    // canvas with no drag while it was held, it starts Playback Mode and plays, as the
+    // timeline's Space does; held with a drag it pans as always, and its release after a pan
+    // never plays (DrawingCanvas::spaceTapped). Decided by whether a drag happened, never by
+    // the clock. Let go over the canvas too - not after the pointer has gone elsewhere.
+    connect(m_canvas, &DrawingCanvas::spaceTapped, this, [this] {
+        if (!m_animatic || m_animatic->previewVisible() || m_animatic->isPlaying())
+            return;
+        if (!m_spaceDownOverCanvas || !m_pointerOverCanvas || !m_canvas->isVisible() || typingInTextField())
+            return; // pressed elsewhere (noteSpaceDown), or let go elsewhere
+        m_animatic->togglePlay();
+    });
     addKey(QKeySequence(Qt::Key_Home), true, [this] { m_animatic->goFirst(); });
     addKey(QKeySequence(Qt::Key_End), true, [this] { m_animatic->goLast(); });
     addKey(QKeySequence(Qt::Key_Escape), true, [this] {
@@ -10772,6 +10787,16 @@ void StoryboardPage::notePointerAt(QObject *receiver, QPointerEvent *event)
         pointerArrivedOverCanvas();
 }
 
+// WHERE SPACE WENT DOWN (round PM-b, the user's answer 1; see the header). Every Space pressed
+// in the application passes here first, before any widget has it; a repeat is the same press.
+void StoryboardPage::noteSpaceDown(const QKeyEvent *event)
+{
+    if (event->key() != Qt::Key_Space || event->type() != QEvent::KeyPress || event->isAutoRepeat())
+        return;
+    const bool overPreview = m_pointerOverPreview && m_animatic && m_animatic->previewVisible();
+    m_spaceDownOverCanvas = m_canvas && m_pointerOverCanvas && !overPreview && m_canvas->isVisible();
+}
+
 // The pointer has come over the canvas: a Space pressed on the way and still down is
 // the canvas's from here, as if it had been pressed now.
 void StoryboardPage::pointerArrivedOverCanvas()
@@ -10784,6 +10809,7 @@ void StoryboardPage::pointerArrivedOverCanvas()
         return;
     QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
     m_canvas->routedKey(&press);
+    m_canvas->forgetSpaceTap(); // pressed on the way, not over the canvas: a hold for a pan, never a tap (round PM-b)
 }
 
 void StoryboardPage::setPointerDeviceForTest(qint64 uniqueId)
@@ -12130,6 +12156,11 @@ void StoryboardPage::setUndoStack(QUndoStack *stack)
             if (m_canvas && (m_canvas->tool() == DrawingCanvas::Camera
                              || (currentScene() && !currentScene()->camera.isEmpty())))
                 m_canvas->refreshShotCamera();
+            // PLAYBACK MODE STAYS through an edit (round PM-b, the user's answer 4): every step -
+            // done, undone or redone - is shown in the preview as the panel now is (nothing while
+            // it is not up).
+            if (m_animatic)
+                m_animatic->refreshPreviewPicture();
         });
 }
 
@@ -13058,16 +13089,22 @@ QString StoryboardPage::redoStepText() const
 
 // THE ONE DOOR to the document history, for the Edit menu and the floating
 // toolbar's buttons alike. The combined workspace gave Undo a first step -
-// leave the animatic preview, because undo changes the document and should
+// the preview dealt with, because undo changes the document and should
 // not do so behind a picture of something else - and that step was added to
 // the Edit menu's path only. The toolbar's buttons called the canvas
 // directly and skipped it: with the preview up (the toolbars stay visible
-// over it) a click on Undo changed a drawing the artist could not see. Two
-// call sites that must agree are one function.
+// over it with the stage setting off) a click on Undo changed a drawing the
+// artist could not see. Two call sites that must agree are one function.
+// PLAYBACK MODE STAYS (round PM-b, the user's answer 4 of 2026-12-06: only Esc, or a tap or
+// click on the picture, leaves it; until then Undo and Redo went back to drawing first): the
+// film pauses on the panel the workspace has selected (stopForEdit), the step is undone or
+// redone, and the preview shows the panel as it now is (setUndoStack's indexChanged) - so the
+// change is still seen, in Playback Mode; an undo landing on another panel selects it, and the
+// preview shows that one.
 void StoryboardPage::undoDocument()
 {
     if (m_animatic)
-        m_animatic->leavePreview();
+        m_animatic->stopForEdit();
     // A pending QuickShape is cancelled by the first Undo, as always
     // (DrawingCanvas::undo): drawing is never locked, so that comes BEFORE
     // the lock looks at the history (the user's rule, 2026-10-18).
@@ -13088,7 +13125,7 @@ void StoryboardPage::undoDocument()
 void StoryboardPage::redoDocument()
 {
     if (m_animatic)
-        m_animatic->leavePreview();
+        m_animatic->stopForEdit();
     if (m_undoStack && m_undoStack->index() < m_undoStack->count()
         && refuseLockedHistory(m_undoStack->command(m_undoStack->index())))
         return;
@@ -13535,10 +13572,12 @@ void StoryboardPage::applyProjectResize(const QSize &newSize,
     // rendered at panel size and nothing else would trigger them.
     rebuildPanelStrip();
     refreshCurrentThumbNow();
-    // The preview, if it was up, is showing a picture at the old size.
+    // The preview, if it was up, is showing a picture at the old size: shown again at the new
+    // one, Playback Mode kept (round PM-b, the user's answer 4; until then it was left).
     if (m_animatic) {
-        m_animatic->leavePreview();
+        m_animatic->stopForEdit();
         m_animatic->refreshThumbnails();
+        m_animatic->refreshPreviewPicture();
     }
     // A new frame re-made every panel's full images: all but this one go to rest.
     m_layerFolder->sweep();
@@ -13994,8 +14033,8 @@ void StoryboardPage::importModelToPanel()
 {
     if (!currentPanel() || !m_canvas)
         return;
-    if (m_animatic && m_animatic->isPlaying())
-        m_animatic->leavePreview(); // a dialog is about to open over the film: it stops
+    if (m_animatic)
+        m_animatic->stopForEdit(); // a dialog is about to open over the film: it pauses (Playback Mode kept, round PM-b)
     const QString path = m_modelPickerForTest
         ? m_modelPickerForTest()
         : QFileDialog::getOpenFileName(this, QStringLiteral("Import 3D Model"), QString(), modelFileFilter());
@@ -14021,7 +14060,7 @@ bool StoryboardPage::importModelFile(const QString &path)
         return false;
     }
     if (m_animatic)
-        m_animatic->leavePreview(); // the new layer is the workspace's, not the film's
+        m_animatic->stopForEdit(); // the new layer is the selected panel's: shown there (Playback Mode kept, round PM-b)
     m_canvas->commitQuickShape();
     // THE LAYER, named by its file, and ITS PICTURE: the model drawn once for this panel's stage,
     // fitted to the frame (round 3C turns it). Drawn BEFORE anything is copied: a computer that
@@ -14146,8 +14185,8 @@ void StoryboardPage::locateModelFile(int index)
     Panel *panel = currentPanel();
     if (!panel || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
         return;
-    if (m_animatic && m_animatic->isPlaying())
-        m_animatic->leavePreview();
+    if (m_animatic)
+        m_animatic->stopForEdit(); // a dialog is about to open: the film pauses (Playback Mode kept, round PM-b)
     // Where it was, when that folder is still there; else beside the project.
     const QFileInfo stored(panel->layers.at(index).model.file);
     const QString projectFile = m_animatic ? m_animatic->projectFile() : QString();
@@ -14203,7 +14242,7 @@ bool StoryboardPage::locateModelFileAt(int index, const QString &path)
         file = copy.file;
     }
     if (m_animatic)
-        m_animatic->leavePreview();
+        m_animatic->stopForEdit(); // Playback Mode kept (round PM-b)
     m_canvas->commitQuickShape();
     // EVERY LAYER OF THE PROJECT THAT NAMED THE MISSING FILE names the one found, and its picture is
     // drawn from it at its own angle, for its own panel's stage. One undo step for them all - and
@@ -15196,8 +15235,8 @@ void StoryboardPage::replaceModel(int index)
     const Panel *panel = currentPanel();
     if (!panel || index < 0 || index >= panel->layers.size() || !panel->layers.at(index).is3D())
         return;
-    if (m_animatic && m_animatic->isPlaying())
-        m_animatic->leavePreview(); // a dialog is about to open over the film: it stops
+    if (m_animatic)
+        m_animatic->stopForEdit(); // a dialog is about to open over the film: it pauses (Playback Mode kept, round PM-b)
     const QString path = m_modelPickerForTest
         ? m_modelPickerForTest()
         : QFileDialog::getOpenFileName(this, QStringLiteral("Replace Model"), QString(), modelFileFilter());
@@ -15232,7 +15271,7 @@ bool StoryboardPage::replaceModelFile(int index, const QString &path)
         return false;
     }
     if (m_animatic)
-        m_animatic->leavePreview();
+        m_animatic->stopForEdit(); // Playback Mode kept (round PM-b)
     m_canvas->commitQuickShape();
     // THE MODEL IT WILL SHOW: the new file seen from the same angle, at the same place and size, in the same
     // look. The distance, when one was set, keeps its share of "fitted" (what the bar shows, as the Lens keeps

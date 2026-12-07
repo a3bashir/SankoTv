@@ -76,6 +76,12 @@ public:
     void attachPreview(QWidget *canvasArea);
     bool previewVisible() const;
     void leavePreview(); // also stops playback
+    // PLAYBACK MODE IS LEFT ONLY BY ESC, OR A TAP OR CLICK ON THE PICTURE (round PM-b, the user's
+    // answer 4 of 2026-12-06). A change made while it is up - an undo, a stage size, a 3D model, a
+    // panel added or removed, an export - pauses the film (stopForEdit) and shows the panel again
+    // as it now is (refreshPreviewPicture); Playback Mode stays.
+    void stopForEdit();
+    void refreshPreviewPicture();
     QWidget *previewSurface() const; // the widget laid over the canvas
     // The clip's typing field (the clip menu's "Set Duration...", 2026-11-06).
     void openDurationField(int flatIndex);
@@ -415,6 +421,11 @@ public:
     int selectedPanelForTest() const { return m_selected; }
     int itemCountForTest() const { return int(m_items.size()); }
     void advanceForTest() { advance(); }
+    // The film ran to its end in Playback Mode and is paused on its last frame (round PM-b).
+    bool atFilmEndForTest() const { return m_atFilmEnd; }
+    // Where the playback running or paused now started: its panel (flat) and the ms into it.
+    int runStartIndexForTest() const { return m_runStartIndex; }
+    int runStartMsForTest() const { return m_runStartMs; }
     void scrubForTest(int flatIndex) { onScrubbed(flatIndex); }
     // The preview over the canvas, paused on this panel's first frame - as Play then Pause
     // leaves it. (Batch I-1b: in the workspace a scrub no longer opens it; this is how the
@@ -483,7 +494,7 @@ public:
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
-    void hideEvent(QHideEvent *event) override; // leaving the workspace stops playback
+    void hideEvent(QHideEvent *event) override; // leaving the workspace pauses the film (Playback Mode kept)
 
 private:
     struct Item
@@ -569,7 +580,16 @@ private:
     PanelDisplay *m_display = nullptr;  // the preview, a child of m_previewHost
     QPointer<QWidget> m_previewHost;    // the drawing canvas
     bool m_previewShown = false;
-    bool m_transportStep = false;       // a step of the play bar is selecting (requestTransportStep)
+    // THE FILM'S END IN PLAYBACK MODE (round PM-b, the user's answer 4 of 2026-12-06). Where the
+    // playback now running or paused started (its panel, flat, and the ms into it); where a pause
+    // left the playhead, so a Play from there is the same playback going on (a playhead moved since
+    // makes the next Play a new start); and whether the film ran to its end and is paused on its
+    // last frame - the next Play then starts again from where that playback started.
+    int m_runStartIndex = -1;
+    int m_runStartMs = 0;
+    int m_pausedIndex = -1;
+    int m_pausedMs = -1;
+    bool m_atFilmEnd = false;
     QWidget *m_body = nullptr;          // everything below the header row
     QPushButton *m_collapseButton = nullptr;
     bool m_collapsed = false;

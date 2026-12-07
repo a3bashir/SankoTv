@@ -962,9 +962,10 @@ void MainWindow::setupMenuBar()
     connect(prefsAct, &QAction::triggered, this, &MainWindow::onPreferences);
 
     QMenu *viewMenu = menuBar()->addMenu(QStringLiteral("View"));
-    // CLEAR THE STAGE while the film plays (2026-11-02): the bars over the
-    // canvas and the preview's caption fade out on Play. Remembered; the
-    // same switch sits in Preferences > Playback.
+    // CLEAR THE STAGE while the film plays (2026-11-02; round PM, 2026-12-05):
+    // in Playback Mode every bar over the canvas goes at once - no fade - and
+    // comes back as it was when Playback Mode is left (StageClear). Off, the
+    // bars stay. Remembered; the same switch sits in Preferences > Playback.
     m_clearStageAct = viewMenu->addAction(QStringLiteral("Clear the Stage While the Film Plays"));
     m_clearStageAct->setObjectName(QStringLiteral("viewClearStage"));
     m_clearStageAct->setCheckable(true);
@@ -1617,9 +1618,11 @@ void MainWindow::onPreferences()
             m_clearStageAct->setChecked(on);
     });
     playbackLayout->addWidget(clearStage);
+    // (Its words said the bars and a caption faded out on Play until round PM-b: since round PM
+    // they go at once, and the caption is the status bar's.)
     QLabel *clearNote = new QLabel(QStringLiteral(
-        "On Play the floating bars and the preview's caption fade out so the whole picture "
-        "shows; a pointer move brings them back, and pause brings everything back at once."));
+        "In Playback Mode every floating bar goes at once, so the whole picture shows. They come "
+        "back as they were when you leave it: Esc, or a click or tap on the picture."));
     clearNote->setWordWrap(true);
     playbackLayout->addWidget(clearNote);
     playbackLayout->addStretch(1);
@@ -2582,8 +2585,8 @@ sankoexport::MovieResult MainWindow::runMovieExport(const QString &path)
         return busy;
     }
     m_exporting = true;
-    if (m_animatic)
-        m_animatic->leavePreview(); // playback does not run under an export
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->togglePlay(); // playback does not run under an export: it pauses, Playback Mode kept (round PM-b)
 
     MovieRequest request;
     request.outPath = path;
@@ -2656,8 +2659,8 @@ sankoexport::FilesResult MainWindow::runPngExport(const QString &folder)
         return busy;
     }
     m_exporting = true;
-    if (m_animatic)
-        m_animatic->leavePreview();
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->togglePlay(); // it pauses, Playback Mode kept (round PM-b)
     // The stills show the shot at each panel's first frame (Phase 1A), or
     // the whole panel with File > Export > Stills Show Full Artwork (1B) -
     // or with the CAMERA track hidden (1C). With a stage margin (2A) the shot
@@ -2694,8 +2697,8 @@ sankoexport::FilesResult MainWindow::runPdfExport(const QString &path)
         return busy;
     }
     m_exporting = true;
-    if (m_animatic)
-        m_animatic->leavePreview();
+    if (m_animatic && m_animatic->isPlaying())
+        m_animatic->togglePlay(); // it pauses, Playback Mode kept (round PM-b)
     // The stills show the shot at each panel's first frame (Phase 1A), or
     // the whole panel with File > Export > Stills Show Full Artwork (1B) -
     // or with the CAMERA track hidden (1C). With a stage margin (2A) the shot

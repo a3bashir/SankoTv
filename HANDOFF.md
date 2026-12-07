@@ -1,5 +1,166 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-07 (07:59): HAND TEST PM-b READ - NO STEP FAILED (MANY NOT IN THE RECORDING); PM-b'S FOUR CHOICES CONFIRMED; FIGMA GA-3 (826:757) APPROVED WITH THE USER'S SIX ANSWERS; PM-b COMMITTED NEXT, THEN ROUND GA-c
+THE USER'S WORD (pasted 2026-12-07 morning; verbatim):
+"Hand test PM-b done: all steps looked right. Read every Dev Recorder session made after 17:06 on 6 December, oldest
+ first. Confirm from system.txt that it ran the Dec 6 2026 17:06:03 build (git e9e28f0c3+dirty) and that the title bar
+ named "TEST COPY - small pirate, PM-b", then report pass, fail or "not tested" per step of handtest_PM-b.md.
+ PM-b's four choices are confirmed as built: a pen or mouse press without a move while Space is held counts as a drag,
+ so letting go of Space does not play; opening a project still leaves Playback Mode; another page or a minimise pauses
+ the film and keeps Playback Mode; an edit pauses the film and shows the result in the preview.
+ Figma GA-3 (826:757) is approved as proposed, with my answers to its six questions. Record them in HANDOFF:
+ 1. Yes, the ring on the dotted path where the swing point is, shown only while the cross is away from it, as proposed.
+ 2. A layer dragged into or out of an animated group at a frame where the group is at rest (its pose there changes
+ nothing) gets no key; it stays un-animated.
+ 3. Ungroup, when a member has keys of its own: (a) keys at both sets' frames, as you proposed.
+ 4. A member's copy that lands outside the group carries the group's motion in its own keys, so it matches the original
+ in every frame, as you proposed.
+ 5. Duplicate and Duplicate to Panel are enough for groups in GA-c; no Copy Layer / Paste Layer.
+ 6. Yes, the Selection bar's Add / Remove / Move get the UI skill's "on" look in GA-c too, like the Move bar's modes.
+ If it ran the right build and nothing failed:
+ 1. Commit and push PM-b with its HANDOFF notes, matching its hash list, git status clean.
+ 2. Then build round GA-c from Figma GA-3 with my six answers above, following the UI skill. Keep requirements b, d and
+ e: every change one undo step restored byte for byte, the same picture everywhere, and the parent-transform design for
+ Phase 4. If GA-c needs any control, menu entry or note that GA-3 does not show, put a Figma proposal in area 003 first
+ and stop for my answers on that part.
+ Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+ green in both builds), a fresh TEST COPY "small pirate, GA-c" with the Ball group, the exe stamp and a short hand-test
+ list (handtest_GA-c.md). Don't commit until my hand test passes. Mark Figma GA-3 BUILT only after GA-c is committed.
+ Don't use Figma or any other window while the quick check or the gate runs.
+ If anything failed or the build is wrong, commit nothing and report.
+ ALL DONE when finished, and send a notification."
+THE READING: one session after 17:06, 20261207-074902 (07:49, 318.9 s). system.txt: Release, git e9e28f0c3+dirty,
+ built Dec  6 2026 17:06:03 - RIGHT BUILD. Title bar (screenshot t00035086): "SANKO TV — TEST COPY - small pirate,
+ PM-b"; the close asked to save "TEST COPY - small pirate, PM-b", Discard chosen.
+ 0 PASS (BALL reached by its clip at 46.2 s). 1 PASS (294.6 s: BALL's clip, the pen over the canvas, Space tapped -
+ Playback Mode plays BALL from frame 761; all eight canvas taps, the pen or mouse over DrawingCanvas, started it).
+ 2 PASS (298.0 s and four times before: paused on frame 808, BALL's last, Playback Mode kept - 17 s until the close).
+ 3 NOT TESTED as written (Space was never pressed at the end of a playback that had started at BALL's start; see THE
+ FINDING). 4, 5, 6 NOT TESTED (no pan while Space was held: the view changed only to fit panels). 7 PASS as far as the
+ recorder shows (the Shot Info notes clicked into at 239.7 and 266.0 s, Playback Mode never started; the recorder never
+ logs keys typed in a text field). 8 NOT TESTED as written (a playback from scene 2 with the compact bar's Next and
+ progress strip, 150-174 s, never reached the end). 9 PASS (paused at 44.9 s, a pen click on BALL's clip kept Playback
+ Mode and Space played from there; scrubs on the compact bar's progress strip and its Next steps kept it - the scrub was
+ the play bar's strip, not the timeline ruler). 10 NOT TESTED (no stroke, no Ctrl+Z / Ctrl+Shift+Z). 11 NOT TESTED (no
+ Consistency Board). 12 NOT TESTED (no minimise). 13 Esc PASS (113.4, 116.0, 281.2 s), the pen's tap on the picture
+ PASS (50.7, 64.8, 89.8, 174.3, 225.6 s), the mouse's click on the picture NOT TESTED.
+THE FINDING (not a step; for the user): after Playback Mode is left at the film's end (a tap or Esc), the playhead
+ stays on BALL's last frame (808). A tap then starts a NEW playback there, which ends at once, and Space replays it
+ from 808 - nothing visible plays: 56.6 s tap, Space at 57.7, 59.3 and 61.1 s, the picture still on frame 808 (screenshot
+ t00059563); the user clicked BALL's clip before every Space after that (62.3, 76.8, 85.5, 107.8, 293.9 s). As built
+ to answer 4's words. A possible rule, NOT built: a new playback that would start on the film's last frame starts from
+ the selected panel's first frame. Waits for the user's word.
+
+## STATUS 2026-12-06 (18:30): ROUND PM-b (THE USER'S ANSWERS 1-4) BUILT, QUICK CHECK GREEN, GATE PMB1 GREEN IN BOTH BUILDS, EXE Dec  6 2026 17:06:03; NOT COMMITTED - WAITS FOR HAND TEST PM-b
+WHAT PM-b DOES (the user's answers 1-4 of 2026-12-06, recorded in the 14:43 section below):
+ 1 SPACE OVER THE CANVAS: A TAP PLAYS, A HOLD PANS. DrawingCanvas: a Space press with NOTHING pressed (no pan, turn or
+   stroke under way, the pen off the tablet, no mouse button) may be a tap (m_spaceTap); any pen touch or mouse press
+   while it is held (moved or not) makes it a pan; its release emits spaceTapped() only if still a tap and no pan is
+   under way. StoryboardPage plays on spaceTapped only when Space went DOWN over the canvas (noteSpaceDown, from
+   CanvasKeyRouter, which sees every Space first) and comes UP over it, the canvas shown, no text field typing, no
+   preview up. Decided by presses, never by the clock. CHOICE TO REPORT: a pen or mouse PRESS WITHOUT A MOVE while
+   Space is held counts as a drag (no play).
+ 2 (camh) READ POINTER-PROOF: runCamHandlesPass runs under wincur::RealPointerUnheard (Windows' messages for the real
+   pointer at rest dropped from the queue; adopt() uses SendMessage and is not filtered). The pointer is never moved.
+   NEW CONTROL (camh-1c), gate PM2's layout: WM_SETCURSOR + WM_MOUSEMOVE for the spot where the user's pointer rested in
+   PM2 (1342, 697) - inside the window, off the canvas, over the timeline - after the pen's hover by corner 2: the OLD
+   reading (heard) reads 'other' / the window's 'shape 13' while the canvas set the curved arrow (as PM2 failed); the
+   NEW reading (unheard) reads the curved arrow towards 315 deg. Red run: unheard switched off for the new reading ->
+   (camh-1c) FAIL (camh_redA.txt).
+ 3 MainWindow.cpp's stale "fade out on Play" comment rewritten (the bars hide at once, StageClear).
+ 4 PLAYBACK MODE STAYS: at the film's end (with the preview up) advance() pauses on the last panel's LAST FRAME,
+   m_atFilmEnd set, Playback Mode kept. play(): a Play where a pause left the playhead goes on (samePlace); at the
+   film's end it plays again from that playback's start (m_runStartIndex / m_runStartMs, sound sought there too);
+   anywhere else is a new playback. A hand move (movePlayheadTo while not playing) and leavePreview forget the paused
+   place. ONLY Esc, or a tap or click on the picture, leaves: setSelectedPanel (clip, scenes lane, strip, undo landing),
+   scrubs, ruler clicks, Undo / Redo (Edit menu, toolbar, keys), the dialogs (stopForEdit: pause, back to the selected
+   panel, picture refreshed), another page and a minimise (hideEvent: pause only) all KEEP it.
+   EXCEPTIONS TO REPORT: a project load still leaves (loadScenes); a structure change that leaves no panel leaves;
+   edits pause the film and show the result in the preview; another page / minimise pause it.
+CHECKS: new pass runPlaybackModeBPass (slice "pmb", also in "playback" and the full run): (pmb1) tap plays; (pmb2) pen
+ drag pans, no play; (pmb3) pen press without a move, no play; (pmb4) mouse drag pans, no play; (pmb5) pressed away
+ from the canvas, let go over it: no play; (pmb6) the film's end stays, last frame, Space replays from the run start;
+ (pmb7) control: a mid-film pause goes on; (pmb7b) a hand move back to the exact ms is a new playback; (pmb8) clip,
+ scrub, Ctrl+Z, Ctrl+Shift+Z keep PM, the preview picture changing; (pmb9) another page and a minimise keep PM;
+ (pmb10) control: Esc leaves. pmb 12/12, camh 20/20 green. All by Windows' keys / mouse / the pen's window-system
+ events; none by the clock.
+RED RUNS (each marked "// RED RUN", removed, sources hash-verified): A presses no longer clear the tap -> (pmb2)
+ (pmb3) (pmb4) FAIL (first run also (pmb5) by cascade; the check then made to start each case outside PM, A2 shows
+ only the three); B the went-down-over-the-canvas test and movePlayheadTo's forgetting off -> (pmb5) (pmb7b) FAIL;
+ C fromRunStart off -> (pmb6) FAIL; D the film-end branch off -> (pmb6) FAIL (+ (pmb7b) knock-on); E leavePreview put
+ back in setSelectedPanel, hideEvent, stopForEdit -> (pmb8) (pmb9) FAIL (+ (pmb10) knock-on).
+CHANGED CHECKS (old -> new wording; each with its control):
+ (af) "selecting a panel (its clip) leaves the preview and puts the playhead on that panel (control: the preview was
+   up)" -> "selecting a panel (its clip) keeps the preview - Playback Mode stays (round PM-b, your answer 4: only Esc or
+   a tap or click on the picture leaves) - and puts the playhead on that panel (control: the preview was up)".
+ (af) "playing off the end stops, goes back to drawing, and parks the playhead on the selected panel (control: it was
+   playing)" -> "playing off the end stays in Playback Mode, paused on the last panel's last frame (round PM-b, your
+   answer 4) (control: it was playing)". NEW after it: "(af) ...and Play there plays again from where that playback
+   started - panel 2 (round PM-b, your answer 4)".
+ (af) "going to another screen (the Consistency Board) stops playback and drops the preview (control: it was playing,
+   and the screen did change)" -> "going to another screen (the Consistency Board) pauses playback and Playback Mode
+   stays for when you come back (round PM-b, your answer 4) (control: it was playing, and the screen did change)".
+ (af) "Edit > Undo while previewing leaves the preview before it undoes (control: the preview was up, and something
+   was undone)" -> "Edit > Undo in Playback Mode undoes and Playback Mode stays, paused (round PM-b, your answer 4)
+   (control: the preview was up, and something was undone)".
+ (af) "the TOOLBAR's Redo and Undo leave the preview before they act, like the Edit menu's (control: the preview was
+   up each time, and each did redo / undo)" -> "the TOOLBAR's Redo and Undo act in Playback Mode and it stays, like the
+   Edit menu's (round PM-b, your answer 4) (control: the preview was up each time, and each did redo / undo)".
+ (at) "...the end of the film stops the follow timer, and the playhead's return to panel 1 - off-screen by then -
+   brings the view back to it" -> "...the end of the film stops the follow timer, and - Playback Mode staying, paused on
+   the last frame (round PM-b, your answer 4) - the playhead stays there at the end of the strip".
+ (sc1) "...and a click on the ruler takes the paused preview away: the workspace, the playhead at that frame" ->
+   "...and a click on the ruler keeps the paused preview - Playback Mode stays (round PM-b, your answer 4) - the
+   playhead at that frame" (then Esc's leave for the checks after it).
+ (fc15) "control: ... over the canvas - the + still with the keyboard - it is the pan; in a text field it types a
+   space" -> "control: ... over the canvas - the + still with the keyboard - held it is the pan, and let go with no
+   drag it is a tap that plays (round PM-b, your answer 1); in a text field it types a space".
+ (ta1) "held and let go with no press between, the list still focused: both are the canvas's, and the list hears
+   neither" -> "held and let go with no press between, the list still focused: both are the canvas's - a tap, which
+   plays (round PM-b, your answer 1) - and the list hears neither" (the quick check found it: the tap left Playback
+   Mode up for the floating-toolbar part; Esc's leave added after it).
+ (camh-0) "...(GetCursor, once its Qt plugin was told which window is under the mouse): inside the frame the four
+   arrows, ..." -> "...(GetCursor, once its Qt plugin was told which window is under the mouse, and deaf from then on to
+   Windows' own messages for the real pointer at rest, wherever it rests): inside the frame the four arrows, ...".
+ (cur6) wording unchanged; after its Space press and release (a tap now) Esc's leave is added, so (cur7) and (cur8)
+   run in the workspace (the quick check found them red under the preview).
+QUICK CHECK: first run (15:55-16:25) camera exit 0, lifecycle 2481 checks 3 FAIL ((cur7), (cur8), (ta1): the tap
+ above); fixed in the checks only; batchg slice 49/49; rerun 16:29-16:58 lifecycle PASS 2481/0.
+GATE PMB1 (17:03-18:27, normal mode): GREEN - every family in Release and Debug (lifecycle 2481/0 both, camera 424/0
+ both, the other seven families 0 failures), FAMILIES FAILING 0 and 0. Exe built Dec  6 2026 17:06:03, git
+ e9e28f0c3+dirty, SankoTV.exe sha256 dbfe97b3102b...; sources after the gate as gated (sha1: AnimaticPage.cpp
+ e7be5f84, StoryboardPage.cpp 6048f76e, DrawingCanvas.cpp 3e07e7ad, ProjectLifecycleTest.cpp d9bf56de), no RED RUN.
+TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, PM-b" (make_gab_copy.py: 98 files, the original
+ unchanged). HAND TEST: Documents\SankoTV-Design\handtest_PM-b.md (13 steps).
+NOT COMMITTED. PM-b IS COMMITTED ONLY AFTER THE USER'S HAND TEST PASSES. FIGMA GA-3 WAITS FOR THE USER'S SIX ANSWERS.
+
+## STATUS 2026-12-06 (14:57): GA-b AND PM COMMITTED e9e28f0c3 AND PUSHED; FIGMA GA-2 (814:757) MARKED BUILT; FIGMA GA-3 (826:757, ROUND GA-c) MADE IN AREA 003 - WAITS FOR THE USER'S SIX ANSWERS, GA-c NOT BUILT; ROUND PM-b STARTED (ANSWERS 1-4 BELOW)
+THE COMMIT: e9e28f0c3 "Rounds GA-b and PM: ..." - the sources as gated in PM3 and this HANDOFF; pushed to origin
+ master; git status clean after it. GA-2's frame renamed "BUILT 2026-12-04 GA-2 - ... committed e9e28f0c3 after hand
+ test GA-b4".
+FIGMA GA-3 (826:757; area 003's first frame, x 19973 y 100, 1660 x 3068; picture
+ Documents\SankoTV-Design\figma-GA3\GA-3_826-757.png). Only what GA-c adds or changes on screen:
+ 1 the cross is the swing point while the keys neither turn nor size (answer 3): the dotted path and its diamonds,
+   drawn through the motion centre, come with the cross; note "Ball · the cross is the swing point".
+ 2 once the keys turn or size: the cross for posing only (as now); PROPOSED a small ring on the dotted path where the
+   swing point is at the playhead (key colour, white edge), only while the cross is away from it; note "Ball · the
+   cross is for posing; the turns go about the ring on the path".
+ 3 a layer dragged into / out of an animated group stays where it is at the playhead with a key of its own (GA-1
+   answer 3); its other keys kept; one "Move Layer" step; note "shine joined Ball · a key at frame 12 keeps it in place".
+   (Today it jumps in the film, the Camera tool and the Move tool's pose; the Drawing view shows layers unmoved.)
+ 4 Ungroup: the group's motion goes into each member's keys (exact for a member with no keys of its own).
+ 5 Duplicate Layer on a group, Duplicate Panel, Copy / Paste Panel and Paste of a drawing on a member already carry
+   the motion (checks only); PROPOSED: a member's copy landing outside the group (mixed duplicate, Duplicate to
+   Panel) takes the group's motion into its own keys.
+ 6 the drawing Move bar's five modes take the UI skill's on look ((gab-2) control changes then). The Warp icon in the
+   mock is a simplified redraw of the real one.
+ QUESTIONS (section 7): (1) the ring - or another mark, or none; (2) into / out of a group at rest at the playhead: a
+ key all the same, or none; (3) Ungroup with a member's own keys: (a) keys at both sets' frames (proposed), (b) a key
+ every frame, (c) refused with an amber note; (4) a copy outside the group carries the motion (proposed) or stays at
+ the playhead only; (5) SankoTV has no Copy / Paste of LAYERS - Duplicate / Duplicate to Panel enough, or a new Copy
+ Layer / Paste Layer (own proposal first); (6) the Selection bar's Add / Remove / Move: the on look too, or leave.
+ GA-c IS NOT BUILT UNTIL THE USER ANSWERS.
+
 ## STATUS 2026-12-06 (14:43, started): HAND TEST GA-b4 READ - NO STEP FAILED (STEP 14 AND PART OF 11 NOT TESTED); THE USER'S ANSWERS 1-4 (SPACE OVER THE CANVAS: TAP PLAYS, HOLD PANS; (camh) POINTER-PROOF; THE STALE COMMENT; PLAYBACK MODE STAYS AT THE FILM'S END); GA-b AND PM COMMITTED AS ONE; THEN FIGMA GA-3 (ROUND GA-c) AND ROUND PM-b
 THE USER'S WORD (pasted 2026-12-06 afternoon; verbatim):
 "Hand test GA-b4 done. Read every Dev Recorder session made after 11:11 on 6 December, oldest first. Confirm from

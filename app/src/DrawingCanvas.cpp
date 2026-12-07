@@ -11378,6 +11378,12 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
         }
     }
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        // A TAP OR A HOLD (round PM-b, the user's answer 1; see forgetSpaceTap): it can be a tap
+        // only when nothing is pressed as it goes down - no pan, turn or stroke under way, the
+        // pen off the tablet, no mouse button down.
+        if (!m_spaceHeld)
+            m_spaceTap = !m_panning && !m_rotating && !m_brushStroke && !m_penContact
+                && QGuiApplication::mouseButtons() == Qt::NoButton;
         m_spaceHeld = true;
         if (!m_panning)
             setCursor(Qt::OpenHandCursor);
@@ -11405,10 +11411,16 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
 void DrawingCanvas::keyReleaseEvent(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        // Let go with no press while it was held: a tap - the page plays the film (round PM-b).
+        // After a pan (a press, moved or not) it is only the pan's end, as always.
+        const bool tap = m_spaceHeld && m_spaceTap && !m_panning;
         m_spaceHeld = false;
+        m_spaceTap = false;
         if (!m_panning)
             setCursor(toolCursor());
         syncPointerOutline(); // the circle again (batch G)
+        if (tap)
+            emit spaceTapped();
         return;
     }
     if (event->key() == Qt::Key_R && !event->isAutoRepeat() && m_rotateHeld) {
@@ -11489,6 +11501,7 @@ bool DrawingCanvas::routedKey(QKeyEvent *event)
 
 void DrawingCanvas::dropSpaceHold()
 {
+    m_spaceTap = false; // never a tap: its release did not come here
     if (!m_spaceHeld)
         return;
     m_spaceHeld = false;
@@ -11514,6 +11527,23 @@ bool DrawingCanvas::event(QEvent *event)
         finishInterruptedStroke();
         if (m_camDrag >= 0)
             shotCameraFinishDrag(); // a camera drag lands, like a stroke
+    }
+    // A PRESS WHILE SPACE IS HELD makes its release a pan's end, not a tap (round PM-b, the
+    // user's answer 1): the pen's touch or any mouse button here, moved or not.
+    switch (event->type()) {
+    case QEvent::TabletPress:
+        m_penContact = true;
+        m_spaceTap = false;
+        break;
+    case QEvent::TabletRelease:
+        m_penContact = false;
+        break;
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        m_spaceTap = false;
+        break;
+    default:
+        break;
     }
     // WHERE THE POINTER IS (batch G): its moves say it (PointerWatch); its leaving the window
     // altogether - for another program - only the Leave does.
@@ -11579,6 +11609,7 @@ void DrawingCanvas::focusOutEvent(QFocusEvent *event)
         commitQuickShape();
     // Losing focus mid-hold would otherwise leave the pan modifier stuck on.
     m_spaceHeld = false;
+    m_spaceTap = false;
     if (!m_panning)
         setCursor(toolCursor());
     QWidget::focusOutEvent(event);

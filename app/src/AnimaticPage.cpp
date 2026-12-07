@@ -101,7 +101,8 @@ public:
     // DEPTH (Phase 2B): the panel shown, for the layered path - each layer
     // placed for its depth through shotcam::drawShot, live (a depth change
     // repaints, nothing is re-flattened). Dropped by clear(), which every
-    // load or structure change reaches through leavePreview().
+    // load reaches through leavePreview(); a structure change shows the
+    // panel under the playhead again (round PM-b: Playback Mode stays).
     void setPanel(const Panel *panel) { m_panel = panel; }
     // LAYER MOTION (batch I-1): the place in the panel its moving layers are posed at - the
     // playhead's frame, live while the film plays. A panel without one ignores it.
@@ -575,12 +576,16 @@ void AnimaticPage::attachPreview(QWidget *canvasArea)
 }
 
 // The workspace is no longer on screen (another page of the window is, or
-// the window is minimised): stop. The old Animatic screen paused in its Back
-// button; there is no such button now, and a film left playing behind the
-// Consistency Board would keep its audio running with nothing to stop it.
+// the window is minimised): the film pauses. The old Animatic screen paused in
+// its Back button; there is no such button now, and a film left playing behind
+// the Consistency Board would keep its audio running with nothing to stop it.
+// PLAYBACK MODE STAYS (round PM-b, the user's answer 4 of 2026-12-06: only Esc,
+// or a tap or click on the picture, leaves it; hand test GA-b4 saw a minimise
+// and restore end it): back on screen it is there, paused where it stopped.
 void AnimaticPage::hideEvent(QHideEvent *event)
 {
-    leavePreview();
+    if (m_playing)
+        pause();
     QWidget::hideEvent(event);
 }
 
@@ -620,6 +625,11 @@ void AnimaticPage::leavePreview()
 {
     if (m_playing)
         pause();
+    // That playback is over (round PM-b): the next Play is a new one, from where it is then.
+    m_pausedIndex = -1;
+    m_pausedMs = -1;
+    m_atFilmEnd = false;
+    m_runStartIndex = -1;
     if (!m_previewShown)
         return;
     m_previewShown = false;
@@ -630,6 +640,23 @@ void AnimaticPage::leavePreview()
     if (m_selected >= 0 && m_selected < m_items.size() && m_selected != m_current)
         seekTo(m_selected);
     emit previewShownChanged(false);
+}
+
+// A change made while Playback Mode is up (round PM-b): the film pauses, and Playback Mode stays.
+// The change is made to the panel the workspace has selected: when the film had played on past
+// it, the playhead goes back to it (as leaving the preview would), so the change is seen.
+void AnimaticPage::stopForEdit()
+{
+    if (m_playing)
+        pause();
+    if (m_previewShown && m_selected >= 0 && m_selected < m_items.size() && m_selected != m_current)
+        seekTo(m_selected);
+}
+
+// ...and the preview shows the panel under the playhead as it now is (nothing while it is not up).
+void AnimaticPage::refreshPreviewPicture()
+{
+    showPreviewFrame();
 }
 
 QString AnimaticPage::previewCaption() const
@@ -2010,7 +2037,16 @@ void AnimaticPage::loadScenes(const QVector<Scene *> &scenes)
 // removed, duplicated, pasted or moved in the workspace.
 void AnimaticPage::refreshStructure()
 {
-    leavePreview();
+    // PLAYBACK MODE STAYS (round PM-b, the user's answer 4; until then the preview was left):
+    // the film pauses, and once the list is read again the preview shows the panel under the
+    // playhead - the workspace selects the panel the change landed on right after. A new
+    // list is a new start: the next Play does not go on from a place counted in the old one.
+    if (m_playing)
+        pause();
+    m_pausedIndex = -1;
+    m_pausedMs = -1;
+    m_runStartIndex = -1;
+    m_atFilmEnd = false;
     rebuildItems();
     // Loop points are flat indices; after an insert or a removal they would
     // name different panels than the ones the user marked.
@@ -2029,6 +2065,10 @@ void AnimaticPage::refreshStructure()
     }
     updateTotalLabel();
     updateTimecodeLabel();
+    if (m_items.isEmpty())
+        leavePreview(); // no panel left to show
+    else
+        showPreviewFrame(); // the picture of a panel that may be gone replaced (no-op unless it is up)
 }
 
 // A panel's duration changed (the workspace applied it, or undid it).
@@ -2058,8 +2098,8 @@ void AnimaticPage::refreshThumbnails()
 // granted, by a transport button, by an undo landing somewhere). State in,
 // nothing out: this never emits a selection request, which is what keeps the
 // two views from answering each other. Selecting moves the playhead to that
-// panel - Play starts from what is on the canvas - and, unless something is
-// playing, puts the drawing back in front.
+// panel - Play starts from what is on the canvas; in Playback Mode the preview
+// shows it (round PM-b).
 void AnimaticPage::setSelectedPanel(int flatIndex)
 {
     if (flatIndex < 0 || flatIndex >= m_items.size())
@@ -2070,20 +2110,18 @@ void AnimaticPage::setSelectedPanel(int flatIndex)
     if (flatIndex < 0)
         return;
     seekTo(flatIndex);
-    // A step of Playback Mode's own play bar keeps Playback Mode, paused too (round PM, the
-    // user's word: "a click on Playback Mode's own play bar never leaves it").
-    if (!m_playing && !m_transportStep)
-        leavePreview();
+    // PLAYBACK MODE STAYS (round PM-b, the user's answer 4 of 2026-12-06: only Esc, or a tap or
+    // click on the picture, leaves it): a panel selected with the film paused in it - a clip or
+    // the scenes lane, the strip, an undo landing - is shown in the preview. Until then such a
+    // selection went back to drawing, and round PM kept the play bar's own steps alone (hand
+    // test GA-b4: a click on the scenes lane left it).
 }
 
 // First, Previous, Next, Last (the play bar's, the compact bar's, Up and Down): the panel
 // asked for, through the workspace - which keeps Playback Mode while it is up.
 void AnimaticPage::requestTransportStep(int flatIndex)
 {
-    const bool was = m_transportStep;
-    m_transportStep = m_previewShown;
     emit panelSelectRequested(flatIndex);
-    m_transportStep = was;
 }
 
 // The playhead, and whatever shows it: the timeline, the timecode, and the
@@ -2095,6 +2133,11 @@ void AnimaticPage::movePlayheadTo(int index)
         return;
     m_current = index;
     m_elapsedMsInCurrentPanel = 0; // playhead restarts at the new panel's left edge
+    if (!m_playing) { // moved by hand, not by the film: the next Play is a new playback (round PM-b)
+        m_pausedIndex = -1;
+        m_pausedMs = -1;
+        m_atFilmEnd = false;
+    }
     if (m_timeline)
         m_timeline->setCurrentPanel(index);
     updateTimecodeLabel();
@@ -2131,15 +2174,15 @@ void AnimaticPage::onScrubbed(int index)
     // IN THE WORKSPACE (the Camera tool's rule since 2026-10-26; every tool's since batch
     // I-1b, the user's note 1 - the workspace sets it) a scrub moves the playhead ON THE
     // CANVAS: the panel under it is SELECTED (the workspace decides, as for a clip click)
-    // and no preview opens - a paused one closes - so the canvas shows that panel at the
-    // playhead's frame. Only Play opens the preview. A page with no workspace (the camera
-    // family's) still previews the panel it scrubs to.
+    // and no preview opens, so the canvas shows that panel at the playhead's frame. Only
+    // Play opens the preview. In Playback Mode it stays, and the preview shows the frame
+    // scrubbed to (round PM-b, the user's answer 4; until then a paused one closed). A page
+    // with no workspace (the camera family's) still previews the panel it scrubs to.
     if (m_scrubShowsCanvas) {
         if (index != m_selected)
             emit panelSelectRequested(index); // -> setSelectedPanel -> seekTo
         if (index != m_current)
             seekTo(index); // the workspace did not select it: look anyway
-        leavePreview();
         return;
     }
     seekTo(index);
@@ -2162,10 +2205,10 @@ void AnimaticPage::onScrubbedTo(int index, int frameInPanel)
         return;
     if (m_playing)
         pause();
-    // In the workspace a scrub inside the panel under the playhead leaves a paused preview
-    // too, and selects that panel if the film had played on past the selected one
-    // (batch I-1b: while you scrub you are in the workspace).
-    if (index != m_current || (m_scrubShowsCanvas && (m_previewShown || index != m_selected)))
+    // In the workspace a scrub inside the panel under the playhead selects that panel if the
+    // film had played on past the selected one (batch I-1b: while you scrub you are in the
+    // workspace). A paused preview stays up (round PM-b; until then it closed here too).
+    if (index != m_current || (m_scrubShowsCanvas && index != m_selected))
         onScrubbed(index);
     const int fps = m_timeline ? qMax(1, m_timeline->fps()) : 24;
     const int frames = shotcam::panelFrames(*m_items.at(index).panel, fps);
@@ -2250,12 +2293,36 @@ void AnimaticPage::play()
 {
     if (m_items.isEmpty())
         return;
+    // THE SAME PLAYBACK GOING ON, OR A NEW ONE (round PM-b, the user's answer 4 of 2026-12-06).
+    // A Play where a pause left the playhead goes on with that playback; anywhere else - the
+    // playhead moved since (a scrub, a panel selected, a step) - it is a new one, starting here.
+    // At the film's end (paused on its last frame in Playback Mode) it plays again from where
+    // that playback started. Decided by where the playhead is, never by the clock.
+    const bool samePlace = m_pausedIndex >= 0 && m_pausedIndex == m_current
+        && m_pausedMs == m_elapsedMsInCurrentPanel;
+    const bool fromRunStart = samePlace && m_atFilmEnd && m_runStartIndex >= 0
+        && m_runStartIndex < m_items.size();
+    m_atFilmEnd = false;
+    m_pausedIndex = -1;
+    m_pausedMs = -1;
+    if (fromRunStart) {
+        movePlayheadTo(m_runStartIndex); // its first frame...
+        m_elapsedMsInCurrentPanel = m_runStartMs; // ...then the time into it that playback began at
+        if (m_timeline)
+            m_timeline->updatePlayhead();
+        updateTimecodeLabel();
+        updatePreviewCamera();
+    }
     if (loopActive()) {
         movePlayheadTo(m_loopStartIndex); // loop playback always starts at the loop start
         if (hasAudio())
             seekAudio(offsetForPanel(m_loopStartIndex));
     } else if (m_current < 0) {
         movePlayheadTo(0);
+    }
+    if (!samePlace || m_runStartIndex < 0) {
+        m_runStartIndex = m_current;
+        m_runStartMs = m_elapsedMsInCurrentPanel;
     }
     m_playing = true;
     enterPreview(); // playback is watched over the canvas, not on it
@@ -2398,6 +2465,9 @@ void AnimaticPage::pause()
     syncCompactBar();
     if (hasAudio())
         m_player->pause();
+    // Where this playback paused (round PM-b): a Play from here goes on with it.
+    m_pausedIndex = m_current;
+    m_pausedMs = m_elapsedMsInCurrentPanel;
     emit playheadMoved(); // the frame it stopped on
 }
 
@@ -2509,8 +2579,24 @@ void AnimaticPage::advance()
     }
 
     if (m_current >= m_items.size() - 1) {
-        // Last panel finished: stop, and go back to drawing. leavePreview
-        // returns the playhead to the selected panel (it used to return to
+        // THE FILM'S END IN PLAYBACK MODE (round PM-b, the user's answer 4 of 2026-12-06; until
+        // then it stopped and went back to drawing, as below - hand test GA-b4, step 10): it
+        // stays in Playback Mode, paused on the last frame. Space then plays again from where
+        // that playback started (play()); only Esc, or a tap or click on the picture, leaves.
+        if (m_previewShown) {
+            const int fps = projectFps();
+            const int frames = shotcam::panelFrames(*m_items.at(m_current).panel, fps);
+            m_atFilmEnd = true;
+            m_panelClock.invalidate(); // the pause below keeps this frame, not the clock's reading
+            m_elapsedMsInCurrentPanel = shotcam::msForFrameInPanel(qMax(0, frames - 1), fps);
+            pause();
+            if (m_timeline)
+                m_timeline->updatePlayhead();
+            updateTimecodeLabel();
+            return;
+        }
+        // Last panel finished with no preview up (a page with no workspace): stop, and go back
+        // to drawing. leavePreview returns the playhead to the selected panel (it used to return to
         // the first panel of the film, when there was no selection to go
         // back to); the audio is stopped and parked there with it.
         const int home =

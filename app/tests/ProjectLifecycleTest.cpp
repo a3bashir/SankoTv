@@ -5877,9 +5877,12 @@ void runWorkspacePreviewPass(const QString &project)
     pump(150);
     const bool upBeforeSelect = r.animatic->previewVisible();
     clickClip(r, 1); // panel 2, in scene 1 - the strip shows scene 2's panels now
-    check(QStringLiteral("(af) selecting a panel (its clip) leaves the preview and puts the playhead on that "
+    // ROUND PM-b (the user's answer 4 of 2026-12-06): only Esc, or a tap or click on the picture, leaves Playback Mode -
+    // a panel selected keeps it (until then this check read "...leaves the preview..." and wanted it gone).
+    check(QStringLiteral("(af) selecting a panel (its clip) keeps the preview - Playback Mode stays (round PM-b, your "
+                         "answer 4: only Esc or a tap or click on the picture leaves) - and puts the playhead on that "
                          "panel (control: the preview was up)"),
-          upBeforeSelect && !r.animatic->previewVisible()
+          upBeforeSelect && r.animatic->previewVisible()
               && r.timeline->playheadPanelForTest() == 1
               && r.storyboard->selectedFlatIndexForTest() == 1,
           QStringLiteral("up before %1; preview %2, playhead %3, selected %4").arg(upBeforeSelect)
@@ -5896,20 +5899,26 @@ void runWorkspacePreviewPass(const QString &project)
         ++advances;
         pump(30);
     }
-    check(QStringLiteral("(af) playing off the end stops, goes back to "
-                         "drawing, and parks the playhead on the selected "
-                         "panel (control: it was playing)"),
+    // ROUND PM-b (the user's answer 4): the film's end stays in Playback Mode, paused on the last frame (until then this
+    // check read "playing off the end stops, goes back to drawing, and parks the playhead on the selected panel").
+    check(QStringLiteral("(af) playing off the end stays in Playback Mode, paused on the last panel's last frame (round "
+                         "PM-b, your answer 4) (control: it was playing)"),
           playing && advances == 5 && !r.animatic->isPlaying()
-              && !r.animatic->previewVisible()
-              && r.timeline->playheadPanelForTest() == 1,
-          QStringLiteral("%1 advance(s); %2").arg(advances).arg(state(r)));
+              && r.animatic->previewVisible() && r.animatic->atFilmEndForTest()
+              && r.timeline->playheadPanelForTest() == 5 && r.animatic->currentFlatIndex() == 5,
+          QStringLiteral("%1 advance(s); preview %2, at the film's end %3; %4").arg(advances)
+              .arg(r.animatic->previewVisible()).arg(r.animatic->atFilmEndForTest()).arg(state(r)));
 
     // ---- leaving the workspace ----------------------------------------------
     // The old screen paused in its Back button. There is no Back now, and a
     // film left playing behind another screen would keep its audio running.
-    r.animatic->togglePlay();
+    r.animatic->togglePlay(); // from the film's end: again from where that playback started (round PM-b)
     pump(150);
     const bool playingBefore = r.animatic->isPlaying();
+    check(QStringLiteral("(af) ...and Play there plays again from where that playback started - panel 2 (round PM-b, "
+                         "your answer 4)"),
+          playingBefore && r.animatic->previewVisible() && r.animatic->currentFlatIndex() == 1,
+          QStringLiteral("playing %1, preview %2; %3").arg(playingBefore).arg(r.animatic->previewVisible()).arg(state(r)));
     auto *stack = qobject_cast<QStackedWidget *>(r.window.centralWidget());
     QPushButton *board = nullptr;
     for (QPushButton *b : r.storyboard->findChildren<QPushButton *>())
@@ -5918,18 +5927,21 @@ void runWorkspacePreviewPass(const QString &project)
     if (board)
         board->click();
     pump(400);
+    // ROUND PM-b (the user's answer 4): another screen pauses the film and Playback Mode stays (until then this check
+    // read "...stops playback and drops the preview..." and wanted the preview gone).
     check(QStringLiteral("(af) going to another screen (the Consistency "
-                         "Board) stops playback and drops the preview "
+                         "Board) pauses playback and Playback Mode stays for "
+                         "when you come back (round PM-b, your answer 4) "
                          "(control: it was playing, and the screen did "
                          "change)"),
           playingBefore && board && stack
               && stack->currentWidget() != r.storyboard
-              && !r.animatic->isPlaying() && !r.animatic->previewVisible());
+              && !r.animatic->isPlaying() && r.animatic->previewVisible());
     if (stack)
         stack->setCurrentWidget(r.storyboard);
     pump(500);
 
-    // Undo changes the document, so it goes back to drawing first. (The preview paused on
+    // Undo changes the document: the film pauses and Playback Mode stays (round PM-b). (The preview paused on
     // panel 3, as Play then Pause leaves it: since batch I-1b a scrub stays in the workspace.)
     r.animatic->previewForTest(2);
     pump(150);
@@ -5939,10 +5951,13 @@ void runWorkspacePreviewPass(const QString &project)
         if (a->text() == QStringLiteral("Undo"))
             a->trigger();
     pump(300);
-    check(QStringLiteral("(af) Edit > Undo while previewing leaves the "
-                         "preview before it undoes (control: the preview "
-                         "was up, and something was undone)"),
-          previewUp && !r.animatic->previewVisible()
+    // ROUND PM-b (the user's answer 4; until then this check read "Edit > Undo while previewing leaves the preview
+    // before it undoes" and wanted the preview gone).
+    check(QStringLiteral("(af) Edit > Undo in Playback Mode undoes and "
+                         "Playback Mode stays, paused (round PM-b, your "
+                         "answer 4) (control: the preview was up, and "
+                         "something was undone)"),
+          previewUp && r.animatic->previewVisible() && !r.animatic->isPlaying()
               && r.window.undoStackForTest()->index() == indexBefore - 1);
 
     // The floating toolbar's Undo and Redo are the same door. They used to
@@ -5961,19 +5976,22 @@ void runWorkspacePreviewPass(const QString &project)
         const bool upForRedo = r.animatic->previewVisible();
         barRedo->click();
         pump(300);
-        const bool redoLeft = !r.animatic->previewVisible()
+        const bool redoKept = r.animatic->previewVisible()
             && r.window.undoStackForTest()->index() == at + 1;
         r.animatic->previewForTest(2);
         pump(150);
         const bool upForUndo = r.animatic->previewVisible();
         barUndo->click();
         pump(300);
-        check(QStringLiteral("(af) the TOOLBAR's Redo and Undo leave the "
-                             "preview before they act, like the Edit menu's "
-                             "(control: the preview was up each time, and "
-                             "each did redo / undo)"),
-              upForRedo && redoLeft && upForUndo
-                  && !r.animatic->previewVisible()
+        // ROUND PM-b (the user's answer 4; until then this check read "the TOOLBAR's Redo and Undo leave the preview
+        // before they act, like the Edit menu's" and wanted the preview gone after each).
+        check(QStringLiteral("(af) the TOOLBAR's Redo and Undo act in "
+                             "Playback Mode and it stays, like the Edit "
+                             "menu's (round PM-b, your answer 4) (control: "
+                             "the preview was up each time, and each did "
+                             "redo / undo)"),
+              upForRedo && redoKept && upForUndo
+                  && r.animatic->previewVisible()
                   && r.window.undoStackForTest()->index() == at);
     }
 }
@@ -10101,19 +10119,25 @@ void runTimelineFollowsPass(const QString &scratch)
     const int playheadAtEnd = tl->playheadScreenXForTest();
     page->advanceForTest(); // the last panel's time is up: the film ends
     pump(300);
+    // ROUND PM-b (the user's answer 4): the film's end stays in Playback Mode, paused on the last frame - the playhead
+    // no longer goes back to panel 1 (until then this check read "...the end of the film stops the follow timer, and the
+    // playhead's return to panel 1 - off-screen by then - brings the view back to it").
     check(QStringLiteral("(at) near the end the strip STOPS at its end and "
                          "the playhead runs on past the follow point; the "
-                         "end of the film stops the follow timer, and the "
-                         "playhead's return to panel 1 - off-screen by then - "
-                         "brings the view back to it"),
+                         "end of the film stops the follow timer, and - "
+                         "Playback Mode staying, paused on the last frame "
+                         "(round PM-b, your answer 4) - the playhead stays "
+                         "there at the end of the strip"),
           bar && scrollAtEnd == bar->maximum() && playheadAtEnd > fp
               && !page->isPlaying() && !tl->followTimerActiveForTest()
-              && page->currentFlatIndex() == 0 && tl->scrollXForTest() == 0
-              && tl->playheadScreenXForTest() == labelCol,
-          QStringLiteral("scroll at the end %1 of %2, playhead x %3; after: scroll %4, "
-                         "playhead x %5")
-              .arg(scrollAtEnd).arg(bar ? bar->maximum() : -1).arg(playheadAtEnd)
-              .arg(tl->scrollXForTest()).arg(tl->playheadScreenXForTest()));
+              && page->previewVisible() && page->atFilmEndForTest()
+              && page->currentFlatIndex() == 23 && tl->scrollXForTest() == bar->maximum()
+              && tl->playheadScreenXForTest() >= playheadAtEnd,
+          QStringLiteral("scroll at the end %1 of %2, playhead x %3; after: panel %4, preview %5, at the film's end "
+                         "%6, scroll %7, playhead x %8")
+              .arg(scrollAtEnd).arg(bar ? bar->maximum() : -1).arg(playheadAtEnd).arg(page->currentFlatIndex())
+              .arg(page->previewVisible()).arg(page->atFilmEndForTest()).arg(tl->scrollXForTest())
+              .arg(tl->playheadScreenXForTest()));
 
     // ---- the timer stops on Pause, a scrub, and Stop ------------------------------------
     page->togglePlay();
@@ -15791,6 +15815,467 @@ void runStageClearPass(const QString &scratch)
               && sankoSettings().value(QStringLiteral("storyboard/clearStageOnPlay"), false).toBool());
     r.storyboard->setToolbarShown(StoryboardPage::Toolbar::Zoom, zoomWas); // the Zoom / Rotate bar as it was
     pump(60);
+    r.window.markCleanForTest();
+}
+
+// ---- (pmb) ROUND PM-b (2026-12-06; the user's answers 1 and 4 after hand test GA-b4) --------------------------------
+// Answer 1: Space over the canvas - a tap plays, a hold pans. Pressed and let go over the canvas with no drag while it
+// was held, Space starts Playback Mode and plays; held with a drag (a press of the pen or the mouse, moved or not) it
+// pans as always, and its release after a pan never starts Playback Mode. Decided by whether a drag happened, never by
+// the clock. Answer 4: at the film's end Playback Mode stays, paused on the last frame, and Space plays again from where
+// that playback started; only Esc, or a tap or click on the picture, leaves Playback Mode - a clip clicked, a scrub, an
+// undo, another page, a minimise all keep it. Keys are Windows' (posted to the window with the keyboard; Ctrl's through
+// the window system), the pen is the pen's way, clicks are Windows' mouse; the film's panels are moved on by
+// advanceForTest - nothing waits on the clock.
+void runPlaybackModeBPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (pmb) round PM-b: Space over the canvas - a tap plays, a hold pans; the film's end and the edits stay "
+             "in Playback Mode ---"
+          << Qt::endl;
+    RealPointerDeaf deaf; // the machine's pointer at rest is not heard, as in (ps)
+    const QString project = writeProject(scratch + QStringLiteral("/pmb"), QStringLiteral("PmB"), QSize(1920, 1080), 24, 1, 4);
+    Rig r(project);
+    check(QStringLiteral("(pmb) the workspace opened"), r.ok);
+    if (!r.ok)
+        return;
+    auto *brushBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush"));
+    Scene *s0 = r.window.scenesForTest().value(0);
+    QUndoStack *stack = r.window.undoStackForTest();
+    QWidget *display = r.animatic->previewDisplayForTest();
+    QWindow *win = r.canvas->window()->windowHandle();
+    const QVector<QLabel *> strip = thumbs(r.storyboard);
+    QPushButton *board = nullptr;
+    for (QPushButton *b : r.storyboard->findChildren<QPushButton *>())
+        if (b->text() == QStringLiteral("Consistency Board"))
+            board = b;
+    auto *pages = qobject_cast<QStackedWidget *>(r.window.centralWidget());
+    if (!brushBtn || !s0 || s0->panels.size() != 4 || !stack || !display || !win || strip.size() != 4 || !board
+        || !pages) {
+        check(QStringLiteral("(pmb) found the Brush, the scene's four panels and their thumbnails, the history, the "
+                             "preview, the window, the Consistency Board button and the pages"),
+              false);
+        return;
+    }
+    r.storyboard->setClearStageOnPlay(true);
+    r.storyboard->setPointerDeviceForTest(pm::kPen);
+    const int fps = 24;
+    auto inPm = [&] { return r.animatic->previewVisible() && display->isVisible(); };
+    auto cleared = [&] { return r.storyboard->stageClearedForTest(); };
+    auto noBarShown = [&] {
+        for (FloatingToolWindow *w : FloatingToolWindow::windowsOver(r.canvas))
+            if (pm::windowsShows(w))
+                return false;
+        return true;
+    };
+    auto keysHere = [&] {
+        r.window.activateWindow();
+        pm::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+    };
+    // Each Space check starts in the workspace: a Playback Mode an earlier check left up (a red run's) is left with Esc,
+    // so that a check fails for its own reason only.
+    auto fromWorkspace = [&] {
+        keysHere();
+        if (r.animatic->previewVisible()) {
+            pm::escape();
+            pm::until([&] { return !inPm(); }, 50);
+        }
+    };
+    // Windows' key going down, or coming up, posted to the window with the keyboard; true once Qt has had it.
+    auto winKeyEdge = [&](bool down, UINT vk, UINT scan, int qtKey) {
+        QWidget *focus = QApplication::focusWidget();
+        QWidget *to = focus ? focus->window() : QApplication::activeWindow();
+        if (!to)
+            return false;
+        pm::Seen seen(down ? QEvent::KeyPress : QEvent::KeyRelease, qtKey);
+        const HWND h = reinterpret_cast<HWND>(to->winId());
+        if (down)
+            PostMessageW(h, WM_KEYDOWN, WPARAM(vk), LPARAM(1u | (scan << 16)));
+        else
+            PostMessageW(h, WM_KEYUP, WPARAM(vk), LPARAM(quint32(1u | (scan << 16) | (1u << 30) | (1u << 31))));
+        return pm::until([&] { return seen.count > 0; }, 100);
+    };
+    auto spaceDown = [&] { return winKeyEdge(true, VK_SPACE, 0x39, Qt::Key_Space); };
+    auto spaceUp = [&] { return winKeyEdge(false, VK_SPACE, 0x39, Qt::Key_Space); };
+    // A key with Ctrl (and Shift) through the window system to the window with the keyboard, as l3k::key sends it
+    // (Windows' own Ctrl state cannot be posted).
+    auto ctrlKey = [&](int k, Qt::KeyboardModifiers mods) {
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyPress, k,
+                                                                                           mods);
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(nullptr, QEvent::KeyRelease,
+                                                                                           k, mods);
+        pump(150);
+    };
+    // The test's pen at `at` in `w`, hovering (no button) or touching (LeftButton), the pen's way - heard whatever its
+    // buttons (a hover and a lift are a pen with no button).
+    auto penAt = [&](QWidget *w, const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = w->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        deaf.setDeaf(false);
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, pm::kPen);
+        QWindowSystemInterface::flushWindowSystemEvents();
+        deaf.setDeaf(true);
+        pump(30);
+    };
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) { penAt(r.canvas, at, buttons); };
+    // Windows' mouse on the main window at `at` in `w`: a button message, posted as the mouse's come.
+    auto winMouse = [&](QWidget *w, UINT message, WPARAM buttons, const QPointF &at) {
+        QWidget *top = w->window();
+        const QPoint client = (QPointF(w->mapTo(top, at.toPoint())) * top->devicePixelRatioF()).toPoint();
+        PostMessageW(reinterpret_cast<HWND>(top->winId()), message, buttons, MAKELPARAM(client.x(), client.y()));
+    };
+    // Windows' mouse dragging in `w` from `a` to `b` (a press, a move with the button down, a release); true once Qt
+    // has had the release.
+    auto winDrag = [&](QWidget *w, const QPointF &a, const QPointF &b) {
+        pm::Seen up(QEvent::MouseButtonRelease);
+        winMouse(w, WM_LBUTTONDOWN, MK_LBUTTON, a);
+        winMouse(w, WM_MOUSEMOVE, MK_LBUTTON, (a + b) / 2.0);
+        winMouse(w, WM_MOUSEMOVE, MK_LBUTTON, b);
+        winMouse(w, WM_LBUTTONUP, 0, b);
+        return pm::until([&] { return up.count > 0; }, 100);
+    };
+    auto viewMoved = [&](const QTransform &from) {
+        return r.canvas->viewTransformForTest().map(QPointF(0, 0)) - from.map(QPointF(0, 0));
+    };
+    auto nearTo = [](const QPointF &p, const QPointF &want) { return qAbs(p.x() - want.x()) <= 2.0 && qAbs(p.y() - want.y()) <= 2.0; };
+    auto at = [](const QPointF &p) { return QStringLiteral("(%1, %2)").arg(p.x(), 0, 'f', 1).arg(p.y(), 0, 'f', 1); };
+    // Where each panel starts in the film, and the first millisecond of a panel's last frame.
+    auto panelStartMs = [&](int i) {
+        qint64 ms = 0;
+        for (int k = 0; k < i; ++k)
+            ms += qRound(shotcam::panelFrames(*s0->panels.at(k), fps) * 1000.0 / fps);
+        return ms;
+    };
+    auto lastFrameMs = [&](int i) {
+        return panelStartMs(i) + shotcam::msForFrameInPanel(qMax(0, shotcam::panelFrames(*s0->panels.at(i), fps) - 1), fps);
+    };
+    const QPointF mid(r.canvas->width() / 2.0, r.canvas->height() / 2.0);
+    auto differingPx = [](const QImage &a, const QImage &b) {
+        if (a.size() != b.size())
+            return -1;
+        int n = 0;
+        for (int y = 0; y < a.height(); ++y)
+            for (int x = 0; x < a.width(); ++x) {
+                const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+                if (qAbs(qRed(p) - qRed(q)) > 8 || qAbs(qGreen(p) - qGreen(q)) > 8 || qAbs(qBlue(p) - qBlue(q)) > 8)
+                    ++n;
+            }
+        return n;
+    };
+    auto previewPicture = [&] { return display->grab().toImage().convertToFormat(QImage::Format_RGB32); };
+
+    // A stroke on panel 3 with the Brush (the pen's way): what (pmb8)'s Ctrl+Z will undo in Playback Mode.
+    clickThumb(r, 2);
+    brushBtn->click();
+    pump(150);
+    keysHere();
+    const int stepsBeforeStroke = stack->index();
+    pen(mid + QPointF(-150, -40), Qt::NoButton);
+    pen(mid + QPointF(-150, -40), Qt::LeftButton);
+    for (int i = 1; i <= 12; ++i)
+        pen(mid + QPointF(-150 + 25.0 * i, -40 + 8.0 * i), Qt::LeftButton);
+    pen(mid + QPointF(150, 56), Qt::NoButton);
+    pump(300);
+    const bool stroked = stack->index() == stepsBeforeStroke + 1;
+
+    // --- (pmb1) Space tapped over the canvas plays -------------------------------------------------------------------
+    clickThumb(r, 1); // panel 2: the film plays from what is selected
+    keysHere();
+    pen(mid, Qt::NoButton); // the pen over the canvas: the page hears the gate's pen
+    {
+        const bool down = spaceDown();
+        const bool held = r.canvas->spaceHeld() && r.canvas->spaceTapPendingForTest()
+            && r.storyboard->spaceDownOverCanvasForTest();
+        const bool notYet = !inPm() && !r.animatic->isPlaying();
+        const bool up = spaceUp();
+        const bool played = pm::until([&] { return inPm() && r.animatic->isPlaying(); }, 50);
+        const int runStart = r.animatic->runStartIndexForTest();
+        check(QStringLiteral("(pmb1) SPACE TAPPED OVER THE CANVAS PLAYS (your answer 1): the pen over the canvas, nothing "
+                             "pressed, Space (Windows' key) goes down - the canvas holds it for a pan and nothing plays yet "
+                             "- and comes up: Playback Mode starts and the film plays from the panel selected (panel 2), "
+                             "the stage cleared"),
+              stroked && down && held && notYet && up && played && runStart == 1 && cleared(),
+              QStringLiteral("the stroke for (pmb8) %1; down %2, held for a pan with a tap pending %3, nothing yet %4; up "
+                             "%5; in Playback Mode playing %6 from panel index %7; stage cleared %8")
+                  .arg(stroked).arg(down).arg(held).arg(notYet).arg(up).arg(played).arg(runStart).arg(cleared()));
+        pm::escape();
+        pm::until([&] { return !inPm(); });
+    }
+
+    // --- (pmb2) Space held with a pen drag pans, and its release never plays -----------------------------------------
+    {
+        fromWorkspace();
+        pen(mid, Qt::NoButton);
+        const QTransform t0 = r.canvas->viewTransformForTest();
+        const int steps0 = stack->index();
+        const bool down = spaceDown();
+        pen(mid, Qt::LeftButton);
+        for (int i = 1; i <= 10; ++i)
+            pen(mid + QPointF(12.0 * i, 6.0 * i), Qt::LeftButton);
+        pen(mid + QPointF(120, 60), Qt::NoButton); // the lift
+        const QPointF moved = viewMoved(t0);
+        const bool tapAfterDrag = r.canvas->spaceTapPendingForTest();
+        const bool up = spaceUp();
+        pump(60);
+        const bool stayed = !inPm() && !r.animatic->isPlaying();
+        check(QStringLiteral("(pmb2) SPACE HELD WITH A PEN DRAG PANS AND ITS RELEASE NEVER PLAYS: Space (Windows' key) "
+                             "down over the canvas, the pen pressed, dragged 120 px right and 60 down and lifted, Space "
+                             "up - the view moved with the pen, nothing was drawn, and Playback Mode did not start"),
+              down && up && nearTo(moved, QPointF(120, 60)) && !tapAfterDrag && stayed && stack->index() == steps0,
+              QStringLiteral("down %1, up %2; the view moved %3; a tap pending after the drag %4; Playback Mode %5, "
+                             "playing %6; undo steps +%7")
+                  .arg(down).arg(up).arg(at(moved)).arg(tapAfterDrag).arg(inPm()).arg(r.animatic->isPlaying())
+                  .arg(stack->index() - steps0));
+    }
+
+    // --- (pmb3) a press without a move while Space is held: a pan of nothing, never a tap ----------------------------
+    {
+        fromWorkspace();
+        pen(mid, Qt::NoButton);
+        const QTransform t0 = r.canvas->viewTransformForTest();
+        const int steps0 = stack->index();
+        const bool down = spaceDown();
+        pen(mid, Qt::LeftButton);
+        pen(mid, Qt::NoButton);
+        const bool up = spaceUp();
+        pump(60);
+        const QPointF moved = viewMoved(t0);
+        check(QStringLiteral("(pmb3) A PEN PRESS WITHOUT A MOVE WHILE SPACE IS HELD IS A PAN, NEVER A TAP: Space down "
+                             "over the canvas, the pen touches and lifts at one spot, Space up - the view did not move, "
+                             "nothing was drawn, and Playback Mode did not start"),
+              down && up && nearTo(moved, QPointF(0, 0)) && !inPm() && !r.animatic->isPlaying() && stack->index() == steps0,
+              QStringLiteral("down %1, up %2; the view moved %3; Playback Mode %4, playing %5; undo steps +%6").arg(down)
+                  .arg(up).arg(at(moved)).arg(inPm()).arg(r.animatic->isPlaying()).arg(stack->index() - steps0));
+    }
+
+    // --- (pmb4) Space held with a mouse drag pans, and its release never plays ---------------------------------------
+    {
+        fromWorkspace();
+        pen(mid, Qt::NoButton);
+        const QTransform t0 = r.canvas->viewTransformForTest();
+        const int steps0 = stack->index();
+        const bool down = spaceDown();
+        const bool dragged = winDrag(r.canvas, mid, mid + QPointF(-80, 40));
+        const QPointF moved = viewMoved(t0);
+        pen(mid, Qt::NoButton); // the pointer over the canvas still, as the artist's would be
+        const bool up = spaceUp();
+        pump(60);
+        check(QStringLiteral("(pmb4) SPACE HELD WITH A MOUSE DRAG PANS AND ITS RELEASE NEVER PLAYS: Space down over the "
+                             "canvas, Windows' mouse pressed, dragged 80 px left and 40 down and let go, Space up - the "
+                             "view moved with the mouse, nothing was drawn, and Playback Mode did not start"),
+              down && dragged && up && nearTo(moved, QPointF(-80, 40)) && !inPm() && !r.animatic->isPlaying()
+                  && stack->index() == steps0,
+              QStringLiteral("down %1, dragged %2, up %3; the view moved %4; Playback Mode %5, playing %6; undo steps +%7")
+                  .arg(down).arg(dragged).arg(up).arg(at(moved)).arg(inPm()).arg(r.animatic->isPlaying())
+                  .arg(stack->index() - steps0));
+    }
+
+    // --- (pmb5) Space pressed away from the canvas and let go over it: not a tap --------------------------------------
+    {
+        fromWorkspace();
+        QLabel *thumb = strip.at(0);
+        penAt(thumb, QPointF(thumb->width() / 2.0, thumb->height() / 2.0), Qt::NoButton); // the pen over the strip
+        const bool down = spaceDown();
+        const bool downAway = !r.storyboard->spaceDownOverCanvasForTest();
+        const bool canvasHeld = r.canvas->spaceHeld(); // the keyboard is on the canvas: it holds the Space wherever
+        pen(mid, Qt::NoButton); // the pen comes over the canvas with Space still down
+        const bool up = spaceUp();
+        pump(60);
+        check(QStringLiteral("(pmb5) SPACE PRESSED AWAY FROM THE CANVAS IS NOT A TAP: the pen over the panel strip, Space "
+                             "(Windows' key) goes down - the keyboard on the canvas - then the pen comes over the canvas "
+                             "and Space comes up there: Playback Mode does not start (a tap is pressed and let go over the "
+                             "canvas)"),
+              down && downAway && up && !inPm() && !r.animatic->isPlaying(),
+              QStringLiteral("down %1 away from the canvas %2 (the canvas held it %3); up %4; Playback Mode %5, playing %6")
+                  .arg(down).arg(downAway).arg(canvasHeld).arg(up).arg(inPm()).arg(r.animatic->isPlaying()));
+    }
+
+    // --- (pmb6) the film's end stays in Playback Mode; Space plays again from where that playback started -------------
+    {
+        clickThumb(r, 1); // panel 2 again
+        fromWorkspace();
+        pen(mid, Qt::NoButton);
+        spaceDown();
+        spaceUp();
+        const bool playing = pm::until([&] { return inPm() && r.animatic->isPlaying(); }, 50);
+        const int runStart = r.animatic->runStartIndexForTest();
+        int advances = 0;
+        while (r.animatic->isPlaying() && advances < 10) {
+            r.animatic->advanceForTest(); // each panel's time is up, without the wait
+            ++advances;
+            pump(30);
+        }
+        const int last = r.animatic->itemCountForTest() - 1;
+        const bool atEnd = !r.animatic->isPlaying() && r.animatic->atFilmEndForTest();
+        const bool stayed = inPm() && cleared() && noBarShown();
+        const int panelAtEnd = r.animatic->currentFlatIndex();
+        const qint64 posAtEnd = r.animatic->filmPositionMsForTest();
+        const int playheadAtEnd = r.timeline->playheadPanelForTest();
+        const QString caption = r.animatic->previewCaption();
+        const bool againPressed = pm::space(); // in Playback Mode Space is the film's wherever the pointer is
+        const bool again = pm::until([&] { return r.animatic->isPlaying(); }, 50);
+        const int panelAgain = r.animatic->currentFlatIndex();
+        const qint64 posAgain = r.animatic->filmPositionMsForTest();
+        check(QStringLiteral("(pmb6) THE FILM'S END STAYS IN PLAYBACK MODE (your answer 4): played from panel 2 with Space "
+                             "tapped over the canvas, at the end of the last panel the film pauses on its LAST FRAME and "
+                             "Playback Mode stays - the preview up on panel 4, the stage still clear, the playhead on panel "
+                             "4's last frame; Space (Windows' key) then plays again from where that playback started, "
+                             "panel 2's first frame"),
+              playing && runStart == 1 && atEnd && stayed && panelAtEnd == last && playheadAtEnd == last
+                  && posAtEnd == lastFrameMs(last) && caption.contains(QStringLiteral("Panel 4")) && againPressed && again
+                  && inPm() && panelAgain == 1 && posAgain >= panelStartMs(1) && posAgain < panelStartMs(2),
+              QStringLiteral("played %1 from panel index %2; %3 advance(s); at the end: paused at the end %4, in Playback "
+                             "Mode with the stage clear %5, panel %6 (playhead %7), at %8 ms (its last frame starts at %9), "
+                             "'%10'; Space: playing %11 in Playback Mode %12 at panel %13, %14 ms (panel 2 is %15 to %16 ms)")
+                  .arg(playing).arg(runStart).arg(advances).arg(atEnd).arg(stayed).arg(panelAtEnd).arg(playheadAtEnd)
+                  .arg(posAtEnd).arg(lastFrameMs(last)).arg(caption).arg(again).arg(inPm()).arg(panelAgain)
+                  .arg(posAgain).arg(panelStartMs(1)).arg(panelStartMs(2)));
+    }
+
+    // --- (pmb7) control: a pause mid-film and Space plays on from there, not from the start --------------------------
+    {
+        pm::space();
+        const bool paused = pm::until([&] { return !r.animatic->isPlaying(); }, 50);
+        const int panelPaused = r.animatic->currentFlatIndex();
+        const qint64 posPaused = r.animatic->filmPositionMsForTest();
+        const bool notEnd = !r.animatic->atFilmEndForTest();
+        pm::space();
+        const bool playsOn = pm::until([&] { return r.animatic->isPlaying(); }, 50);
+        const int panelOn = r.animatic->currentFlatIndex();
+        const qint64 posOn = r.animatic->filmPositionMsForTest();
+        pm::space();
+        pm::until([&] { return !r.animatic->isPlaying(); }, 50);
+        check(QStringLiteral("(pmb7) control: paused mid-film (Space), Space plays on from where it paused - not from "
+                             "where the playback started - still in Playback Mode"),
+              paused && notEnd && playsOn && panelOn == panelPaused && posOn >= posPaused && inPm(),
+              QStringLiteral("paused %1 at panel %2, %3 ms (not the end %4); Space: playing %5 at panel %6, %7 ms; in "
+                             "Playback Mode %8")
+                  .arg(paused).arg(panelPaused).arg(posPaused).arg(notEnd).arg(playsOn).arg(panelOn).arg(posOn)
+                  .arg(inPm()));
+    }
+
+    // --- (pmb7b) moved by hand, even back to the very place the pause left: a new playback from there ----------------
+    {
+        const int pIdx = r.animatic->currentFlatIndex();
+        const int pMs = int(r.animatic->filmPositionMsForTest() - panelStartMs(pIdx));
+        const int oldStart = r.animatic->runStartIndexForTest(), oldStartMs = r.animatic->runStartMsForTest();
+        pump(150);
+        pm::winClick(r.surface, r.timeline->clipRectForTest(3).center()); // away, by hand (Windows' mouse)
+        const bool away = pm::until([&] { return r.animatic->currentFlatIndex() == 3; }, 50);
+        r.animatic->setPlayheadForTest(pIdx, pMs); // ...and back to that very millisecond (no mouse lands on one)
+        pm::space();
+        const bool playing = pm::until([&] { return r.animatic->isPlaying(); }, 50);
+        const int newStart = r.animatic->runStartIndexForTest(), newStartMs = r.animatic->runStartMsForTest();
+        pm::space();
+        pm::until([&] { return !r.animatic->isPlaying(); }, 50);
+        check(QStringLiteral("(pmb7b) A PLAYHEAD MOVED BY HAND STARTS A NEW PLAYBACK, even back at the very place its "
+                             "pause left: paused on panel 2, a click on panel 4's clip and back to that millisecond, Space "
+                             "plays a new playback that starts there - not the one before, which started at panel 2's "
+                             "first frame"),
+              pMs > 0 && oldStart == 1 && oldStartMs == 0 && away && playing && newStart == pIdx && newStartMs == pMs
+                  && inPm(),
+              QStringLiteral("paused at panel %1, %2 ms into it; the playback before started at panel %3, %4 ms; away %5; "
+                             "Space: playing %6, its playback starts at panel %7, %8 ms; in Playback Mode %9")
+                  .arg(pIdx).arg(pMs).arg(oldStart).arg(oldStartMs).arg(away).arg(playing).arg(newStart).arg(newStartMs)
+                  .arg(inPm()));
+    }
+
+    // --- (pmb8) only Esc or a tap or click on the picture leaves: what keeps Playback Mode ---------------------------
+    // Paused in Playback Mode (the timeline's full view is back).
+    {
+        // A clip clicked with Windows' mouse: the playhead goes there, Playback Mode stays.
+        pump(150);
+        const QPointF clip2 = r.timeline->clipRectForTest(2).center();
+        const bool clicked = pm::winClick(r.surface, clip2);
+        pm::until([&] { return r.animatic->currentFlatIndex() == 2; }, 50);
+        const bool clipKept = clicked && inPm() && !r.animatic->isPlaying() && r.animatic->currentFlatIndex() == 2
+            && r.timeline->playheadPanelForTest() == 2 && r.storyboard->selectedFlatIndexForTest() == 2 && noBarShown();
+        // A scrub on the ruler, Windows' mouse, from above panel 1 to above panel 2.
+        const QPointF ra(r.timeline->clipRectForTest(0).center().x(), 10), rb(r.timeline->clipRectForTest(1).center().x(), 10);
+        const bool scrubbed = winDrag(r.surface, ra, rb);
+        pm::until([&] { return r.animatic->currentFlatIndex() == 1; }, 50);
+        const bool scrubKept = scrubbed && inPm() && !r.animatic->isPlaying() && r.animatic->currentFlatIndex() == 1
+            && noBarShown();
+        // Back to panel 3 (its clip), where the stroke is: Ctrl+Z, then Ctrl+Shift+Z.
+        pm::winClick(r.surface, clip2);
+        pm::until([&] { return r.animatic->currentFlatIndex() == 2; }, 50);
+        keysHere();
+        const QImage withStroke = previewPicture();
+        const int steps0 = stack->index();
+        ctrlKey(Qt::Key_Z, Qt::ControlModifier);
+        const QImage undone = previewPicture();
+        const bool undoKept = stack->index() == steps0 - 1 && inPm() && !r.animatic->isPlaying()
+            && r.animatic->currentFlatIndex() == 2 && noBarShown();
+        ctrlKey(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        const QImage redone = previewPicture();
+        const bool redoKept = stack->index() == steps0 && inPm() && !r.animatic->isPlaying() && noBarShown();
+        const int undoDiff = differingPx(withStroke, undone), redoDiff = differingPx(withStroke, redone);
+        check(QStringLiteral("(pmb8) A CLIP CLICKED, A SCRUB, CTRL+Z AND CTRL+SHIFT+Z KEEP PLAYBACK MODE (your answer 4): "
+                             "paused in it, a click (Windows' mouse) on panel 3's clip puts the playhead there, a drag on "
+                             "the ruler scrubs it to panel 2, and Ctrl+Z (the keyboard's) undoes the stroke on panel 3 and "
+                             "Ctrl+Shift+Z redoes it - each time still in Playback Mode, paused, no bar shown, the "
+                             "preview's picture without the stroke after the undo and with it again after the redo"),
+              clipKept && scrubKept && undoKept && redoKept && undoDiff >= 50 && redoDiff == 0,
+              QStringLiteral("clip: clicked %1, kept %2 (panel %3); scrub: %4, kept %5; undo kept %6, redo kept %7 (steps "
+                             "%8 -> %9); the preview's picture: %10 px changed by the undo, %11 px after the redo")
+                  .arg(clicked).arg(clipKept).arg(r.storyboard->selectedFlatIndexForTest()).arg(scrubbed).arg(scrubKept)
+                  .arg(undoKept).arg(redoKept).arg(steps0).arg(stack->index()).arg(undoDiff).arg(redoDiff));
+    }
+
+    // --- (pmb9) another page, and a minimise, pause the film and keep Playback Mode ----------------------------------
+    {
+        keysHere();
+        pm::space();
+        const bool playing = pm::until([&] { return r.animatic->isPlaying() && inPm(); }, 50);
+        const bool boardClicked = board->isVisible() && pm::winClick(board, QPointF(board->width() / 2.0, board->height() / 2.0));
+        pm::until([&] { return pages->currentWidget() != r.storyboard; }, 50);
+        const bool away = pages->currentWidget() != r.storyboard;
+        const bool pausedAway = !r.animatic->isPlaying() && r.animatic->previewVisible();
+        pages->setCurrentWidget(r.storyboard);
+        pm::until([&] { return inPm(); }, 50);
+        const bool backKept = inPm() && !r.animatic->isPlaying() && cleared() && noBarShown();
+        // The window minimised while the film plays, and brought back.
+        keysHere();
+        pm::space();
+        const bool playing2 = pm::until([&] { return r.animatic->isPlaying() && inPm(); }, 50);
+        const Qt::WindowStates was = r.window.windowState();
+        r.window.setWindowState(was | Qt::WindowMinimized);
+        pm::until([&] { return r.window.isMinimized() && !r.animatic->isPlaying(); }, 100);
+        const bool minimised = r.window.isMinimized();
+        const bool pausedMin = !r.animatic->isPlaying() && r.animatic->previewVisible();
+        r.window.setWindowState(was & ~Qt::WindowMinimized);
+        r.window.activateWindow();
+        pm::until([&] { return !r.window.isMinimized() && inPm(); }, 100);
+        pump(200);
+        const bool restoredKept = !r.window.isMinimized() && inPm() && !r.animatic->isPlaying() && cleared() && noBarShown();
+        check(QStringLiteral("(pmb9) ANOTHER PAGE AND A MINIMISE KEEP PLAYBACK MODE (your answer 4): playing, a click "
+                             "(Windows' mouse) on Consistency Board goes to that page and the film pauses; back on the "
+                             "storyboard Playback Mode is there, paused, no bar shown; playing again, the window minimised "
+                             "pauses it, and restored, Playback Mode is there, paused, no bar shown"),
+              playing && boardClicked && away && pausedAway && backKept && playing2 && minimised && pausedMin
+                  && restoredKept,
+              QStringLiteral("playing %1; the board clicked %2, another page %3, paused with Playback Mode kept %4; back: "
+                             "kept %5; playing %6; minimised %7, paused with Playback Mode kept %8; restored: kept %9")
+                  .arg(playing).arg(boardClicked).arg(away).arg(pausedAway).arg(backKept).arg(playing2).arg(minimised)
+                  .arg(pausedMin).arg(restoredKept));
+    }
+
+    // --- (pmb10) control: Esc still leaves --------------------------------------------------------------------------
+    {
+        keysHere();
+        const bool wasIn = inPm();
+        pm::escape();
+        const bool left = pm::until([&] { return !inPm(); }, 50);
+        check(QStringLiteral("(pmb10) control: after all that, Esc (Windows' key) leaves Playback Mode - back in the "
+                             "workspace, the stage no longer cleared"),
+              wasIn && left && !cleared(),
+              QStringLiteral("in Playback Mode before %1; left %2; stage cleared %3").arg(wasIn).arg(left).arg(cleared()));
+    }
+    r.storyboard->setPointerDeviceForTest(-1);
     r.window.markCleanForTest();
 }
 
@@ -25100,6 +25585,11 @@ void runContextualCursorsPass(const QString &scratch)
     camtool::key(r.canvas, QEvent::KeyRelease, Qt::Key_Space);
     const bool backSpace = r.canvas->pointerOutlineShownForTest()
         && r.canvas->cursor().shape() == Qt::BlankCursor;
+    // Let go with no press between, that Space was a tap: since round PM-b (the user's answer 1) it played. Esc's
+    // leave, so the checks below are in the workspace.
+    if (r.animatic->previewVisible())
+        r.animatic->leavePreview();
+    pump(100);
     r.canvas->setAltHeld(true);
     const bool goneAlt = !r.canvas->pointerOutlineShownForTest() && r.canvas->pickCursorShownForTest();
     r.canvas->setAltHeld(false);
@@ -31475,11 +31965,19 @@ void runTrialFixesPass(const QString &scratch)
         camtool::key(list, QEvent::KeyPress, Qt::Key_Space);
         const bool heldAgain = r.canvas->spaceHeldForTest();
         camtool::key(list, QEvent::KeyRelease, Qt::Key_Space);
+        // ROUND PM-b (the user's answer 1 of 2026-12-06): pressed and let go over the canvas with no press between is a
+        // tap, and a tap plays (until then this check read "held and let go with no press between, the list still
+        // focused: both are the canvas's, and the list hears neither").
+        const bool tapPlays = r.animatic->previewVisible() && r.animatic->isPlaying();
         check(QStringLiteral("(ta1) held and let go with no press between, the list still focused: both are the "
-                             "canvas's, and the list hears neither"),
-              r.window.focusWidget() == list && heldAgain && !r.canvas->spaceHeldForTest() && reached.presses == 0,
-              QStringLiteral("held %1, after %2; reached the list %3").arg(heldAgain)
-                  .arg(r.canvas->spaceHeldForTest()).arg(reached.presses));
+                             "canvas's - a tap, which plays (round PM-b, your answer 1) - and the list hears neither"),
+              r.window.focusWidget() == list && heldAgain && !r.canvas->spaceHeldForTest() && reached.presses == 0
+                  && tapPlays,
+              QStringLiteral("held %1, after %2; reached the list %3; the tap plays %4").arg(heldAgain)
+                  .arg(r.canvas->spaceHeldForTest()).arg(reached.presses).arg(tapPlays));
+        if (r.animatic->previewVisible())
+            r.animatic->leavePreview(); // Esc's leave: the checks below are the workspace's
+        pump(150);
 
         // From a floating toolbar (a window of its own), the Panel Strip holding the keyboard.
         bool stripFocused = false, overAtBar = true, overBack = false, heldB = false, panningB = false;
@@ -37869,14 +38367,19 @@ void runI1bPass(const QString &scratch)
         const bool pausedUp = r.animatic->previewVisible();
         rulerPress(1, 6);
         rulerRelease(1, 6);
-        const bool clickLeft = !r.animatic->previewVisible() && r.animatic->playheadFrameInPanel() == 6;
+        const bool clickKept = r.animatic->previewVisible() && r.animatic->playheadFrameInPanel() == 6;
         check(QStringLiteral("(sc1) control: Play opens the preview, and paused it stays up"),
               playPreviews && pausedUp,
               QStringLiteral("Play previews %1; paused up %2").arg(playPreviews).arg(pausedUp));
-        check(QStringLiteral("(sc1) ...and a click on the ruler takes the paused preview away: the workspace, the "
-                             "playhead at that frame"),
-              pausedUp && clickLeft,
-              QStringLiteral("the click leaves it %1 (frame %2)").arg(clickLeft).arg(r.animatic->playheadFrameInPanel()));
+        // ROUND PM-b (the user's answer 4 of 2026-12-06): only Esc, or a tap or click on the picture, leaves Playback
+        // Mode (until then this check read "...and a click on the ruler takes the paused preview away: the workspace,
+        // the playhead at that frame" and wanted the preview gone).
+        check(QStringLiteral("(sc1) ...and a click on the ruler keeps the paused preview - Playback Mode stays (round "
+                             "PM-b, your answer 4) - the playhead at that frame"),
+              pausedUp && clickKept,
+              QStringLiteral("the click kept it %1 (frame %2)").arg(clickKept).arg(r.animatic->playheadFrameInPanel()));
+        r.animatic->leavePreview(); // Esc's leave: the checks below are the workspace's
+        pump(150);
     }
     // (sc2) The canvas follows the playhead: the Move tool shows the Boat where the keys put it, the Brush as drawn.
     {
@@ -45549,6 +46052,11 @@ void runFcPass(const QString &scratch)
         QKeyEvent up(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
         QApplication::sendEvent(QApplication::focusWidget() ? QApplication::focusWidget() : r.canvas, &up);
         pump(60);
+        // ...and let go with no drag it was a tap: since round PM-b (the user's answer 1) that plays.
+        const bool tapPlays = r.animatic->previewVisible() && r.animatic->isPlaying();
+        if (r.animatic->previewVisible())
+            r.animatic->leavePreview();
+        pump(150);
         QLineEdit *field = nullptr;
         for (QLineEdit *e : r.window.findChildren<QLineEdit *>())
             if (e->isVisible() && !e->isReadOnly() && !field)
@@ -45564,11 +46072,15 @@ void runFcPass(const QString &scratch)
             field->setText(was);
             field->clearFocus();
         }
+        // ROUND PM-b (the user's answer 1 of 2026-12-06): Space let go over the canvas with no drag is a tap and plays
+        // (until then this check read "...over the canvas - the + still with the keyboard - it is the pan; in a text
+        // field it types a space").
         check(QStringLiteral("(fc15) control: a click on the + adds a panel; Space over the timeline plays and pauses; over "
-                             "the canvas - the + still with the keyboard - it is the pan; in a text field it types a space"),
-              clicked && plays && pauses && pans && field && typed.endsWith(QLatin1Char(' ')),
-              QStringLiteral("click %1; plays %2 pauses %3; pans %4; typed '%5'").arg(clicked).arg(plays).arg(pauses).arg(pans)
-                  .arg(typed));
+                             "the canvas - the + still with the keyboard - held it is the pan, and let go with no drag it "
+                             "is a tap that plays (round PM-b, your answer 1); in a text field it types a space"),
+              clicked && plays && pauses && pans && tapPlays && field && typed.endsWith(QLatin1Char(' ')),
+              QStringLiteral("click %1; plays %2 pauses %3; pans %4, the tap plays %5; typed '%6'").arg(clicked).arg(plays)
+                  .arg(pauses).arg(pans).arg(tapPlays).arg(typed));
     }
 
     // (fc16) THE FILM'S FRAME NOTE (the user's word after hand test LT): paused in the preview, the bar names the
@@ -57194,6 +57706,10 @@ void runCamHandlesPass(const QString &scratch)
         return;
     }
     rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    // The whole pass is deaf to Windows' own messages for the pointer at rest, wherever it rests, as (ut2r) is (the user's
+    // answer 2 of 2026-12-06; gate PM2's (camh-1) read the window's 'arrow' just outside corner 2): see
+    // wincur::RealPointerUnheard. (camh-1c) reads with it off, as before, and on.
+    wincur::RealPointerUnheard unheard;
     l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
     pump(200);
     // The whole stage at 0.12 of its size, in the canvas's middle: room round the frame for its turning zones however the
@@ -57463,11 +57979,81 @@ void runCamHandlesPass(const QString &scratch)
         pen(mid + QPointF(-20, 10), Qt::NoButton);
         const Seen again = seen();
         check(QStringLiteral("(camh-0) THE READER READS WHAT WINDOWS SHOWS over the camera's frame (GetCursor, once its Qt "
-                             "plugin was told which window is under the mouse): inside the frame the four arrows, over its "
-                             "up-left corner \"\\\", inside again the four arrows"),
+                             "plugin was told which window is under the mouse, and deaf from then on to Windows' own "
+                             "messages for the real pointer at rest, wherever it rests): inside the frame the four arrows, "
+                             "over its up-left corner \"\\\", inside again the four arrows"),
               inside.windows.name == QLatin1String("+") && corner.windows.name == QLatin1String("\\")
                   && again.windows.name == QLatin1String("+"),
-              QStringLiteral("inside: %1; corner: %2; again: %3").arg(seenText(inside), seenText(corner), seenText(again)));
+              QStringLiteral("inside: %1; corner: %2; again: %3; Windows' messages for the pointer at rest unheard so far: %4")
+                  .arg(seenText(inside), seenText(corner), seenText(again)).arg(unheard.unheard()));
+    }
+    // (camh-1c) THE READING IN GATE PM2'S LAYOUT (the user's answer 2 of 2026-12-06). In PM2 the user's pointer rested at
+    // (1342, 697) on the screen the gate's windows open on - inside this pass's window - and (camh-1) read the window's
+    // 'arrow' just outside the frame's corner 2 while the canvas had set the curved arrow - and the right arrow again at
+    // corners 3 and 4 (3 of 4 right): the pen's next hover enters the canvas again. So Windows' message came between the
+    // pen's hover there and the reading. Here the pen hovers inside the frame and just outside its corner 2; then what
+    // Windows does for a pointer at rest at that spot - WM_SETCURSOR sent to the window, and the move with no button it
+    // QUEUES for it - is done as Windows does it; then the reading. The OLD reading (those messages heard, as until this
+    // round) reads the window's 'arrow' - it fails as PM2 failed; the NEW one (unheard) reads the curved arrow, the message
+    // taken off the queue. The real pointer is never moved.
+    {
+        QWidget *top = rp->canvas->window();
+        const HWND wh = reinterpret_cast<HWND>(top->winId());
+        const QPoint restPM2 = top->mapFromGlobal(QPoint(1342, 697));
+        const bool restInside = top->rect().contains(restPM2);
+        QWidget *under = restInside ? top->childAt(restPM2) : nullptr;
+        const bool overCanvas = under && (under == rp->canvas || rp->canvas->isAncestorOf(under));
+        // What lies under that spot and the cursor it has once Windows' message reached it (the timeline sets its own on a
+        // hover): the window takes it when that message is heard (in PM2's full run 'arrow'; a slice lays the docks out
+        // otherwise).
+        Shown underCursor;
+        QStringList underChain;
+        for (QWidget *w = under; w && w != top && underChain.size() < 4; w = w->parentWidget())
+            underChain << QStringLiteral("%1 '%2'").arg(QString::fromLatin1(w->metaObject()->className()), w->objectName());
+        auto strayAt = [&](const QPoint &inTop) {
+            const QPointF px = QPointF(inTop) * top->devicePixelRatioF();
+            SendMessageW(wh, WM_SETCURSOR, WPARAM(wh), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+            PostMessageW(wh, WM_MOUSEMOVE, 0, MAKELPARAM(qRound(px.x()), qRound(px.y())));
+            pump(150);
+        };
+        const QPointF mid = middleOf(frame0);
+        const QPointF outside2 = turnSpot(frame0, 1);
+        const Want want = turnWant(frame0, 1);
+        Seen oldReading, newReading;
+        int taken = 0;
+        if (restInside) {
+            unheard.setOn(false);
+            pen(mid + QPointF(-20, -10), Qt::NoButton);
+            pen(outside2, Qt::NoButton);
+            strayAt(restPM2);
+            oldReading = seen();
+            if (QWidget *now = top->childAt(restPM2))
+                underCursor = wincur::ofQt(now->cursor());
+            wincur::adopt(rp->canvas, mid + QPointF(20, 10)); // the plugin told again of the canvas, as the pass had it
+            unheard.setOn(true);
+            const int before = unheard.unheard();
+            pen(mid + QPointF(-21, -10), Qt::NoButton);
+            pen(outside2, Qt::NoButton);
+            strayAt(restPM2 + QPoint(7, 3));
+            newReading = seen();
+            taken = unheard.unheard() - before;
+            pen(mid + QPointF(20, 10), Qt::NoButton);
+        }
+        check(QStringLiteral("(camh-1c) control for the reading, in gate PM2's layout (your answer 2): Windows' message for "
+                             "the pointer resting where yours rested in PM2 (1342, 697), inside this window and off the "
+                             "canvas, sent as Windows sends it; just outside corner 2 of the camera's frame the OLD reading "
+                             "(those messages heard) reads the cursor of what lies under that spot (in PM2 the window's "
+                             "'arrow') while the canvas set the curved one - it fails as PM2 failed - and the NEW one "
+                             "(unheard) reads the curved arrow; the real pointer never moved"),
+              restInside && !overCanvas && !meets(underCursor, want) && oldReading.window.name == underCursor.name
+                  && meets(oldReading.canvas, want) && !meets(oldReading.windows, want)
+                  && meets(newReading.windows, want) && taken >= 1,
+              QStringLiteral("the spot (1342, 697) in the window at %1 (inside %2) over %3, its cursor %4; want %5; old "
+                             "reading: %6; new reading: %7; unheard %8")
+                  .arg(l3c::at(QPointF(restPM2))).arg(restInside)
+                  .arg(underChain.isEmpty() ? QStringLiteral("nothing") : underChain.join(QStringLiteral(" in ")),
+                       underCursor.text(), wantText(want), seenText(oldReading), seenText(newReading))
+                  .arg(taken));
     }
     // (camh-1) control: the frame as it opens, the view not turned - the quarters' choice was right here too.
     judgeFrame(QStringLiteral("camh-1"), QStringLiteral("THE FRAME AS IT OPENS, THE VIEW NOT TURNED (control)"), true,
@@ -63602,6 +64188,14 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("pmb")) {
+        runPlaybackModeBPass(scratch); // round PM-b: Space over the canvas, the film's end, what keeps Playback Mode
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gab")) {
         runGroupPivotPass(scratch); // group animation, round GA-b: the pivot by hand, Group Opacity, "moved by Ball"
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -63884,6 +64478,7 @@ int main(int argc, char **argv)
         } else if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("playback")) {
             runCompactBarPass(scratch);
             runStageClearPass(scratch);
+            runPlaybackModeBPass(scratch);
             runPlaybackShotPass(scratch);
         } else {
             runStageModePass(scratch);
@@ -64142,6 +64737,7 @@ int main(int argc, char **argv)
     runPinnedKeysPass(scratch);
     runCameraBarFitPass(scratch);
     runStageClearPass(scratch);
+    runPlaybackModeBPass(scratch); // round PM-b
     runCompactBarPass(scratch);
     runStableIdsPass(scratch);
     runRecoveryPass(scratch);

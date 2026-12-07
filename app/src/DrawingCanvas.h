@@ -716,6 +716,14 @@ public slots:
     void dropSpaceHold();
     bool spaceHeld() const { return m_spaceHeld; }
     bool spaceHeldForTest() const { return m_spaceHeld; }
+    // SPACE OVER THE CANVAS: A TAP PLAYS, A HOLD PANS (round PM-b, the user's answer 1 of
+    // 2026-12-06). A Space pressed here and let go with no press of the pen or a mouse button
+    // while it was held - no drag, so no pan - is a tap: spaceTapped() on its release, and the
+    // page starts Playback Mode. Any press while it is held (a pan begun, moved or not), a
+    // stroke or drag already under way when it went down, or a hold the canvas did not see go
+    // down (forgetSpaceTap: a Space pressed on the way over) is no tap. Never by the clock.
+    void forgetSpaceTap() { m_spaceTap = false; }
+    bool spaceTapPendingForTest() const { return m_spaceHeld && m_spaceTap; }
     // R HELD (batch C, Photoshop's rotate-view key): a left drag turns the view around the
     // drawing's centre, the angle under the pointer kept; let go of R and the tool is
     // back. Routed like Space (the page hands it over while the pointer is over the
@@ -1070,6 +1078,9 @@ signals:
     // and programmatic strokes can never trigger listeners. The Brush
     // Library's draw-to-dismiss auto-hide hangs off this.
     void liveBrushStrokeStarted();
+    // Space pressed and let go over the canvas with no drag while it was held (round PM-b): see
+    // forgetSpaceTap. The page plays the film in Playback Mode.
+    void spaceTapped();
     // A perspective VP was created, selected, or removed: the Perspective
     // Modifier toolbar re-syncs its per-VP sliders.
     void perspectiveEdited();
@@ -1642,6 +1653,8 @@ private:
     QSize m_stageMargin = QSize(0, 0); // Phase 2A: px each side; none
     QPointF m_panOffset;         // screen-px offset from the centred position
     bool m_spaceHeld = false;    // spacebar pan modifier
+    bool m_spaceTap = false;     // ...held with no press yet: its release is a tap (round PM-b)
+    bool m_penContact = false;   // the pen is on the tablet (TabletPress .. TabletRelease)
     bool m_panning = false;      // mid-drag (space+left or middle button)
     QPoint m_panStartScreen;
     QPointF m_panStartOffset;

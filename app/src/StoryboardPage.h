@@ -655,6 +655,12 @@ public:
     // brush, the swatch and the Colors panel, and never hides the panel.
     void toggleColorPick();
     void noteAltKey(QObject *receiver, bool down);
+    // WHERE SPACE WENT DOWN (round PM-b, the user's answer 1): with the pointer over the canvas
+    // or not (CanvasKeyRouter, for every Space pressed). A tap plays only when it went down AND
+    // came up over the canvas - the canvas holds a Space that came by focus wherever the
+    // pointer was.
+    void noteSpaceDown(const QKeyEvent *event);
+    bool spaceDownOverCanvasForTest() const { return m_spaceDownOverCanvas; }
     // FLIP H / V (batch D): the Move bar's buttons and Edit > Flip Horizontal / Vertical -
     // part of the open Move box (DrawingCanvas::flipTransform).
     void editFlipHorizontal();
@@ -1768,6 +1774,7 @@ private:
     bool m_pointerLeftWindow = false;
     bool m_pointerOverCanvas = false;        // the canvas's keys are the canvas's (routeCanvasKey)
     bool m_spaceDownAway = false;            // a Space pressed off the canvas, still down
+    bool m_spaceDownOverCanvas = false;      // the last Space went down over the canvas (noteSpaceDown)
     int m_spaceKeptFromButtons = 0;          // Spaces kept from a button or a drop-down (keepSpaceFromButton)
     qint64 m_testPointerDevice = -1;         // the gate's pen (setPointerDeviceForTest)
     void pointerArrivedOverCanvas();         // ...is the canvas's once the pointer comes
