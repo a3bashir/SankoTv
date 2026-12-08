@@ -1511,10 +1511,14 @@ QString DrawingCanvas::toolNoteText() const
     if (poseMode()) {
         const Layer *posed = poseLayer();
         // THE POSING PIVOT BY HAND (round GA-b; Figma GA-2 section 2, the user's decision g of 2026-12-05): what
-        // Pivot Point on does, grey - the user poses about it; it promises nothing of the animation.
+        // Pivot Point on does, grey. Since round GA-c (Figma GA-3 sections 1 and 2, the user's answer 3 of
+        // 2026-12-05): whether the cross is the swing point - the keys neither turn nor size differently - or for
+        // posing, the turns going about the ring on the path. (Until then: "... · drag the pivot: you turn and size
+        // the group about it".)
         if (posePivotOn())
-            return posed->name + QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  drag the pivot: you turn and size the ")
-                + (isGroupLayer(*posed) ? QStringLiteral("group") : QStringLiteral("layer")) + QStringLiteral(" about it");
+            return posed->name + QStringLiteral("  ") + QChar(0x00B7)
+                + (swingKeysDiffer() ? QStringLiteral("  the cross is for posing; the turns go about the ring on the path")
+                                     : QStringLiteral("  the cross is the swing point"));
         // A layer of a moving group (round GA-b; GA-1 section 6): "... · moved by Ball".
         return poseChipText() + movedByText(*posed);
     }
@@ -2606,6 +2610,11 @@ QPointF DrawingCanvas::artCentreOf(const Layer &layer) const
     return art.isEmpty() ? QPointF(stage().frameCentre()) : QRectF(art).center();
 }
 
+QRect DrawingCanvas::artBoundsOf(const Layer &layer) const
+{
+    return m_panel && !isGroupLayer(layer) ? cachedArtBounds(layer) : QRect();
+}
+
 QRect DrawingCanvas::cachedArtBounds(const Layer &layer) const
 {
     const QPoint at = m_panel ? m_panel->frameAt() : QPoint();
@@ -2725,6 +2734,40 @@ QPointF DrawingCanvas::crossFor(const shotcam::LayerPose &pose) const
     if (posing == pivot)
         return pivot + QPointF(pose.dx, pose.dy);
     return layerPoseTransform(pivot, pose).map(posing);
+}
+
+// THE SWING POINT (group animation round GA-c; Figma GA-3 826:757 sections 1 and 2, the user's answer 3 of 2026-12-05
+// and answer 1 of 2026-12-07). One rule decides it, the model's (layerKeysTurnOrSize): the page moves the motion centre
+// with the cross by the same one (StoryboardPage::setLayerPivot).
+bool DrawingCanvas::swingKeysDiffer() const
+{
+    const Layer *layer = poseLayer();
+    return layer && layerKeysTurnOrSize(layer->keys);
+}
+
+QPointF DrawingCanvas::pathPointFor(const shotcam::LayerPose &pose) const
+{
+    const QPointF pivot = posePivot();
+    // The cross dragged as the swing point (section 1): the path comes with it - the cross's point moved by the pose,
+    // which is exactly where the keys the page corrects on release put the moved motion centre.
+    if (m_poseDrag == PosePivot && !swingKeysDiffer() && m_pivotLive != pivot)
+        return layerPoseTransform(pivot, pose).map(m_pivotLive);
+    return pivot + QPointF(pose.dx, pose.dy); // written so, as before, so nothing of the path shifts by a rounding
+}
+
+QPointF DrawingCanvas::swingRingForTest() const
+{
+    if (!poseMode() || !swingKeysDiffer())
+        return QPointF(); // no ring: the cross is the swing point (section 1), or nothing is posed
+    const QTransform toWidget = poseParent() * viewTransform(); // a layer of a moving group: through it (GA-a)
+    const shotcam::LayerPose pose = poseNow();
+    const QPointF ring = toWidget.map(pathPointFor(pose));
+    const QPointF cross = toWidget.map(crossFor(pose));
+    // Where they meet - the ring (5 px) would touch the cross's own ring - the cross alone.
+    const qreal crossRing = posePivotOn() ? 7.5 : 5.5;
+    if (QLineF(ring, cross).length() < crossRing + 5.0)
+        return QPointF();
+    return ring;
 }
 
 bool DrawingCanvas::posePivotHandleAt(const QPointF &widgetPos) const
@@ -2878,11 +2921,10 @@ QPolygonF DrawingCanvas::posePathForTest() const
         last = qMax(last, k.at);
     }
     QPolygonF path;
-    const QPointF pivot = posePivot();
     const QTransform toWidget = poseParent() * viewTransform(); // a layer of a moving group: through it (GA-a)
     for (int f = qFloor(first * frames); f <= qCeil(last * frames); ++f) {
         const shotcam::LayerPose p = m_panel->layerPoseAt(*layer, shotcam::panelAt(f, frames));
-        path << toWidget.map(pivot + QPointF(p.dx, p.dy));
+        path << toWidget.map(pathPointFor(p)); // through the motion centre - the cross, dragged as the swing point (GA-c)
     }
     return path;
 }
@@ -2926,10 +2968,9 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
         painter.drawPolyline(path);
     }
     const MotionView mv = motionView();
-    const QPointF pivot = posePivot();
     const QTransform toWidget = poseParent() * viewTransform(); // a layer of a moving group: through it (GA-a)
     for (const shotcam::LayerKey &k : layer->keys) {
-        const QPointF c = toWidget.map(pivot + QPointF(k.pose.dx, k.pose.dy));
+        const QPointF c = toWidget.map(pathPointFor(k.pose)); // on the path, with it (round GA-c)
         const bool here = layerKeyFrame(k, mv.frames) == mv.frame;
         const qreal h = here ? 6.5 : 5.0;
         QPolygonF d;
@@ -2951,6 +2992,16 @@ void DrawingCanvas::paintPoseBox(QPainter &painter) const
             painter.setPen(QPen(accent, 1.5));
             painter.drawRect(QRectF(p.x() - 4, p.y() - 4, 8, 8));
         }
+    }
+    // THE SWING POINT'S RING (round GA-c; Figma GA-3 section 2, the user's answer 1 of 2026-12-07): once the keys turn
+    // or size, where the in-betweens turn about at the playhead - on the dotted path, 10 px across, the key colour
+    // over a white edge as the diamonds are drawn; only while the cross is away from it.
+    if (const QPointF rw = swingRingForTest(); !rw.isNull()) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(Qt::white, 4.4));
+        painter.drawEllipse(rw, 5.0, 5.0);
+        painter.setPen(QPen(keyColor, 2.2));
+        painter.drawEllipse(rw, 5.0, 5.0);
     }
     // The posing pivot: a ringed cross, where the box's turn and size are about. With Pivot Point on it is a handle
     // (round GA-b; Figma GA-2 section 2): drawn larger - its ring, arms and lines 1.4 times as large. Moved, it is a

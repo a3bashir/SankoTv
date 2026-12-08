@@ -2313,6 +2313,13 @@ void AnimaticPage::play()
         updateTimecodeLabel();
         updatePreviewCamera();
     }
+    // THE FILM'S LAST FRAME (round GA-c, the user's answer 2 of 2026-12-07): a new playback that would start on the
+    // film's last frame (after Esc there, say) would show that one frame and stop - it starts from the selected
+    // panel's first frame instead (the first panel when none is selected). Decided by where the playhead is.
+    const bool newPlayback = !samePlace || m_runStartIndex < 0;
+    if (newPlayback && !fromRunStart && !loopActive() && m_current == m_items.size() - 1
+        && playheadFrameInPanel() == shotcam::panelFrames(*m_items.at(m_current).panel, projectFps()) - 1)
+        movePlayheadTo(m_selected >= 0 && m_selected < m_items.size() ? m_selected : 0);
     if (loopActive()) {
         movePlayheadTo(m_loopStartIndex); // loop playback always starts at the loop start
         if (hasAudio())

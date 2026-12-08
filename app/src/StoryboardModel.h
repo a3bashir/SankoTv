@@ -773,6 +773,30 @@ inline QTransform layerPoseTransform(const QPointF &pivot, const shotcam::LayerP
     return t;
 }
 
+// THE SWING POINT RULE (group animation round GA-c; Figma GA-3 826:757 sections 1 and 2, the user's answer 3 of
+// 2026-12-05). Keys that all turn alike and are all one size - or one key - make no difference in turn or size: the
+// motion centre then shows nowhere in the film, and moving it changes no frame. Once they differ, it is the point
+// every in-between turns and sizes about.
+inline bool layerKeysTurnOrSize(const QVector<shotcam::LayerKey> &keys)
+{
+    for (const shotcam::LayerKey &k : keys)
+        if (k.pose.rotation != keys.first().pose.rotation || k.pose.scale != keys.first().pose.scale)
+            return true;
+    return false;
+}
+
+// The keys' moves for a motion centre moved from `from` to `to` (both frame px, or both stage px): each key's
+// transform maps every point where it did before - it maps `to` where it mapped it, and its turn and size are kept.
+// While the keys neither turn nor size differently, every in-between is kept exactly too.
+inline void moveMotionCentreKeepingFrames(QVector<shotcam::LayerKey> &keys, const QPointF &from, const QPointF &to)
+{
+    for (shotcam::LayerKey &k : keys) {
+        const QPointF d = layerPoseTransform(from, k.pose).map(to) - to;
+        k.pose.dx = d.x();
+        k.pose.dy = d.y();
+    }
+}
+
 // The frame of a panel of `frames` a layer key sits on: its place, to the nearest frame, on
 // one of the panel's frames (batch I-1). "A key at the playhead" is a key on its frame.
 inline int layerKeyFrame(const shotcam::LayerKey &key, int frames)

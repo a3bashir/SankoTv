@@ -3943,6 +3943,9 @@ void StoryboardPage::createFloatingToolbar()
         b->setFixedSize(36, 36);
         b->setCheckable(checkable);
         b->setStateColors(QColor(0x4c, 0x4c, 0x4c), QColor(0x73, 0x73, 0x73));
+        // Add, Remove and Move on in the UI skill's look (round GA-c; the user's answer 6 to Figma GA-3): the
+        // purple border and the accent at 28 %, as the Move bar's modes - not the solid purple they had.
+        b->setSkillOnLook(checkable);
         b->setToolTip(tip);  // name only, no description
         b->move(17 + x, 8);  // px17 / py8 offset into the content area
         return b;
@@ -4057,6 +4060,10 @@ void StoryboardPage::createFloatingToolbar()
         b->setFixedSize(36, 36);
         b->setCheckable(true);
         b->setStateColors(QColor(0x4c, 0x4c, 0x4c), QColor(0x73, 0x73, 0x73));
+        // ON IN THE UI SKILL'S LOOK (round GA-c; Figma GA-3 section 6, the user's word of 2026-12-05): the purple
+        // border and the accent at 28 %, nothing added to the icon - the five modes on a drawing too, not the solid
+        // purple they had. Off, hover and pressed as they were.
+        b->setSkillOnLook(true);
         b->setToolTip(tip);  // name only, no description
         b->move(17 + x, 8);  // px17 / py8 offset into the content area
         return b;
@@ -4162,10 +4169,11 @@ void StoryboardPage::createFloatingToolbar()
     groupOpacity->setFixedWidth(SankoStandardSlider::kStandardWidth);
     groupOpacity->hide();
     m_groupOpacitySlider = groupOpacity;
-    m_layoutMoveBar = [moveBar, pivotBtn, groupDivider, groupOpacity, moveDrawingOnly](int layout) {
+    m_layoutMoveBar = [moveBar, groupDivider, groupOpacity, moveDrawingOnly](int layout) {
         for (QWidget *w : moveDrawingOnly)
             w->setVisible(layout == 0);
-        pivotBtn->setSkillOnLook(layout != 0);
+        // (Pivot Point is in the UI skill's look in every layout since round GA-c - moveModButton; until then in
+        // layouts 1 and 2 only, the drawing's bar solid purple.)
         groupDivider->setVisible(layout == 2);
         groupOpacity->setVisible(layout == 2);
         if (layout == 0) {
@@ -17309,6 +17317,30 @@ void StoryboardPage::layerDeleteSelected()
     m_canvas->resetTransformBox();
 }
 
+namespace {
+// Round GA-c: a moving group's motion into a member's (or a member's copy's) own keys - below, before layerUngroup.
+// `art`: the member's drawn art, stage px (its in-betweens kept within 1 px of where they were by it).
+void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art);
+QString gacNames(const QStringList &names);
+
+// KEYS SWITCHED OFF ARE NEVER SWITCHED BACK ON BY GA-c (the user's answer 3 of 2026-12-07): a layer whose keys are kept
+// with its Animate off. Where GA-c would give it a key or a group's motion in its keys - into or out of a moving group
+// where it needs a key, Ungroup of a moving group, a member's copy that carries the group's motion - it is refused in
+// amber, naming the layer, and nothing changes.
+bool gacKeysSwitchedOff(const Layer &layer)
+{
+    return !layer.animate && !layer.keys.isEmpty() && !isGroupLayer(layer)
+        && layer.type != QLatin1String("background");
+}
+
+QString gacKeysOffNote(const QStringList &names)
+{
+    return names.size() == 1
+        ? names.first() + QStringLiteral(" has keys with Animate off: turn Animate on or delete its keys first")
+        : gacNames(names) + QStringLiteral(" have keys with Animate off: turn Animate on or delete their keys first");
+}
+} // namespace
+
 void StoryboardPage::layerDuplicateSelected()
 {
     Panel *panel = currentPanel();
@@ -17317,6 +17349,33 @@ void StoryboardPage::layerDuplicateSelected()
     const QVector<int> sel = expandGroupBlocks(selectedLayers());
     if (!panel || sel.isEmpty())
         return;
+    // KEYS SWITCHED OFF (round GA-c, the user's answer 3 of 2026-12-07): in a mixed selection a member's copy lands
+    // outside its group, carrying a moving group's motion in its own keys (below) - refused for a member whose keys are
+    // switched off, before anything changes.
+    {
+        bool mixed = false;
+        QSet<QString> copiedFolders;
+        for (int idx : sel) {
+            const Layer &src = panel->layers.at(idx);
+            if (isGroupLayer(src)) {
+                copiedFolders.insert(src.id);
+                mixed = true;
+            } else if (src.groupId != panel->layers.at(sel.first()).groupId) {
+                mixed = true;
+            }
+        }
+        QStringList off;
+        for (int idx : sel) {
+            const Layer &src = panel->layers.at(idx);
+            if (mixed && !isGroupLayer(src) && !copiedFolders.contains(src.groupId) && panel->movingFolderOf(src)
+                && gacKeysSwitchedOff(src))
+                off.prepend(src.name); // as the Layers panel lists them, top first
+        }
+        if (!off.isEmpty()) {
+            sayWarning(gacKeysOffNote(off));
+            return;
+        }
+    }
     m_canvas->commitQuickShape();
     const QVector<Layer> before = panel->layers;
     const int beforeActive = panel->activeLayerIndex;
@@ -17335,7 +17394,19 @@ void StoryboardPage::layerDuplicateSelected()
             break;
         }
     }
-    const int insertAt = sel.last() + 1;
+    int insertAt = sel.last() + 1;
+    // A mixed selection's copies land at root (below): when the topmost item is a member of a folder not copied,
+    // above that folder's row - not between its members (round GA-c: they landed inside its block, a root layer
+    // among another folder's members).
+    if (!sameGroup && !isGroupLayer(panel->layers.at(sel.last()))) {
+        const QString inside = panel->layers.at(sel.last()).groupId;
+        if (!inside.isEmpty())
+            for (int i = sel.last() + 1; i < panel->layers.size(); ++i)
+                if (panel->layers.at(i).id == inside && isGroupLayer(panel->layers.at(i))) {
+                    insertAt = i + 1;
+                    break;
+                }
+    }
     QHash<QString, QString> groupRemap; // old folder id -> new folder id
     QVector<Layer> copies;
     copies.reserve(sel.size());
@@ -17349,11 +17420,20 @@ void StoryboardPage::layerDuplicateSelected()
             groupRemap.insert(panel->layers.at(idx).id, copy.id);
         copies.append(copy);
     }
-    for (Layer &copy : copies) {
-        if (groupRemap.contains(copy.groupId))
+    const int frames = shotcam::panelFrames(*panel, cameraFps());
+    for (int k = 0; k < copies.size(); ++k) {
+        Layer &copy = copies[k];
+        if (groupRemap.contains(copy.groupId)) {
             copy.groupId = groupRemap.value(copy.groupId); // copied folder
-        else if (!sameGroup)
+        } else if (!sameGroup) {
+            // A MEMBER'S COPY OUTSIDE ITS MOVING GROUP (round GA-c; Figma GA-3 826:757 section 5, the user's answer 4
+            // of 2026-12-07): it carries the group's motion in its own keys, so it matches the original in every frame
+            // (within 1 px between its keys: the user's answer 1).
+            if (const Layer *folder = panel->movingFolderOf(copy))
+                gacBakeFolderMotion(*panel, *folder, copy, frames,
+                                    QRectF(m_canvas->artBoundsOf(panel->layers.at(sel.at(k)))));
             copy.groupId.clear(); // mixed selection -> copies land at root
+        }
     }
     for (int k = 0; k < copies.size(); ++k)
         panel->layers.insert(insertAt + k, copies.at(k));
@@ -17379,6 +17459,12 @@ void StoryboardPage::layerDuplicateToPanel(int index)
     const Layer &source = panel->layers.at(index);
     if (source.type == QLatin1String("background"))
         return;
+    // Keys switched off on a member of a moving group (round GA-c, the user's answer 3): refused before the panel is
+    // asked for (duplicateLayerToPanelCore says it too).
+    if (!isGroupLayer(source) && panel->movingFolderOf(source) && gacKeysSwitchedOff(source)) {
+        sayWarning(gacKeysOffNote({source.name}));
+        return;
+    }
 
     QStringList labels;
     QVector<Panel *> targets;
@@ -17417,6 +17503,12 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
     const Layer &source = panel->layers.at(index);
     if (source.type == QLatin1String("background"))
         return false;
+    // KEYS SWITCHED OFF (round GA-c, the user's answer 3 of 2026-12-07): a member's copy carries its moving group's motion
+    // in its own keys (below) - refused for a member whose keys are switched off; nothing changes.
+    if (!isGroupLayer(source) && panel->movingFolderOf(source) && gacKeysSwitchedOff(source)) {
+        sayWarning(gacKeysOffNote({source.name}));
+        return false;
+    }
 
     const QVector<Layer> before = target->layers;
     const int beforeActive = target->activeLayerIndex;
@@ -17453,6 +17545,12 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
     } else {
         Layer copy = source;
         copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        // A member of a moving group (round GA-c; Figma GA-3 section 5, the user's answer 4 of 2026-12-07): the copy
+        // lands at the target's root, carrying the group's motion in its own keys - the original's look in every frame
+        // (within 1 px between its keys: the user's answer 1).
+        if (const Layer *folder = panel->movingFolderOf(source))
+            gacBakeFolderMotion(*panel, *folder, copy, shotcam::panelFrames(*panel, cameraFps()),
+                                QRectF(m_canvas->artBoundsOf(source)));
         copy.groupId.clear();
         copy.image = copy.image.copy(); // REAL copy, independent pixels
         fit3D(copy);
@@ -17634,17 +17732,327 @@ void StoryboardPage::layerGroupSelected()
 }
 
 // Dissolve a folder: members stay in place, back at root.
+// --- A GROUP'S MOTION KEPT WHEN A LAYER CHANGES GROUP (group animation round GA-c) -----------------------------------
+// Figma GA-3 826:757 sections 3 to 5, with the user's answers 2 to 4 of 2026-12-07. Each keeps the picture: what a layer
+// looked like through its old group (or none), it looks like through its new one (or none) - by the one chain,
+// Panel::motionAt (own, then the group's).
+namespace {
+
+// The same place for every point: a pose that changes nothing against the identity (a group at rest), say.
+bool gacSameMotion(const QTransform &a, const QTransform &b)
+{
+    return qAbs(a.m11() - b.m11()) < 1e-9 && qAbs(a.m12() - b.m12()) < 1e-9 && qAbs(a.m21() - b.m21()) < 1e-9
+        && qAbs(a.m22() - b.m22()) < 1e-9 && qAbs(a.dx() - b.dx()) < 1e-6 && qAbs(a.dy() - b.dy()) < 1e-6;
+}
+
+// The ease of the move that runs on from `at`: the key at or before it (before them all, the first key's).
+shotcam::Ease gacEaseFrom(const QVector<shotcam::LayerKey> &keys, double at)
+{
+    const shotcam::LayerKey *found = nullptr;
+    for (const shotcam::LayerKey &k : keys)
+        if (k.at <= at && (!found || k.at >= found->at))
+            found = &k;
+    if (!found)
+        for (const shotcam::LayerKey &k : keys)
+            if (!found || k.at < found->at)
+                found = &k;
+    return found ? found->ease : shotcam::Ease::EaseInOut;
+}
+
+// THE GROUP'S MOTION INTO A MEMBER'S OWN KEYS (Ungroup, section 4; a member's copy landing outside the group, section
+// 5 and the user's answer 4): drawn by its own keys alone, the member is where its own and the group's put it. With no
+// keys of its own it takes the group's keys, eases and motion centre (and its cross) - the same in every frame. With
+// keys of its own: a key wherever either had one (the user's answer 3 (a)) - exact at every key; between them each
+// in-between is on the ease of the motion that changes over it (the group's where both do), about the GROUP's motion
+// centre, so that the group's own swing stays exact and only the member's own move, carried round by the group's turn,
+// would be drawn on a straight line instead of the arc - so between them a key is added wherever the member would
+// otherwise be drawn more than 1 px from where it was, the fewest that do it (the user's answer 1 of 2026-12-07;
+// gacKeysWithinPixel). Its cross stays on the same point of its art. Its opacity: its own x the folder's Opacity x the
+// group's keyed opacity. `member` may be a copy; `frames`: the panel's; `art`: the member's drawn art, stage px.
+//
+// The pose that draws the member, by its own keys alone about `pivot` (the group's motion centre, stage px), where its
+// own pose and then the group's draw it at `at`.
+shotcam::LayerPose gacCompositePose(const Panel &panel, const Layer &member, const Layer &folder, double at,
+                                    const QPointF &pivot)
+{
+    const shotcam::LayerPose own = panel.layerPoseAt(member, at);
+    const shotcam::LayerPose group = panel.layerPoseAt(folder, at);
+    const QTransform chain = panel.motionOf(member, own) * panel.motionOf(folder, group); // own, then the group's
+    shotcam::LayerPose pose;
+    pose.rotation = own.rotation + group.rotation;
+    pose.scale = own.scale * group.scale;
+    const QPointF d = chain.map(pivot) - pivot;
+    pose.dx = d.x();
+    pose.dy = d.y();
+    pose.opacity = qBound(0.0, own.opacity, 1.0) * qBound(0.0, folder.opacity, 1.0) * qBound(0.0, group.opacity, 1.0);
+    return pose;
+}
+
+// NO FRAME MORE THAN 1 PX FROM WHERE IT WAS (round GA-c, the user's answer 1 of 2026-12-07: "Between its keys, a layer
+// gets a key wherever it would otherwise be more than 1 px from where it was before Ungroup, so every frame is within
+// 1 px, with the fewest keys that do it"). Between each two of `keys` (the member's keys made at both sets' frames, about
+// `pivot`), the fewest keys are added that draw every frame between them within 1 px of where `was` (the member as it
+// was: its own pose, then `folder`'s) drew it. How far: the farthest corner of its art (`art`, stage px) - no pixel of
+// the art is farther. An added key sits on a frame, exactly where the member was there; each stretch takes whichever of
+// the five eases fits (its own first). Found exactly, by the fewest keys to each frame in turn (a shortest path through
+// the frames between the two keys), never by trying until a time is up.
+// OPACITY GETS THE SAME RULE (round GA-c3, the user's answer 1 of 2026-12-07 23:21: "After Ungroup, and for a copy that
+// carries a group's motion, a layer gets extra keys only where its opacity between keys would otherwise differ by more
+// than 1 % from before, with the fewest keys that do it"): a stretch fits only when every frame between is also drawn
+// with an opacity within 1 % - one point of the Opacity slider, 0.01 - of the opacity it was drawn with (its own x the
+// folder's Opacity x the group's keyed opacity, gacCompositePose). The product of two straight lines is not a straight
+// line, so a fade in both needs keys between. A layer with no art has no position to keep: its opacity only.
+void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folder, QVector<shotcam::LayerKey> &keys,
+                        const QPointF &pivot, int frames, const QRectF &art)
+{
+    if (keys.size() < 2)
+        return;
+    frames = qMax(1, frames);
+    const QPointF corners[4] = {art.topLeft(), art.topRight(), art.bottomLeft(), art.bottomRight()};
+    QVector<QTransform> wasAt(frames);
+    QVector<double> wasOpacity(frames);
+    for (int f = 0; f < frames; ++f) {
+        const double at = shotcam::panelAt(f, frames);
+        wasAt[f] = panel.ownMotionAt(was, at) * panel.motionOf(folder, panel.layerPoseAt(folder, at));
+        wasOpacity[f] = gacCompositePose(panel, was, folder, at, pivot).opacity;
+    }
+    auto within = [&](const QTransform &now, int f) {
+        if (art.isEmpty())
+            return true;
+        for (const QPointF &c : corners)
+            if (QLineF(now.map(c), wasAt.at(f).map(c)).length() > 1.0)
+                return false;
+        return true;
+    };
+    // Every one of `between` (frames) drawn within 1 px, and with an opacity within 1 %, by the stretch from `a` (its
+    // ease `e`) to `b` alone.
+    auto stretchFits = [&](shotcam::LayerKey a, const shotcam::LayerKey &b, shotcam::Ease e, const QVector<int> &between) {
+        a.ease = e;
+        const QVector<shotcam::LayerKey> pair{a, b};
+        auto fits = [&](int f) {
+            const shotcam::LayerPose pose = shotcam::poseFromKeys(pair, shotcam::panelAt(f, frames), 1.0);
+            if (qAbs(qBound(0.0, pose.opacity, 1.0) - wasOpacity.at(f)) > 0.01 + 1e-9)
+                return false;
+            return within(layerPoseTransform(pivot, pose), f);
+        };
+        if (!between.isEmpty() && !fits(between.at(between.size() / 2)))
+            return false; // a stretch too long mostly fails in its middle: asked first
+        for (int f : between)
+            if (!fits(f))
+                return false;
+        return true;
+    };
+    const shotcam::Ease eases[] = {shotcam::Ease::Linear, shotcam::Ease::EaseInOut, shotcam::Ease::EaseIn,
+                                   shotcam::Ease::EaseOut, shotcam::Ease::Hold};
+    QVector<shotcam::LayerKey> out;
+    for (int i = 0; i + 1 < keys.size(); ++i) {
+        const shotcam::LayerKey &start = keys.at(i), &end = keys.at(i + 1);
+        // The frames between the two keys, each a place for a key exactly where the member was there. Node 0 is `start`,
+        // node j (1..m) the j-th frame between, node m + 1 `end`.
+        QVector<int> inner;
+        for (int f = 0; f < frames; ++f) {
+            const double at = shotcam::panelAt(f, frames);
+            if (at > start.at && at < end.at)
+                inner << f;
+        }
+        QVector<shotcam::LayerKey> nodes{start};
+        for (int f : inner) {
+            shotcam::LayerKey k;
+            k.at = shotcam::panelAt(f, frames);
+            k.pose = gacCompositePose(panel, was, folder, k.at, pivot);
+            k.ease = start.ease;
+            nodes << k;
+        }
+        nodes << end;
+        const int n = int(nodes.size());
+        auto fitWith = [&](int u, int v, shotcam::Ease *ease) {
+            const QVector<int> between = inner.mid(u, v - u - 1);
+            if (stretchFits(nodes.at(u), nodes.at(v), nodes.at(u).ease, between)) {
+                *ease = nodes.at(u).ease;
+                return true;
+            }
+            for (shotcam::Ease e : eases)
+                if (e != nodes.at(u).ease && stretchFits(nodes.at(u), nodes.at(v), e, between)) {
+                    *ease = e;
+                    return true;
+                }
+            return false;
+        };
+        // fewest[v]: the fewest stretches from `start` to node v, each within 1 px and 1 %; from[v] the node before it,
+        // and easeTo[v] the ease of that stretch. Two neighbouring nodes always fit (no frame between them).
+        QVector<int> fewest(n, INT_MAX), from(n, -1);
+        QVector<shotcam::Ease> easeTo(n, start.ease);
+        fewest[0] = 0;
+        for (int v = 1; v < n; ++v)
+            for (int u = 0; u < v; ++u) {
+                if (fewest.at(u) == INT_MAX || fewest.at(u) + 1 >= fewest.at(v))
+                    continue;
+                shotcam::Ease e = start.ease;
+                if (fitWith(u, v, &e)) {
+                    fewest[v] = fewest.at(u) + 1;
+                    from[v] = u;
+                    easeTo[v] = e;
+                }
+            }
+        QVector<int> path{n - 1};
+        while (path.first() > 0 && from.at(path.first()) >= 0)
+            path.prepend(from.at(path.first()));
+        for (int j = 0; j + 1 < path.size(); ++j) {
+            shotcam::LayerKey k = nodes.at(path.at(j));
+            k.ease = easeTo.at(path.at(j + 1));
+            out << k;
+        }
+    }
+    out << keys.last();
+    keys = out;
+}
+
+void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art)
+{
+    if (!folder.folderMoves() || isGroupLayer(member) || member.type == QLatin1String("background"))
+        return;
+    const double folderOpacity = qBound(0.0, folder.opacity, 1.0);
+    if (!member.moves()) {
+        const double own = qBound(0.0, member.opacity, 1.0);
+        member.keys = folder.keys;
+        for (shotcam::LayerKey &k : member.keys)
+            k.pose.opacity = own * folderOpacity * qBound(0.0, k.pose.opacity, 1.0);
+        member.pivot = folder.pivot;
+        member.posingPivot = folder.posingPivot;
+        member.posingPivotSet = folder.posingPivotSet;
+        member.animate = true;
+        return;
+    }
+    auto frameOf = [frames](double at) {
+        shotcam::LayerKey k;
+        k.at = at;
+        return layerKeyFrame(k, frames);
+    };
+    QVector<double> places; // by frame, the group's place first
+    auto add = [&](double at) {
+        for (double p : places)
+            if (frameOf(p) == frameOf(at))
+                return;
+        places.append(at);
+    };
+    for (const shotcam::LayerKey &k : folder.keys)
+        add(k.at);
+    for (const shotcam::LayerKey &k : member.keys)
+        add(k.at);
+    std::sort(places.begin(), places.end());
+    const QPointF pivot = panel.pivotOnStage(folder); // the keys' new motion centre: the group's
+    QVector<shotcam::LayerKey> keys;
+    keys.reserve(places.size());
+    for (int i = 0; i < places.size(); ++i) {
+        const double at = places.at(i);
+        const shotcam::LayerPose own = panel.layerPoseAt(member, at);
+        const shotcam::LayerPose group = panel.layerPoseAt(folder, at);
+        shotcam::LayerKey key;
+        key.at = at;
+        key.pose = gacCompositePose(panel, member, folder, at, pivot);
+        key.ease = gacEaseFrom(member.keys, at);
+        if (i + 1 < places.size()) {
+            const double next = places.at(i + 1);
+            const bool groupChanges = panel.layerPoseAt(folder, next) != group;
+            const bool ownChanges = panel.layerPoseAt(member, next) != own;
+            if (groupChanges || !ownChanges)
+                key.ease = gacEaseFrom(folder.keys, at);
+        }
+        keys.append(key);
+    }
+    gacKeysWithinPixel(panel, member, folder, keys, pivot, frames, art); // `member` still as it was drawn
+    member.keys = keys;
+    if (!member.posingPivotSet) { // the cross on the point of the art it was on (frame space)
+        member.posingPivot = member.pivot;
+        member.posingPivotSet = true;
+    }
+    member.pivot = folder.pivot;
+}
+
+// A LAYER INTO OR OUT OF A MOVING GROUP (section 3; GA-1's answer 3, the user's answer 2 of 2026-12-07): the pose at
+// `at`, about `pivot` (stage px), that keeps the layer where it is - its own pose there, then its old group's, undone by
+// its new group's. False when the two groups put it in the same place there (the group at rest, or neither moving):
+// then it gets no key.
+bool gacPoseKeepingPlace(const Panel &panel, const Layer &layer, const Layer *oldFolder, const Layer *newFolder,
+                         double at, const QPointF &pivot, shotcam::LayerPose *pose)
+{
+    const bool oldMoves = oldFolder && oldFolder->folderMoves();
+    const bool newMoves = newFolder && newFolder->folderMoves();
+    const shotcam::LayerPose gOld = oldMoves ? panel.layerPoseAt(*oldFolder, at) : shotcam::LayerPose();
+    const shotcam::LayerPose gNew = newMoves ? panel.layerPoseAt(*newFolder, at) : shotcam::LayerPose();
+    const QTransform tOld = oldMoves ? panel.motionOf(*oldFolder, gOld) : QTransform();
+    const QTransform tNew = newMoves ? panel.motionOf(*newFolder, gNew) : QTransform();
+    if (gacSameMotion(tOld, tNew))
+        return false;
+    bool invertible = false;
+    const QTransform undoNew = tNew.inverted(&invertible);
+    if (!invertible || gNew.scale == 0.0)
+        return false; // a group sized to nothing there: no place to keep
+    shotcam::LayerPose own;
+    own.opacity = layer.opacity;
+    QTransform ownT;
+    if (layer.moves()) {
+        own = panel.layerPoseAt(layer, at);
+        ownT = panel.motionOf(layer, own);
+    }
+    const QTransform keep = ownT * tOld * undoNew;
+    pose->rotation = own.rotation + gOld.rotation - gNew.rotation;
+    pose->scale = own.scale * gOld.scale / gNew.scale;
+    pose->opacity = own.opacity;
+    const QPointF d = keep.map(pivot) - pivot;
+    pose->dx = d.x();
+    pose->dy = d.y();
+    return true;
+}
+
+// "shine", "shine and star", "shine, star and moon".
+QString gacNames(const QStringList &names)
+{
+    if (names.size() <= 1)
+        return names.value(0);
+    return QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")) + QStringLiteral(" and ")
+        + names.last();
+}
+
+} // namespace
+
 void StoryboardPage::layerUngroup(int groupIndex)
 {
     Panel *panel = currentPanel();
     if (!panel || groupIndex < 0 || groupIndex >= panel->layers.size()
         || !isGroupLayer(panel->layers.at(groupIndex)))
         return;
+    // KEYS SWITCHED OFF (round GA-c, the user's answer 3 of 2026-12-07): a moving group's motion would go into each
+    // member's own keys (below) - refused while a member's keys are switched off; nothing changes.
+    if (panel->layers.at(groupIndex).folderMoves()) {
+        QStringList off;
+        for (const Layer &member : panel->layers)
+            if (member.groupId == panel->layers.at(groupIndex).id && gacKeysSwitchedOff(member))
+                off.prepend(member.name); // as the Layers panel lists them, top first
+        if (!off.isEmpty()) {
+            sayWarning(gacKeysOffNote(off));
+            return;
+        }
+    }
     m_canvas->commitQuickShape();
     const QVector<Layer> before = panel->layers;
     const int beforeActive = panel->activeLayerIndex;
 
     const QString groupId = panel->layers.at(groupIndex).id;
+    // A MOVING GROUP'S MOTION GOES INTO ITS LAYERS' OWN KEYS (round GA-c; Figma GA-3 826:757 section 4, the user's
+    // answer 3 (a) of 2026-12-07): each looks as it did in every frame - the group's keys, eases and motion centre for
+    // a layer with no keys of its own, keys at both sets' frames for one with its own; the group's opacity keys and the
+    // folder's Opacity in each layer's opacity. Baked from the panel as it was (the folder still there), in this step.
+    const Layer folder = panel->layers.at(groupIndex);
+    QStringList baked;
+    if (folder.folderMoves()) {
+        const int frames = shotcam::panelFrames(*panel, cameraFps());
+        for (Layer &member : panel->layers) // each read whole before its keys are written; the folder is a copy
+            if (member.groupId == groupId && !isGroupLayer(member) && member.type != QLatin1String("background")) {
+                gacBakeFolderMotion(*panel, folder, member, frames, QRectF(m_canvas->artBoundsOf(member)));
+                baked << member.name;
+            }
+    }
     panel->layers.removeAt(groupIndex);
     for (Layer &layer : panel->layers)
         if (layer.groupId == groupId)
@@ -17656,8 +18064,16 @@ void StoryboardPage::layerUngroup(int groupIndex)
     m_layerSelection.insert(panel->activeLayerIndex);
     m_layerAnchor = panel->activeLayerIndex;
     pushLayerCommand(panel, before, beforeActive, QStringLiteral("Ungroup"));
+    if (!baked.isEmpty()) { // GA-3 section 4: the bar says it (grey)
+        std::reverse(baked.begin(), baked.end()); // as the Layers panel lists them, top first
+        sayNote(QStringLiteral("Ungroup  ") + QChar(0x00B7) + QStringLiteral("  %1's motion is now in the keys of %2")
+                                                               .arg(folder.name, gacNames(baked)));
+        m_canvas->refreshTransformBox();
+    }
     refreshLayerCanvas();
     rebuildLayerPanel();
+    if (!baked.isEmpty())
+        refreshLayerMotionUi();
 }
 
 void StoryboardPage::layerClearSelected()
@@ -17764,15 +18180,92 @@ void StoryboardPage::layerMoveTo(const QVector<int> &rawSources, int insertAt)
     for (const Layer &layer : moved)
         if (isGroupLayer(layer))
             movedFolderIds.insert(layer.id);
+    QVector<QPair<QString, QString>> changedGroup; // (layer id, its folder before) - round GA-c
     for (Layer &layer : moved) {
         if (isGroupLayer(layer))
             continue; // folder rows always live at root
         if (movedFolderIds.contains(layer.groupId))
             continue; // whole folder moved together: membership unchanged
+        if (layer.groupId != targetGroup)
+            changedGroup.append({layer.id, layer.groupId});
         layer.groupId = targetGroup; // join/leave the landing folder
     }
     for (int k = 0; k < moved.size(); ++k)
         panel->layers.insert(adjustedInsert + k, moved.at(k));
+
+    // INTO OR OUT OF A MOVING GROUP (round GA-c; Figma GA-3 826:757 section 3, the user's answer 2 of 2026-12-07): a
+    // layer that joins or leaves a group whose pose at the playhead moves it stays where it is there, by a key of its
+    // own at the playhead (its Animate diamond lit if it was off; its own keys kept) - the same step. At a frame where
+    // the group is at rest (its pose there changes nothing), no key: it stays un-animated.
+    QStringList keyedNames, keyedIds;
+    QStringList phrases;
+    const DrawingCanvas::MotionView view = motionView();
+    if (view.valid && !changedGroup.isEmpty()) {
+        auto folderById = [panel](const QString &id) -> const Layer * {
+            if (id.isEmpty())
+                return nullptr;
+            for (const Layer &l : panel->layers)
+                if (l.id == id && isGroupLayer(l))
+                    return &l;
+            return nullptr;
+        };
+        // KEYS SWITCHED OFF (round GA-c, the user's answer 3 of 2026-12-07): the key that keeps a layer in place would
+        // turn its switched-off keys back on - refused, the move put back before anything is said; nothing changes. A
+        // layer that needs no key here (the groups at rest) moves as before, its keys left off.
+        QStringList off;
+        for (const auto &change : changedGroup)
+            for (const Layer &layer : panel->layers)
+                if (layer.id == change.first && gacKeysSwitchedOff(layer)) {
+                    shotcam::LayerPose unused;
+                    if (gacPoseKeepingPlace(*panel, layer, folderById(change.second), folderById(layer.groupId),
+                                            view.at, panel->pivotOnStage(layer), &unused))
+                        off.prepend(layer.name); // as the Layers panel lists them, top first
+                }
+        if (!off.isEmpty()) {
+            panel->layers = before;
+            panel->activeLayerIndex = beforeActive;
+            sayWarning(gacKeysOffNote(off));
+            return;
+        }
+        QStringList phraseFolders; // "joined Ball" / "left Ball", in order
+        QVector<QStringList> phraseNames;
+        for (const auto &change : changedGroup) {
+            int idx = -1;
+            for (int i = 0; i < panel->layers.size(); ++i)
+                if (panel->layers.at(i).id == change.first) {
+                    idx = i;
+                    break;
+                }
+            if (idx < 0)
+                continue;
+            const Layer &layer = panel->layers.at(idx);
+            const Layer *oldFolder = folderById(change.second);
+            const Layer *newFolder = folderById(layer.groupId);
+            const QPointF pivot = layer.keys.isEmpty() ? m_canvas->artCentreOf(layer) : panel->pivotOnStage(layer);
+            shotcam::LayerPose pose;
+            if (!gacPoseKeepingPlace(*panel, layer, oldFolder, newFolder, view.at, pivot, &pose))
+                continue;
+            const QString phrase = newFolder && newFolder->folderMoves()
+                ? QStringLiteral("joined ") + newFolder->name
+                : QStringLiteral("left ") + (oldFolder ? oldFolder->name : QString());
+            const QString name = layer.name;
+            const QString id = layer.id;
+            panel->layers[idx].animate = true;
+            if (!writeLayerKeyAtPlayhead(panel, idx, pose, pivot))
+                continue;
+            keyedNames << name;
+            keyedIds << id;
+            const int at = phraseFolders.indexOf(phrase);
+            if (at < 0) {
+                phraseFolders << phrase;
+                phraseNames.append(QStringList(name));
+            } else {
+                phraseNames[at] << name;
+            }
+        }
+        for (int i = 0; i < phraseFolders.size(); ++i)
+            phrases << gacNames(phraseNames.at(i)) + QLatin1Char(' ') + phraseFolders.at(i);
+    }
 
     // Selection = the moved block; the active layer keeps its identity.
     m_layerSelection.clear();
@@ -17786,10 +18279,25 @@ void StoryboardPage::layerMoveTo(const QVector<int> &rawSources, int insertAt)
     panel->activeLayerIndex =
         qBound(0, panel->activeLayerIndex, panel->layers.size() - 1);
     m_layerAnchor = panel->activeLayerIndex;
+    // A key made: the step is "Move Layer" (GA-3 section 3), the key in it.
     pushLayerCommand(panel, before, beforeActive,
-                     QStringLiteral("Reorder Layers"));
+                     keyedNames.isEmpty() ? QStringLiteral("Reorder Layers") : QStringLiteral("Move Layer"));
+    if (!keyedNames.isEmpty()) // GA-3 section 3: the bar says it (grey)
+        sayNote(phrases.join(QStringLiteral("; ")) + QStringLiteral("  ") + QChar(0x00B7)
+                + QStringLiteral("  a key at frame %1 keeps %2 in place")
+                      .arg(QString::number(view.frame + 1),
+                           keyedNames.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")));
+    if (!keyedNames.isEmpty())
+        m_canvas->refreshTransformBox(); // the Move tool's box: a keyed layer's pose now
     refreshLayerCanvas();
     rebuildLayerPanel();
+    if (!keyedNames.isEmpty()) {
+        refreshLayerMotionUi();
+        for (const QString &id : keyedIds)
+            for (int i = 0; i < panel->layers.size(); ++i)
+                if (panel->layers.at(i).id == id)
+                    reportLayerMotion(QStringLiteral("Move Layer"), panel, i);
+    }
 }
 
 void StoryboardPage::startLayerDrag(int index)
@@ -18079,10 +18587,21 @@ void StoryboardPage::setLayerPivot(int layerIndex, const QPointF &pivotOnStage, 
     // as `pivot` (a margin change leaves it on the art).
     edited.posingPivot = pivotOnStage - QPointF(p->frameAt());
     edited.posingPivotSet = true;
+    // THE CROSS AS THE SWING POINT (round GA-c; Figma GA-3 section 1, the user's answer 3 of 2026-12-05): while the
+    // keys make no difference in turn or size, the motion centre goes with the cross - every key's move corrected so
+    // its picture stays exactly where it was (moveMotionCentreKeepingFrames), so no frame changes - and the dotted
+    // path, drawn through the motion centre, runs through the cross. Once they differ, the cross is for posing only.
+    const bool swingPoint = !layerKeysTurnOrSize(edited.keys);
+    if (swingPoint) {
+        moveMotionCentreKeepingFrames(edited.keys, edited.pivot, edited.posingPivot);
+        edited.pivot = edited.posingPivot;
+    }
     const QString text = reset ? (folder ? QStringLiteral("Reset Group Pivot") : QStringLiteral("Reset Layer Pivot"))
                                : (folder ? QStringLiteral("Move Group Pivot") : QStringLiteral("Move Layer Pivot"));
     pushLayerCommand(p, before, beforeActive, text);
-    if (m_canvas)
+    if (swingPoint)
+        refreshLayerCanvas(); // the same pictures from new numbers: what keeps them (thumbnails, clips) asks again
+    else if (m_canvas)
         m_canvas->update(); // the cross; no picture changed - no thumbnail, clip or preview to draw again
     refreshLayerMotionUi();
     reportLayerMotion(text, p, layerIndex);

@@ -331,6 +331,7 @@ public:
     bool thumbRefreshPendingForTest() const;
     void addPanelForTest() { addPanelAfterSelected(); }
     QWidget *moveModToolbarForTest() const { return m_moveModToolbar; } // batch F1's chip check
+    QWidget *selModToolbarForTest() const { return m_selModToolbar; }   // round GA-c: Add / Remove / Move's on look
     // Round GA-b: the Move bar's Pivot Point button, and its "Group Opacity" slider (an animated group's).
     QAbstractButton *movePivotButtonForTest() const { return m_movePivotButton; }
     QWidget *groupOpacitySliderForTest() const { return m_groupOpacitySlider; }

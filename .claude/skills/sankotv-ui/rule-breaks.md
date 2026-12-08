@@ -115,7 +115,11 @@ panel has its own paper".
 None known. (The Symmetry icon and the two bulbs were brought to their neighbours' colour and
 weight in batches H, OS-1 and LR.)
 
-## 3. On and off - all STAYS (the rule is for switches made from now on) but the last row (GA-c)
+## 3. On and off - all STAYS (the rule is for switches made from now on)
+
+(The Move bar's mode buttons on a drawing - Pivot Point, Skew, Distort, Perspective, Warp - and the Selection
+bar's Add, Remove and Move took the section 3 look in round GA-c, the user's word of 2026-12-05 and answer 6 of
+2026-12-07; their row was taken out then.)
 
 | Control | "On" today | Where |
 |---|---|---|
@@ -125,7 +129,6 @@ weight in batches H, OS-1 and LR.)
 | Timeline rows: lock, eye, speaker | the ICON turns purple (`kTrackControlActive`) | `AnimaticTimeline.cpp`, `SankoTimelineTheme.h:26` |
 | Dialog choices (Resize, Stage Margin) | `#2a2456` ground, accent border | `ResizeProjectDialog.cpp:55`, `StageMarginDialog.cpp:109` |
 | The canvas's old view bar: Flip | blue `#4b82b6` fill | `DrawingCanvas.cpp:4735` (dead code: goes with the view bar, section 1) |
-| Move bar on a drawing: Pivot Point, Skew, Distort, Perspective, Warp (every mode button on it) | solid purple fill | `StoryboardPage.cpp`, the Move bar's `ToolButton`s | **NOT A STAYS - GA-c** (the user's word, 2026-12-05): becomes the section 3 look (border and 28 % ground), as the bar on an animated layer or group already is, so the bar looks the same everywhere; the check (gab-2)'s control encodes the solid purple and changes then. Take this row out when GA-c is built |
 
 ## 4. Tooltips that say more than a name and a key - DONE in the UI tidy-up round
 

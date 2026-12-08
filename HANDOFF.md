@@ -1,5 +1,491 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-08 (14:08, started): HAND TEST GA-c3 READ - NO STEP FAILED (STEP 7'S DRAG BACK IN AT FRAME 20 NOT TESTED; STEP 2'S FRAME 14 NOT STOPPED ON); THE USER'S ANSWERS 1-3; GA-c (WITH GA-c2 AND GA-c3) COMMITTED NEXT, THEN FIGMA GA-3 BUILT, THEN ROUND C4-1 (FIGMA ONLY)
+THE READING: one session, 20261208-134316 (366 s). system.txt: Release, git 45e3dc4c5+dirty, built Dec  7 2026
+ 23:49:06 - the right build. The title bar, from the first picture: "SANKO TV — TEST COPY - small pirate, GA-c3*". The copy
+ was open before the recording started; two "Stop Animating Layer" lines at t=0 were made before Start. Closed from the
+ window ("Save changes to "TEST COPY - small pirate, GA-c3" before exiting?"), not saved: the copy's files are as made,
+ apart from the app's recovery folder.
+ 0 PASS.
+ 1 PASS. Panel 2 (28.0 s); Ball, then shine at frame 19 (50.7 s): Opacity 60 %.
+ 2 PASS (frame 14 not stopped on). Ungroup from Ball's row menu (61.3 s), the grey note right; shine at the root, "key 3
+   of 5" at frame 19. The key frames clicked on the timeline (80-84 s): 64 % at frame 10, 36 % at 19, 16 % at 28, 4 % at
+   37. A scrub from frame 34 to 3 (92-97 s) passed frame 14 with no picture there. ball's and color_ball's 60 % were not
+   looked at.
+ 3 PASS. Ctrl+Z "Undo Ungroup" (102.7 s): the folder back, shine "between key 1 and key 2".
+ 4 PASS. Ground, then Ctrl+click shine (112.0 s), Duplicate Layer from shine's row menu (118.9 s): "shine copy" and
+   "Ground copy" at the top, outside Ball; shine copy "key 1 of 5" to "key 5 of 5"; 64 / 36 / 16 % at frames 10 / 19 /
+   28. Ctrl+Z (134.1 s): both gone.
+ 5 PASS. Duplicate to Another Panel (149.5 s), the panel dialog, panel 1 picked (154.0 s). On panel 1, "shine" at the
+   top, 5 keys, 64 / 36 / 16 % at frames 10 / 19 / 28. Ctrl+Z "Undo Duplicate Layer to Panel" (160.7 s).
+ 6 PASS. Panel 1, shine's Animate diamond (184.4 s, grey). At frame 20, shine dragged up (220.8 and 224.1 s): amber "shine
+   has keys with Animate off: turn Animate on or delete its keys first" (225.0 s); shine stayed in Ball.
+ 7 PART, NOT TESTED: the drag back in at frame 20. At frame 1 shine was dragged above Ball (246.4 s): it went, its
+   diamond still grey (249.5 s). Ctrl+Z "Undo Reorder Layers" (250.9 s) came next and put shine back in Ball. At frame 18
+   shine (in Ball again) was dragged up twice (255.5, 258.5 s): refused, amber (259.6 s) - step 6 again. A Ctrl+Z (260.7
+   s) then undid the Animate switch; it was switched off again at 269.4 s.
+ 8 PASS. Duplicate to Another Panel twice (271.7, 278.1 s): no dialog, the amber note each time (272.1, 278.6 s).
+ 9 PASS. Ctrl+Z "Undo Stop Animating Layer" (285.1 s): the diamond on.
+ 10 PASS. Panel 1, the ball row, B, one stroke (302.9 s). Space at 343.1 s, then Ctrl+Z 0.7 s into the playing ("Undo
+   Brush Stroke", 343.8 s), not after a Space pause: the playing paused, Playback Mode stayed, and the preview showed
+   no stroke. A Ctrl+Shift+S (349.7 s) opened Save Project As for 1.1 s and was cancelled; nothing was saved.
+   Ctrl+Shift+Z "Redo Brush Stroke" (354.6 s): the stroke back, still in Playback Mode (the bar read "PREVIEW · Scene 6 —
+   Panel 1 · Esc or click to return to drawing" from 337.1 to 360.0 s). Esc (359.9 s).
+THE USER'S ANSWERS (2026-12-08, verbatim):
+ 1 "\"Within 1 %\" means one point on the Opacity slider, as you built it."
+ 2 "Duplicate to Another Panel onto a panel of a different length: accepted as noted. The keys keep their place in the
+   panel, as every layer's do."
+ 3 "Keep to the rule: no tool calls at all while a slice, a red run, the quick check or the gate is running, not even to
+   read its output."
+ Then: commit and push GA-c with its HANDOFF notes, naming the Playback Mode change too, matching its hash list, git
+ status clean; then mark Figma GA-3 (826:757) BUILT; then Camera Phase 4 round C4-1, the Figma proposal only (nothing
+ built, no source file changed). Round GA-d comes after the answers on C4-1; round 4A not before C4-1 is approved.
+GA-c's FILES, as gated in GAC3 and checked again at 14:08 (git hash-object): StoryboardPage.cpp 7a89824f, AnimaticPage.cpp
+ 78abd890, DrawingCanvas.cpp a994a709, DrawingCanvas.h 866cab96, StoryboardPage.h 9d708a52, StoryboardModel.h f8e83a9d,
+ ProjectLifecycleTest.cpp b2f0e40c, rule-breaks.md 4465e160 - all match.
+
+## STATUS 2026-12-08 (01:26): ROUND GA-c3 (THE USER'S ANSWER 1: OPACITY WITHIN 1 %) BUILT INSIDE GA-c, RED RUN, QUICK CHECK GREEN, GATE GAC3 GREEN IN BOTH BUILDS, EXE Dec  7 2026 23:49:06; TEST COPY "small pirate, GA-c3", handtest_GA-c3.md; NOT COMMITTED - WAITS FOR HAND TEST GA-c3; FIGMA GA-3 NOT MARKED BUILT
+BUILT (StoryboardPage.cpp only; the UI skill read: no new control and no new note, so no Figma proposal):
+ gacKeysWithinPixel now also holds the opacity. A stretch between two candidate keys fits only when every frame between
+ is drawn with an opacity within 1 % of the opacity it was drawn with before. 1 % is read as one point of the Opacity
+ slider (0.01). "Before" is the composite: the layer's own opacity x the folder's Opacity x the group's keyed opacity
+ (gacCompositePose, the same chain as the place). The search is unchanged otherwise: the fewest keys over the frames,
+ five eases, each key the exact composite pose on its frame. A layer with no art has no place to keep, so only its
+ opacity is held. Still one step. It serves all three places that carry a group's motion into keys (gacBakeFolderMotion):
+ Ungroup, Duplicate Layer of a mixed selection and Duplicate to Another Panel. A member with no keys of its own was
+ already exact (the group's keys, scaled). Requirements b, d and e kept: one step, undone and redone byte for byte in the
+ checks; the picture read from the flatten and the canvas; everything through Panel::motionAt.
+CHECKS (ProjectLifecycleTest.cpp, slice gac):
+ Fixture: writeShineCaseProject(dir, fade = true). Ground is at the root. Ball (48 frames) goes 800 px right, 150 px up and
+ from 100 % to 20 %, frames 1 to 37. shine in Ball fades from 100 % to 20 % by its own keys and does not move. It is drawn
+ at the product: 36 % at frame 19. A blank second panel of 48 frames. gac::fewestKeys (the test's own search, apart from
+ the app's) gained an optional wasOpacity; its existing callers are unchanged.
+ (gac-19a) NEW, UNGROUP, every frame. Ungroup is chosen from Ball's row menu with the pen.
+  Result: one step. ball and color_ball are exact in 48 of 48 frames. shine has 5 keys at 1, 10, 19, 28 and 37, the test's
+  search's 5, each exact on its frame. Corners 0.000 px off. The opacity is at most 0.988 points off (frame 14). The
+  flatten and the canvas at shine's centre are at most 0.73 of what 1 % allows (frame 22). Undo and redo byte for byte.
+ (gac-19a) control. The place alone gives 2 keys and the opacity 5. GA-c2's keys (1 and 37, Linear) are 16.00 points off
+  at frame 19, and the flatten and the canvas see it: 5.02 of what 1 % allows. With keys at 1 and 37 only, no ease fits.
+  Linear: 0.0 px, 16.0 points. EaseIn: 203.5 px, 40.0 points. EaseOut: 203.5 px, 8.0 points. EaseInOut: 78.2 px,
+  21.5 points. Hold: 791.3 px, 95.1 points.
+ (gac-19b) NEW, Duplicate Layer of a mixed selection. Ground is chosen with the pen, then Ctrl+click on shine, then
+  Duplicate Layer from shine's row menu. One step. "shine copy" is at the root, with Ungroup's 5 keys; every frame is
+  within 1 px and 1 %. shine is kept. Undo and redo byte for byte.
+ (gac-19c) NEW, Duplicate to Another Panel (the core under the dialog), shine to panel 2. One step "Duplicate Layer to
+  Panel". The copy is at panel 2's root with the same 5 keys, and all 48 frames are within 1 px and 1 %. Undo and redo
+  byte for byte.
+  Changed while it was being built, before any gate: the first run failed on "redo 0" only. I read LayerStackCommand,
+  applyLayerStackForUndo and LayerFolder::sweep/land. The layer folder had put the copy's full picture on panel 2 (not on
+  the canvas) to rest as tiles during the pump after redo: the same pixels in another form. The folder is now held while
+  panel 2 is compared.
+  The check's wording ends, OLD: "...within 1 px; undo and redo byte for byte". NEW: "...within 1 px; undo and redo byte
+  for byte (the layer folder held, so panel 2's pictures keep their form while they are compared)".
+  The new positive control, "(gac-19c) control: the layer folder let go puts the copy on panel 2 (not on the canvas) to
+  rest - its full picture gone, its tiles the very same pixels - and panel 2's bytes as compared change with it", read
+  [at rest 1, the same pixels 1, the bytes changed 1].
+ No existing check's wording changed. The key counts of (gac-10) and (gac-17) are unchanged (no opacity changes there).
+RED RUN: one mark, "// RED RUN", the opacity test skipped (if (false && ...)). It was built 23:38:37.
+ gac FAIL 3 of 37: (gac-19a), (gac-19b) and (gac-19c), each with 2 keys and 16 points off at frame 19 (the flatten and the
+ canvas at 5.78 of what 1 % allows, frame 26). Both controls passed. Restored by Edit; both files' sha256 matched their
+ values before the red run; 0 "RED RUN" marks. Green rebuild: SankoTV.exe 23:40:43, SankoProjectLifecycle.exe 23:40:53.
+QUICK CHECK quick_GAC3 (build/_probe/split, 23:41-23:46), 0 failures: gac 37, pmb 14, ga 32, gab 32, camh 20, motion 26,
+ playback 47, stagemode 125, lr 22.
+GATE GAC3 (main tree, no SankoTV open, about 23:47-01:23), every family green in both builds:
+ Release: build 155 s, exe 23:49:27. QuickShapeGeometryLock 19, DevRecorderTest 46, CanvasEdgeLock 74, CanvasSizeLock
+ 170, BrushLibraryTest 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2521 (2516 + gac-19's 5),
+ CameraTest 424. 0 failures, "FAMILIES FAILING (Release): 0".
+ Debug: build 116 s, the same counts, 0 failures, "FAMILIES FAILING (Debug): 0".
+ TESTWINDOW lines as in GAC1 and GAC2. The foreground was taken by the check's own "SankoTV check - another program's
+ window" (213.2 s Release, 287.4 s Debug), and the one minimise is (pmb9)'s own.
+ No tool calls while the gate ran.
+SLIPS: while the slice runs GAC3a and GAC3red were running, I made tool calls (reading the task's output and the quick
+ logs), against the rule of no tool calls during a run. No window was opened and no Figma was used, and both results are
+ as recorded. There were none during the quick check GAC3 or the gate.
+EXE: build/Release/SankoTV.exe built Dec  7 2026 23:49:06, git 45e3dc4c5+dirty, sha256 begins e36baab6e92a.
+TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-c3" (make_gac3_copy.py: make_gac_copy.py, then panel 2's
+ Ball fading 100 % to 20 % and a new "shine" in Ball fading 100 % to 20 % by its own keys; panel 1 as GA-c2's). The
+ original's 94 files were hashed before and after: unchanged. A scratch duplicate was opened by the (mem3) hook and saved:
+ both panels' keys and panel 2 shine's picture (total alpha 387984) came back the same. The real copy is unchanged by it
+ (hash 7f4e7af3... before and after).
+HAND TEST: C:\Users\User\Documents\SankoTV-Design\handtest_GA-c3.md, steps 0-10:
+ A Ungroup on panel 2. Opacity before 60 % at frame 19; after, 5 keys, 64 / 36 / 16 % at frames 10 / 19 / 28 and 52 % at
+  frame 14; Ctrl+Z.
+ B Duplicate Layer of Ground + shine; Duplicate to Another Panel onto panel 1.
+ C GA-c2's steps 2, 3, 6 and 7, with the rows dragged in the Layers list.
+ D GA-c2's step 19, Ctrl+Shift+Z while still in Playback Mode.
+FINDINGS (for the user):
+ G1 "1 %" is read as one point of the Opacity slider (0.01), not 1 % of the value. Near 4 % (frame 37 on), a relative
+ reading would allow 0.04 points. Say if it was meant relative.
+ G2 Duplicate to Another Panel judges the copy's in-between frames over the source panel's length. The keys are kept as
+ parts of the panel, so onto a panel of another length the frames played are not the ones judged (both are 48 in the
+ checks and the copy). This was the same for the place in GA-c2.
+ G3 GA-c2's F1 (opacity as a straight line between the keys) is closed by answer 1.
+ G4 The Layers Opacity slider shows whole percent. At frame 14 it reads 52; the drawn value is 51.56 against 50.57
+ before, 0.99 points.
+FILES (git hash-object; CR = lines in every CRLF file; Edit tool only): app/src/StoryboardPage.cpp 7a89824f (21317 lines);
+ app/tests/ProjectLifecycleTest.cpp b2f0e40c (67289). These are the only two changed by GA-c3. The rest of GA-c are as
+ GA-c2 left them: AnimaticPage.cpp 78abd890 (3146), DrawingCanvas.cpp a994a709 (12923), DrawingCanvas.h 866cab96 (2080),
+ StoryboardPage.h 9d708a52 (1856), StoryboardModel.h f8e83a9d (1594, LF), rule-breaks.md 4465e160 (333, LF).
+NEXT: the user's hand test GA-c3. If it passes, commit GA-c with GA-c2 and GA-c3, naming the Playback Mode change, then
+ mark Figma GA-3 (826:757) BUILT. Nothing is committed before that.
+
+## STATUS 2026-12-07 (23:21, started): HAND TEST GA-c2 READ - NO STEP FAILED (2, 3, 6 AND STEP 19'S REDO IN PLAYBACK MODE NOT TESTED); THE USER'S ANSWERS 1-2 (OPACITY WITHIN 1 % AS POSITION, ANSWER 2 AFTER ESC ACCEPTED); ROUND GA-c3 STARTED INSIDE GA-c; GA-c NOT COMMITTED
+THE READING: one session, 20261207-225020 (1244 s). system.txt: Release, git 45e3dc4c5+dirty, built Dec  7 2026
+ 20:33:17 - the right build. The title bar: "SANKO TV — TEST COPY - small pirate, GA-c2" (the copy was open when the
+ recording started). Closed from the File menu, "Save changes to "TEST COPY - small pirate, GA-c2" before exiting?",
+ Discard.
+ 0 PASS.
+ 1 PASS. Frames 1-21 stepped (33-40 s); Ungroup from Ball's row menu (53.4 s), the grey note right; shine "key 1 of 9";
+   frames 1-44 stepped (57-156 s), shine on the ball as before; Ctrl+Z "Undo Ungroup" (166.2 s) put the folder back.
+ 2, 3 NOT TESTED. No row was dragged in the Layers list between 184 and 415 s. Instead shine's Animate was switched
+   off and on at frames 6, 21, 1 and 20, and shine was moved on the canvas with the Move tool (raster moves with
+   Animate off, cancelled by Ctrl+Z; keys with it on, undone).
+ 4 PASS. Animate off (352.1 s); Ungroup from Ball's row menu (355.0 s): amber "shine has keys with Animate off: turn
+   Animate on or delete its keys first"; Ball still holds shine, ball and color_ball.
+ 5 PASS. Ground, then Ctrl+click shine (389.4 s), Duplicate Layer (391.7 s): the same amber note, no copy. shine alone,
+   Duplicate Layer (404.8 s): "shine copy" in Ball, its diamond grey (Animate off); Ctrl+Z (407.1 s).
+ 6 NOT TESTED. Duplicate to Another Panel was never picked (it shows in the row menu at 390.5 s).
+ 7 PASS. Ctrl+Z "Undo Stop Animating Layer" (415.7 s): shine's diamond on again.
+ 8 PASS (seen later). In part C (430-494 s) panel 2's tap played it to its end and stayed in Playback Mode; every Esc
+   there came during playback, none on the last frame. The case itself came at 1081.6-1105.6 s: playback ended on
+   frame 856 (the film's last) with panel 2 selected, Esc (1083.7 s) left the playhead there, Space (1103.3 s) played
+   from frame 809 (panel 2's first) to the end.
+ 9 PASS. The playhead dragged to panel 2's frame 17 (517-520 s); a Space tap (520.4 s) played from there.
+ 10 PASS. Panel 1, frame 1 (590 s): Ground dropped below Ball's row (~592 s) - in Ball, Animate off, no key note;
+   Ctrl+Z "Undo Reorder Layers" (603.5 s).
+ 11 PASS at frame 27 (first tried on panel 2 at frames 44 and 38: "Ground joined Ball · a key at frame 44 / 38 keeps
+   it in place", each undone): "Ground joined Ball · a key at frame 27 keeps it in place" (632.6 s), a key at the
+   playhead; Ctrl+Z (636.1 s).
+ 12 PASS at frame 27. "shine left Ball · a key at frame 27 keeps it in place" (663.1 s); shine at the top, three keys
+   (1, 27, 37) on its timeline row; Ctrl+Z (672.6 s).
+ 13 PASS. color_ball's Duplicate Layer (695.4 s, in Playback Mode): "color_ball copy" in Ball above color_ball;
+   Ctrl+Z (698.2 s).
+ 14 PASS. A Space tap (725.0 s) played both panels to the end and stayed in Playback Mode (Esc then); at 823.4 s a
+   Space on the last frame replayed from panel 1's first frame, in Playback Mode, left by a click on the picture.
+ 15 PASS. Pen drags with Space held (764.7, 774.8, 776.6 s): the view panned, Playback Mode did not start. (At 759.7 s
+   the pen went down before Space: a Move-tool drag of color_ball, cancelled by Ctrl+Z at 762.8 s.)
+ 16 PASS. Mouse drags with Space held (795.9, 804.7 s): the view panned, Playback Mode did not start.
+ 17 PASS. The pen put down with Space held, 7 and 6 px of jitter (767.2, 779.0 s): Playback Mode did not start.
+ 18 PASS (no pause on the way). Scene 5 (one panel) from the Scenes list (991 s); Space over the timeline (995.6 s)
+   played into BALL to the end in Playback Mode; Space (1012.9 s) played again from Scene 5; Esc (1027.1 s).
+ 19 Ctrl+Z PASS; Ctrl+Shift+Z in Playback Mode NOT TESTED. The stroke was drawn on panel 2 (1073.3 s); playback ran to
+   the end instead of a pause in the first 2 s; Ctrl+Z (1106.3 s) at the end in Playback Mode: the stroke left the
+   preview and Playback Mode stayed. Ctrl+Shift+Z (1117.7 s) came after Esc, in drawing.
+ 20 PASS. Space (1147.6 s), Consistency Board (1148.8 s), the back arrow (1152.0 s): Playback Mode still up, paused;
+   Space (1169.9 s) played on.
+ 21 PASS. Space (1187.3 s), minimised while playing (1189.6 s), restored (1191.4 s): Playback Mode up, paused; Space
+   played on (1193.0 s).
+ 22 PASS. Space over the timeline (1213.9 s), a mouse click on the picture (1217.1 s): back to drawing.
+THE USER'S ANSWERS (2026-12-07, verbatim):
+ 1 "Opacity gets the same rule as position. After Ungroup, and for a copy that carries a group's motion, a layer gets
+   extra keys only where its opacity between keys would otherwise differ by more than 1 % from before, with the fewest
+   keys that do it. Still one undo step. Check every frame, with a red run."
+ 2 "Answer 2's behaviour after Esc when another panel is selected is accepted as built."
+ Then: build answer 1 inside round GA-c (UI skill; requirements b, d, e), checks with controls and red runs, quick
+ check, full gate, TEST COPY "small pirate, GA-c3" with opacity keys on both Ball and shine, exe stamp,
+ handtest_GA-c3.md (the opacity steps, plus GA-c2's untested steps). Commit GA-c (naming the Playback Mode change too)
+ only after the hand test passes, then mark Figma GA-3 BUILT.
+
+## STATUS 2026-12-07 (22:12): ROUND GA-c2 (THE USER'S ANSWERS 1-3) BUILT INSIDE GA-c, RED RUN, QUICK CHECK GREEN, GATE GAC2 GREEN IN BOTH BUILDS, EXE Dec  7 2026 20:33:17; TEST COPY "small pirate, GA-c2", handtest_GA-c2.md; NOT COMMITTED - WAITS FOR HAND TEST GA-c2; FIGMA GA-3 NOT MARKED BUILT
+BUILT (the UI skill: every note through sayNote / sayWarning in the status bar; no new control, so no Figma proposal -
+ answer 3's note is the user's own text). All in round GA-c's uncommitted tree:
+ ANSWER 1, UNGROUP WITHIN 1 PX (StoryboardPage.cpp): gacBakeFolderMotion takes the member's drawn art (new:
+ DrawingCanvas::artBoundsOf, the cached art bounds, none for a folder). After the union of the group's and the member's
+ key frames it calls gacKeysWithinPixel: between each pair of keys, the fewest more keys, found by one search over the
+ frames between. Each candidate key is the exact composite pose on its frame (gacCompositePose: own pose, then the
+ group chain about the pivot). A stretch is accepted when, with one of the five eases (the key's own first), every
+ in-between frame's four art corners are within 1 px of where they were drawn before. Still one step "Ungroup". The
+ same refinement serves the other two places that carry a group's motion into keys: Duplicate Layer of a mixed
+ selection and Duplicate to Another Panel.
+ ANSWER 2, PLAY FROM THE FILM'S LAST FRAME (AnimaticPage::play): a NEW playback that would start on the film's last
+ frame moves the playhead to the selected panel's first frame, or the first panel when none is selected. It does not
+ apply to the same playback going on, to the end's replay from the run's start, or to a loop. Decided by where the
+ playhead is, not by the clock.
+ ANSWER 3, KEYS SWITCHED OFF. gacKeysSwitchedOff: Animate off, keys kept, not a folder, not the paper. gacKeysOffNote:
+ "<name> has keys with Animate off: turn Animate on or delete its keys first"; for several layers "<a>, <b> and <c> have
+ keys with Animate off: turn Animate on or delete their keys first". The note is amber (sayWarning); nothing changes and
+ there is no step. EVERY PLACE IT APPLIES (all in StoryboardPage.cpp):
+  1 layerMoveTo: a layer JOINING a moving group at a frame where it needs a key to stay in place;
+  2 layerMoveTo: a layer LEAVING a moving group at such a frame (for 1 and 2 the list is put back as before the drop);
+  3 layerUngroup of a moving folder with any member's keys switched off (every such member named);
+  4 layerDuplicateSelected: a member's copy in a mixed selection (its folder not copied), which would carry the group's
+    motion;
+  5 Duplicate to Another Panel: the row menu's entry refuses before its panel dialog opens (layerDuplicateToPanel), and
+    the core under the dialog refuses too (duplicateLayerToPanelCore).
+  NOT refused, because no key is given and nothing is switched on: a join or leave at a frame where the group is at
+  rest; a member duplicated alone (its copy stays in the folder); a folder's own copy; Ungroup of a folder that does not
+  move.
+ ANSWER 4: kept as built, nothing changed.
+CHECKS (ProjectLifecycleTest.cpp; slices gac and pmb):
+ (gac-10) CHANGED. Answer 1 gives shine keys between frames 1 and 13; the old code asserted exactly two. Old and new
+  wording, verbatim:
+  OLD: "(gac-10) UNGROUP AN ANIMATED GROUP (Ball's row right-clicked with the pen, Ungroup): one step \"Ungroup\"; the
+  folder gone; ball and color_ball carry Ball's keys, eases, motion centre and cross, Animate on, and are drawn by the
+  very same transform and opacity in all 24 frames; shine's keys at both sets' frames (two), about Ball's motion
+  centre, its cross on its art as before, drawn as before at each key (to 1e-6 px); the bar says, grey, \"Ungroup ·
+  Ball's motion is now in the keys of shine, ball and color_ball\"; undo and redo byte for byte"
+  NEW: "(gac-10) UNGROUP AN ANIMATED GROUP (Ball's row right-clicked with the pen, Ungroup): one step \"Ungroup\"; the
+  folder gone; ball and color_ball carry Ball's keys, eases, motion centre and cross, Animate on, and are drawn by the
+  very same transform and opacity in all 24 frames; shine's keys at both sets' frames (1 and 13) and between them the
+  fewest more that keep every frame within 1 px of where it was (your answer 1 of 2026-12-07: as many as the test's own
+  search finds), about Ball's motion centre, its cross on its art as before; each key on a frame, drawn as before there
+  (to 1e-6 px); every one of the 24 frames within 1 px, its art's corners measured; the bar says, grey, \"Ungroup ·
+  Ball's motion is now in the keys of shine, ball and color_ball\"; undo and redo byte for byte"
+  NEW POSITIVE CONTROL: "(gac-10) control, by the test's own search: shine's keys at frames 1 and 13 alone, with any of
+  the five eases, would draw it more than 1 px from where it was - the fewest that keep it within 1 px are more than
+  two" (the search finds 7; green: 7 keys, corners up to 0.905 px at frame 12).
+ (gac-17) NEW, THE HAND-TEST COPY'S CASE, EVERY FRAME (the user's "check every frame of the copy's case"). The copy's
+  Ball (800 px and a half turn, frames 1-37 of 48) and shine (45 px up) are ungrouped from Ball's row menu with the pen.
+  In all 48 frames shine's art corners are within 1 px (worst 0.994 px, frame 6) and its magenta's centre within 1.25 px
+  (worst 0.999 px, frame 26); ball and color_ball are exact. Keys at 1 and 37 plus as many as the test's own search
+  finds, 9 in all (gac::fewestKeys, written apart from the app's: backward, every frame, the five eases). Each key exact
+  on its frame; one step; undo and redo byte for byte. Control: keys at 1 and 37 alone, with the best ease, are more
+  than 20 px off (32.1 px at frame 21).
+ (gac-18a..e) NEW, KEYS SWITCHED OFF. shine's Animate is switched off with a pen press on its diamond (one step, keys
+  kept). Each refusal is judged: the panel byte for byte, no step, the bar amber, and the note equal to the bar and to
+  the user's text.
+  18a leave at frame 7. Control: the same drop at frame 1, where Ball is at rest, goes through as "Reorder Layers" -
+      shine out, still off, keys kept.
+  18b join at frame 7.
+  18c Ungroup.
+  18d kite + shine, Duplicate Layer. Control: shine alone gives "shine copy" in Ball, Animate off.
+  18e Duplicate to Another Panel from the row menu (no dialog), and the core with panel 2. A 2 s guard timer closes any
+      modal a red run opens, so a red run fails rather than hangs; the timer is not a judgement.
+  After each refusal the stack is taken back to the switch-off step, so a red run's let-through cannot muddle the next
+  check.
+ (pmb11) NEW: panel 4 (the last) selected, Space over the canvas plays to the film's end; Esc (Windows' key); Space:
+  the new playback starts at panel 4's first frame (runStartIndex = last, runStartMs = 0). Control: with the playhead on
+  panel 4's frame 11, Space starts there.
+ RED RUN: seven "// RED RUN" marks at once in StoryboardPage.cpp and AnimaticPage.cpp (the refinement, each of the five
+  refusals and the play rule skipped).
+  gac FAIL 7 of 32: (gac-10) 2 keys, 21.466 px; (gac-17) 2 keys, 32.139 px at frame 21; (gac-18a), (18b), (18c), (18d),
+  (18e).
+  pmb FAIL 1 of 14: (pmb11) started 1959 ms into the last panel.
+  Every control passed. Restored by Edit; the five files' sha256 match their values before the red run; 0 "RED RUN"
+  marks.
+QUICK CHECK quick_GAc2 (build/_probe/split), 0 failures: gac 32, pmb 14, ga 32, gab 32, camh 20, motion 26, playback 47,
+ stagemode 125, lr 22.
+GATE GAC2 (main tree, no SankoTV open, 20:31-22:06), every family green in both builds:
+ Release: build 156 s, exe 20:33:38; QuickShapeGeometryLock 19, DevRecorderTest 46, CanvasEdgeLock 74, CanvasSizeLock
+ 170, BrushLibraryTest 187, PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2516, CameraTest 424 - 0 failures.
+ Debug: build 119 s, the same counts, 0 failures.
+ ProjectLifecycle's TESTWINDOW lines are as in GAC1: the foreground was taken by the test's own "SankoTV check - another
+ program's window", and there was one minimise not by the test, at the same place in both gates. No tool calls while
+ the gate or the quick check ran.
+EXE: build/Release/SankoTV.exe built Dec  7 2026 20:33:17, git 45e3dc4c5+dirty, sha256 begins 7c14c9dc910e.
+TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-c2" (make_gac_copy.py, as GA-c's: 104 files; the
+ original's 94 hashed before and after, unchanged; a scratch duplicate opened by the (mem3) hook).
+HAND TEST: C:\Users\User\Documents\SankoTV-Design\handtest_GA-c2.md, steps 0-22:
+ A Ungroup within 1 px;
+ B keys switched off;
+ C Play from the film's last frame;
+ D GA-c's steps 3, 4, 5 and 7;
+ E PM-b's steps 3, 4, 5, 6, 8, 10, 11, 12 and step 13's mouse click.
+FINDINGS (for the user):
+ F1 OPACITY BETWEEN KEYS: the 1 px rule is about place. Where a member's own opacity and its group's both change between
+ keys, Ungroup's in-between opacity is a straight line between the keys' products, not the product of the two lines.
+ It is exact at every key. Not in the copy's case, which has no opacity keys.
+ F2 Answer 2 applies when a new playback starts with the playhead on the film's last frame. After Esc at the end that
+ happens only when the last panel is the selected one: with another panel selected, Esc sends the playhead home to it,
+ as before (leavePreview).
+ F3 The panel dialog of Duplicate to Another Panel is still not driven (GA-c's F4); the refusal before it is reached by
+ the real row menu.
+ GA-c's F6 (keys switched off) is answered by answer 3.
+FILES (git hash-object; CR = lines in every CRLF file; Edit tool only):
+ app/src/StoryboardPage.cpp ff5fbd66 (21303 lines); app/src/AnimaticPage.cpp 78abd890 (3146); app/src/DrawingCanvas.cpp
+ a994a709 (12923); app/src/DrawingCanvas.h 866cab96 (2080); app/src/StoryboardPage.h 9d708a52 (1856);
+ app/src/StoryboardModel.h f8e83a9d (1594, LF); app/tests/ProjectLifecycleTest.cpp b8b118e1 (66882);
+ .claude/skills/sankotv-ui/rule-breaks.md 4465e160 (333, LF).
+NEXT: the user's hand test GA-c2. If it passes, commit GA-c with GA-c2, naming the Playback Mode change, then mark Figma
+ GA-3 (826:757) BUILT. Nothing is committed before that.
+
+## STATUS 2026-12-07 (20:01, started): HAND TEST GA-c READ - NO STEP FAILED (3, 4, 5 AND 7 NOT TESTED AS WRITTEN); THE USER'S ANSWERS 1-4 (UNGROUP'S IN-BETWEENS WITHIN 1 PX, PLAYBACK FROM THE FILM'S LAST FRAME, ANIMATE-OFF KEYS NEVER TURNED BACK ON, OPACITY AND THE COPIES' PLACE KEPT); ROUND GA-c2 STARTED INSIDE GA-c; GA-c NOT COMMITTED
+THE READING: one session, 20261207-193735 (929 s). system.txt: Release, git 45e3dc4c5+dirty, built Dec  7 2026
+ 09:33:08 - the right build. The title bar: "SANKO TV — TEST COPY - small pirate, GA-c". Closed by the window, Discard.
+ 0 PASS. (A first try on panel 2 at 35-117 s ended with a key dragged on panel 1 at frame 45, undone, and the project
+   closed with Discard and opened again from Recent Projects at 125 s.)
+ 1 PASS. Pivot Point on in the purple edge and light ground; the bar "Ball · the cross is for posing; the turns go about
+   the ring on the path"; the cross dragged away at frame 1 (169.9 s, 226.1 s) and frame 13 (259.5 s): the ring on the
+   path at the ball's centre, the cross where it was let go, both riding along through frames 4-37 (the cross turning
+   with the ball). The cross was put back on the ring by a double-click (Reset Group Pivot, 191.4 s and 234.9 s), not
+   dragged there: the ring hid. Ctrl+Z x5 (292.7-294.9 s) then "nothing to undo": the cross in the middle, no ring.
+ 2 PASS. Panel 2: "Ball · the cross is the swing point", no ring; four cross drags (358-419 s) - the dotted path through
+   the cross while held, the ball where it was at frame 13; Ball's keys in every layerMotion line unchanged (f0 0,0;
+   f36 800,-150: a move only); frames stepped 804-849 and played (399.9 s). Undone by Ctrl+Z x3 at 457.8-458.6 s.
+ 3, 4, 5 NOT TESTED. No row was dragged in the Layers list in the whole session (every press on a row was released
+   where it was pressed). At 521.7 s Ground was dragged on the CANVAS up to the ball ("Transform", undone at 536.9 s); it
+   never entered Ball. shine's Animate was switched off and on at 438.8 / 439.9 s and both undone.
+ 6 PASS. Ungroup at 554.0 s: the folder went; the bar "Ungroup · Ball's motion is now in the keys of shine, ball and
+   color_ball"; shine, ball and color_ball each animated; Ctrl+Z (591.2 s) put the folder back. The four screenshots
+   before were not taken as such; the drift was answered (answer 1 below).
+ 7 NOT TESTED AS WRITTEN. The folder Ball (collapsed, its members hidden) was right-clicked and Duplicate Layer made
+   "Ball copy" above Ball (613.0 s) - the folder's copy, as before - undone at 619.4 s.
+ 8 PASS. Ground, then Ctrl+click color_ball, Duplicate Layer (685.6 s): "color_ball copy" and "Ground copy" outside the
+   folder above Ball's row, the copy animated; instead of hiding Ball, both copies were dragged up on the canvas
+   ("Transform Group") and the frames stepped: the copy above the original at the same x in each. Ctrl+Z x2.
+ 9 PASS (frame 1 only). Duplicate to Another Panel, "Scene 6 — Panel 2" (763.1 s): on panel 2 color_ball outside the
+   folder, animated, its dotted path level to the right - panel 1's motion, not panel 2's rising one. Frames not stepped.
+   Ctrl+Z (771.1 s).
+ 10 PASS. Ground on the Move bar: Pivot Point, Skew, Distort, Perspective, Warp each on in the purple edge and light
+   ground (813-819 s); Flip H pressed twice; Pivot Point clicked last instead of Warp again.
+ 11 PASS. M: Add on, then Remove and Move, each in the same look; the tools bar's Select solid purple (and Move after V).
+THE USER'S ANSWERS (2026-12-07, verbatim):
+ 1 "F1, Ungroup between keys: add extra keys only where needed. Between its keys, a layer gets a key wherever it would
+   otherwise be more than 1 px from where it was before Ungroup, so every frame is within 1 px, with the fewest keys
+   that do it. Still one undo step. Check every frame of the copy's case, with a red run."
+ 2 "Playback after the film's end: when a new playback would start on the film's last frame (for example after Esc
+   there), it starts from the selected panel's first frame instead."
+ 3 "A layer whose keys are switched off (Animate off) must never have them turned back on by GA-c. Where GA-c would do
+   that (dragging it into or out of a moving group where it needs a key, Ungroup, or a copy that carries a group's
+   motion), refuse with an amber note naming the layer, for example \"shine has keys with Animate off: turn Animate on
+   or delete its keys first\". Nothing changes. Report every place this applies."
+ 4 "Kept as built: a layer that joins a half-clear group gets lighter, as in a Photoshop folder. Your fix for a mixed
+   selection's copies landing between another folder's members is approved."
+ Then: build answers 1 to 3 inside round GA-c (UI skill; requirements b, d, e), checks with controls and red runs, quick
+ check, full gate, TEST COPY "small pirate, GA-c2", exe stamp, handtest_GA-c2.md (the changed parts, then PM-b's steps
+ 3, 4, 5, 6, 8, 10, 11, 12 and step 13's mouse click). Commit GA-c (naming the Playback Mode change too) only after the
+ hand test passes, then mark Figma GA-3 BUILT.
+
+## STATUS 2026-12-07 (11:02): PM-b COMMITTED 45e3dc4c5 AND PUSHED; ROUND GA-c (FIGMA GA-3 826:757 WITH THE USER'S SIX ANSWERS) BUILT, QUICK CHECK GREEN, GATE GAC1 GREEN IN BOTH BUILDS, EXE Dec  7 2026 09:33:08; TEST COPY "small pirate, GA-c", handtest_GA-c.md; NOT COMMITTED - WAITS FOR HAND TEST GA-c; FIGMA GA-3 NOT MARKED BUILT
+PM-b: committed as 45e3dc4c5 ("Round PM-b: Space over the canvas taps to play, and Playback Mode stays until Esc or a
+ tap on the picture") with its HANDOFF notes, its files matching PM-b's hash list; pushed; git status clean after it.
+WHAT GA-c DOES (the user's answers of 2026-12-07 in the 07:59 section below; answer 3 of 2026-12-05 for section 1):
+ 1 THE CROSS AS THE SWING POINT (GA-3 section 1). StoryboardModel.h: layerKeysTurnOrSize(keys) (the keys differ in
+   turn or size) and moveMotionCentreKeepingFrames(keys, from, to) - each key's move d' = M_old(p') - p', its turn and
+   size kept, so every key maps every point where it did and, while nothing turns or sizes differently, every in-between
+   too. StoryboardPage::setLayerPivot: while the posed layer's or group's keys do not differ in turn or size, a cross
+   drag moves the motion centre with the cross (posing pivot = the new centre) and corrects every key - one step, no
+   frame changes. DrawingCanvas::pathPointFor: while such a cross is dragged the dotted path runs through it, live. The
+   bar (toolNoteText, grey): "Ball  ·  the cross is the swing point".
+ 2 THE RING (GA-3 section 2, answer 1). Once the keys differ: the bar says "Ball  ·  the cross is for posing; the turns
+   go about the ring on the path", and a ring (radius 5 px: white 4.4 px under the key colour 2.2 px, as the diamonds)
+   sits on the dotted path at the playhead (the motion centre moved by the pose), drawn only while the cross is more
+   than its own ring + 5 px away (12.5 px with Pivot Point on, 10.5 px off). DrawingCanvas::swingKeysDiffer,
+   swingRingForTest (also what paints it); swingPointIsCrossForTest.
+ 3 INTO OR OUT OF A MOVING GROUP (GA-3 section 3, answer 2). StoryboardPage::layerMoveTo records each moved layer's old
+   group; after the move, gacPoseKeepingPlace gives the pose at the playhead that keeps it where it is - its own pose,
+   then its old group's, undone by its new group's (turn own + old - new, size own x old / new), about the layer's
+   pivot (its art's centre with no keys, else its motion centre on the stage) - written by writeLayerKeyAtPlayhead with
+   Animate turned on, in the same step ("Move Layer" when a key is made, "Reorder Layers" when not, as before). NO KEY
+   where the old and new groups put it in the same place there (a group at rest: answer 2). The bar, grey: "Ground
+   joined Ball  ·  a key at frame 7 keeps it in place", "shine left Ball  ·  ...", "Ground and kite joined Ball  ·  a key
+   at frame 7 keeps them in place" (phrases for different groups joined by "; ").
+ 4 UNGROUP (GA-3 section 4, answer 3 (a)). layerUngroup bakes a MOVING folder's motion into each member before the folder
+   goes, in the same step (gacBakeFolderMotion): a member with no motion of its own takes the folder's keys, eases,
+   motion centre and cross exactly; one with its own gets keys at both sets' frames, each the composite pose about the
+   FOLDER's motion centre, its ease the group's where the group changes over the segment (else its own), its cross kept
+   on its art; opacity its own x the folder's Opacity x the keyed opacity. The bar, grey: "Ungroup  ·  Ball's motion is
+   now in the keys of shine, ball and color_ball" (top first). A still folder's Ungroup is as before.
+ 5 COPIES (GA-3 section 5, answers 4 and 5). layerDuplicateSelected: a member's copy that lands outside its moving group
+   (a mixed selection) carries the group's motion in its own keys (the same bake); duplicateLayerToPanelCore: so does a
+   member's copy on another panel. A member duplicated alone stays in the group (as before); a folder's copy keeps its
+   motion (as before). No Copy Layer / Paste Layer (answer 5).
+ 6 THE ON LOOK (GA-3 section 6, answer 6). setSkillOnLook(true) on every Move bar mode button (Pivot Point, Skew,
+   Distort, Perspective, Warp - on a drawing's bar too, which had the solid purple) and on the Selection bar's Add, Remove
+   and Move. The UI skill's rule-breaks.md: section 3's heading "## 3. On and off - all STAYS (the rule is for switches
+   made from now on)", the row of those buttons (128) taken out, a note saying when and on whose word.
+ Requirements b, d and e kept: every change one undo step, undone and redone byte for byte in the checks; the picture
+ read from the panel's flatten and the canvas; all through Panel::motionAt (its own pose, then its group's) - no second
+ chain, the parent-transform design for Phase 4. Nothing beyond GA-3's controls, entries and notes, so no Figma proposal.
+CHECKS - slice "gac" (runGroupSwingPass, in the full run after runGroupPivotPass), 22 checks: (gac-0) the swing fixture;
+ (gac-1) Pivot Point's swing note; (gac-2) the cross dragged as the swing point (path through it held and let go, keys
+ by the test's own sum, 24 frames the same, no ring, undo / redo) and its control (uncorrected keys draw the fill more
+ than 10 px off); (gac-3) the keys made to turn: the posing note, the ring placed by the test's sum, its ink, none with
+ the Brush, hidden with the cross on it; (gac-4) the keys changed back: the swing note, no ring, the next drag rule 1;
+ (gac-5) the join fixture; (gac-6) Ground into Ball at frame 7 (key by the sum, note, frame 7 the same) and its control;
+ (gac-7) at rest at frame 1: "Reorder Layers", no key; (gac-8) shine out (3 keys, note); (gac-9) Ground and kite
+ together (note "them"); (gac-10) Ungroup and its control; (gac-11) Ball's copy; (gac-12) a member's copy stays in;
+ (gac-13) a mixed selection's copies (place, motion) and its control; (gac-14) Duplicate to Another Panel (member and
+ folder), Duplicate Panel, Copy / Paste Panel; (gac-15) Paste and Paste in Place on a member; (gac-16) the on look on
+ the five modes and Add / Remove / Move, and its control (the active tool still solid).
+CHANGED CHECKS (old and new wording verbatim):
+ (gab-2) OLD "(gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: it is on - in the UI skill's look, the purple
+ border and the accent at 28 % as its ground (not the drawing bar's solid purple); the canvas's pivot is a handle, its
+ cross drawn larger (white on its arms 10 to 12 px out, none before); the bar says, grey, \"Ball · drag the pivot: you
+ turn and size the group about it\" (your decision g); the keyboard stays with the canvas"
+ NEW "(gab-2) PIVOT POINT PRESSED WITH THE PEN on Ball's bar: it is on - in the UI skill's look, the purple border and
+ the accent at 28 % as its ground (not the tools bar's solid purple); the canvas's pivot is a handle, its cross drawn
+ larger (white on its arms 10 to 12 px out, none before); the bar says, grey, \"Ball · the cross is for posing; the
+ turns go about the ring on the path\" (Ball's keys turn and size: Figma GA-3 section 2); the keyboard stays with the
+ canvas" - the note wanted changed with it; the rest of the condition as it was.
+ (gab-2) control OLD "(gab-2) control: on Ground's bar (a drawing's) Pivot Point on is the solid purple it always was -
+ the look the pixel box's modes keep" (solid purple, alpha 255 or more at (3,18)).
+ NEW "(gab-2) control: on Ground's bar (a drawing's) Pivot Point on reads as on Ball's - the purple border and the 28 %
+ ground, not the solid purple (round GA-c) - while the tools bar's Move button, the active tool, reads solid purple by
+ the same measure" (Ground's edge and ground within 3 of Ball's; the Move tool's pixel solid - the positive control).
+ (gab-8) OLD "(gab-8) SHINE'S OWN CROSS DRAGGED WITH THE PEN at frame 13 (a layer of Ball, Ball turned 90 degrees and
+ at 150 % there): the cross is where the pen let go (to 0.5 px), and there the test's own chain - shine's posing pivot
+ through its pose and Ball's - draws it (to 0.5 px); one step, \"Move Layer Pivot\"; shine's keys and motion centre, and
+ Ball's, as they were; every frame of the panel's flatten as before; undo and redo byte for byte"
+ NEW "(gab-8) SHINE'S OWN CROSS DRAGGED WITH THE PEN at frame 13 (a layer of Ball, Ball turned 90 degrees and at 150 %
+ there): the cross is where the pen let go (to 0.5 px), and there the test's own chain - shine's posing pivot through
+ its pose and Ball's - draws it (to 0.5 px); one step, \"Move Layer Pivot\"; shine's keys only move, so its motion centre
+ went with the cross (round GA-c: more than 10 px, now its posing pivot) and each key's move is the test's own sum d' =
+ M(p') - p' (to 1e-9), the rest of each key as it was; Ball's motion as it was; every frame of the panel's flatten as
+ before; undo and redo byte for byte" - shine's keys only move, so section 1 now applies to it. Positive control: the
+ (gac-2) control (the same moveMotionCentreKeepingFrames: uncorrected keys draw more than 10 px off), and red run A,
+ which broke the correction's dy and failed (gab-8).
+ (gab-12) OLD "(gab-12) THE CROSS UNDER THE PEN AT EVERY FRAME (your decision d): at each of the half turn's 48 frames
+ (frames 17 and 18 among them) a pen drag of Ball's cross - while held and let go the cross is under the pen where the
+ canvas places it (to 0.5 px) and as it is drawn (to 1 px), nothing else on the canvas moves (no pixel outside the two
+ crosses; the dotted path, the faint copies and the box the same), one step \"Move Group Pivot\", Ball's keys and motion
+ centre as they were; its undo puts the layers back byte for byte" (the drag (45, -60))
+ NEW "(gab-12) THE CROSS UNDER THE PEN AT EVERY FRAME (your decision d): at each of the half turn's 48 frames (frames 17
+ and 18 among them) a pen drag of Ball's cross, 75 px straight away from the ring on the path (round GA-c) - while held
+ and let go the cross is under the pen where the canvas places it (to 0.5 px) and as it is drawn (to 1 px), nothing else
+ on the canvas moves (no pixel outside the two crosses; the dotted path, the faint copies and the box the same), one step
+ \"Move Group Pivot\", Ball's keys and motion centre as they were; its undo puts the layers back byte for byte". WHY (code
+ read first): the ring hides and shows as the dragged cross comes within 12.5 px of it, which is GA-3 section 2's rule;
+ the old drag's ending passed the ring at frames 13, 15 and 16 (frame 16: 35 px outside the crosses). NEW positive
+ control "(gab-12) control (round GA-c): the drag of before, (45, -60), at each of the 48 frames - at some frames pixels
+ outside the two crosses change, the ring there before or after it, and at no frame does a pixel outside 17 px of the
+ crosses and the ring change; each undone byte for byte" (in the gate: frame 16, 32 px, all within the ring's 17 px).
+RED RUNS (each marked // RED RUN, slices gac and gab, then taken out; the four files' hashes then matched the ones
+ before - prered_hashes - and all three targets rebuilt, exes 08:58:57 to 08:59:18):
+ A: moveMotionCentreKeepingFrames' dy off by 4 px; layerMoveTo's key skipped; Ungroup's bake skipped; moveModButton
+ setSkillOnLook(false) -> FAIL (gac-2), (gac-4), (gac-6), (gac-8), (gac-9), (gac-10), (gac-16), (gab-2), (gab-8): 7 of
+ 22 and 2 of 32.
+ B: the ring never hidden; gacPoseKeepingPlace's at-rest test taken out; the mixed selection's bake taken out; the
+ copies' place fix taken out -> FAIL (gac-3), (gac-7), (gac-13), (gab-12) control: 3 of 22 and 1 of 32.
+QUICK CHECK quick_gac1 (build/_probe/split): lifecycle RESULT PASS (checks=2504 failures=0) in 1751.6 s; camera RESULT
+ PASS (checks=424 failures=0).
+GATE GAC1 (main tree, no SankoTV open), every family green in both builds: Release build 154 s, exe 09:33:29;
+ QuickShapeGeometryLock 19, DevRecorderTest 46, CanvasEdgeLock 74, CanvasSizeLock 170, BrushLibraryTest 187,
+ PaintPixelLock 13, CanvasBrushLock 3, ProjectLifecycle 2504, CameraTest 424 - 0 failures; Debug the same counts, 0
+ failures; TOTAL 5135 s. No tool calls while it or the quick check ran.
+EXE: build/Release/SankoTV.exe built Dec  7 2026 09:33:08, git 45e3dc4c5+dirty, sha256 begins 63d743db7ce7.
+TEST COPY: "C:\SankoTV-TestCopies\TEST COPY - small pirate, GA-c" (make_gac_copy.py = make_gab_copy.py, then shine in
+ Ball on panel 1 - a white spot with keys of its own, frames 1 and 37, 45 px up - and a second panel where Ball only
+ moves, 800 px right and 150 px up; 104 files, the original unchanged; a scratch duplicate opened by the (mem3) hook).
+HAND TEST: C:\Users\User\Documents\SankoTV-Design\handtest_GA-c.md, steps 0-11.
+FINDINGS (for the user):
+ F1 UNGROUP'S IN-BETWEENS (answer 3 (a)). Exact at every key; between keys a member's OWN move, carried round by the
+ group's turn, is drawn on a straight line instead of the arc. GA-3's "very near between them" holds for a small own
+ move or a small turn between keys, not for both large: (gac-10)'s fixture (shine 40 px under a 90-degree turn) 21.45 px
+ at frame 7; the GA-c copy (45 px under a half turn) about 32 px at frame 21 (90t |cos 90t degrees|, worked out, not
+ measured) - step 6 shows it. The alternative is (b): a key wherever both change, or extra keys between. Waits for the
+ user's word.
+ F2 A FIX: a mixed selection's copies landed INSIDE a folder's block (between its members) when its topmost item was a
+ member; they now land above that folder's row.
+ F3 The drops in (gac-6) to (gac-9) are drag events sent to the Layers list (QDragEnter / Move / Drop, the list's own
+ mime type): an OLE drag cannot be driven without the real pointer. The rows are chosen and the menus picked with real
+ pen presses.
+ F4 Duplicate to Another Panel is checked through its core (duplicateLayerToPanelForTest); the panel-picker dialog is not
+ driven.
+ F5 A layer joining keeps its own opacity: the group's Opacity and keyed opacity are not undone (a layer joining a
+ half-clear group gets lighter). GA-3 does not say; as built.
+ F6 A layer with keys but Animate off: joining a moving group turns Animate on, so its old keys play again; on Ungroup
+ such a member counts as having no motion of its own and takes the group's keys (its old ones replaced; undo restores).
+ F7 The step's name: "Move Layer" when a key is made, "Reorder Layers" otherwise (as before GA-c).
+ THE PM-b FINDING (the 07:59 section below) is still open.
+GA-c's FILES (git hash-object): 4465e1604ebaa10fcfbfb53fee763bb335ce466a .claude/skills/sankotv-ui/rule-breaks.md (LF);
+ f959b64e233378b83f7965ca32f655537b8f9256 app/src/DrawingCanvas.cpp; 5c69000e4230af1df1c98d2f4267dcb4fe3e8667
+ app/src/DrawingCanvas.h; f8e83a9d6a1b5ab98a3c3ad924aac16be534b3c3 app/src/StoryboardModel.h (LF);
+ 6bbfb515d62a47107f735b9ce36a879eb6965718 app/src/StoryboardPage.cpp; 9d708a52fe6e1748044614de041f3957522a2de2
+ app/src/StoryboardPage.h; 6575e680e00e140cd68b3875404d17de4b1c4dae app/tests/ProjectLifecycleTest.cpp (plus this
+ HANDOFF). CRLF files: CR = lines in each. All edits by the Edit tool.
+NEXT: hand test GA-c; on the user's word commit GA-c (matching this hash list), push, then mark Figma GA-3 BUILT.
+
 ## STATUS 2026-12-07 (07:59): HAND TEST PM-b READ - NO STEP FAILED (MANY NOT IN THE RECORDING); PM-b'S FOUR CHOICES CONFIRMED; FIGMA GA-3 (826:757) APPROVED WITH THE USER'S SIX ANSWERS; PM-b COMMITTED NEXT, THEN ROUND GA-c
 THE USER'S WORD (pasted 2026-12-07 morning; verbatim):
 "Hand test PM-b done: all steps looked right. Read every Dev Recorder session made after 17:06 on 6 December, oldest

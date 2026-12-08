@@ -955,6 +955,9 @@ public:
     // The centre of a layer's drawn art, stage px (its pivot when it first takes a key);
     // the frame's centre for a layer with nothing drawn.
     QPointF artCentreOf(const Layer &layer) const;
+    // The bounds of a layer's drawn art, stage px (kept art included; empty for a folder or nothing drawn) - what
+    // Ungroup's in-betweens are kept within 1 px of where they were by (round GA-c, the user's answer 1 of 2026-12-07).
+    QRect artBoundsOf(const Layer &layer) const;
     bool poseModeForTest() const { return poseMode(); }
     QPolygonF poseBoxForTest() const;   // widget px; empty when there is none
     QPointF posePivotForTest() const;   // widget px
@@ -972,6 +975,15 @@ public:
     // drag; Esc with none turns Pivot Point off.
     bool posePivotOnForTest() const { return posePivotOn(); }
     bool posePivotDraggingForTest() const { return m_poseDrag == PosePivot; }
+    // THE SWING POINT (group animation round GA-c; Figma GA-3 826:757 sections 1 and 2, the user's answer 3 of
+    // 2026-12-05 and answer 1 of 2026-12-07). While the posed layer's or group's keys make no difference in turn or
+    // size, the cross is the swing point: dragged, the motion centre goes with it (the page keeps it, every key's
+    // move corrected - no frame changes) and the dotted path and its diamonds, drawn through the motion centre, come
+    // with it live. Once they differ, the cross is for posing only and a small ring on the dotted path shows where the
+    // swing point is at the playhead - 10 px across, the key colour with a white edge, as the key diamonds are drawn -
+    // only while the cross is away from it (where they meet, the cross alone).
+    bool swingPointIsCrossForTest() const { return poseMode() && !swingKeysDiffer(); }
+    QPointF swingRingForTest() const; // widget px; a null point while no ring is drawn
 
     // A 3D LAYER WITH THE MOVE TOOL (Camera Phase 3, round 3C, 2026-12-01; Figma C3-2 784:757, approved
     // with the user's seven answers). The Move tool on a 3D layer needs no Animate diamond: its box
@@ -1871,6 +1883,11 @@ private:
     QPointF posingPivot() const;                   // stage px, the art as drawn: the cross's point (live while dragged)
     // Stage px before the group's pose: where the cross is with the layer at `pose` - the posing pivot through it.
     QPointF crossFor(const shotcam::LayerPose &pose) const;
+    // THE SWING POINT (round GA-c; see swingRingForTest). The posed layer's keys differ in turn or size.
+    bool swingKeysDiffer() const;
+    // Stage px before the group's pose: the point of the dotted path for `pose` - the motion centre moved by it; while
+    // the cross is dragged as the swing point, the cross's point moved by it (where the path is about to run).
+    QPointF pathPointFor(const shotcam::LayerPose &pose) const;
     // "  ·  moved by Ball" for a layer of a moving group, else empty (GA-1 section 6).
     QString movedByText(const Layer &layer) const;
     QPointF m_pivotStart, m_pivotLive; // stage px, the art as drawn: the posing pivot at the press, and now
