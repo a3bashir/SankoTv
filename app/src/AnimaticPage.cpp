@@ -116,9 +116,26 @@ public:
     }
     double atForTest() const { return m_at; }
     bool movingForTest() const { return !m_pixmap.isNull() && m_panel && m_panel->hasMotion(); }
+    // THE COPIES A PLAY WILL NEED, MADE AHEAD (round GA-d2): while the film plays, each paint of a panel that
+    // changes over time asks shotcam::warmShot to have its frames' reduced copies made ahead (the panel's length:
+    // setFrames, from the playhead). A pause, a stop and clear() end it (shotcam::warmEnds). Nothing drawn changes.
+    void setFrames(int frames) { m_frames = frames; }
+    void setWarm(bool warm)
+    {
+        if (m_warm == warm)
+            return;
+        m_warm = warm;
+        if (!warm)
+            shotcam::warmEnds();
+    }
 
     void clear()
     {
+        if (m_warm) {
+            m_warm = false;
+            shotcam::warmEnds();
+        }
+        m_frames = 0;
         m_panel = nullptr;
         m_at = 0.0;
         m_pixmap = QPixmap();
@@ -207,8 +224,10 @@ protected:
         const bool moving = !m_pixmap.isNull() && m_panel && m_panel->changesOverTime();
         if (moving || (!m_pixmap.isNull() && !m_neutral && m_panel
                        && shotcam::layeredShot(*m_panel, m_camera, m_stage))) {
-            shotcam::drawShot(painter, *m_panel, m_stage, m_neutral ? shotcam::neutral(m_stage) : m_camera,
-                              QRectF(area), false, m_at);
+            const shotcam::CameraState state = m_neutral ? shotcam::neutral(m_stage) : m_camera;
+            if (moving && m_warm) // before the paint: the plan is what keeps this frame's copies too (round GA-d2)
+                shotcam::warmShot(*m_panel, m_stage, state, QRectF(area), m_frames, m_at);
+            shotcam::drawShot(painter, *m_panel, m_stage, state, QRectF(area), false, m_at);
         } else if (!m_pixmap.isNull() && !m_neutral) {
             // The flatten is canvas-sized, so its size IS the stage.
             shotcam::drawShot(painter, m_pixmap, m_stage, m_camera,
@@ -274,6 +293,8 @@ private:
 
     const Panel *m_panel = nullptr; // depth's layered path (setPanel)
     double m_at = 0.0;              // the playhead's place in the panel (setAt, batch I-1)
+    int m_frames = 0;               // the panel's length in frames (setFrames, round GA-d2)
+    bool m_warm = false;            // the film plays: copies made ahead (setWarm, round GA-d2)
     QPixmap m_pixmap;      // the whole stage
     QPixmap m_framePixmap; // the base framing's picture (the pixmap without a margin)
     shotcam::Stage m_stage;
@@ -786,6 +807,8 @@ void AnimaticPage::updatePreviewCamera()
         const int fps = m_timeline ? qMax(1, m_timeline->fps()) : 24;
         const int frames = shotcam::panelFrames(*it.panel, fps);
         const int frame = qBound(0, shotcam::frameInPanelFromMs(liveElapsedMsInCurrentPanel(), fps), frames - 1);
+        m_display->setFrames(frames); // before the place: its repaint plans the Play (round GA-d2)
+        m_display->setWarm(m_playing);
         m_display->setAt(shotcam::panelAt(frame, frames));
     }
     // No move in the scene, or the CAMERA track hidden (Phase 1C: the eye
@@ -2463,6 +2486,8 @@ void AnimaticPage::pause()
         m_playheadTimer->stop();
     if (m_cameraTimer)
         m_cameraTimer->stop();
+    if (m_display)
+        m_display->setWarm(false); // the copies made ahead go back to the budget's rule (round GA-d2)
     updatePreviewCamera(); // the frame it stopped on
     if (m_timeline)
         m_timeline->setPlaying(false);

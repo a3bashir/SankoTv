@@ -114,6 +114,13 @@ double sunShown(const Layer::Model3D &model); // 0 .. 359, whole degrees
 // gets it up to 2.75 times) or 8192 along its longer side; 1 when it needs none.
 constexpr double kSharpMost = 4.0, kSharpMostPixels = 16.0e6, kSharpMostSide = 8192.0;
 double sharpByFor(const Layer &layer, const QSize &stage);
+// THE SAME FOR A 3D LAYER IN A MOVING GROUP (group animation round GA-d; the user's word: "a 3D layer inside a sized
+// group drawn sharp at the group's size"): the largest size the layer is DRAWN at - by the one chain, its own pose and
+// then its group's (Panel::motionAt), so its own size times its group's. Between two neighbouring keys of the two sets
+// each size only grows or only shrinks (every ease is monotone, the size on a ratio scale), so the most it reaches
+// there is at most its larger end times the group's larger end: that is what is asked for - never less than is drawn,
+// and exactly it at the keys. A layer in no moving group: sharpByFor(layer, stage), as before.
+double sharpByFor(const Layer &layer, const Panel &panel);
 
 // What the eye sees of the ground while a model is turned (Host::sight): the ground's grid and the
 // horizon, in the frame's pixels (y down, the frame's top left at 0, 0), the model where it is placed.

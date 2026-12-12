@@ -63689,6 +63689,1662 @@ void runGroupSwingPass(const QString &scratch)
     (void)ringPlace;
 }
 
+// ---- (gad) GROUP ANIMATION, ROUND GA-d (2026-12-08; the user's word of that day): A 3D LAYER INSIDE A SIZED GROUP DRAWN
+// SHARP AT THE GROUP'S SIZE, and the panels of 10, 30 and 60 drawing layers the measurements (gadm, below) are taken on.
+// Requirements b (one step, undone and redone byte for byte), d (the same picture in every place) and e (the one chain:
+// a layer's own pose, then its group's) kept.
+namespace gad {
+// THE MEASURED PANELS: one 1920 x 1080 panel of 48 frames (2 s at 24 fps) - the paper, Ground at the root and the folder
+// Crowd holding `n` drawing layers, "figure 1" to "figure n", each a figure of its own (a disc, its outline and a stroke
+// across it) on a grid over the frame. Crowd is animated: frame 0 as drawn; frame 36 moved 200 px right and 40 px down,
+// turned 30 degrees and made 125 % about the centre of its layers' art (Ease In/Out). Every fifth figure has keys of its
+// own as well (40 px to the right over the panel, Linear, about its centre). Three figures carry a small square of a
+// colour nothing else has - the first, one in the middle (with keys of its own) and the last - so a check can read
+// where they are drawn.
+const QSize kManySize(1920, 1080);
+const QColor kMarkFirst(230, 20, 20), kMarkMiddle(20, 40, 230), kMarkLast(220, 20, 220), kCrowdGround(30, 170, 60);
+struct Many
+{
+    QString path;
+    int n = 0;
+    int first = -1, middle = -1, last = -1, folder = -1; // layer indexes
+    QPointF firstAt, middleAt, lastAt;                   // where their marks are drawn (stage px)
+};
+int middleOf(int n)
+{
+    int m = 4;
+    for (int i = 4; i < n; i += 5)
+        if (i <= n / 2)
+            m = i;
+    return qMin(m, n - 1);
+}
+// The grid: 10 columns 100 px apart from x 460, the rows sharing 420 px from y 290 - so that with the group's move every
+// figure stays in the picture (the first run's grid was 1400 x 600 and its group turned 90 degrees at 150 %: the first and
+// last marks left the frame, y -595 and 1340, and could not be read).
+QPointF figureAt(int i, int n)
+{
+    const int cols = 10, rows = (n + cols - 1) / cols;
+    const int col = i % cols, row = i / cols;
+    return QPointF(460.0 + (col + 0.5) * 100.0, 290.0 + (row + 0.5) * (420.0 / rows));
+}
+// `name`: the project's name and its file's (round GA-d's TEST COPY, slice "gadcopy"); "Crowd<n>" when not given.
+// `frames` (round GA-d2): the panel's length at 24 fps - the keys are places in the panel, so a longer panel is the
+// same move, slower (the hand test's longer panel was 324 frames). `longerFrames` > 0: a second scene with the same
+// panel at that length (the GA-d2 TEST COPY: the 2-second panel and the longer one in one project).
+Many writeManyProject(const QString &dir, int n, const QString &name = QString(), int frames = 48, int longerFrames = 0)
+{
+    using gaui::key;
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    Many many;
+    many.n = n;
+    const QString projectName = name.isEmpty() ? QStringLiteral("Crowd%1").arg(n) : name;
+    many.path = dir + QLatin1Char('/') + projectName + QStringLiteral(".sankotv");
+    // One panel of `length` frames: new layers (their own ids) each time.
+    auto makeCrowdPanel = [&](int length) {
+        Panel *a = makeBlankPanel(kManySize);
+        a->layers.removeLast();
+        Layer ground = makeRasterLayer(QStringLiteral("Ground"), kManySize);
+        {
+            QPainter p(&ground.image);
+            p.fillRect(QRectF(0, 960, 1920, 120), kCrowdGround);
+        }
+        a->layers.append(ground);
+        Layer crowd;
+        crowd.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        crowd.name = QStringLiteral("Crowd");
+        crowd.type = QStringLiteral("group");
+        crowd.animate = true;
+        const int rows = (n + 9) / 10;
+        const double radius = qMin(42.0, 420.0 / rows * 0.42);
+        QRectF art;
+        const int middle = middleOf(n);
+        for (int i = 0; i < n; ++i) {
+            const QPointF c = figureAt(i, n);
+            Layer figure = makeRasterLayer(QStringLiteral("figure %1").arg(i + 1), kManySize);
+            {
+                QPainter p(&figure.image);
+                p.setRenderHint(QPainter::Antialiasing);
+                const int hue = (i * 37) % 360;
+                p.setPen(QPen(QColor::fromHsv(hue, 70, 120), 6.0));
+                p.setBrush(QColor::fromHsv(hue, 70, 190));
+                p.drawEllipse(c, radius, radius);
+                p.setPen(QPen(QColor(60, 60, 60), 4.0, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(c + QPointF(-radius * 0.8, radius * 0.5), c + QPointF(radius * 0.8, -radius * 0.5));
+                const QColor mark = i == 0 ? kMarkFirst : i == middle ? kMarkMiddle : i == n - 1 ? kMarkLast : QColor();
+                if (mark.isValid()) {
+                    p.setRenderHint(QPainter::Antialiasing, false);
+                    p.fillRect(QRectF(c - QPointF(8, 8), QSizeF(16, 16)), mark);
+                }
+            }
+            const QRectF r(c - QPointF(radius + 3, radius + 3), QSizeF(2 * radius + 6, 2 * radius + 6));
+            art = art.isEmpty() ? r : art.united(r);
+            figure.groupId = crowd.id;
+            if (i % 5 == 4) {
+                figure.animate = true;
+                figure.pivot = c;
+                figure.keys = {key(0.0, 0, 0), key(1.0, 40, 0)};
+            }
+            if (i == 0)
+                many.firstAt = c;
+            if (i == middle)
+                many.middleAt = c;
+            if (i == n - 1)
+                many.lastAt = c;
+            a->layers.append(figure);
+        }
+        crowd.pivot = art.center();
+        shotcam::LayerKey k0 = key(0.0, 0, 0), k1 = key(36.0 / 48.0, 200, 40, 30, 1.25);
+        k0.ease = shotcam::Ease::EaseInOut;
+        crowd.keys = {k0, k1};
+        a->layers.append(crowd);
+        many.first = 2;
+        many.middle = 2 + middle;
+        many.last = 1 + n;
+        many.folder = 2 + n;
+        a->activeLayerIndex = many.folder;
+        a->setLength(length, 24);
+        return a;
+    };
+    Scene *scene = new Scene;
+    scene->number = 1;
+    scene->panels.append(makeCrowdPanel(frames));
+    ProjectIO::SaveData data;
+    data.projectName = projectName;
+    data.fps = 24;
+    data.canvasSize = kManySize;
+    data.scenes = {scene};
+    if (longerFrames > 0) {
+        Scene *longer = new Scene;
+        longer->number = 2;
+        longer->panels.append(makeCrowdPanel(longerFrames));
+        data.scenes.append(longer);
+    }
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, many.path);
+    QFile f(many.path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    qDeleteAll(data.scenes);
+    return many;
+}
+// gaui::reference at the panel's own size: the panel drawn here, layer by layer, through the chain written out in the
+// check (gaui::chainT, not the app's Panel::motionAt).
+QImage referenceAt(const Panel &panel, double at, bool wrongOrder = false)
+{
+    using namespace gaui;
+    QImage image(panel.canvasSize(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    for (const Layer &layer : panel.layers) {
+        const Layer *f = folderOf(panel, layer);
+        if (isGroupLayer(layer) || !layer.visible || (f && !f->visible) || !layer.hasPixels())
+            continue;
+        const bool moving = (layer.animate && !layer.keys.isEmpty() && layer.type != QLatin1String("background"))
+            || (f && f->animate && !f->keys.isEmpty() && layer.type != QLatin1String("background"));
+        const double opacity = chainOpacity(panel, layer, at);
+        if (opacity <= 0.0)
+            continue;
+        if (moving) {
+            p.save();
+            p.setOpacity(opacity);
+            p.setTransform(chainT(panel, layer, at, wrongOrder));
+            p.drawImage(0, 0, layer.pixels());
+            p.restore();
+            continue;
+        }
+        p.setOpacity(opacity);
+        layer.paintTo(p);
+    }
+    p.end();
+    return image;
+}
+// The quarter-step rule of round 3D's sharp picture (Layer3D.h), stated here again: the size asked for in quarter steps
+// up, then no more than 4 times, 16 million pixels or 8192 along the longer side, in quarter steps down; under 1.25: none.
+double quarterBy(double asked, const QSize &stage)
+{
+    if (asked < 1.02)
+        return 1.0;
+    double by = std::ceil(qMin(asked, 4.0) * 4.0) / 4.0;
+    by = qMin(by, std::sqrt(16.0e6 / (double(stage.width()) * stage.height())));
+    by = qMin(by, 8192.0 / double(qMax(stage.width(), stage.height())));
+    by = std::floor(by * 4.0) / 4.0;
+    return by < 1.25 ? 1.0 : by;
+}
+// The process's memory as Windows counts it, in MB (as (mem3) reads it).
+void memoryNow(double *privateMb, double *workingMb)
+{
+    PROCESS_MEMORY_COUNTERS_EX counters;
+    ZeroMemory(&counters, sizeof(counters));
+    counters.cb = sizeof(counters);
+    *privateMb = *workingMb = 0.0;
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                                sizeof(counters))) {
+        *privateMb = double(counters.PrivateUsage) / (1024.0 * 1024.0);
+        *workingMb = double(counters.WorkingSetSize) / (1024.0 * 1024.0);
+    }
+}
+} // namespace gad
+
+void runGroupScalePass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace gaui;
+    using lmui::centroidOf;
+    using lmui::pt;
+    using Number = StoryboardPage::ModelNumber;
+    out() << "--- (gad) group animation, round GA-d: a 3D layer inside a sized group drawn sharp at the group's size (its "
+             "own size times its group's), one step undone byte for byte, the same picture in the flatten, the stage and "
+             "the MP4; the panels of 10, 30 and 60 layers the measurements are taken on ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/gad");
+    const QString roomGlb = l3::modelsDir() + QStringLiteral("/sanko_room.glb");
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    host.setLiveSlowForTest(0);
+    const QString project = l3::writeProject(dir + QStringLiteral("/room"), QStringLiteral("GroupRoom"));
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp && rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        rp = nullptr;
+        host.close();
+        host.setLiveSlowForTest(-1);
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    auto panelNow = [&]() -> Panel * {
+        if (!rp || !rp->ok)
+            return nullptr;
+        const QVector<Scene *> &scenes = rp->window.scenesForTest();
+        return scenes.size() == 1 && !scenes.at(0)->panels.isEmpty() ? scenes.at(0)->panels.at(0) : nullptr;
+    };
+    auto layerNamed = [](const Panel *panel, const QString &name) {
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == name)
+                return i;
+        return -1;
+    };
+    Panel *pa = panelNow();
+    bool imported = false;
+    if (pa && stack) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        imported = rp->storyboard->importModelFile(roomGlb);
+        pump(300);
+    }
+    int roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+    auto fresh = [&](const Layer::Model3D &m, double times = 1.0) {
+        const QImage image = host.picture(m, pa->stage().frame, QRect(-pa->frameAt(), pa->canvasSize()), nullptr, 1, times);
+        host.rest();
+        return image;
+    };
+    auto tool = [&](int k) { keyClaimed(&rp->window, k); };
+    auto freshRows = [&] {
+        rp->storyboard->rebuildLayerPanelForTest();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(100);
+    };
+
+    // THE FIXTURE, THE USER'S WAY: the sample room imported as a 3D layer (drawn at half size, Distance 200 %, so that at
+    // twice its size its edges are in the picture), its row chosen and the Layers panel's Group Layers pressed with the
+    // pen - the folder "Group 1" holding it; at frame 1 the folder's Animate diamond pressed with the pen.
+    int folderAt = -1;
+    QString steps;
+    if (imported && roomAt >= 0) {
+        tool(Qt::Key_B);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        tool(Qt::Key_V);
+        pump(150);
+        rp->storyboard->setModelNumber(Number::Distance, 200.0);
+        pump(150);
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        pump(100);
+        QAbstractButton *groupButton = nullptr;
+        for (QAbstractButton *b : rp->storyboard->findChildren<QAbstractButton *>())
+            if (b->toolTip() == QLatin1String("Group Layers") && b->isVisible())
+                groupButton = b;
+        if (groupButton)
+            l3k::penClick(groupButton, QPointF(groupButton->rect().center()));
+        pump(250);
+        steps += stack->undoText();
+        roomAt = layerNamed(pa, QStringLiteral("sanko_room"));
+        folderAt = layerNamed(pa, QStringLiteral("Group 1"));
+        freshRows();
+        if (QAbstractButton *diamond = folderAt >= 0 ? rp->storyboard->layerAnimateButtonForTest(folderAt) : nullptr)
+            l3k::penClick(diamond, QPointF(diamond->rect().center()));
+        pump(250);
+        steps += QStringLiteral(", ") + stack->undoText();
+    }
+    const bool grouped = roomAt >= 0 && folderAt >= 0 && isGroupLayer(pa->layers.at(folderAt))
+        && pa->layers.at(roomAt).groupId == pa->layers.at(folderAt).id && pa->layers.at(folderAt).animate
+        && pa->layers.at(folderAt).keys.size() == 1 && !pa->layers.at(roomAt).animate && pa->layers.at(roomAt).keys.isEmpty()
+        && pa->layers.at(roomAt).modelSharp.isNull();
+    check(QStringLiteral("(gad-0) THE FIXTURE, THE USER'S WAY: the sample room imported as a 3D layer, Group Layers pressed with "
+                         "the pen on its row (the folder \"Group 1\" holding it), the folder's Animate diamond pressed with "
+                         "the pen at frame 1 - the group animated with one key, the room with no keys of its own and no "
+                         "sharp picture"),
+          rp->ok && stack && imported && grouped,
+          QStringLiteral("rig %1, imported %2, room at %3, folder at %4, the steps '%5'").arg(rp->ok).arg(imported).arg(roomAt)
+              .arg(folderAt).arg(steps));
+    if (!rp->ok || !stack || !imported || !grouped) {
+        finish();
+        return;
+    }
+    const QSize stage = pa->canvasSize();
+    const QSize frameSize = pa->stage().frame;
+    const QPoint frameAt = pa->frameAt();
+    const int pixelsAll = stage.width() * stage.height();
+    const int level = 24; // a pixel is "unlike" when it is this far off in a colour, as in (l3d-l)
+    // THE TRUTH: the model drawn as large as the chain makes it, where the chain puts it - the chain written out in the check
+    // (gaui::chainT: its own pose, then its group's), a size and a move only. A size s and a move t of the stage take a
+    // point q of the frame to s q + (s - 1) F + t (F, the frame's place on the stage): the model's centre (the frame's
+    // centre plus its x, y) goes there, and it is drawn s times as large.
+    auto truthPanelFor = [&](const Panel &panel, int room, int folder, double *sizeOut) {
+        Panel truth = panel;
+        const QTransform m = chainT(panel, panel.layers.at(room), 0.0);
+        const double s = std::sqrt(qAbs(m.determinant()));
+        const QPointF fc(frameSize.width() * 0.5, frameSize.height() * 0.5);
+        const Layer::Model3D was = panel.layers.at(room).model;
+        Layer::Model3D model = was;
+        model.scale = was.scale * s;
+        const QPointF placed = (fc + QPointF(was.x, was.y)) * s + QPointF(frameAt) * (s - 1.0) + QPointF(m.dx(), m.dy()) - fc;
+        model.x = placed.x();
+        model.y = placed.y();
+        Layer &r = truth.layers[room];
+        r.image = fresh(model);
+        r.tiles.reset();
+        r.keys.clear();
+        r.animate = false;
+        r.modelSharp = QImage();
+        r.modelSharpBy = 1.0;
+        truth.layers[folder].animate = false; // nothing moves in the truth: it is drawn where the chain put it
+        if (sizeOut)
+            *sizeOut = qAbs(m.m12()) < 1e-9 && qAbs(m.m21()) < 1e-9 ? s : -1.0;
+        return truth;
+    };
+    auto softPanelOf = [](const Panel &panel, int room) {
+        Panel soft = panel; // the same panel with no sharp picture: its stage-size pixels enlarged
+        soft.layers[room].modelSharp = QImage();
+        soft.layers[room].modelSharpBy = 1.0;
+        return soft;
+    };
+    auto staged = [&](const Panel &panel) {
+        QImage image(stage, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        shotcam::drawStage(painter, panel, shotcam::neutral(panel.stage()), panel.stage(), QRectF(image.rect()));
+        painter.end();
+        return image;
+    };
+
+    // (gad-1) THE GROUP'S BOX SIZED WITH THE MOVE TOOL: a corner dragged to twice its distance from the pivot.
+    rp->storyboard->layerRowClickedForTest(folderAt);
+    tool(Qt::Key_V);
+    pump(200);
+    rp->canvas->repaint();
+    const bool poseMode = rp->canvas->poseModeForTest();
+    const QPolygonF box = rp->canvas->poseBoxForTest();
+    const QPointF pivot = rp->canvas->posePivotForTest();
+    const QByteArray b0 = bytesOf(*pa);
+    const int s0 = stack->index();
+    const int sharpDrawn0 = host.sharpPicturesDrawnForTest();
+    if (box.size() >= 4)
+        camtool::drag(rp->canvas, box.value(2), box.value(2) + (box.value(2) - pivot), Qt::NoModifier);
+    pump(300);
+    const QByteArray b1 = bytesOf(*pa);
+    const Layer room1 = pa->layers.at(roomAt);     // copies: an undo replaces the layer list
+    const Layer folder1 = pa->layers.at(folderAt);
+    const QString step1 = stack->index() == s0 + 1 ? stack->undoText() : QString();
+    const double groupSize = folder1.keys.isEmpty() ? 0.0 : folder1.keys.first().pose.scale;
+    const double wantBy = gad::quarterBy(groupSize, stage);
+    double truthSize = 0.0;
+    const Panel truth1 = truthPanelFor(*pa, roomAt, folderAt, &truthSize);
+    const QImage truthFlat = truth1.flattenedImage();
+    const Panel soft1 = softPanelOf(*pa, roomAt);
+    const int flatOff = l3c::unlike(pa->flattenedImage(), truthFlat, level),
+              flatSoftOff = l3c::unlike(soft1.flattenedImage(), truthFlat, level);
+    const int stageOff = l3c::unlike(staged(*pa), truthFlat, level), stageSoftOff = l3c::unlike(staged(soft1), truthFlat, level);
+    const bool sharp1 = !room1.modelSharp.isNull() && room1.modelSharpBy == wantBy && wantBy >= 1.75
+        && room1.modelSharp.size() == QSize(qRound(stage.width() * wantBy), qRound(stage.height() * wantBy))
+        && host.sharpPicturesDrawnForTest() == sharpDrawn0 + 1
+        && l3c::unlike(room1.modelSharp, fresh(room1.model, wantBy), 2) == 0;
+    check(QStringLiteral("(gad-1) A 3D LAYER INSIDE A SIZED GROUP IS DRAWN SHARP AT THE GROUP'S SIZE: a corner of Group 1's box "
+                         "dragged with the Move tool to twice its distance from the pivot writes the group's size key of 2 "
+                         "(one step, \"Set Group Key\") - and the room, with no keys of its own, gets its model drawn twice as "
+                         "large beside its own picture; the panel's picture (the strip, the clips, PNG, PDF) and the stage (the "
+                         "canvas, the preview, the film) are then the model drawn at that size where the group puts it, to a "
+                         "pixel's resampling - where its pixels enlarged are off at every edge"),
+          poseMode && box.size() >= 4 && step1 == QLatin1String("Set Group Key") && qAbs(groupSize - 2.0) < 0.05
+              && room1.keys.isEmpty() && sharp1 && qAbs(truthSize - groupSize) < 1e-9 && flatOff >= 0 && stageOff >= 0
+              && flatOff * 4 < flatSoftOff && stageOff * 4 < stageSoftOff && flatOff < pixelsAll / 400
+              && stageOff < pixelsAll / 400 && flatSoftOff > 800,
+          QStringLiteral("pose mode %1, step '%2', the group's size %3, the room's keys %4; sharp picture %5 x %6 (x%7, want "
+                         "x%8) right %9; the truth's size %10; pixels off the truth: the panel's picture %11 (pixels enlarged "
+                         "%12), the stage %13 (pixels enlarged %14) of %15")
+              .arg(poseMode).arg(step1).arg(groupSize, 0, 'f', 3).arg(room1.keys.size()).arg(room1.modelSharp.width())
+              .arg(room1.modelSharp.height()).arg(room1.modelSharpBy).arg(wantBy).arg(sharp1).arg(truthSize, 0, 'f', 3)
+              .arg(flatOff).arg(flatSoftOff).arg(stageOff).arg(stageSoftOff).arg(pixelsAll));
+
+    // (gad-2) ONE STEP, BYTE FOR BYTE: undo takes the group's key and the sharp picture with it; redo brings back both,
+    // the very picture.
+    {
+        const qint64 sharpKey = room1.modelSharp.cacheKey();
+        stack->undo();
+        pump(200);
+        const bool undone = bytesOf(*pa) == b0 && pa->layers.at(roomAt).modelSharp.isNull();
+        stack->redo();
+        pump(200);
+        const bool redone = bytesOf(*pa) == b1 && pa->layers.at(roomAt).modelSharp.cacheKey() == sharpKey;
+        check(QStringLiteral("(gad-2) ONE STEP, BYTE FOR BYTE: undo puts every layer back as it was before the drag (the "
+                             "group's key gone) and the room's sharp picture goes with it; redo brings back both - the very "
+                             "picture, not one drawn again"),
+              undone && redone && b0 != b1, QStringLiteral("undone %1, redone %2").arg(undone).arg(redone));
+    }
+
+    // (gad-3) THE FILM: the MP4's first frame is the truth drawn through the same film path.
+    {
+        const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), 24);
+        const QImage movie = rows.isEmpty() ? QImage() : sankoexport::renderMovieFrameAt(rows.first(), 0, frameSize);
+        const shotcam::Stage st = pa->stage();
+        const QImage truthMovie = shotcam::renderShot(truth1, shotcam::neutral(st), st, frameSize, 0.0);
+        const QImage softMovie = shotcam::renderShot(soft1, shotcam::neutral(st), st, frameSize, 0.0);
+        const int off = l3c::unlike(movie, truthMovie, level), softOff = l3c::unlike(softMovie, truthMovie, level);
+        const int all = frameSize.width() * frameSize.height();
+        check(QStringLiteral("(gad-3) THE MP4's first frame shows the room drawn at the group's size, sharp - the truth through "
+                             "the film's own path to a pixel's resampling; its pixels enlarged are off at every edge"),
+              !movie.isNull() && off >= 0 && off * 4 < softOff && off < all / 400 && softOff > 800,
+              QStringLiteral("frame %1 x %2: pixels off the truth %3 (pixels enlarged %4) of %5").arg(movie.width())
+                  .arg(movie.height()).arg(off).arg(softOff).arg(all));
+    }
+
+    // (gad-4) CONTROL: the group's Animate diamond pressed with the pen - its keys kept, none in use: the room needs no sharp
+    // picture; undo puts the group's motion back and the very picture with it.
+    {
+        freshRows();
+        QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(folderAt);
+        const int sOff = stack->index();
+        const qint64 sharpKey = pa->layers.at(roomAt).modelSharp.cacheKey();
+        if (diamond)
+            l3k::penClick(diamond, QPointF(diamond->rect().center()));
+        pump(250);
+        const QString offStep = stack->index() == sOff + 1 ? stack->undoText() : QString();
+        const bool offNone = !pa->layers.at(folderAt).animate && pa->layers.at(folderAt).keys.size() == 1
+            && pa->layers.at(roomAt).modelSharp.isNull() && layer3d::sharpByFor(pa->layers.at(roomAt), *pa) == 1.0;
+        stack->undo();
+        pump(200);
+        const bool back = pa->layers.at(folderAt).animate && pa->layers.at(roomAt).modelSharp.cacheKey() == sharpKey;
+        check(QStringLiteral("(gad-4) control: the group's Animate switched off with the pen (\"Stop Animating Group\", its key "
+                             "kept) - nothing makes the room larger, it has no sharp picture; undo brings the group's motion "
+                             "back and the very picture with it"),
+              diamond && offStep == QLatin1String("Stop Animating Group") && offNone && back,
+              QStringLiteral("step '%1', none while off %2, back after undo %3").arg(offStep).arg(offNone).arg(back));
+    }
+
+    // (gad-5) THE ONE CHAIN (e): the room's own size key of 1.5 inside the group's 2 - drawn at 3, sharp at 3. The room's own
+    // Animate diamond pressed with the pen at frame 1, then a corner of its box (through the group's pose) dragged out.
+    {
+        freshRows();
+        rp->storyboard->layerRowClickedForTest(roomAt);
+        pump(150);
+        freshRows();
+        if (QAbstractButton *own = rp->storyboard->layerAnimateButtonForTest(roomAt))
+            l3k::penClick(own, QPointF(own->rect().center()));
+        pump(250);
+        const QString animStep = stack->undoText();
+        tool(Qt::Key_V);
+        pump(200);
+        rp->canvas->repaint();
+        const QPolygonF rbox = rp->canvas->poseBoxForTest();
+        const QPointF rpivot = rp->canvas->posePivotForTest();
+        const int sOwn = stack->index();
+        if (rbox.size() >= 4)
+            camtool::drag(rp->canvas, rbox.value(2), rpivot + (rbox.value(2) - rpivot) * 1.5, Qt::NoModifier);
+        pump(300);
+        const Layer room5 = pa->layers.at(roomAt);
+        const QString ownStep = stack->index() == sOwn + 1 ? stack->undoText() : QString();
+        const double ownSize = room5.keys.isEmpty() ? 0.0 : room5.keys.first().pose.scale;
+        const double groupNow = pa->layers.at(folderAt).keys.isEmpty() ? 0.0 : pa->layers.at(folderAt).keys.first().pose.scale;
+        const double wantProduct = gad::quarterBy(ownSize * groupNow, stage);
+        const double ownAlone = layer3d::sharpByFor(room5, stage); // round 3D's question: its own keys only
+        double size5 = 0.0;
+        const Panel truth5 = truthPanelFor(*pa, roomAt, folderAt, &size5);
+        const QImage truth5Flat = truth5.flattenedImage();
+        const Panel soft5 = softPanelOf(*pa, roomAt);
+        const int off = l3c::unlike(pa->flattenedImage(), truth5Flat, level),
+                  softOff = l3c::unlike(soft5.flattenedImage(), truth5Flat, level);
+        const bool sharp5 = !room5.modelSharp.isNull() && room5.modelSharpBy == wantProduct && wantProduct >= 2.75
+            && l3c::unlike(room5.modelSharp, fresh(room5.model, wantProduct), 2) == 0;
+        check(QStringLiteral("(gad-5) THE ONE CHAIN: the room's own Animate diamond pressed with the pen and a corner of its box "
+                             "(drawn through the group's pose) dragged out to 150 % (\"Set Layer Key\") - inside the group's "
+                             "200 % it is drawn at 300 %, and its sharp picture is drawn for its own size TIMES its group's "
+                             "(round 3D's own-keys-only size, 150 %, would leave it soft); the panel's picture is the model "
+                             "drawn at that size where the chain puts it"),
+              animStep == QLatin1String("Animate Layer") && ownStep == QLatin1String("Set Layer Key")
+                  && qAbs(ownSize - 1.5) < 0.05 && qAbs(size5 - ownSize * groupNow) < 1e-6 && sharp5 && ownAlone < wantProduct
+                  && off >= 0 && off * 4 < softOff && off < pixelsAll / 400,
+              QStringLiteral("steps '%1', '%2'; own size %3, group's %4, drawn at %5; sharp picture x%6 (want x%7, its own "
+                             "keys alone x%8) right %9; pixels off the truth %10 (pixels enlarged %11) of %12")
+                  .arg(animStep, ownStep).arg(ownSize, 0, 'f', 3).arg(groupNow, 0, 'f', 3).arg(size5, 0, 'f', 3)
+                  .arg(room5.modelSharpBy).arg(wantProduct).arg(ownAlone).arg(sharp5).arg(off).arg(softOff).arg(pixelsAll));
+    }
+
+    // (gad-6) THE SIZE ASKED FOR BETWEEN KEYS (layer3d::sharpByFor(layer, panel), on copies of the panel): the most the two
+    // sizes reach together at any place, read here at 4800 places from each pose's keys, against what is asked for.
+    {
+        using gaui::key;
+        auto most = [](const Panel &panel, const Layer &layer, const Layer &folder, double *atKeys) {
+            double m = 1.0, k = 1.0;
+            for (int i = 0; i <= 4800; ++i) {
+                const double at = i / 4800.0;
+                const double own = layer.animate && !layer.keys.isEmpty()
+                    ? shotcam::poseFromKeys(layer.keys, at, 1.0).scale : 1.0;
+                const double group = shotcam::poseFromKeys(folder.keys, at, 1.0).scale;
+                m = qMax(m, own * group);
+            }
+            for (const QVector<shotcam::LayerKey> *keys : {&layer.keys, &folder.keys})
+                for (const shotcam::LayerKey &kk : *keys)
+                    k = qMax(k, (layer.animate && !layer.keys.isEmpty() ? shotcam::poseFromKeys(layer.keys, kk.at, 1.0).scale
+                                                                         : 1.0)
+                                    * shotcam::poseFromKeys(folder.keys, kk.at, 1.0).scale);
+            (void)panel;
+            *atKeys = k;
+            return m;
+        };
+        // Crossing: the room's own size rising 1 -> 2 (Ease Out), the group's falling 2 -> 1 (Ease In): 2 at both keys,
+        // about 2.83 in the middle.
+        Panel crossing = *pa;
+        crossing.layers[roomAt].animate = true;
+        crossing.layers[roomAt].keys = {key(0.0, 0, 0, 0, 1.0), key(1.0, 0, 0, 0, 2.0)};
+        crossing.layers[roomAt].keys[0].ease = shotcam::Ease::EaseOut;
+        crossing.layers[folderAt].keys = {key(0.0, 0, 0, 0, 2.0), key(1.0, 0, 0, 0, 1.0)};
+        crossing.layers[folderAt].keys[0].ease = shotcam::Ease::EaseIn;
+        double crossKeys = 0.0;
+        const double crossMost = most(crossing, crossing.layers.at(roomAt), crossing.layers.at(folderAt), &crossKeys);
+        const double crossBy = layer3d::sharpByFor(crossing.layers.at(roomAt), crossing);
+        // Together: both rising (1 -> 2 and 1 -> 1.5, Linear): the most is at the last key, 3 - asked for exactly.
+        Panel together = *pa;
+        together.layers[roomAt].animate = true;
+        together.layers[roomAt].keys = {key(0.0, 0, 0, 0, 1.0), key(1.0, 0, 0, 0, 2.0)};
+        together.layers[folderAt].keys = {key(0.0, 0, 0, 0, 1.0), key(1.0, 0, 0, 0, 1.5)};
+        double togetherKeys = 0.0;
+        const double togetherMost = most(together, together.layers.at(roomAt), together.layers.at(folderAt), &togetherKeys);
+        const double togetherBy = layer3d::sharpByFor(together.layers.at(roomAt), together);
+        // A layer in no moving group: round 3D's own question, unchanged.
+        Panel alone = *pa;
+        alone.layers[folderAt].animate = false;
+        alone.layers[roomAt].animate = true;
+        alone.layers[roomAt].keys = {key(0.0, 0, 0, 0, 1.0), key(1.0, 0, 0, 0, 2.0)};
+        const double aloneBy = layer3d::sharpByFor(alone.layers.at(roomAt), alone);
+        const double aloneOld = layer3d::sharpByFor(alone.layers.at(roomAt), stage);
+        check(QStringLiteral("(gad-6) THE SIZE ASKED FOR IS NEVER LESS THAN THE SIZE DRAWN: with the room's own size rising "
+                             "(Ease Out) while its group's falls (Ease In), both 2 at the keys, the two together reach about 2.83 "
+                             "between them - and the picture asked for is at least that; with both rising, exactly the size at "
+                             "the last key (3); a 3D layer in no moving group asks what round 3D asked"),
+              qAbs(crossKeys - 2.0) < 1e-9 && crossMost > 2.8 && crossBy >= gad::quarterBy(crossMost, stage)
+                  && qAbs(togetherMost - 3.0) < 1e-9 && togetherBy == gad::quarterBy(togetherMost, stage)
+                  && aloneBy == aloneOld && aloneBy == gad::quarterBy(2.0, stage),
+              QStringLiteral("crossing: at the keys %1, the most %2, asked x%3 (the most's x%4); together: the most %5, asked "
+                             "x%6 (want x%7); alone: asked x%8, round 3D's x%9")
+                  .arg(crossKeys).arg(crossMost, 0, 'f', 4).arg(crossBy).arg(gad::quarterBy(crossMost, stage))
+                  .arg(togetherMost, 0, 'f', 4).arg(togetherBy).arg(gad::quarterBy(togetherMost, stage)).arg(aloneBy)
+                  .arg(aloneOld));
+        check(QStringLiteral("(gad-6) control: in the crossing case the sizes at the keys alone ask for x2 - less than the x2.83 "
+                             "drawn between them - so a question that only looked at the keys would leave it soft"),
+              gad::quarterBy(crossKeys, stage) < crossMost,
+              QStringLiteral("at the keys x%1, the most %2").arg(gad::quarterBy(crossKeys, stage)).arg(crossMost, 0, 'f', 4));
+    }
+    rp->window.markCleanForTest();
+    finish();
+
+    // (gad-7) THE MEASURED PANELS (requirement d at 10, 30 and 60 layers): each opened by the app's loader; its flatten is
+    // the chain drawn in the check, byte for byte, at frames 0, 12, 24 and 36; the layered paint (the canvas's Camera tool,
+    // the preview, the MP4) puts the three marks where the chain does, to 1 px; control: the other order differs.
+    for (const int n : {10, 30, 60}) {
+        const gad::Many many = gad::writeManyProject(dir + QStringLiteral("/crowd%1").arg(n), n);
+        QFile f(many.path);
+        const bool read = f.open(QIODevice::ReadOnly);
+        const QJsonObject root = read ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        f.close();
+        ProjectIO::LoadedProject loaded = ProjectIO::projectFromJson(root, QFileInfo(many.path).absolutePath(), many.path);
+        Panel *panel = loaded.scenes.size() == 1 && loaded.scenes.at(0)->panels.size() == 1 ? loaded.scenes.at(0)->panels.at(0)
+                                                                                          : nullptr;
+        bool shaped = panel && panel->layers.size() == n + 3 && isGroupLayer(panel->layers.at(many.folder))
+            && panel->layers.at(many.folder).folderMoves() && panel->canvasSize() == gad::kManySize;
+        int drawn = 0, moving = 0, ownKeys = 0;
+        for (int i = 0; panel && i < panel->layers.size(); ++i) {
+            const Layer &l = panel->layers.at(i);
+            if (l.type == QLatin1String("background") || isGroupLayer(l) || l.name == QLatin1String("Ground"))
+                continue;
+            ++drawn;
+            moving += panel->layerMoves(l) ? 1 : 0;
+            ownKeys += l.moves() ? 1 : 0;
+        }
+        shaped = shaped && drawn == n && moving == n && ownKeys == n / 5;
+        QStringList rows;
+        bool flatSame = shaped, otherDiffers = shaped, layered = shaped;
+        for (const int frame : {0, 12, 24, 36}) {
+            if (!shaped)
+                break;
+            const double at = shotcam::panelAt(frame, 48);
+            int largest = 0;
+            const QImage flat = panel->flattenedImage(at);
+            const int diff = gaui::differing(flat, gad::referenceAt(*panel, at), &largest);
+            const int other = frame > 0 ? gaui::differing(flat, gad::referenceAt(*panel, at, true)) : -1;
+            flatSame = flatSame && diff == 0;
+            if (frame > 0)
+                otherDiffers = otherDiffers && other > 40;
+            const shotcam::Stage st = panel->stage();
+            const QImage shot = shotcam::renderShot(*panel, shotcam::neutral(st), st, gad::kManySize, at);
+            QStringList marks;
+            for (const auto &m : {std::make_pair(many.first, many.firstAt), std::make_pair(many.middle, many.middleAt),
+                                  std::make_pair(many.last, many.lastAt)}) {
+                const QColor colour = m.first == many.first ? gad::kMarkFirst
+                    : m.first == many.middle               ? gad::kMarkMiddle
+                                                            : gad::kMarkLast;
+                int count = 0;
+                const QPointF got = centroidOf(shot, colour, &count);
+                const QPointF want = chainT(*panel, panel->layers.at(m.first), at).map(m.second);
+                layered = layered && count > 60 && QLineF(got, want).length() <= 1.0;
+                marks << QStringLiteral("%1 %2 (want %3, %4 px)").arg(panel->layers.at(m.first).name, pt(got), pt(want))
+                             .arg(count);
+            }
+            rows << QStringLiteral("frame %1: flatten vs chain %2 px (largest %3), other order %4 px; %5").arg(frame).arg(diff)
+                        .arg(largest).arg(other).arg(marks.join(QStringLiteral(", ")));
+        }
+        check(QStringLiteral("(gad-7) THE MEASURED PANEL OF %1 LAYERS opens with %1 drawing layers in the animated folder Crowd, "
+                             "every one moving and every fifth with keys of its own; its flatten (the strip, the SHOTS clips, "
+                             "PNG and PDF) IS THE CHAIN, BYTE FOR BYTE, at frames 1, 13, 25 and 37; the layered paint (the "
+                             "canvas's Camera tool, the preview, the MP4) puts the first, a middle and the last layer's marks "
+                             "where the chain does, to 1 px")
+                  .arg(n),
+              shaped && flatSame && layered,
+              QStringLiteral("read %1, layers %2 (drawing %3, moving %4, own keys %5); %6").arg(read)
+                  .arg(panel ? panel->layers.size() : -1).arg(drawn).arg(moving).arg(ownKeys)
+                  .arg(rows.join(QStringLiteral("; "))));
+        check(QStringLiteral("(gad-7) control, %1 layers: the same layers drawn the other way round (the group's pose first, then "
+                             "the layer's own) differ from it at frames 13, 25 and 37 - the comparison sees the order")
+                  .arg(n),
+              shaped && otherDiffers, rows.join(QStringLiteral("; ")));
+        qDeleteAll(loaded.scenes);
+    }
+
+    // (gad-8) THE SPEED WORK THE MEASUREMENTS CALLED FOR (2026-12-08): a real Play of the 60-layer panel in a maximised
+    // window painted 13 frames a second - its layers' reduced copies (shotcam's mip cache) a little over the 256 MB
+    // budget, so each frame let go of the copies the next one needed and made all 60 again. Now the cache never lets go
+    // of a copy the paint under way has used: a crowd larger than the budget keeps most of its copies from one frame to
+    // the next, and what is drawn is the same, byte for byte.
+    {
+        const gad::Many many = gad::writeManyProject(dir + QStringLiteral("/crowd60cache"), 60);
+        QFile f(many.path);
+        const bool read = f.open(QIODevice::ReadOnly);
+        const QJsonObject root = read ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        f.close();
+        ProjectIO::LoadedProject loaded = ProjectIO::projectFromJson(root, QFileInfo(many.path).absolutePath(), many.path);
+        Panel *panel = loaded.scenes.size() == 1 && loaded.scenes.at(0)->panels.size() == 1 ? loaded.scenes.at(0)->panels.at(0)
+                                                                                          : nullptr;
+        // The preview's picture in a maximised window (963 x 542).
+        const QSize kPreview(963, 542);
+        auto paintAt = [&](const Panel &p, double at, const QSize &size, const QRect &clip) {
+            QImage image(size, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            if (!clip.isEmpty())
+                painter.setClipRect(clip);
+            const shotcam::Stage st = p.stage();
+            shotcam::drawShot(painter, p, st, shotcam::neutral(st), QRectF(QPointF(0, 0), size), false, at);
+            painter.end();
+            return image;
+        };
+        bool ok = panel != nullptr;
+
+        // (gad-8) A budget that holds about 30 of the 60 layers' copies, and no room past it; the same frame painted
+        // twice. Before, the second paint made every copy again (each one let go before it was needed); now it finds the
+        // ones kept, and both pictures are the picture painted with room for every copy. Control: the cache's own room -
+        // none made again.
+        int made = 0, firstMade = -1, secondMade = -1, keptAfter = -1, roomyMade = -1;
+        qint64 perCopy = 0;
+        bool samePictures = ok;
+        const double at = shotcam::panelAt(12, 48);
+        QImage truth;
+        if (ok) {
+            shotcam::clearDepthCachesForTest();
+            truth = paintAt(*panel, at, kPreview, QRect());
+            made = shotcam::layerMipCountForTest();
+            perCopy = shotcam::layerMipBytesForTest() / qMax(1, made);
+            shotcam::setMipBudgetForTest(perCopy * 30 + perCopy / 2, perCopy * 30 + perCopy / 2);
+            shotcam::clearDepthCachesForTest();
+            int before = shotcam::layerMipsMadeForTest();
+            const QImage first = paintAt(*panel, at, kPreview, QRect());
+            firstMade = shotcam::layerMipsMadeForTest() - before;
+            before = shotcam::layerMipsMadeForTest();
+            const QImage second = paintAt(*panel, at, kPreview, QRect());
+            secondMade = shotcam::layerMipsMadeForTest() - before;
+            keptAfter = shotcam::layerMipCountForTest();
+            samePictures = gaui::differing(first, truth) == 0 && gaui::differing(second, truth) == 0;
+            shotcam::setMipBudgetForTest(0);
+            shotcam::clearDepthCachesForTest();
+            paintAt(*panel, at, kPreview, QRect());
+            before = shotcam::layerMipsMadeForTest();
+            const QImage roomy = paintAt(*panel, at, kPreview, QRect());
+            roomyMade = shotcam::layerMipsMadeForTest() - before;
+            samePictures = samePictures && gaui::differing(roomy, truth) == 0;
+        }
+        check(QStringLiteral("(gad-8) A CROWD LARGER THAN THE BUDGET KEEPS MOST OF ITS COPIES: the budget holding about 30 of the "
+                             "60 layers' reduced copies and no room past it, the preview's picture at frame 13 (a maximised "
+                             "window's, 963 x 542) painted twice - the second paint makes no more than the copies the budget has "
+                             "no room for (it made them all before), and both pictures are the picture painted with room for "
+                             "every copy, byte for byte"),
+              ok && made >= 60 && firstMade == made && keptAfter >= 28 && keptAfter <= 31 && secondMade <= made - 28
+                  && samePictures,
+              QStringLiteral("copies a paint uses %1 (%2 MB each); the first paint made %3, kept %4; the second made %5; the "
+                             "same pictures %6")
+                  .arg(made).arg(perCopy / 1048576.0, 0, 'f', 2).arg(firstMade).arg(keptAfter).arg(secondMade)
+                  .arg(samePictures ? 1 : 0));
+        check(QStringLiteral("(gad-8) control: with the cache's own room (256 MB) the second paint of the same frame makes no copy"),
+              ok && roomyMade == 0, QStringLiteral("the second paint made %1").arg(roomyMade));
+
+        // (gad-9) ONE PAINT'S COPIES ARE KEPT PAST THE BUDGET, AND LET GO AGAIN (the playing preview's 1280 x 720 needs
+        // about 352 MB of copies once the group has grown): the same budget of about 30 copies with the cache's own most
+        // (768 MB) - the second paint of the frame makes none, all its copies kept past the budget; then a picture at
+        // another size (the Rig's 721 x 406, other copies) - the first frame's copies, no paint's any more, are let go
+        // of, so what is kept is no more than the budget or that paint's own copies, whichever is more.
+        int pastFirst = -1, pastSecond = -1, pastKept = -1, otherCopies = -1, otherKept = -1;
+        qint64 pastBytes = 0, otherBytes = 0, otherOwn = 0;
+        bool pastSame = ok;
+        if (ok) {
+            shotcam::setMipBudgetForTest(perCopy * 30 + perCopy / 2, 0);
+            shotcam::clearDepthCachesForTest();
+            int before = shotcam::layerMipsMadeForTest();
+            const QImage first = paintAt(*panel, at, kPreview, QRect());
+            pastFirst = shotcam::layerMipsMadeForTest() - before;
+            before = shotcam::layerMipsMadeForTest();
+            const QImage second = paintAt(*panel, at, kPreview, QRect());
+            pastSecond = shotcam::layerMipsMadeForTest() - before;
+            pastKept = shotcam::layerMipCountForTest();
+            pastBytes = shotcam::layerMipBytesForTest();
+            pastSame = gaui::differing(first, truth) == 0 && gaui::differing(second, truth) == 0;
+            // The other size's own copies, measured alone with the cache's own room.
+            shotcam::setMipBudgetForTest(0, 0);
+            shotcam::clearDepthCachesForTest();
+            const QImage otherTruth = paintAt(*panel, at, QSize(721, 406), QRect());
+            otherCopies = shotcam::layerMipCountForTest();
+            otherOwn = shotcam::layerMipBytesForTest();
+            // After the first frame's copies, with the small budget.
+            shotcam::setMipBudgetForTest(perCopy * 30 + perCopy / 2, 0);
+            shotcam::clearDepthCachesForTest();
+            paintAt(*panel, at, kPreview, QRect());
+            const QImage other = paintAt(*panel, at, QSize(721, 406), QRect());
+            otherKept = shotcam::layerMipCountForTest();
+            otherBytes = shotcam::layerMipBytesForTest();
+            pastSame = pastSame && gaui::differing(other, otherTruth) == 0;
+        }
+        const qint64 budget = perCopy * 30 + perCopy / 2;
+        check(QStringLiteral("(gad-9) ONE PAINT'S COPIES ARE KEPT PAST THE BUDGET, AND LET GO AGAIN: the budget holding about 30 "
+                             "copies with the cache's own most (768 MB) - the second paint of frame 13 makes no copy, all of its "
+                             "copies kept past the budget; after a picture at the Rig's size (other copies) the first frame's "
+                             "are let go of, what is kept no more than the budget or that paint's own copies, whichever is "
+                             "more; the pictures byte for byte as with room for every copy"),
+              ok && pastFirst == made && pastSecond == 0 && pastKept == made && pastBytes > budget && otherCopies >= 60
+                  && otherBytes <= qMax(budget, otherOwn) && otherKept <= qMax(otherCopies, 31) && pastSame,
+              QStringLiteral("budget %1 MB; frame 13: the first paint made %2, the second %3, kept %4 holding %5 MB; the Rig's "
+                             "size alone: %6 copies holding %7 MB; after both: kept %8 holding %9 MB; the same pictures %10")
+                  .arg(budget / 1048576.0, 0, 'f', 1).arg(pastFirst).arg(pastSecond).arg(pastKept)
+                  .arg(pastBytes / 1048576.0, 0, 'f', 1).arg(otherCopies).arg(otherOwn / 1048576.0, 0, 'f', 1).arg(otherKept)
+                  .arg(otherBytes / 1048576.0, 0, 'f', 1).arg(pastSame ? 1 : 0));
+        shotcam::setMipBudgetForTest(0, 0);
+        shotcam::clearDepthCachesForTest();
+        qDeleteAll(loaded.scenes);
+    }
+}
+
+// ---- (gad2) ROUND GA-d2 (2026-12-08; hand test GA-d step 8, the user's word: "in the 2-second crowd scene, playback lags
+// in the middle of the move; when I made the scene longer it looked fine"): THE COPIES A PLAY WILL NEED, MADE AHEAD. In
+// the user's maximised window (1920 x 1040; the preview's picture 1280 x 720 while it plays) the 60-layer crowd grows
+// past a level of its layers' reduced copies at about frame 9 of 48: a new copy of each layer in one frame - and the two
+// levels' copies together (about 600 MB) are over the cache's 256 MB, so each pass let go of the other level's copies and
+// made them again: the lag mid-move and at each pass's start, once or twice a second in a loop. Now, while the film
+// plays, every copy the panel's frames will draw is made ahead on a worker thread by the paint's own code and kept while
+// the Play lasts. Played the user's way (Loop Start, Loop End and Space with the pen over the timeline, Windows' own
+// clicks and key), counted per paint of the preview; nothing judged by the clock - where the worker's progress matters,
+// the check waits for its state (shotcam::waitWarmIdleForTest), and a slower build only plays fewer frames.
+namespace gad2 {
+// The preview's paints: for each, the frame it drew, the copies made on the app's thread from its start to the next
+// paint's start (so none made in it is missed; anything else the app's thread made between is counted with it), whether
+// the film played and the plan was held as it began. The cache is asked only as a paint of the preview begins - never
+// inside another event, which may be sent while the cache's lock is held. `timed` (the measurement): each paint's own
+// time (to the next event's start; a paint of the preview is not nested) and the working set after it.
+struct Paints : QObject
+{
+    QObject *display = nullptr;
+    AnimaticPage *page = nullptr;
+    int frames = 48;
+    bool timed = false;
+    struct One
+    {
+        int frame = -1;
+        int made = 0;
+        bool playing = false;
+        bool held = false;
+        double ms = 0.0;
+        double atMs = 0.0;
+        double workingMb = 0.0;
+    };
+    QVector<One> list;
+    QSize picture; // the largest picture the preview showed while playing
+    bool open = false;   // a paint begun, its copies not yet counted
+    bool timing = false; // a paint begun, its time not yet read
+    One now;
+    int madeAtStart = 0;
+    QElapsedTimer clock, since;
+    Paints() { since.start(); }
+    void close(int madeNow)
+    {
+        if (!open)
+            return;
+        now.made = madeNow - madeAtStart;
+        list << now;
+        open = false;
+    }
+    // After the filter is taken off: the last paint counted.
+    void finish() { close(shotcam::warmStatsForTest().madeInPaint); }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (timing) {
+            now.ms = clock.nsecsElapsed() / 1.0e6;
+            double privateMb = 0.0;
+            gad::memoryNow(&privateMb, &now.workingMb);
+            timing = false;
+        }
+        if (o == display && e->type() == QEvent::Paint) {
+            const shotcam::WarmStats s = shotcam::warmStatsForTest();
+            close(s.madeInPaint);
+            open = true;
+            madeAtStart = s.madeInPaint;
+            now = One();
+            now.frame = qRound(page->previewAtForTest() * frames);
+            now.playing = page->isPlaying();
+            now.held = s.held;
+            now.atMs = since.nsecsElapsed() / 1.0e6;
+            if (now.playing)
+                picture = picture.expandedTo(page->previewPictureRectForTest().size());
+            if (timed) {
+                timing = true;
+                clock.start();
+            }
+        }
+        return false;
+    }
+    // The playing paints from `from` on, split into passes through the panel: a paint at an earlier frame than the one
+    // before it begins the next pass (the loop).
+    QVector<QVector<One>> passes(int from = 0) const
+    {
+        QVector<QVector<One>> out;
+        int last = -1;
+        for (int i = from; i < list.size(); ++i) {
+            const One &p = list.at(i);
+            if (!p.playing)
+                continue;
+            if (out.isEmpty() || p.frame < last)
+                out.append(QVector<One>());
+            out.last() << p;
+            last = p.frame;
+        }
+        return out;
+    }
+    // "frame:copies" for each playing paint from `from` on that made a copy; "-" when none did.
+    QString making(int from = 0) const
+    {
+        QStringList s;
+        for (int i = from; i < list.size(); ++i)
+            if (list.at(i).playing && list.at(i).made > 0)
+                s << QStringLiteral("%1:%2").arg(list.at(i).frame).arg(list.at(i).made);
+        return s.isEmpty() ? QStringLiteral("-") : s.join(QLatin1Char(' '));
+    }
+};
+
+// ONE CROWD PANEL IN THE MAXIMISED WINDOW, played the user's way: the 60-layer crowd (gad::writeManyProject) of `frames`
+// frames written to `dir` and opened in a `window` window. `loops` > 0: Loop Start and Loop End clicked first (Windows'
+// clicks), the film then played until it has gone round `loops` times and Space pressed again; 0: played once to its end
+// (it stops on the last frame). `warm`: the copies made ahead on (else off, as GA-d built it); on reaching the plan the
+// worker's copies are waited for (a state), then `whileHeld` runs. `afterwards` runs once the film has stopped.
+// `timed` (the measurement): each paint timed. `enough` (with `loops` > 0): the loop is paused as soon as it says the
+// paints so far are enough, else after `loops` passes - a state waited for, not a number of passes the clock decides.
+struct Run
+{
+    bool opened = false, started = false, ended = false, planned = false;
+    QSize window, picture;
+    Paints paints;
+    int boundary = -1; // the first paint after the worker had nothing left to make
+    shotcam::WarmStats before, atBoundary, after;
+    qint64 bytesHeld = 0;
+    double seconds = 0.0; // from Space to the film's stop (the measurement)
+};
+void play(Run &run, const QString &dir, const QSize &window, int frames, bool warm, int loops,
+          const std::function<void(workspace::Rig &, Panel &)> &whileHeld,
+          const std::function<void(workspace::Rig &, Panel &)> &afterwards, bool timed = false,
+          const std::function<bool(const Paints &)> &enough = {})
+{
+    using namespace workspace;
+    const gad::Many many = gad::writeManyProject(dir, 60, QString(), frames);
+    Rig r(many.path, window);
+    run.opened = r.ok;
+    if (!r.ok)
+        return;
+    run.window = r.window.size();
+    Scene *s0 = r.window.scenesForTest().value(0);
+    Panel *panel = s0 && !s0->panels.isEmpty() ? s0->panels.at(0) : nullptr;
+    QWidget *display = r.animatic->previewDisplayForTest();
+    if (!panel || !display)
+        return;
+    // The stage cleared on Play, as the app comes (the hand test's 1280 x 720 picture); put back as it was afterwards.
+    const bool clearWas = r.storyboard->clearStageOnPlay();
+    r.storyboard->setClearStageOnPlay(true);
+    clickThumb(r, 0);
+    pump(200);
+    auto keysHere = [&] {
+        r.window.activateWindow();
+        pm::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+    };
+    keysHere();
+    if (loops > 0) {
+        auto *loopStart = r.animatic->findChild<QPushButton *>(QStringLiteral("animaticLoopStart"));
+        auto *loopEnd = r.animatic->findChild<QPushButton *>(QStringLiteral("animaticLoopEnd"));
+        if (!loopStart || !loopEnd)
+            return;
+        pm::winClick(loopStart, QPointF(loopStart->rect().center()));
+        pm::winClick(loopEnd, QPointF(loopEnd->rect().center()));
+        pump(100);
+        keysHere();
+    }
+    shotcam::setWarmForTest(warm);
+    shotcam::clearDepthCachesForTest();
+    run.before = shotcam::warmStatsForTest();
+    run.paints.display = display;
+    run.paints.page = r.animatic;
+    run.paints.frames = frames;
+    run.paints.timed = timed;
+    qApp->installEventFilter(&run.paints);
+    hover(r, r.animatic, true); // Space with the pen over the timeline, where Space plays as built
+    QElapsedTimer clock;
+    clock.start();
+    pm::space();
+    run.started = pm::until([&] { return r.animatic->isPlaying(); }, 100);
+    if (run.started && warm && !timed) { // (the measurement never holds the Play up)
+        run.planned = pm::until([&] { return shotcam::warmStatsForTest().held || !r.animatic->isPlaying(); }, 250)
+            && shotcam::warmStatsForTest().held;
+        shotcam::waitWarmIdleForTest(); // a state waited for: the worker has nothing left to make
+        run.boundary = run.paints.list.size() + (run.paints.open ? 1 : 0);
+        run.atBoundary = shotcam::warmStatsForTest();
+        run.bytesHeld = shotcam::layerMipBytesForTest();
+        if (whileHeld)
+            whileHeld(r, *panel);
+    }
+    if (loops > 0) {
+        // Round `loops` times, or until `enough`: the passes counted from the paints, then Space again (a pause).
+        pm::until([&] {
+            return run.paints.passes().size() > loops || (enough && enough(run.paints)) || !r.animatic->isPlaying();
+        }, 4000);
+        if (r.animatic->isPlaying())
+            pm::space();
+    }
+    run.ended = pm::until([&] { return !r.animatic->isPlaying(); }, 4000);
+    run.seconds = clock.nsecsElapsed() / 1.0e9;
+    pump(150);
+    qApp->removeEventFilter(&run.paints);
+    run.paints.finish();
+    run.after = shotcam::warmStatsForTest();
+    run.picture = run.paints.picture;
+    if (afterwards)
+        afterwards(r, *panel);
+    shotcam::setWarmForTest(true);
+    r.storyboard->setClearStageOnPlay(clearWas);
+    r.window.markCleanForTest();
+}
+} // namespace gad2
+
+void runGroupWarmPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (gad2) round GA-d2: the copies a Play will need, made ahead (the mid-move lag of hand test GA-d step 8) ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/gad2");
+    const QSize kMaximised(1920, 1040); // the user's maximised window on the Cintiq (the recording: 0,-8 1920 x 1040)
+    shotcam::setMipBudgetForTest(0, 0);
+
+    using gad2::Run;
+    auto playCrowd = [&](Run &run, const QString &name, int frames, bool warm, int loops,
+                         const std::function<void(Rig &, Panel &)> &whileHeld,
+                         const std::function<void(Rig &, Panel &)> &afterwards) {
+        gad2::play(run, dir + QLatin1Char('/') + name, kMaximised, frames, warm, loops, whileHeld, afterwards);
+    };
+    auto passText = [](const QVector<QVector<gad2::Paints::One>> &passes) {
+        QStringList s;
+        for (const auto &pass : passes) {
+            QStringList each;
+            for (const auto &p : pass)
+                if (p.made > 0)
+                    each << QStringLiteral("%1:%2").arg(p.frame).arg(p.made);
+            s << QStringLiteral("[%1 paints, frames %2-%3; copies %4]").arg(pass.size()).arg(pass.first().frame)
+                     .arg(pass.last().frame).arg(each.isEmpty() ? QStringLiteral("-") : each.join(QLatin1Char(' ')));
+        }
+        return s.join(QLatin1Char(' '));
+    };
+    // A pass that rebuilds: a paint of it at frame 1 or later made 30 copies or more.
+    auto rebuildsMidMove = [](const QVector<gad2::Paints::One> &pass) {
+        for (const auto &p : pass)
+            if (p.frame >= 1 && p.made >= 30)
+                return true;
+        return false;
+    };
+
+    // (gad2-1) THE REPRODUCTION (the control: warming off, as GA-d built it). The 2-second panel looped until two passes
+    // after the first have each made their copies again - a paint of the pass, at frame 1 or later, makes 30 copies or
+    // more (the drop-and-rebuild) - or 12 passes have gone; and the copies let go of across the loop are 60 or more.
+    // WHICH FRAMES A PASS PAINTS IS THE CLOCK'S: in Debug a paint takes about a second, so a pass paints two or three
+    // frames and may miss the first ones (gate GAD2's Debug run: a third pass of frames 14-41, all at one level, made
+    // none, and the check as first written - "in the second and the third pass" - failed). So the loop is played until
+    // the state is reached, not for a set number of passes.
+    auto rebuiltPasses = [&](const QVector<QVector<gad2::Paints::One>> &passes) {
+        int n = 0;
+        for (int i = 1; i < passes.size(); ++i)
+            n += rebuildsMidMove(passes.at(i)) ? 1 : 0;
+        return n;
+    };
+    Run cold;
+    gad2::play(cold, dir + QStringLiteral("/loopCold"), kMaximised, 48, false, 12, {}, {}, false,
+               [&](const gad2::Paints &paints) { return rebuiltPasses(paints.passes()) >= 2; });
+    const auto coldPasses = cold.paints.passes();
+    const int coldRebuilt = rebuiltPasses(coldPasses);
+    const int coldDropped = cold.after.dropped - cold.before.dropped;
+    check(QStringLiteral("(gad2-1) THE MID-MOVE LAG REPRODUCED (control: the copies made ahead switched off, as round GA-d "
+                         "built it): the 60-layer crowd's 2-second panel in a maximised window (1920 x 1040, the preview's "
+                         "picture 1280 x 720 while it plays), Loop Start and Loop End clicked and Space pressed with the pen "
+                         "over the timeline, the loop played until two passes after the first have rebuilt (at most 12 "
+                         "passes: a slower build paints fewer frames, and which ones is the clock's) - in two passes after "
+                         "the first a paint of the preview at frame 1 or later makes 30 reduced copies or more (the copies "
+                         "let go of and made again), and 60 or more are let go of across the loop"),
+          cold.opened && cold.started && cold.ended && cold.window == kMaximised && cold.picture == QSize(1280, 720)
+              && coldRebuilt >= 2 && coldDropped >= 60,
+          QStringLiteral("opened %1, played %2, paused %3; the window %4 x %5, the picture while playing %6 x %7; passes "
+                         "%8, rebuilt mid-move after the first %9: %10; let go of %11")
+              .arg(cold.opened).arg(cold.started).arg(cold.ended).arg(cold.window.width()).arg(cold.window.height())
+              .arg(cold.picture.width()).arg(cold.picture.height()).arg(coldPasses.size()).arg(coldRebuilt)
+              .arg(passText(coldPasses)).arg(coldDropped));
+
+    // (gad2-2) THE FIX: the same loop with the copies made ahead. The plan is made (both levels' copies, 120 or more),
+    // the worker makes the copies the first paint did not (60 or more); from the paint after the worker has nothing left
+    // to make, no paint of the preview makes a copy - through the second and the third pass too.
+    QVector<QImage> warmPictures;
+    int warmPicturesMade = -1;
+    const QVector<int> kPictureFrames = {0, 4, 16, 25, 37, 47};
+    auto pictureOf = [](const Panel &panel, int frame, int frames, const QSize &size) {
+        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        const shotcam::Stage st = panel.stage();
+        shotcam::drawShot(painter, panel, st, shotcam::neutral(st), QRectF(QPointF(0, 0), size), false,
+                          shotcam::panelAt(frame, frames));
+        painter.end();
+        return image;
+    };
+    QVector<QImage> coldPictures;
+    int coldPicturesMade = -1;
+    QImage coldOneLater;
+    Run warm;
+    playCrowd(
+        warm, QStringLiteral("loopWarm"), 48, true, 3,
+        [&](Rig &, Panel &panel) {
+            // (gad2-3)'s pictures while the plan holds the copies: every one drawn from the copies kept (the play's
+            // first paint's and the worker's), none made.
+            const int before = shotcam::warmStatsForTest().madeInPaint;
+            const QSize size = warm.paints.picture.isEmpty() ? QSize(1280, 720) : warm.paints.picture;
+            for (int f : kPictureFrames)
+                warmPictures << pictureOf(panel, f, 48, size);
+            warmPicturesMade = shotcam::warmStatsForTest().madeInPaint - before;
+        },
+        [&](Rig &, Panel &panel) {
+            // (gad2-3)'s truth: the same pictures with every copy made by the paint itself (no copy made ahead).
+            shotcam::setWarmForTest(false);
+            shotcam::clearDepthCachesForTest();
+            const int before = shotcam::warmStatsForTest().madeInPaint;
+            const QSize size = warm.paints.picture.isEmpty() ? QSize(1280, 720) : warm.paints.picture;
+            for (int f : kPictureFrames)
+                coldPictures << pictureOf(panel, f, 48, size);
+            coldPicturesMade = shotcam::warmStatsForTest().madeInPaint - before;
+            coldOneLater = pictureOf(panel, 17, 48, size);
+            shotcam::setWarmForTest(true);
+        });
+    const auto warmPasses = warm.paints.passes();
+    const auto afterBoundary = warm.paints.passes(qMax(0, warm.boundary));
+    int madeAfterBoundary = 0;
+    for (int i = qMax(0, warm.boundary); i < warm.paints.list.size(); ++i)
+        if (warm.paints.list.at(i).playing)
+            madeAfterBoundary += warm.paints.list.at(i).made;
+    const int aheadFirst = warm.atBoundary.madeAhead - warm.before.madeAhead;
+    const int aheadLater = warm.after.madeAhead - warm.atBoundary.madeAhead;
+    check(QStringLiteral("(gad2-2) THE COPIES A PLAY WILL NEED ARE MADE AHEAD, AND KEPT WHILE IT PLAYS: the same loop of the "
+                         "2-second panel with the copies made ahead - the plan holds both levels' copies (120 or more), the "
+                         "worker makes the 60 or more the first paints did not; from the paint after the worker has nothing "
+                         "left to make, no paint of the preview makes a copy, through the second and the third pass, and "
+                         "the worker makes none again"),
+          warm.opened && warm.started && warm.ended && warm.planned && warm.atBoundary.planned >= 120
+              && aheadFirst >= 60 && warmPasses.size() >= 3 && warm.boundary >= 0 && madeAfterBoundary == 0
+              && aheadLater == 0 && afterBoundary.size() >= 3,
+          QStringLiteral("opened %1, played %2, paused %3, planned %4 (%5 copies, %6 MB); made ahead %7 before the "
+                         "boundary (paint %8), %9 after; a paint waited %10 times; passes %11: %12; copies made after the "
+                         "boundary %13 (%14); the cache holding %15 MB while the plan held")
+              .arg(warm.opened).arg(warm.started).arg(warm.ended).arg(warm.planned).arg(warm.atBoundary.planned)
+              .arg(warm.atBoundary.plannedBytes / 1048576.0, 0, 'f', 1).arg(aheadFirst).arg(warm.boundary)
+              .arg(aheadLater).arg(warm.after.waited - warm.before.waited).arg(warmPasses.size())
+              .arg(passText(warmPasses)).arg(madeAfterBoundary).arg(warm.paints.making(qMax(0, warm.boundary)))
+              .arg(warm.bytesHeld / 1048576.0, 0, 'f', 1));
+
+    // (gad2-3) EVERY PIXEL THE SAME: the preview's picture at frames 1, 5, 17, 26, 38 and 48 drawn from the copies the
+    // Play kept (the worker's for the grown group) - none made - and drawn again with every copy made by the paint
+    // itself: byte for byte. Control: the comparison sees one frame of the move (frame 17 against 18).
+    int picturesDiffering = 0;
+    QStringList pictureRows;
+    for (int i = 0; i < kPictureFrames.size(); ++i) {
+        const int d = i < warmPictures.size() && i < coldPictures.size()
+            ? gaui::differing(warmPictures.at(i), coldPictures.at(i)) : -1;
+        if (d != 0)
+            ++picturesDiffering;
+        pictureRows << QStringLiteral("frame %1: %2 px").arg(kPictureFrames.at(i) + 1).arg(d);
+    }
+    check(QStringLiteral("(gad2-3) EVERY PIXEL THE SAME: the preview's picture while it plays (1280 x 720) at frames 1, 5, "
+                         "17, 26, 38 and 48, drawn from the copies the Play kept (the worker's for the grown group; no copy "
+                         "made) and drawn again with every copy made by the paint itself - byte for byte"),
+          warmPictures.size() == kPictureFrames.size() && coldPictures.size() == kPictureFrames.size()
+              && warmPicturesMade == 0 && coldPicturesMade >= 60 && picturesDiffering == 0,
+          QStringLiteral("drawn from the kept copies: %1 copies made; again: %2 made; %3")
+              .arg(warmPicturesMade).arg(coldPicturesMade).arg(pictureRows.join(QStringLiteral(", "))));
+    const int oneFrame = warmPictures.size() > 2 && !coldOneLater.isNull() ? gaui::differing(warmPictures.at(2), coldOneLater)
+                                                                           : -1;
+    check(QStringLiteral("(gad2-3) control: the comparison sees one frame of the move - frame 17 against frame 18 differ"),
+          oneFrame > 1000, QStringLiteral("%1 px differ").arg(oneFrame));
+
+    // (gad2-4) THE LONGER PANEL (the hand test's: 324 frames, 13.5 s; the move slower, one level change mid-move): played
+    // once to its end. Control, the copies made ahead switched off: a paint at frame 1 or later makes 30 copies or more.
+    // With them: from the paint after the worker has nothing left to make, none.
+    Run longCold, longWarm;
+    playCrowd(longCold, QStringLiteral("longCold"), 324, false, 0, {}, {});
+    playCrowd(longWarm, QStringLiteral("longWarm"), 324, true, 0, {}, {});
+    const auto longColdPasses = longCold.paints.passes();
+    int longMadeAfter = 0;
+    for (int i = qMax(0, longWarm.boundary); i < longWarm.paints.list.size(); ++i)
+        if (longWarm.paints.list.at(i).playing)
+            longMadeAfter += longWarm.paints.list.at(i).made;
+    check(QStringLiteral("(gad2-4) control, the longer panel (324 frames) with the copies made ahead switched off: played "
+                         "once, a paint of the preview at frame 1 or later makes 30 copies or more (the level change "
+                         "mid-move)"),
+          longCold.opened && longCold.started && longCold.ended && !longColdPasses.isEmpty()
+              && rebuildsMidMove(longColdPasses.first()),
+          QStringLiteral("opened %1, played %2, stopped %3; %4").arg(longCold.opened).arg(longCold.started)
+              .arg(longCold.ended).arg(passText(longColdPasses)));
+    check(QStringLiteral("(gad2-4) THE LONGER PANEL with the copies made ahead: played once, the plan made, and from the "
+                         "paint after the worker has nothing left to make no paint of the preview makes a copy"),
+          longWarm.opened && longWarm.started && longWarm.ended && longWarm.planned && longWarm.boundary >= 0
+              && longMadeAfter == 0,
+          QStringLiteral("opened %1, played %2, stopped %3, planned %4 (%5 copies); made ahead %6; boundary paint %7; "
+                         "copies made after it %8 (%9); %10")
+              .arg(longWarm.opened).arg(longWarm.started).arg(longWarm.ended).arg(longWarm.planned)
+              .arg(longWarm.atBoundary.planned).arg(longWarm.after.madeAhead - longWarm.before.madeAhead)
+              .arg(longWarm.boundary).arg(longMadeAfter).arg(longWarm.paints.making(qMax(0, longWarm.boundary)))
+              .arg(passText(longWarm.paints.passes())));
+
+    // (gad2-5) THE PLAN'S COPIES ARE KEPT WHILE IT HOLDS, AND GO BACK TO THE BUDGET'S RULE AFTER. At the cache, no clock: a
+    // real Play's worker makes its copies across several paints, each a new "paint under way", and without the plan's
+    // hold its later copies would let go of its earlier ones - the Play above waits for the worker, so the paint's own
+    // rule alone keeps them there (red run RR2 of 2026-12-08 found that). The 2-second panel's plan at the playing size,
+    // its copies made (more than the 256 MB budget); while it holds, a picture at another size (the Rig's 721 x 406: other
+    // copies, past the budget) lets none of them go; once it ends, a picture at a third size (600 x 338) leaves no more
+    // than the budget or that picture's own copies, whichever is more.
+    {
+        const gad::Many many = gad::writeManyProject(dir + QStringLiteral("/after"), 60);
+        Rig r(many.path, kMaximised);
+        Scene *s0 = r.ok ? r.window.scenesForTest().value(0) : nullptr;
+        Panel *panel = s0 && !s0->panels.isEmpty() ? s0->panels.at(0) : nullptr;
+        qint64 heldBytes = -1, whileBytes = -1, afterBytes = -1, thirdOwn = -1;
+        bool heldThen = false, releasedThen = false;
+        if (panel) {
+            const shotcam::Stage st = panel->stage();
+            // The third size's own copies, alone.
+            shotcam::setWarmForTest(true);
+            shotcam::clearDepthCachesForTest();
+            pictureOf(*panel, 25, 48, QSize(600, 338));
+            thirdOwn = shotcam::layerMipBytesForTest();
+            shotcam::clearDepthCachesForTest();
+            // The plan made as the preview makes it (two paints through one camera), its copies made.
+            const QRectF target(QPointF(0, 0), QSizeF(1280, 720));
+            for (int i = 0; i < 2; ++i)
+                shotcam::warmShot(*panel, st, shotcam::neutral(st), target, 48, 0.0);
+            shotcam::waitWarmIdleForTest();
+            heldThen = shotcam::warmStatsForTest().held;
+            heldBytes = shotcam::layerMipBytesForTest();
+            pictureOf(*panel, 25, 48, QSize(721, 406)); // while the plan holds
+            whileBytes = shotcam::layerMipBytesForTest();
+            shotcam::warmEnds();
+            releasedThen = !shotcam::warmStatsForTest().held;
+            pictureOf(*panel, 25, 48, QSize(600, 338)); // after it
+            afterBytes = shotcam::layerMipBytesForTest();
+            r.window.markCleanForTest();
+        }
+        const qint64 budget = 256ll * 1024 * 1024;
+        check(QStringLiteral("(gad2-5) THE PLAN'S COPIES ARE KEPT WHILE IT HOLDS, AND GO BACK TO THE BUDGET'S RULE AFTER: the "
+                             "2-second panel's plan at the playing size, its copies made (more than the 256 MB budget); while "
+                             "it holds, a picture at another size (721 x 406) lets none of them go; once it ends, a picture at "
+                             "a third size (600 x 338) leaves no more than the budget or that picture's own copies, whichever "
+                             "is more"),
+              panel && heldThen && releasedThen && heldBytes > budget && whileBytes >= heldBytes && afterBytes >= 0
+                  && afterBytes <= qMax(budget, thirdOwn) && thirdOwn > 0,
+              QStringLiteral("held %1 (%2 MB); with the other picture while it held %3 MB; ended %4; after the third "
+                             "picture %5 MB (its own copies alone %6 MB)")
+                  .arg(heldThen).arg(heldBytes / 1048576.0, 0, 'f', 1).arg(whileBytes / 1048576.0, 0, 'f', 1)
+                  .arg(releasedThen).arg(afterBytes / 1048576.0, 0, 'f', 1).arg(thirdOwn / 1048576.0, 0, 'f', 1));
+
+        // (gad2-6) A CAMERA THAT MOVES IS NOT PLANNED FOR (its levels change with every frame): the panel's paints
+        // through two cameras one after another - no plan held, and none made. Control: two paints through one camera
+        // make the plan.
+        bool movesNoted = false, noPlanMoving = false, planStill = false;
+        int plansMoving = -1;
+        if (panel) {
+            shotcam::warmEnds();
+            const shotcam::Stage st = panel->stage();
+            const QRectF target(QPointF(0, 0), QSizeF(1280, 720));
+            shotcam::CameraState a = shotcam::neutral(st), b = a;
+            b.zoom = a.zoom * 1.1;
+            const int plans = shotcam::warmStatsForTest().plans;
+            shotcam::warmShot(*panel, st, a, target, 48, 0.0);
+            shotcam::warmShot(*panel, st, b, target, 48, 1.0 / 48.0);
+            shotcam::warmShot(*panel, st, a, target, 48, 2.0 / 48.0);
+            const shotcam::WarmStats s = shotcam::warmStatsForTest();
+            movesNoted = s.cameraMoves;
+            noPlanMoving = !s.held;
+            plansMoving = s.plans - plans;
+            shotcam::warmEnds();
+            shotcam::warmShot(*panel, st, a, target, 48, 0.0);
+            shotcam::warmShot(*panel, st, a, target, 48, 1.0 / 48.0);
+            planStill = shotcam::warmStatsForTest().held;
+            shotcam::waitWarmIdleForTest();
+            shotcam::warmEnds();
+        }
+        check(QStringLiteral("(gad2-6) A CAMERA THAT MOVES IS NOT PLANNED FOR: the panel's paints through two cameras one "
+                             "after the other (the zoom 10 % in), then the first again - no plan made or held"),
+              panel && movesNoted && noPlanMoving && plansMoving == 0,
+              QStringLiteral("the camera's move noted %1, no plan held %2, plans made %3").arg(movesNoted).arg(noPlanMoving)
+                  .arg(plansMoving));
+        check(QStringLiteral("(gad2-6) control: two paints through one camera make the plan"), panel && planStill,
+              QStringLiteral("held %1").arg(planStill));
+    }
+    shotcam::setWarmForTest(true);
+    shotcam::clearDepthCachesForTest();
+}
+
+// ---- (gad2m) ROUND GA-d2: THE MEASUREMENTS (the user's word of 2026-12-08: "Report the measurements for the 2-second panel
+// and a longer one"; answer 1: "Explain the 2150 ms stall too"). A MEASUREMENT, NOT A CHECK: it judges nothing, counts no
+// check, and runs only when asked for by name:
+//   SANKO_LIFECYCLE_ONLY=gad2m   SANKO_GADM_LABEL=<the build>   SANKO_GADM_WINDOW=<w>x<h> (1920 x 1040 when not given)
+// For the 2-second panel (looped three times, as in the hand test) and the hand test's longer one (324 frames, played
+// once), with the copies made ahead off (as GA-d built it) and on (GA-d2), in the window given: the preview's paints a
+// second, the time from one playing paint to the next (median, 9 in 10, largest, and how many over 60 ms), each paint's
+// own time, the copies made in paints and ahead, a paint's waits for the worker, the plan's own time, and the working set's
+// lowest and highest while playing. Then THE STALL: the 2-second crowd open, the window minimised for 18 s and restored
+// (the hand test's 660.9-678.8 s), the pen brought over the timeline 1.6 s later - every block of the app's thread over
+// 100 ms in the next 5 s, with the events that began in it.
+void runGroupWarmMeasurement(const QString &scratch)
+{
+    using namespace workspace;
+    const QString label = qEnvironmentVariable("SANKO_GADM_LABEL");
+    QSize window(1920, 1040);
+    {
+        const QStringList wh = qEnvironmentVariable("SANKO_GADM_WINDOW").split(QLatin1Char('x'));
+        if (wh.size() == 2 && wh.at(0).toInt() > 0 && wh.at(1).toInt() > 0)
+            window = QSize(wh.at(0).toInt(), wh.at(1).toInt());
+    }
+    auto say = [&](const QString &what) { out() << QStringLiteral("GAD2M | %1 | %2").arg(label, what) << Qt::endl; };
+    auto stats = [](QVector<double> ms) {
+        if (ms.isEmpty())
+            return QStringLiteral("-");
+        std::sort(ms.begin(), ms.end());
+        return QStringLiteral("median %1 ms, 9 in 10 under %2 ms, largest %3 ms")
+            .arg(ms.at(ms.size() / 2), 0, 'f', 1).arg(ms.at(qMin(int(ms.size()) - 1, int(ms.size() * 0.9))), 0, 'f', 1)
+            .arg(ms.last(), 0, 'f', 1);
+    };
+    out() << "--- (gad2m) a measurement, not a check: the crowd's playback with the copies made ahead off and on, and the "
+             "stall after a restore; build " << label << ", window " << window.width() << " x " << window.height() << " ---"
+          << Qt::endl;
+    struct Case
+    {
+        QString name;
+        int frames, loops;
+        bool warm;
+    };
+    const QVector<Case> cases = {
+        {QStringLiteral("the 2-second panel looped 3 times, copies made ahead OFF (as GA-d)"), 48, 3, false},
+        {QStringLiteral("the 2-second panel looped 3 times, copies made ahead ON (GA-d2)"), 48, 3, true},
+        {QStringLiteral("the longer panel (324 frames) played once, copies made ahead OFF (as GA-d)"), 324, 0, false},
+        {QStringLiteral("the longer panel (324 frames) played once, copies made ahead ON (GA-d2)"), 324, 0, true},
+    };
+    for (int i = 0; i < cases.size(); ++i) {
+        const Case &c = cases.at(i);
+        gad2::Run run;
+        gad2::play(run, scratch + QStringLiteral("/gad2m/case%1").arg(i), window, c.frames, c.warm, c.loops, {}, {}, true);
+        QVector<double> gaps, own;
+        int playing = 0, made = 0, over60 = 0;
+        double lastAt = -1.0, first = -1.0, last = 0.0, wsLow = 1.0e9, wsHigh = 0.0;
+        QStringList making;
+        for (const gad2::Paints::One &p : run.paints.list) {
+            if (!p.playing) {
+                lastAt = -1.0;
+                continue;
+            }
+            ++playing;
+            made += p.made;
+            own << p.ms;
+            if (p.made > 0)
+                making << QStringLiteral("%1:%2 (%3 ms)").arg(p.frame).arg(p.made).arg(p.ms, 0, 'f', 0);
+            if (lastAt >= 0.0) {
+                gaps << p.atMs - lastAt;
+                if (p.atMs - lastAt > 60.0)
+                    ++over60;
+            }
+            if (first < 0.0)
+                first = p.atMs;
+            last = p.atMs;
+            lastAt = p.atMs;
+            wsLow = qMin(wsLow, p.workingMb);
+            wsHigh = qMax(wsHigh, p.workingMb);
+        }
+        const double playedS = (last - first) / 1000.0;
+        say(QStringLiteral("%1: opened %2, played %3, stopped %4; the picture %5 x %6; %7 playing paints in %8 s (%9 a "
+                           "second); paint to paint: %10, %11 over 60 ms; a paint's own time: %12")
+                .arg(c.name).arg(run.opened).arg(run.started).arg(run.ended).arg(run.picture.width())
+                .arg(run.picture.height()).arg(playing).arg(playedS, 0, 'f', 2)
+                .arg(playing / qMax(0.001, playedS), 0, 'f', 1).arg(stats(gaps)).arg(over60).arg(stats(own)));
+        say(QStringLiteral("%1: copies made in the preview's paints %2 (frame:copies: %3); made ahead %4; a paint waited for "
+                           "the worker %5 times; let go of %6; plans %7 (the latest %8 copies, %9 MB, worked out in %10 ms); "
+                           "the working set while playing %11 to %12 MB")
+                .arg(c.name).arg(made).arg(making.isEmpty() ? QStringLiteral("-") : making.join(QStringLiteral(", ")))
+                .arg(run.after.madeAhead - run.before.madeAhead).arg(run.after.waited - run.before.waited)
+                .arg(run.after.dropped - run.before.dropped).arg(run.after.plans - run.before.plans)
+                .arg(run.after.planned).arg(run.after.plannedBytes / 1048576.0, 0, 'f', 1)
+                .arg(run.after.planMs, 0, 'f', 1).arg(wsLow, 0, 'f', 0).arg(wsHigh, 0, 'f', 0));
+        pump(500);
+    }
+
+    // THE STALL (hand test GA-d, 680.363-682.521 s: no record for 2.16 s, the pen's input queued and delivered after).
+    {
+        const gad::Many many = gad::writeManyProject(scratch + QStringLiteral("/gad2m/stall"), 60);
+        Rig r(many.path, window);
+        if (!r.ok) {
+            say(QStringLiteral("THE STALL: the project did not open"));
+            return;
+        }
+        clickThumb(r, 0);
+        pump(1000);
+        // The app's thread: a 5 ms timer's late fires are its blocks; the events that began in a block are named.
+        struct Watch : QObject
+        {
+            QElapsedTimer t;
+            qint64 lastFire = -1;
+            struct Began
+            {
+                qint64 ns;
+                QString what;
+            };
+            QVector<Began> began;
+            QStringList blocks;
+            QTimer timer;
+            Watch()
+            {
+                t.start();
+                timer.setInterval(5);
+                QObject::connect(&timer, &QTimer::timeout, [this] {
+                    const qint64 now = t.nsecsElapsed();
+                    if (lastFire >= 0 && (now - lastFire) / 1.0e6 > 100.0) {
+                        QStringList names;
+                        for (const Began &b : began)
+                            if (b.ns >= lastFire && b.ns <= now && names.size() < 8)
+                                names << QStringLiteral("+%1 ms %2").arg((b.ns - lastFire) / 1.0e6, 0, 'f', 0).arg(b.what);
+                        blocks << QStringLiteral("%1 ms at %2 s [%3]").arg((now - lastFire) / 1.0e6, 0, 'f', 0)
+                                      .arg(lastFire / 1.0e9, 0, 'f', 2).arg(names.join(QStringLiteral("; ")));
+                    }
+                    lastFire = now;
+                    while (began.size() > 400)
+                        began.removeFirst();
+                });
+                timer.start();
+                qApp->installEventFilter(this);
+            }
+            ~Watch() override { qApp->removeEventFilter(this); }
+            bool eventFilter(QObject *o, QEvent *e) override
+            {
+                if (e->type() != QEvent::Timer && e->type() != QEvent::MetaCall)
+                    began << Began{t.nsecsElapsed(), QStringLiteral("%1 to %2 '%3'").arg(int(e->type()))
+                                                         .arg(QString::fromLatin1(o->metaObject()->className()),
+                                                              o->objectName())};
+                return false;
+            }
+        };
+        say(QStringLiteral("THE STALL: the window minimised for 18 s"));
+        r.window.showMinimized();
+        pump(18000);
+        Watch watch;
+        r.window.showNormal();
+        r.window.activateWindow();
+        pump(1600);
+        hover(r, r.animatic, true); // the pen back over the timeline, 1.6 s after the restore (the hand test's 678.8 -> 680.1 s)
+        hover(r, r.surface, true);
+        pump(5000);
+        say(QStringLiteral("THE STALL: after the restore, blocks of the app's thread over 100 ms: %1")
+                .arg(watch.blocks.isEmpty() ? QStringLiteral("none") : watch.blocks.join(QStringLiteral(" | "))));
+        r.window.markCleanForTest();
+    }
+}
+
+// ---- (gadm) GROUP ANIMATION, ROUND GA-d: THE MEASUREMENTS (requirement c; the user's word of 2026-12-08: "requirement c
+// (playback with many layers) measured at 10, 30 and 60 layers, in Release and Debug ... Report the measurements in a short
+// table"). A MEASUREMENT, NOT A CHECK: it judges nothing, counts no check, and runs only when asked for by name:
+//   SANKO_LIFECYCLE_ONLY=gadm
+//   SANKO_GADM_LAYERS=10,30,60    the panels to measure (gad::writeManyProject), one after another in this process
+//   SANKO_GADM_LABEL=<words>      what this run is (the build), for its lines
+//   SANKO_GADM_WINDOW=1920x1040   the window's size (every check's Rig's 1880 x 900 when not given): a maximised
+//                                 window on the 1920 x 1080 screen shows a larger preview than the Rig's
+// For each panel, SankoTV's own window opens it (as every check's Rig), then:
+//   PLAYBACK  the preview (Playback Mode) painted at each of the 48 frames, one paint timed each (what playing does every
+//             frame), twice: the first time through (the layers' reduced copies made) and again; then a real Play of the
+//             panel's 2 s from its first frame, the preview's paints counted;
+//   SCRUBBING the canvas with the Camera tool (the posed view) at each frame: the playhead moved, then the canvas painted;
+//   EXPORT    File > Export > MP4 of the film (the 2 s panel), the whole export timed;
+//   MEMORY    the process's private bytes and working set after the open, after playback, after the export.
+void runGroupMeasurement(const QString &scratch)
+{
+    using namespace workspace;
+    const QString label = qEnvironmentVariable("SANKO_GADM_LABEL");
+    QList<int> sizes;
+    for (const QString &s : qEnvironmentVariable("SANKO_GADM_LAYERS", QStringLiteral("10,30,60")).split(QLatin1Char(',')))
+        if (s.trimmed().toInt() > 0)
+            sizes << s.trimmed().toInt();
+    QSize windowSize(1880, 900);
+    {
+        const QStringList wh = qEnvironmentVariable("SANKO_GADM_WINDOW").split(QLatin1Char('x'));
+        if (wh.size() == 2 && wh.at(0).toInt() > 0 && wh.at(1).toInt() > 0)
+            windowSize = QSize(wh.at(0).toInt(), wh.at(1).toInt());
+    }
+    auto say = [&](int n, const QString &what) {
+        out() << QStringLiteral("GADM | %1 | %2 layers | %3").arg(label).arg(n).arg(what) << Qt::endl;
+    };
+    auto memory = [&](int n, const QString &when) {
+        double privateMb = 0, workingMb = 0;
+        gad::memoryNow(&privateMb, &workingMb);
+        say(n, QStringLiteral("memory %1: private %2 MB, working set %3 MB").arg(when).arg(privateMb, 0, 'f', 1)
+                   .arg(workingMb, 0, 'f', 1));
+    };
+    auto stats = [](QVector<double> ms) {
+        if (ms.isEmpty())
+            return QStringLiteral("-");
+        std::sort(ms.begin(), ms.end());
+        double sum = 0;
+        for (double v : ms)
+            sum += v;
+        return QStringLiteral("median %1 ms, 9 in 10 under %2 ms, max %3 ms, mean %4 ms (%5 frames)")
+            .arg(ms.at(ms.size() / 2), 0, 'f', 2).arg(ms.at(qMin(int(ms.size()) - 1, int(ms.size() * 0.9))), 0, 'f', 2)
+            .arg(ms.last(), 0, 'f', 2).arg(sum / ms.size(), 0, 'f', 2).arg(ms.size());
+    };
+    out() << "--- (gadm) a measurement, not a check: playback, scrubbing, export and memory with 10, 30 and 60 layers in an "
+             "animated group, build " << label << " ---" << Qt::endl;
+    for (const int n : sizes) {
+        const QString dir = scratch + QStringLiteral("/gadm/crowd%1").arg(n);
+        const gad::Many many = gad::writeManyProject(dir, n);
+        memory(n, QStringLiteral("before the open"));
+        QElapsedTimer opening;
+        opening.start();
+        auto rig = std::make_unique<Rig>(many.path, windowSize);
+        Rig *rp = rig.get();
+        if (!rp->ok) {
+            say(n, QStringLiteral("THE PROJECT DID NOT OPEN: ") + many.path);
+            continue;
+        }
+        say(n, QStringLiteral("opened in %1 ms (the window's own open, then 1.5 s of pumping); the window %2 x %3")
+                   .arg(opening.elapsed()).arg(rp->window.width()).arg(rp->window.height()));
+        pump(1500);
+        memory(n, QStringLiteral("after the open"));
+        clickThumb(*rp, 0);
+        rp->storyboard->layerRowClickedForTest(many.folder);
+        pump(200);
+
+        // PLAYBACK: Play pressed and paused at once - the preview over the canvas (Playback Mode) - then each frame painted.
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        pump(100);
+        rp->animatic->togglePlay();
+        pump(150);
+        if (rp->animatic->isPlaying())
+            rp->animatic->togglePlay();
+        pump(150);
+        QWidget *display = rp->animatic->previewDisplayForTest();
+        if (!display) {
+            say(n, QStringLiteral("NO PREVIEW"));
+            continue;
+        }
+        const QRect picture = rp->animatic->previewPictureRectForTest();
+        say(n, QStringLiteral("preview %1 x %2, its picture %3 x %4 (of the 1920 x 1080 frame: x%5)")
+                   .arg(display->width()).arg(display->height()).arg(picture.width()).arg(picture.height())
+                   .arg(picture.width() / 1920.0, 0, 'f', 3));
+        shotcam::clearDepthCachesForTest();
+        for (int pass = 0; pass < 2; ++pass) {
+            QVector<double> ms;
+            double first = 0.0;
+            const int madeBefore = shotcam::layerMipsMadeForTest();
+            for (int f = 0; f < 48; ++f) {
+                rp->animatic->setPlayheadFrameInPanel(0, f);
+                QElapsedTimer t;
+                t.start();
+                display->repaint();
+                const double took = t.nsecsElapsed() / 1.0e6;
+                if (f == 0)
+                    first = took;
+                ms << took;
+            }
+            say(n, QStringLiteral("PLAYBACK %1: the preview's paint a frame: first frame %2 ms; %3; reduced copies made %4 "
+                                  "(kept now %5)")
+                       .arg(pass == 0 ? QStringLiteral("first time through") : QStringLiteral("again"))
+                       .arg(first, 0, 'f', 1).arg(stats(ms)).arg(shotcam::layerMipsMadeForTest() - madeBefore)
+                       .arg(shotcam::layerMipCountForTest()));
+        }
+        {
+            // A real Play of the panel from its first frame: the preview's paints counted until the film stops.
+            struct Counter : QObject
+            {
+                int paints = 0;
+                bool eventFilter(QObject *, QEvent *e) override
+                {
+                    if (e->type() == QEvent::Paint)
+                        ++paints;
+                    return false;
+                }
+            } counter, canvasCounter, timelineCounter;
+            // Where the reduced copies are made: inside the preview's paints, or elsewhere. Every event's start is
+            // seen by an application-wide filter; a paint of the preview ends before the next event starts.
+            struct Where : QObject
+            {
+                QObject *display = nullptr;
+                AnimaticPage *page = nullptr;
+                QSize picture; // the largest picture the preview showed while playing
+                bool inPaint = false;
+                int madeAtStart = 0, inside = 0, paints = 0;
+                QVector<int> perPaint;
+                bool eventFilter(QObject *o, QEvent *e) override
+                {
+                    const int made = shotcam::layerMipsMadeForTest();
+                    if (inPaint) {
+                        inside += made - madeAtStart;
+                        perPaint << made - madeAtStart;
+                        inPaint = false;
+                    }
+                    if (o == display && e->type() == QEvent::Paint) {
+                        inPaint = true;
+                        madeAtStart = made;
+                        ++paints;
+                        if (page)
+                            picture = picture.expandedTo(page->previewPictureRectForTest().size());
+                    }
+                    return false;
+                }
+            } where;
+            where.display = display;
+            where.page = rp->animatic;
+            rp->animatic->setPlayheadFrameInPanel(0, 0);
+            pump(200);
+            display->installEventFilter(&counter);
+            rp->canvas->installEventFilter(&canvasCounter);
+            rp->surface->installEventFilter(&timelineCounter);
+            const int madeBefore = shotcam::layerMipsMadeForTest();
+            qApp->installEventFilter(&where);
+            QElapsedTimer t;
+            t.start();
+            rp->animatic->togglePlay();
+            while (rp->animatic->isPlaying() && t.elapsed() < 15000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            const double seconds = t.nsecsElapsed() / 1.0e9;
+            if (rp->animatic->isPlaying())
+                rp->animatic->togglePlay();
+            display->removeEventFilter(&counter);
+            rp->canvas->removeEventFilter(&canvasCounter);
+            rp->surface->removeEventFilter(&timelineCounter);
+            qApp->removeEventFilter(&where);
+            {
+                QStringList each;
+                for (int v : where.perPaint)
+                    each << QString::number(v);
+                say(n, QStringLiteral("PLAYBACK, the real Play's reduced copies: %1 made inside the preview's %2 paints (each: "
+                                      "%3), %4 elsewhere; the preview's picture while playing %5 x %6")
+                           .arg(where.inside).arg(where.paints).arg(each.join(QLatin1Char(' ')))
+                           .arg(shotcam::layerMipsMadeForTest() - madeBefore - where.inside)
+                           .arg(where.picture.width()).arg(where.picture.height()));
+            }
+            say(n, QStringLiteral("PLAYBACK, a real Play of the 2 s panel (48 frames at 24 fps): %1 paints of the preview in "
+                                  "%2 s (%3 a second); meanwhile the canvas under it painted %4 times, the timeline %5; "
+                                  "reduced copies made %6 (kept now %7)")
+                       .arg(counter.paints).arg(seconds, 0, 'f', 2).arg(counter.paints / qMax(0.001, seconds), 0, 'f', 1)
+                       .arg(canvasCounter.paints).arg(timelineCounter.paints)
+                       .arg(shotcam::layerMipsMadeForTest() - madeBefore).arg(shotcam::layerMipCountForTest()));
+        }
+        memory(n, QStringLiteral("after playback"));
+        rp->animatic->leavePreview();
+        pump(200);
+
+        // SCRUBBING with the Camera tool: the playhead moved a frame, then the canvas painted.
+        rp->canvas->setTool(DrawingCanvas::Camera);
+        pump(200);
+        for (int pass = 0; pass < 2; ++pass) {
+            QVector<double> move, paint;
+            const int madeBefore = shotcam::layerMipsMadeForTest();
+            for (int f = 0; f < 48; ++f) {
+                QElapsedTimer t;
+                t.start();
+                rp->animatic->setPlayheadFrameInPanel(0, f);
+                move << t.nsecsElapsed() / 1.0e6;
+                t.restart();
+                rp->canvas->repaint();
+                paint << t.nsecsElapsed() / 1.0e6;
+            }
+            say(n, QStringLiteral("SCRUBBING %1 (the Camera tool, the canvas %2 x %3): the canvas's paint %4; the playhead's "
+                                  "move %5; reduced copies made %6 (kept now %7)")
+                       .arg(pass == 0 ? QStringLiteral("first time through") : QStringLiteral("again"))
+                       .arg(rp->canvas->width()).arg(rp->canvas->height()).arg(stats(paint)).arg(stats(move))
+                       .arg(shotcam::layerMipsMadeForTest() - madeBefore).arg(shotcam::layerMipCountForTest()));
+        }
+        rp->canvas->setTool(DrawingCanvas::Brush);
+        pump(150);
+
+        // EXPORT: the MP4 of the film.
+        {
+            const QString mp4 = dir + QStringLiteral("/Crowd%1.mp4").arg(n);
+            QFile::remove(mp4);
+            QElapsedTimer t;
+            t.start();
+            const sankoexport::MovieResult movie = rp->window.exportMp4ForTest(mp4);
+            const double seconds = t.nsecsElapsed() / 1.0e9;
+            say(n, QStringLiteral("EXPORT MP4 (1920 x 1080, 48 frames): %1 in %2 s (%3 ms a frame), %4 frames in the file%5")
+                       .arg(movie.ok ? QStringLiteral("written") : QStringLiteral("NOT WRITTEN"))
+                       .arg(seconds, 0, 'f', 2).arg(seconds * 1000.0 / 48.0, 0, 'f', 1).arg(movie.framesInFile)
+                       .arg(movie.error.isEmpty() ? QString() : QStringLiteral(" - ") + movie.error));
+        }
+        memory(n, QStringLiteral("after the export"));
+        rp->window.markCleanForTest();
+        rig.reset();
+        pump(500);
+        memory(n, QStringLiteral("the project closed"));
+    }
+}
+
 // ---- (ut2pics) PICTURES FOR ROUND UT2'S REPORT (2026-12-03). Not a check: nothing is counted or judged. The same pass is
 // compiled in a copy of the UI tidy-up round (fe9a28786, the "before") and in round UT2 (the "after") and run by hand:
 // SANKO_LIFECYCLE_ONLY=ut2pics, SANKO_TIDY_PICTURES the folder, SANKO_TIDY_LABEL the build's name. The app's own style is
@@ -66584,6 +68240,50 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gad")) {
+        runGroupScalePass(scratch); // group animation, round GA-d: a 3D layer in a sized group sharp, the measured panels
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gad2")) {
+        runGroupWarmPass(scratch); // round GA-d2: the copies a Play will need, made ahead (hand test GA-d step 8)
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gad2m")) {
+        runGroupWarmMeasurement(scratch); // round GA-d2: a measurement for the user, not a check - it judges nothing
+        out() << QStringLiteral("GAD2M done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gadm")) {
+        runGroupMeasurement(scratch); // round GA-d: a measurement for the user, not a check - it judges nothing
+        out() << QStringLiteral("GADM done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gadcopy")) {
+        // Round GA-d's TEST COPY for the hand test: the measured panel of SANKO_GADM_LAYERS layers written as the project
+        // SANKO_GADM_NAME in the NEW folder SANKO_GADM_DIR (emptied first: never an existing folder). No window opens.
+        // SANKO_GADM_LONGER=<frames> (round GA-d2): a second scene with the same panel at that length.
+        const QString dir = qEnvironmentVariable("SANKO_GADM_DIR"), name = qEnvironmentVariable("SANKO_GADM_NAME");
+        const int n = qEnvironmentVariable("SANKO_GADM_LAYERS", QStringLiteral("60")).toInt();
+        const int longer = qEnvironmentVariable("SANKO_GADM_LONGER", QStringLiteral("0")).toInt();
+        if (dir.isEmpty() || name.isEmpty() || n <= 0 || QDir(dir).exists()) {
+            out() << "GADCOPY refused: SANKO_GADM_DIR must name a new folder, SANKO_GADM_NAME the project" << Qt::endl;
+            return 1;
+        }
+        const gad::Many many = gad::writeManyProject(dir, n, name, 48, longer);
+        out() << "GADCOPY written: " << many.path << " (" << n << " layers; a longer scene of " << longer << " frames)"
+              << Qt::endl;
+        return QFileInfo::exists(many.path) ? 0 : 2;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gac")) {
         runGroupSwingPass(scratch); // group animation, round GA-c: the swing point, joining and leaving, Ungroup, copies
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -67028,6 +68728,8 @@ int main(int argc, char **argv)
     runGroupAnimPass(scratch);    // group animation, round GA-a: a folder's keys move every layer in it
     runGroupPivotPass(scratch);   // group animation, round GA-b: the pivot by hand, Group Opacity, "moved by Ball"
     runGroupSwingPass(scratch);   // group animation, round GA-c: the swing point, joining and leaving, Ungroup, copies
+    runGroupScalePass(scratch);   // group animation, round GA-d: a 3D layer in a sized group sharp, the measured panels
+    runGroupWarmPass(scratch);    // round GA-d2: the copies a Play will need, made ahead (hand test GA-d step 8)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

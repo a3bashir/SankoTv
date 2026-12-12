@@ -289,7 +289,8 @@ struct Layer : LayerPixels
     // the exports; Panel::flattenedImage: the thumbnails) draws from this picture instead. Null while
     // no key in use makes the layer larger. NEVER SAVED: it is drawn from the model
     // (layer3d::Host::refreshSharp) - with the layer's picture, when its keys change, when a project
-    // opens. Copied with the layer (the pixels are shared, not doubled).
+    // opens. Copied with the layer (the pixels are shared, not doubled). In a moving group (round GA-d) it is the
+    // size its own keys and its group's draw it at together (layer3d::sharpByFor(layer, panel)).
     QImage modelSharp;
     double modelSharpBy = 1.0;
     // The largest size its keys in use ask for (1 when it does not move), and whether a pose this many

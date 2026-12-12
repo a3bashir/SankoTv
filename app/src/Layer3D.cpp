@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QHash>
 
+#include <algorithm>
 #include <cmath>
 
 namespace layer3d {
@@ -198,11 +199,47 @@ double sunShown(const Layer::Model3D &model)
     return whole >= 360.0 ? 0.0 : whole;
 }
 
+namespace {
+double sharpByForSize(double asked, const QSize &stage);
+} // namespace
+
 double sharpByFor(const Layer &layer, const QSize &stage)
 {
     if (!layer.is3D() || stage.isEmpty())
         return 1.0;
-    const double asked = layer.largestKeySize();
+    return sharpByForSize(layer.largestKeySize(), stage);
+}
+
+double sharpByFor(const Layer &layer, const Panel &panel)
+{
+    const QSize stage = panel.canvasSize();
+    const Layer *folder = layer.is3D() ? panel.movingFolderOf(layer) : nullptr;
+    if (!folder)
+        return sharpByFor(layer, stage); // in no moving group: its own keys, exactly as in round 3D
+    if (stage.isEmpty())
+        return 1.0;
+    // Every place a key of either set is at; before the first and after the last nothing changes.
+    QVector<double> places;
+    if (layer.moves())
+        for (const shotcam::LayerKey &key : layer.keys)
+            places.append(key.at);
+    for (const shotcam::LayerKey &key : folder->keys)
+        places.append(key.at);
+    std::sort(places.begin(), places.end());
+    places.erase(std::unique(places.begin(), places.end()), places.end());
+    auto own = [&](double at) { return layer.moves() ? qAbs(panel.layerPoseAt(layer, at).scale) : 1.0; };
+    auto group = [&](double at) { return qAbs(panel.layerPoseAt(*folder, at).scale); };
+    double most = 1.0;
+    for (int i = 0; i < places.size(); ++i) {
+        const double at = places.at(i), next = places.at(qMin(i + 1, int(places.size()) - 1));
+        most = qMax(most, qMax(own(at), own(next)) * qMax(group(at), group(next)));
+    }
+    return sharpByForSize(most, stage);
+}
+
+namespace {
+double sharpByForSize(double asked, const QSize &stage)
+{
     if (asked < 1.02)
         return 1.0; // its keys do not make it larger: its own picture is sharp enough
     // In quarter steps, so that a size nudged a little does not ask for another picture; no more than
@@ -214,6 +251,7 @@ double sharpByFor(const Layer &layer, const QSize &stage)
     by = std::floor(by * 4.0) / 4.0;
     return by < 1.25 ? 1.0 : by;
 }
+} // namespace
 
 QImage Host::picture(const Layer::Model3D &model, const QSize &frame, const QRect &stageInFrame, QString *error,
                      int divide, double times)
@@ -286,7 +324,7 @@ bool Host::refreshSharp(Layer *layer, const Panel &panel, QString *error)
     if (!layer || !layer->is3D())
         return false;
     const QSize size = panel.canvasSize();
-    const double by = sharpByFor(*layer, size);
+    const double by = sharpByFor(*layer, panel); // its own keys and, in a moving group, its group's (round GA-d)
     const bool has = !layer->modelSharp.isNull();
     if (by <= 1.0) {
         if (!has)

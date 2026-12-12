@@ -2,6 +2,8 @@
 
 #include "StoryboardModel.h"
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonArray>
 #include <QMutex>
@@ -9,6 +11,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QSet>
+#include <QThread>
+#include <QThreadPool>
+#include <QWaitCondition>
 #include <QtMath>
 
 #include <algorithm>
@@ -632,7 +638,27 @@ double panelAt(int frameInPanel, int frames)
 namespace {
 // THE MIP CACHE: a layer reduced to a quarter-octave level, by the image's
 // cacheKey (which changes on every edit) and the level. Shared by every
-// consumer and thread; the oldest entries go past 256 MB.
+// consumer and thread; the entries longest unused go past 256 MB.
+// NEVER ONE THE PAINT UNDER WAY USES (group animation round GA-d, 2026-12-08): the measurements found a real Play of
+// 60 moving 1080p layers painting 13 frames a second in a maximised window - once the group grew past a level, the
+// 60 copies were a little over the budget, and letting go of the longest unused pushed out, every frame, the very
+// copies the next frame needed: all 60 made again each frame. Now a copy the paint under way has used is never let
+// go of to make room, and the copies ONE paint needs are kept past the budget, up to kMipMost (the 60 layers at the
+// playing preview's 1280 x 720 need about 352 MB): the copies no paint uses any more are let go of first, down to the
+// budget, so the cache is larger than 256 MB only while a frame needs it. Past kMipMost a crowd keeps what fits and
+// the rest are drawn and not kept. What is drawn never changes: only which copies are kept.
+// (Cutting each copy to its art was tried too and taken out: it moves where Qt's smooth drawing starts each row, and
+// its stepping is rounded, so pictures changed by up to 12 levels - check (gad-8)'s first run.)
+// THE COPIES A PLAY WILL NEED, MADE AHEAD (round GA-d2, 2026-12-08; hand test GA-d step 8: "in the 2-second crowd
+// scene, playback lags in the middle of the move"). A move that grows a crowd past a level needs a new copy of every
+// layer in ONE frame (60 layers at the playing preview: 60 copies, a 75-105 ms frame), and the copies of both levels
+// are over the budget together, so each Play made both levels again - the lag in the middle of the move, and at the
+// start of every pass. While the preview plays (warmShot, from PanelDisplay) every copy the panel's frames will need
+// is worked out once, in the order they are first needed, and made ahead on one worker thread by the very code a
+// paint makes them with (reduceTo); the planned copies are never let go of while the Play lasts (up to kMipMost), so
+// a pass again makes none. A paint that needs a copy the worker is making waits for it; one the worker has not
+// begun, it makes itself. Pause, a stop or the preview's end (warmEnds) lets them go back to the budget's rule.
+// What is drawn never changes: only WHEN a copy is made, and which are kept (check (gad2-4): pixel for pixel).
 struct MipEntry
 {
     QImage image;
@@ -642,24 +668,143 @@ QMutex g_depthMutex;
 QHash<QPair<qint64, int>, MipEntry> g_mips;
 qint64 g_mipBytes = 0;
 quint64 g_mipClock = 0;
+quint64 g_paintStart = 0; // the clock when the latest layered paint began (round GA-d)
+int g_mipsMade = 0;       // round GA-d's measurements (layerMipsMadeForTest)
 constexpr qint64 kMipBudget = 256ll * 1024 * 1024;
+constexpr qint64 kMipMost = 768ll * 1024 * 1024; // one paint's copies, past the budget (round GA-d)
+qint64 g_mipBudget = kMipBudget; // setMipBudgetForTest
+qint64 g_mipMost = kMipMost;
 
-// Keeps `mip` under `key`, the oldest entries going past the budget.
-void keepMip(const QPair<qint64, int> &key, const QImage &mip)
+// The Play's plan (round GA-d2), all under g_depthMutex.
+using MipKey = QPair<qint64, int>;
+struct MipNeed
+{
+    MipKey key;
+    LayerPixels px;   // the pixels it is made from (shared, never copied)
+    QRect whole;      // a copy with its kept art (layerKeptMip): the frame-space rect unfolded; else null
+    int n = 0;
+};
+QSet<MipKey> g_plan;          // every copy the playing panel needs: never let go of while g_planHeld
+QVector<MipNeed> g_queue;     // the worker's, first needed first
+QVector<quint64> g_planKey;   // what the plan was made for (depthKey with the camera)
+QVector<quint64> g_planPanel; // the same without the camera: a camera that moves is not planned for
+bool g_planHeld = false;
+bool g_planCameraMoves = false;
+bool g_workerBusy = false;    // the worker's job is running
+MipKey g_working(0, -1);      // the copy the worker is making now
+bool g_workingSet = false;
+QWaitCondition g_made;        // the worker made a copy, or ran out of work
+bool g_warmOn = true;         // setWarmForTest
+WarmStats g_warmStats;
+
+// A layered paint begins: the copies it uses from here are the ones keepMip never lets go of to make room.
+void paintBegins()
 {
     QMutexLocker lock(&g_depthMutex);
+    g_paintStart = g_mipClock + 1;
+}
+
+// The level a layer drawn at `scale` (target px per layer px) is reduced to: itself (0) at 1 and above, else n for
+// 2^(-n/4) >= scale - quarter octaves.
+int mipLevel(double scale)
+{
+    return scale >= 1.0 ? 0 : qMax(0, int(std::floor(-std::log2(qMax(scale, 1e-6)) * 4.0)));
+}
+
+// THE ONE REDUCTION (round GA-d2): every copy, a paint's or the worker's, is made here, area-averaged to 2^(-n/4).
+QImage reduceTo(const QImage &image, int n)
+{
+    if (n == 0)
+        return image;
+    const double level = std::pow(2.0, -n / 4.0);
+    return image.scaled(qMax(1, qRound(image.width() * level)), qMax(1, qRound(image.height() * level)),
+                        Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+// A copy with its kept art (batch B2): the frame-space rect `whole` unfolded from the tiles, the stage from the full
+// image when the layer has one (the tiles' may be older), reduced to level n.
+QImage keptCopy(const LayerPixels &px, const QRect &whole, int n)
+{
+    QImage image = layertiles::unfold(*px.tiles, whole);
+    if (!px.image.isNull()) {
+        QPainter p(&image);
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.drawImage(px.stageRect.topLeft() - whole.topLeft(), px.image);
+    }
+    return reduceTo(image, n);
+}
+
+// What a need makes: layerKeptMip's copy, or layerMip's.
+QImage makeNeed(const MipNeed &need)
+{
+    return need.whole.isNull() ? reduceTo(need.px.pixels(), need.n) : keptCopy(need.px, need.whole, need.n);
+}
+
+// A copy kept is protected while the paint under way uses it (round GA-d) or while the Play's plan holds it (GA-d2).
+bool protectedLocked(const MipKey &key, const MipEntry &entry)
+{
+    return entry.used >= g_paintStart || (g_planHeld && g_plan.contains(key));
+}
+
+// Keeps `mip` under `key` (g_depthMutex held). Room within the budget is made by letting go of the copies longest
+// unused - never of one the paint under way has used (round GA-d), nor of one the playing panel's plan holds (round
+// GA-d2). When every copy kept is protected, this one is kept past the budget as long as all of them stay within
+// kMipMost; beyond it, it is drawn and not kept.
+void keepMipLocked(const MipKey &key, const QImage &mip)
+{
     if (g_mips.contains(key))
         return;
-    g_mips.insert(key, MipEntry{mip, ++g_mipClock});
-    g_mipBytes += mip.sizeInBytes();
-    while (g_mipBytes > kMipBudget && g_mips.size() > 1) {
-        auto oldest = g_mips.begin();
+    const qint64 bytes = mip.sizeInBytes();
+    while (g_mipBytes + bytes > g_mipBudget && !g_mips.isEmpty()) {
+        auto oldest = g_mips.end();
         for (auto it = g_mips.begin(); it != g_mips.end(); ++it)
-            if (it->used < oldest->used)
+            if (!protectedLocked(it.key(), it.value()) && (oldest == g_mips.end() || it->used < oldest->used))
                 oldest = it;
+        if (oldest == g_mips.end())
+            break; // every copy kept is protected
         g_mipBytes -= oldest->image.sizeInBytes();
         g_mips.erase(oldest);
+        ++g_warmStats.dropped;
     }
+    if (!g_mips.isEmpty() && g_mipBytes + bytes > g_mipMost)
+        return; // the protected copies past the most: this one is not kept
+    g_mips.insert(key, MipEntry{mip, ++g_mipClock});
+    g_mipBytes += bytes;
+}
+
+// A paint made `mip` itself: counted (the app's own thread's apart from a worker's paint), and kept.
+void keepMip(const MipKey &key, const QImage &mip)
+{
+    const QCoreApplication *app = QCoreApplication::instance();
+    const bool appThread = app && QThread::currentThread() == app->thread();
+    QMutexLocker lock(&g_depthMutex);
+    ++g_mipsMade;
+    ++(appThread ? g_warmStats.madeInPaint : g_warmStats.madeElsewhere);
+    keepMipLocked(key, mip);
+}
+
+// A copy kept: marked used and returned. One the worker is making now is waited for (round GA-d2); one queued for
+// the worker and not begun is taken off its queue - the paint makes it, at once. A null image: make it.
+QImage foundMip(const MipKey &key)
+{
+    QMutexLocker lock(&g_depthMutex);
+    for (;;) {
+        auto it = g_mips.find(key);
+        if (it != g_mips.end()) {
+            it->used = ++g_mipClock;
+            return it->image;
+        }
+        if (!(g_workingSet && g_working == key))
+            break;
+        ++g_warmStats.waited;
+        g_made.wait(&g_depthMutex);
+    }
+    for (int i = 0; i < g_queue.size(); ++i)
+        if (g_queue.at(i).key == key) {
+            g_queue.remove(i);
+            break;
+        }
+    return QImage();
 }
 
 // `layer` reduced for drawing at `scale` (target px per layer px): itself at
@@ -668,31 +813,27 @@ void keepMip(const QPair<qint64, int> &key, const QImage &mip)
 // cached like the others, so a shot held for many frames unfolds it once.
 QImage layerMip(const Layer &layer, double scale)
 {
-    const int n = scale >= 1.0 ? 0 : qMax(0, int(std::floor(-std::log2(qMax(scale, 1e-6)) * 4.0)));
+    const int n = mipLevel(scale);
     if (n == 0 && !layer.image.isNull())
         return layer.image;
     if (!layer.hasPixels())
         return QImage();
-    const QPair<qint64, int> key(layer.placedKey(), n);
-    {
-        QMutexLocker lock(&g_depthMutex);
-        auto it = g_mips.find(key);
-        if (it != g_mips.end()) {
-            it->used = ++g_mipClock;
-            return it->image;
-        }
-    }
-    const QImage image = layer.pixels();
-    const double level = std::pow(2.0, -n / 4.0);
-    const QImage mip = n == 0 ? image
-                              : image.scaled(qMax(1, qRound(image.width() * level)),
-                                             qMax(1, qRound(image.height() * level)),
-                                             Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const MipKey key(layer.placedKey(), n);
+    const QImage found = foundMip(key);
+    if (!found.isNull())
+        return found;
+    const QImage mip = reduceTo(layer.pixels(), n);
     keepMip(key, mip);
     return mip;
 }
 
 QRect hiddenArtOf(const Layer &layer); // below, with the depth edges
+
+// The key layerKeptMip keeps a copy with its kept art under.
+MipKey keptKey(const Layer &layer, int n)
+{
+    return MipKey(layer.placedKey() ^ qint64(quint64(layer.tiles->key) * 0x9E3779B97F4A7C15ull), n + 1000);
+}
 
 // A DEPTH LAYER'S ART PAST THE STAGE (batch B2). A layer at another depth than the
 // picture plane's moves against the frame, so what it keeps outside the stage (batch
@@ -708,30 +849,181 @@ QImage layerKeptMip(const Layer &layer, double scale, QRect *extent)
         return layerMip(layer, scale);
     const QRect whole = layer.stageRect.united(hidden); // frame space
     *extent = whole.translated(-layer.stageRect.topLeft());
-    const int n = scale >= 1.0 ? 0 : qMax(0, int(std::floor(-std::log2(qMax(scale, 1e-6)) * 4.0)));
-    const QPair<qint64, int> key(
-        layer.placedKey() ^ qint64(quint64(layer.tiles->key) * 0x9E3779B97F4A7C15ull), n + 1000);
-    {
-        QMutexLocker lock(&g_depthMutex);
-        auto it = g_mips.find(key);
-        if (it != g_mips.end()) {
-            it->used = ++g_mipClock;
-            return it->image;
-        }
-    }
-    QImage image = layertiles::unfold(*layer.tiles, whole);
-    if (!layer.image.isNull()) { // the stage from the full image: the tiles' may be older
-        QPainter p(&image);
-        p.setCompositionMode(QPainter::CompositionMode_Source);
-        p.drawImage(layer.stageRect.topLeft() - whole.topLeft(), layer.image);
-    }
-    const double level = std::pow(2.0, -n / 4.0);
-    const QImage mip = n == 0 ? image
-                              : image.scaled(qMax(1, qRound(image.width() * level)),
-                                             qMax(1, qRound(image.height() * level)),
-                                             Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const int n = mipLevel(scale);
+    const MipKey key = keptKey(layer, n);
+    const QImage found = foundMip(key);
+    if (!found.isNull())
+        return found;
+    const QImage mip = keptCopy(layer, whole, n); // the stage from the full image: the tiles' may be older
     keepMip(key, mip);
     return mip;
+}
+
+// THE PLAY'S PLAN (round GA-d2): every copy the panel's frames 0 .. frames-1 will draw, found as paintLayers finds
+// them (a drawing exposed, drawn, shown at its depth, its motion and opacity, the sharp 3D picture, the kept art) -
+// without the canvas's Move box, which no preview has - in the order a Play from `from` first needs them (it goes
+// round). The frames are walked in that order, so each copy is listed the first time it is met.
+// WHAT DOES NOT CHANGE WITH THE FRAME IS ASKED ONCE (the first measurement: 123 ms on the app's thread for the 324-frame
+// panel, every Panel question about a folder a walk of all the layers): a layer without a run is asked once whether it
+// is drawn, shown, moves, its depth, its folder and its kept art; a moving folder's motion and opacity are asked once
+// a frame for all its layers. Its motion is then Panel::motionAt's own product, ownMotionAt x folderMotionAt (the
+// one chain), and its opacity layerOpacityAt's, ownOpacityAt x folderOpacityAt - the same numbers the paint gets.
+// A layer with a run (its drawing changes) is asked frame by frame, as paintLayers asks.
+struct PlannedNeed
+{
+    MipNeed need;
+    int first = 0;
+    qint64 bytes = 0;
+};
+QVector<PlannedNeed> planShot(const Panel &panel, const CameraState &state, const Stage &stage,
+                              const QTransform &canvasToTarget, int frames, int from)
+{
+    QSet<MipKey> known;
+    QVector<PlannedNeed> needs;
+    // The copy `layer` is drawn from at depth `a` through `motion`, listed when first met (`order`).
+    auto want = [&](const Layer &layer, double a, const QTransform &motion, const QRect &keptArt, int order) {
+        const QTransform toTarget = motion * layerToStage(a, state, stage) * canvasToTarget;
+        const double scale = std::sqrt(qAbs(toTarget.determinant()));
+        if (layer.sharpAt(scale))
+            return; // the sharp 3D picture: no copy
+        const int n = mipLevel(scale);
+        MipNeed need;
+        need.n = n;
+        QSize size = layer.pixelSize();
+        const QRect hidden = a != 1.0 || !motion.isIdentity() ? keptArt : QRect();
+        if (!hidden.isEmpty()) {
+            need.whole = layer.stageRect.united(hidden);
+            need.key = keptKey(layer, n);
+            size = need.whole.size();
+        } else {
+            if ((n == 0 && !layer.image.isNull()) || !layer.hasPixels())
+                return; // drawn from the layer's own image: no copy
+            need.key = MipKey(layer.placedKey(), n);
+        }
+        if (known.contains(need.key))
+            return;
+        known.insert(need.key);
+        need.px = layer;
+        const double level = std::pow(2.0, -n / 4.0);
+        const qint64 bytes = n == 0 ? qint64(size.width()) * size.height() * 4
+                                    : qint64(qMax(1, qRound(size.width() * level)))
+                * qMax(1, qRound(size.height() * level)) * 4;
+        needs.append(PlannedNeed{need, order, bytes});
+    };
+    // Each layer without a run, asked once.
+    struct Fixed
+    {
+        bool drawn = false; // drawn and shown
+        double a = 1.0;
+        bool moves = false;
+        double opacity = 0.0;          // when it does not move
+        const Layer *folder = nullptr; // its moving folder, when it moves
+        QRect keptArt;
+    };
+    QVector<Fixed> fixed(panel.layers.size());
+    QHash<const Layer *, QVector<QTransform>> folderMotion; // a frame each
+    QHash<const Layer *, QVector<double>> folderOpacity;
+    for (int i = 0; i < panel.layers.size(); ++i) {
+        const Layer &layer = panel.layers.at(i);
+        Fixed &x = fixed[i];
+        if (panel.layerHasRun(layer) || !panel.layerDrawn(layer))
+            continue;
+        x.a = panel.effectiveParallax(layer);
+        if (!layerShown(x.a, state))
+            continue;
+        x.drawn = true;
+        x.moves = panel.layerMoves(layer);
+        x.opacity = panel.layerEffectiveOpacity(layer);
+        if (x.a != 1.0 || x.moves)
+            x.keptArt = hiddenArtOf(layer);
+        if (!x.moves)
+            continue;
+        x.folder = panel.movingFolderOf(layer);
+        if (x.folder && !folderMotion.contains(x.folder)) {
+            QVector<QTransform> motions(frames);
+            QVector<double> opacities(frames);
+            for (int f = 0; f < frames; ++f) {
+                motions[f] = panel.folderMotionAt(layer, panelAt(f, frames));
+                opacities[f] = panel.folderOpacityAt(layer, panelAt(f, frames));
+            }
+            folderMotion.insert(x.folder, motions);
+            folderOpacity.insert(x.folder, opacities);
+        }
+    }
+    for (int k = 0; k < frames; ++k) {
+        const int f = (from + k) % frames;
+        const double at = panelAt(f, frames);
+        for (int i = 0; i < panel.layers.size(); ++i) {
+            const Layer &stored = panel.layers.at(i);
+            if (panel.layerHasRun(stored)) { // its drawing at this frame, asked as paintLayers asks
+                const Layer layer = stored.asDrawing(panel.drawingAtPlace(stored, at));
+                if (!panel.layerDrawn(layer))
+                    continue;
+                const double a = panel.effectiveParallax(layer);
+                if (!layerShown(a, state))
+                    continue;
+                double opacity = panel.layerEffectiveOpacity(layer);
+                QTransform motion;
+                if (panel.layerMoves(layer)) {
+                    motion = panel.motionAt(layer, at);
+                    opacity = panel.layerOpacityAt(layer, at);
+                }
+                if (opacity > 0.0)
+                    want(layer, a, motion, a != 1.0 || !motion.isIdentity() ? hiddenArtOf(layer) : QRect(), k);
+                continue;
+            }
+            const Fixed &x = fixed.at(i);
+            if (!x.drawn)
+                continue;
+            if (!x.moves) { // the same copy at every frame
+                if (k == 0 && x.opacity > 0.0)
+                    want(stored, x.a, QTransform(), x.keptArt, 0);
+                continue;
+            }
+            const QTransform own = panel.ownMotionAt(stored, at);
+            const QTransform motion = x.folder ? own * folderMotion.value(x.folder).at(f) : own;
+            // ownOpacityAt is layerEffectiveOpacity for a layer without keys of its own: the value asked once.
+            const double ownOpacity = stored.moves() ? panel.ownOpacityAt(stored, at) : x.opacity;
+            const double opacity = ownOpacity * (x.folder ? folderOpacity.value(x.folder).at(f) : 1.0);
+            if (opacity > 0.0)
+                want(stored, x.a, motion, x.keptArt, k);
+        }
+    }
+    return needs;
+}
+
+// The worker: makes the queue's copies, first needed first, until it is empty. Each is made outside the lock, by
+// the paint's own code (makeNeed), and kept as a paint keeps one.
+void warmWork()
+{
+    QMutexLocker lock(&g_depthMutex);
+    while (!g_queue.isEmpty()) {
+        const MipNeed need = g_queue.takeFirst();
+        if (g_mips.contains(need.key) || !g_planHeld)
+            continue;
+        g_working = need.key;
+        g_workingSet = true;
+        lock.unlock();
+        const QImage mip = makeNeed(need);
+        lock.relock();
+        g_workingSet = false;
+        ++g_mipsMade;
+        ++g_warmStats.madeAhead;
+        keepMipLocked(need.key, mip);
+        g_made.wakeAll();
+    }
+    g_workerBusy = false;
+    g_made.wakeAll();
+}
+
+QThreadPool *warmPool()
+{
+    static QThreadPool *pool = [] {
+        auto *p = new QThreadPool(QCoreApplication::instance());
+        p->setMaxThreadCount(1);
+        return p;
+    }();
+    return pool;
 }
 
 // THE LAYERED PAINT, every depth consumer's: the paper on the picture
@@ -752,6 +1044,7 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
                  const QColor &paper = QColor(), double at = 0.0,
                  const PoseOverride &override = PoseOverride())
 {
+    paintBegins(); // the copies this paint uses are not let go of to make room for its others (round GA-d)
     painter.save();
     const QTransform base = painter.transform();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -979,6 +1272,107 @@ QImage stageThumb(const Panel &panel, const CameraState &state, const Stage &sta
                        [&] { return stageImage(panel, state, stage, size, at); });
 }
 
+void warmShot(const Panel &panel, const Stage &stage, const CameraState &state, const QRectF &target,
+              int frames, double at)
+{
+    if (stage.canvas.isEmpty() || frames < 1 || target.isEmpty())
+        return;
+    const QSize size = target.size().toSize();
+    QVector<quint64> whole = depthKey(panel, state, stage, size, 3);
+    QVector<quint64> still = depthKey(panel, CameraState(), stage, size, 3);
+    whole << quint64(frames);
+    still << quint64(frames);
+    {
+        QMutexLocker lock(&g_depthMutex);
+        if (!g_warmOn)
+            return;
+        if (g_planPanel == still && (g_planCameraMoves || (g_planHeld && g_planKey == whole)))
+            return; // planned; or a camera that moves, not planned for (its levels change with every frame)
+        if (g_planPanel != still || g_planKey != whole) {
+            // The panel's first playing paint is only noted: it is planned at the next paint through the same
+            // camera. The same panel through another camera than the last paint's: the camera moves.
+            g_planCameraMoves = g_planPanel == still;
+            g_planPanel = still;
+            g_planKey = whole;
+            g_planHeld = false;
+            g_plan.clear();
+            g_queue.clear();
+            return;
+        }
+    }
+    const int from = qBound(0, qRound(at * frames), frames - 1);
+    QElapsedTimer planning;
+    planning.start();
+    const QVector<PlannedNeed> needs =
+        planShot(panel, state, stage, shotTransform(state, stage, target, false), frames, from);
+    const double planMs = planning.nsecsElapsed() / 1.0e6;
+    QMutexLocker lock(&g_depthMutex);
+    g_warmStats.planMs = planMs;
+    g_planKey = whole;
+    g_planPanel = still;
+    g_planCameraMoves = false;
+    g_planHeld = true;
+    g_plan.clear();
+    g_queue.clear();
+    qint64 bytes = 0;
+    for (const PlannedNeed &p : needs) {
+        if (bytes + p.bytes > g_mipMost)
+            break; // past the most a Play may hold: the rest are made when drawn, as before
+        bytes += p.bytes;
+        g_plan.insert(p.need.key);
+        if (!g_mips.contains(p.need.key))
+            g_queue.append(p.need);
+    }
+    ++g_warmStats.plans;
+    g_warmStats.planned = g_plan.size();
+    g_warmStats.plannedBytes = bytes;
+    const bool start = !g_queue.isEmpty() && !g_workerBusy;
+    if (start)
+        g_workerBusy = true;
+    lock.unlock();
+    // NEVER UNDER THE LOCK: the pool's first making sends the application an event (ChildAdded), and an event filter
+    // that asks this cache anything would wait for the lock its own thread holds (the first gad2 run hung so).
+    if (start)
+        warmPool()->start([] { warmWork(); });
+}
+
+void warmEnds()
+{
+    QMutexLocker lock(&g_depthMutex);
+    g_planHeld = false;
+    g_planCameraMoves = false;
+    g_plan.clear();
+    g_queue.clear();
+    g_planKey.clear();
+    g_planPanel.clear();
+}
+
+void setWarmForTest(bool on)
+{
+    {
+        QMutexLocker lock(&g_depthMutex);
+        g_warmOn = on;
+    }
+    if (!on)
+        warmEnds();
+}
+
+void waitWarmIdleForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    while (g_workerBusy)
+        g_made.wait(&g_depthMutex);
+}
+
+WarmStats warmStatsForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    WarmStats s = g_warmStats;
+    s.held = g_planHeld;
+    s.cameraMoves = g_planCameraMoves;
+    return s;
+}
+
 int layerMipCountForTest()
 {
     QMutexLocker lock(&g_depthMutex);
@@ -987,10 +1381,30 @@ int layerMipCountForTest()
 
 void clearDepthCachesForTest()
 {
+    waitWarmIdleForTest();
     QMutexLocker lock(&g_depthMutex);
     g_mips.clear();
     g_mipBytes = 0;
     g_thumbs.clear();
+}
+
+int layerMipsMadeForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    return g_mipsMade;
+}
+
+qint64 layerMipBytesForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    return g_mipBytes;
+}
+
+void setMipBudgetForTest(qint64 bytes, qint64 most)
+{
+    QMutexLocker lock(&g_depthMutex);
+    g_mipBudget = bytes > 0 ? bytes : kMipBudget;
+    g_mipMost = most > 0 ? most : kMipMost;
 }
 
 CameraState clampZoom(const CameraState &state)

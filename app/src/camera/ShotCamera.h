@@ -272,6 +272,41 @@ QImage stageThumb(const Panel &panel, const CameraState &state, const Stage &sta
 // Test hooks: the mip cache's entries, and emptying both caches.
 int layerMipCountForTest();
 void clearDepthCachesForTest();
+// Round GA-d: how many reduced copies have been made since the app started (kept or not); the bytes the copies kept
+// hold; the cache's budget and the most one paint's copies may keep past it (0: its own 256 MB and 768 MB).
+int layerMipsMadeForTest();
+qint64 layerMipBytesForTest();
+void setMipBudgetForTest(qint64 bytes, qint64 most = 0);
+// THE COPIES A PLAY WILL NEED, MADE AHEAD (round GA-d2). The preview calls warmShot at every paint while it plays,
+// with what it draws (drawShot's panel, stage, camera and target) and the panel's length in frames: the copies every
+// frame will draw are worked out once per panel (at its second paint through one camera; not for a camera that
+// moves) and made on a worker thread, first needed first, by the code a paint makes them with - and kept while the
+// Play lasts, up to the most the cache may hold. warmEnds (pause, a stop, the preview's end) lets them go back to
+// the budget's rule. Nothing drawn changes: only when a copy is made, and which are kept.
+void warmShot(const Panel &panel, const Stage &stage, const CameraState &state, const QRectF &target,
+              int frames, double at);
+void warmEnds();
+// Test hooks: warming off (and ended) or on (the default); waiting for the worker to have nothing left to make; and
+// the counts since the app started - copies made in a paint on the app's own thread (the preview's, the canvas's),
+// in a paint on another thread, made ahead by the worker, let go of, waited for by a paint; plans made, and the
+// latest's copies and bytes; whether a plan is held, or the camera moves.
+struct WarmStats
+{
+    int madeInPaint = 0;
+    int madeElsewhere = 0;
+    int madeAhead = 0;
+    int dropped = 0;
+    int waited = 0;
+    int plans = 0;
+    int planned = 0;
+    qint64 plannedBytes = 0;
+    double planMs = 0.0; // the latest plan's working-out, on the app's thread (a measurement)
+    bool held = false;
+    bool cameraMoves = false;
+};
+void setWarmForTest(bool on);
+void waitWarmIdleForTest();
+WarmStats warmStatsForTest();
 
 // THE CANVAS TOOL'S LIMITS (Phase 1B). The zoom runs from 0.5x (outwards)
 // to 4x (inwards); STAY INSIDE ARTWORK (on by default) keeps every corner
