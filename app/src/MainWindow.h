@@ -414,6 +414,10 @@ private:
     // Unsaved-changes bookkeeping. markDirty() is deliberately cheap and
     // idempotent: it is called from a great many places.
     void markDirty();
+    // A change the undo history cannot take back (Shot Info, a track's lock or
+    // eye, the frame rate, a canvas resize, a script re-parse...): the project
+    // stays unsaved until a save, whatever Undo does next (round FR).
+    void markDirtyOffStack();
     void setClean();
 
     // THE teardown. New, Open and Close all use it; they differ only in what
@@ -693,14 +697,20 @@ private:
     // THE STAGE MARGIN (Phase 2A): px each side of the shot; the canvas
     // above is the stage. 0 x 0 = none, every project made before 2A.
     QSize m_stageMargin = QSize(0, 0);
-    // Unsaved changes. Set by every document mutation, cleared only by
-    // save/load/new/close. Not derived from the undo stack's clean state:
-    // that stack has a 60-command limit (so its clean index can fall off
-    // the bottom and never return), it carries selection changes that are
-    // not document changes, and several real edits — shot info, panel
-    // durations, frame rate, project name, canvas resize — never reach it
-    // at all.
+    // Unsaved changes. Set by every document mutation, cleared by
+    // save/load/new/close - and, since round FR (the user's answer 6 of
+    // 2026-12-12), by an Undo or Redo that brings the undo history back to
+    // where it stood at the last completed save, when nothing outside the
+    // history has changed since (m_offStackDirty). It is still not derived
+    // from the undo stack's clean state alone: that stack has a 60-command
+    // limit (so its clean index can fall off the bottom and never return:
+    // then only a save makes the project saved), it carries selection
+    // changes that are not document changes (a selection after the save
+    // keeps it unsaved), and several real edits — shot info, frame rate,
+    // project name, canvas resize — never reach it at all (those set
+    // m_offStackDirty).
     bool m_dirty = false;
+    bool m_offStackDirty = false;
     std::function<DiscardAnswer()> m_discardPromptForTest;
     bool m_lateChromeForTest = false;
     std::function<bool(const QString &, const QString &)> m_blockedPromptForTest;

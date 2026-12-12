@@ -42,8 +42,14 @@
 // PRIVACY: captures the application window's rect only — never the desktop
 // or other screens — and skips capture while the app is not the active
 // window (so other applications' windows cannot be caught overlapping it).
-// Session-size cap: when reached, screenshot capture stops (events, which
-// are tiny, continue) and the summary says so.
+// Screenshots kept (round FR, 2026-12-12): the newest 400 MB of them - the
+// oldest is deleted as a new one comes - plus every one from 5 s before a
+// freeze to 5 s after it (until FR the capture stopped at 400 MB).
+//
+// THE FREEZE WATCHDOG (round FR; FreezeWatchdog.h): while recording, a
+// thread of its own watches the main thread; blocked for more than 500 ms,
+// its call stack is read every 250 ms and written as freezeStart /
+// freezeSample / freezeEnd records, with the screenshot taken just before.
 
 #include <QAction>
 #include <QJsonArray>
@@ -139,8 +145,13 @@ public:
     void setCaptureIntervalMs(int ms);      // default 500 (~2/second)
     void setImageFormat(const QString &fm); // "jpg" (default) or "png"
     void setDownscaleFactor(int f);         // default 2 (half resolution)
-    void setSessionCapMB(int mb);           // default 400
+    void setSessionCapMB(int mb);           // default 400: the newest screenshots kept (round FR)
     void setQueueCapacity(int records);     // default 20000 (tests use tiny)
+    // Round FR, for the checks: how long before and after a freeze its screenshots are kept (default 5000 ms), and
+    // the watchdog's counts since the app started (freezes seen, stack samples taken).
+    void setFreezeKeepMsForTest(double ms);
+    int freezesForTest() const;
+    int freezeSamplesForTest() const;
 
 public slots:
     void startRecording();
@@ -180,6 +191,7 @@ private:
 
     void captureNow();
     void logState(const QString &type);
+    void logTitle(); // round FR: the main window's title, when the recording starts and when it changes
     // Visible top-levels with geometry, modal overlap and z-order.
     QJsonArray topLevelAudit(const QRect &modalRect) const;
     void checkCamera();
@@ -188,7 +200,8 @@ private:
     void hookMenu(QMenu *menu);
     // `action` is one of `menu`'s or one of its submenus' (pointers compared).
     static bool menuTreeHolds(QMenu *menu, QAction *action);
-    void logAction(QAction *action, const QString &key, const QString &via);
+    // `relay`: a menu's relay of a trigger (QMenu::triggered), not the key or the click itself (round FR).
+    void logAction(QAction *action, const QString &key, const QString &via, bool relay = false);
     void writeSystemInfo();
 
     RecorderPrivate *d;

@@ -289,6 +289,18 @@ MainWindow::MainWindow(QWidget *parent)
             return; // selection: not a document change
         markDirty();
     });
+    // SAVED AGAIN AFTER UNDO (round FR, the user's answer 6 of 2026-12-12: "a project undone back to its saved state
+    // counts as saved again"). A completed save marks where the history stands (markSavedTo); an Undo or a Redo that
+    // brings it back there makes the project saved again - no star, no question at exit, no recovery copies - unless
+    // something the history cannot take back has changed since (m_offStackDirty), or a save is under way (what it
+    // writes is not what the window now holds). Qt's own clean state does the bookkeeping: it is lost for good when
+    // the marked command falls off the 60-command limit or another command merges into it - then only a save makes the
+    // project saved, as before. (QUndoStack signals indexChanged before cleanChanged, so the edit that the step's undo
+    // reported is already counted here.)
+    connect(m_undoStack, &QUndoStack::cleanChanged, this, [this](bool clean) {
+        if (clean && m_dirty && !m_offStackDirty && !m_saveRun)
+            setClean();
+    });
 
     m_storyboard->setConsistencyEntries(&m_consistencyEntries); // read-only
     m_consistencyBoard->setEntries(&m_consistencyEntries);      // read-write
@@ -296,9 +308,10 @@ MainWindow::MainWindow(QWidget *parent)
     // Paste / Paste in Place enable once a panel lands on the clipboard.
     // The changes the undo stack cannot see, because they are not undoable:
     // Shot Info fields and the consistency entries. Each page says so
-    // itself rather than the window guessing from repaints.
+    // itself rather than the window guessing from repaints. (Round FR: they
+    // keep the project unsaved whatever Undo does next.)
     connect(m_storyboard, &StoryboardPage::documentChanged, this,
-            &MainWindow::markDirty);
+            &MainWindow::markDirtyOffStack);
     // (The animatic used to be connected here for its duration drags and
     // its audio track. Both are undoable commands now and reach the flag
     // through the undo stack above; it has no documentChanged any more.)
@@ -308,12 +321,12 @@ MainWindow::MainWindow(QWidget *parent)
     // A track locked, hidden or muted (Part B): not an undo command (the
     // user's decision c), so it marks the project unsaved from here; the
     // Edit menu's audio entries follow the AUDIO lock.
-    connect(m_animatic, &AnimaticPage::tracksChanged, this, &MainWindow::markDirty);
+    connect(m_animatic, &AnimaticPage::tracksChanged, this, &MainWindow::markDirtyOffStack);
     connect(m_animatic, &AnimaticPage::tracksChanged, this,
             &MainWindow::updateAudioActions);
     if (m_consistencyBoard)
         connect(m_consistencyBoard, &ConsistencyBoard::documentChanged, this,
-                &MainWindow::markDirty);
+                &MainWindow::markDirtyOffStack);
     // Pixel edits also arrive here directly. Redundant with the undo-stack
     // backstop (they are undoable), and kept for exactly that reason: a
     // pixel change that somehow never reached the stack still counts.
@@ -3422,7 +3435,7 @@ ProjectResize::Outcome MainWindow::applyStageResizeInternal(const QSize &newSize
         m_undoStack->clear(); // every canvas-space command is now invalid
     // A resize changes every panel AND clears the history that could undo
     // it, so the unsaved-changes flag cannot come from the undo stack here.
-    markDirty();
+    markDirtyOffStack();
     updateSaveActions();
     updateTitle();
     return outcome;
@@ -3617,7 +3630,7 @@ void MainWindow::applyProjectSettings(const QString &projectName, int fps)
         m_animatic->setFps(m_projectFps);
     if (m_storyboard && oldFps != fps)
         m_storyboard->sayFrameRateNote(oldFps, fps);
-    markDirty(); // name and frame rate are saved, and neither is undoable
+    markDirtyOffStack(); // name and frame rate are saved, and neither is undoable
     updateTitle();
 }
 
@@ -3652,9 +3665,16 @@ void MainWindow::markDirty()
     updateSavedIndicator();
 }
 
+void MainWindow::markDirtyOffStack()
+{
+    m_offStackDirty = true;
+    markDirty();
+}
+
 void MainWindow::setClean()
 {
     m_dirty = false;
+    m_offStackDirty = false;
     setWindowModified(false);
     // Nothing unsaved: a tick that was waiting for a held action has
     // nothing to write any more (2026-11-04).
@@ -3767,7 +3787,7 @@ void MainWindow::buildScenesFromJson(const QJsonArray &scenes)
 {
     // A Script Editor re-parse REPLACES every scene in the project. That is
     // as large a change as there is, and none of it is undoable.
-    markDirty();
+    markDirtyOffStack();
     freeScenes();
     for (const QJsonValue &value : scenes) {
         const QJsonObject obj = value.toObject();
@@ -4758,8 +4778,16 @@ void MainWindow::markSavedTo(const QString &path, SaveCompleted, bool changedSin
     RecentProjects::record(path);
     // What is on disk now matches what is in memory - unless something was changed
     // after the save's snapshot (saving step 2): then the project stays unsaved.
-    if (!changedSince)
+    // Round FR: the undo history's place is marked as the saved one (an Undo or Redo
+    // back to it makes the project saved again); after a save whose snapshot is not
+    // what the window holds, no place in the history matches the file any more.
+    if (!changedSince) {
         setClean();
+        if (m_undoStack)
+            m_undoStack->setClean();
+    } else if (m_undoStack) {
+        m_undoStack->resetClean();
+    }
     // THE SAVED FILE IS THE TRUTH AGAIN (2026-11-04): its recovery copy goes
     // (r5) and its lock marks this session; a Save As leaves the previous
     // file's lock behind it; a document recovered from a crash is an
@@ -4951,14 +4979,14 @@ bool MainWindow::loadFromPath(const QString &path, bool asRecoveryCopy, const QS
         if (m_animatic->audioLinked()
             && ProjectMedia::isInAssets(m_animatic->audioPath(), m_recoveredFrom))
             m_animatic->setAudioPath(m_animatic->audioPath(), false);
-        markDirty();
+        markDirtyOffStack(); // the window differs from the file: no Undo takes that back
         updateSaveActions();
     } else if (asPrevious) {
         // THE PREVIOUS SAVED VERSION, OPEN AND UNSAVED: the project's file on disk is still
         // the version saved last, so what is in the window differs from it until a save.
         m_recoveredFrom.clear();
         ProjectRecovery::writeLock(project, m_sessionId, buildStamp());
-        markDirty();
+        markDirtyOffStack();
         updateSaveActions();
     } else {
         m_recoveredFrom.clear();
@@ -4981,7 +5009,7 @@ bool MainWindow::loadFromPath(const QString &path, bool asRecoveryCopy, const QS
     // is not as clean as it opened: a Save keeps the picture. (The same call gives each 3D layer its
     // keys make larger its sharp picture, which is never saved and changes nothing to save.)
     if (m_storyboard->redrawModelPicturesAtOpen(loaded.modelPicturesMissing)) {
-        markDirty();
+        markDirtyOffStack();
         updateSaveActions();
         updateSavedIndicator();
         updateTitle();

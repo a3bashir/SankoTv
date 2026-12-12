@@ -14,6 +14,19 @@ if(MSVC)
     add_compile_options(/MP)
 endif()
 
+# --- Release builds carry their symbols (round FR, 2026-12-12) ------------
+# The Dev Recorder's freeze watchdog names the functions on the main thread's
+# stack while it is blocked, and in a Release build those names live only in
+# a program database (.pdb). /Zi writes one: debug information only - the
+# code /O2 makes is the same. /DEBUG alone would switch the linker's Release
+# choices off, so they are named again (/OPT:REF /OPT:ICF /INCREMENTAL:NO).
+# The .pdb files stay in the build folder; nothing more is shipped.
+if(MSVC)
+    add_compile_options($<$<CONFIG:Release>:/Zi>)
+    add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
+        $<$<CONFIG:Release>:/OPT:ICF> $<$<CONFIG:Release>:/INCREMENTAL:NO>)
+endif()
+
 # --- Qt automatic tooling -------------------------------------------------
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -559,15 +572,29 @@ if(SANKOTV_DEV_RECORDER)
     target_include_directories(SankoTV PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_sources(SankoTV PRIVATE
         src/devrecorder/DevRecorder.cpp
-        src/devrecorder/DevRecorder.h)
+        src/devrecorder/DevRecorder.h
+        src/devrecorder/FreezeWatchdog.cpp
+        src/devrecorder/FreezeWatchdog.h)
     target_compile_definitions(SankoTV PRIVATE SANKOTV_DEV_RECORDER
         SANKOTV_GIT_HEAD_GENERATED)
     qt_add_executable(SankoDevRecorderTest
         tests/DevRecorderTest.cpp
         src/devrecorder/DevRecorder.cpp
-        src/devrecorder/DevRecorder.h)
+        src/devrecorder/DevRecorder.h
+        src/devrecorder/FreezeWatchdog.cpp
+        src/devrecorder/FreezeWatchdog.h)
     target_include_directories(SankoDevRecorderTest PRIVATE src)
     target_link_libraries(SankoDevRecorderTest PRIVATE Qt6::Widgets)
+    # Round FR: the freeze watchdog names a blocked main thread's functions
+    # with dbghelp.dll - Windows' own, in System32 on every Windows 10 and 11.
+    # Nothing is redistributed, and it goes with the recorder before release.
+    # In the app it is DELAY-LOADED: loaded at the first freeze, never at
+    # start-up.
+    if(WIN32)
+        target_link_libraries(SankoTV PRIVATE dbghelp delayimp)
+        target_link_options(SankoTV PRIVATE /DELAYLOAD:dbghelp.dll)
+        target_link_libraries(SankoDevRecorderTest PRIVATE dbghelp)
+    endif()
 
     # The lifecycle family gets the recorder too, so its section (k) can
     # assert PROVENANCE through the REAL wiring: MainWindow's HostInfo ->
@@ -580,7 +607,9 @@ if(SANKOTV_DEV_RECORDER)
         ${CMAKE_CURRENT_BINARY_DIR})
     target_sources(SankoProjectLifecycle PRIVATE
         src/devrecorder/DevRecorder.cpp
-        src/devrecorder/DevRecorder.h)
+        src/devrecorder/DevRecorder.h
+        src/devrecorder/FreezeWatchdog.cpp
+        src/devrecorder/FreezeWatchdog.h)
     target_compile_definitions(SankoProjectLifecycle PRIVATE
         SANKOTV_DEV_RECORDER SANKOTV_GIT_HEAD_GENERATED)
 endif()

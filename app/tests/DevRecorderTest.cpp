@@ -29,6 +29,9 @@
 
 #include <QProcess>
 #include <QTextStream>
+#include <QFileInfo>
+#include <QPixmap>
+#include <QRandomGenerator>
 
 #include <algorithm>
 #include <cstdio>
@@ -38,6 +41,25 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
+
+#ifdef Q_OS_WIN
+// ROUND FR (2026-12-12): blocks of the main thread the freeze watchdog must name - functions of this test's own,
+// never inlined, waiting in Windows' Sleep as a thread waits on a lock or a driver. Two different bodies, so the
+// linker's identical-code folding (/OPT:ICF) cannot make them one function.
+static volatile int g_frBlocks = 0;
+__declspec(noinline) void frWatchdogLongBlock(int ms)
+{
+    ++g_frBlocks;
+    ::Sleep(DWORD(ms));
+    ++g_frBlocks;
+}
+__declspec(noinline) void frWatchdogShortBlock(int ms)
+{
+    g_frBlocks += 2;
+    ::Sleep(DWORD(ms));
+    g_frBlocks -= 1;
+}
 #endif
 
 static int failures = 0;
@@ -896,6 +918,343 @@ int main(int argc, char **argv)
         check(seen.contains(QStringLiteral("Inside Sub")),
               "control: the relay of an action in the menu's submenu is logged",
               seen.join(QStringLiteral(", ")));
+    }
+
+#ifdef Q_OS_WIN
+    // --- 12. THE FREEZE WATCHDOG (round FR, 2026-12-12) ----------------------
+    // The review of recording 20261210-091948 counted 47 freezes of the window and could not say what the main thread
+    // was doing in any of them. While recording, the watchdog reads the main thread's call stack once it has not run
+    // for 500 ms, and every 250 ms after, with the functions named; the freeze's records name the screenshot taken
+    // just before it. A real block of the main thread (frWatchdogLongBlock, 1.6 s); the control, a block too short to
+    // be a freeze (frWatchdogShortBlock, 250 ms).
+    {
+        const QString root12 = root + QStringLiteral("/freeze");
+        rec->setOutputRoot(root12);
+        rec->setCaptureIntervalMs(100);
+        activate(&window);
+        rec->startRecording();
+        const QString dir12 = rec->sessionDir();
+        settle(700);
+        frWatchdogShortBlock(250);
+        settle(500);
+        frWatchdogLongBlock(1600);
+        settle(900);
+        rec->stopRecording();
+        rec->setCaptureIntervalMs(200);
+        rec->setOutputRoot(root);
+
+        int longFreezes = 0, longSamples = 0, shortSamples = 0, withLine = 0;
+        double lasted = -1.0, startedAt = -1.0, beforeT = -1.0;
+        QString screenBefore, firstFrames;
+        for (const QJsonObject &o : records(dir12)) {
+            const QString type = o.value(QLatin1String("type")).toString();
+            if (type == QLatin1String("freezeSample")) {
+                QStringList names;
+                for (const QJsonValue &v : o.value(QLatin1String("frames")).toArray())
+                    names << v.toString();
+                const QString all = names.join(QLatin1Char('\n'));
+                if (all.contains(QLatin1String("frWatchdogLongBlock"))) {
+                    ++longSamples;
+                    for (const QString &n : names)
+                        if (n.contains(QLatin1String("frWatchdogLongBlock"))
+                            && n.contains(QLatin1String("DevRecorderTest.cpp:"))) {
+                            ++withLine;
+                            break;
+                        }
+                    if (firstFrames.isEmpty())
+                        firstFrames = names.mid(0, 5).join(QLatin1String(" | "));
+                }
+                if (all.contains(QLatin1String("frWatchdogShortBlock")))
+                    ++shortSamples;
+            } else if (type == QLatin1String("freezeEnd")) {
+                const QString stacks = QString::fromUtf8(
+                    QJsonDocument(o.value(QLatin1String("stacks")).toArray()).toJson(QJsonDocument::Compact));
+                if (stacks.contains(QLatin1String("frWatchdogLongBlock"))) {
+                    ++longFreezes;
+                    lasted = o.value(QLatin1String("ms")).toDouble();
+                    startedAt = o.value(QLatin1String("startedAt")).toDouble();
+                    screenBefore = o.value(QLatin1String("screenBefore")).toString();
+                    beforeT = o.value(QLatin1String("screenBeforeT")).toDouble(-1.0);
+                }
+            }
+        }
+        check(longFreezes == 1 && longSamples >= 4 && lasted >= 1500.0,
+              "(fr-w1) THE FREEZE WATCHDOG: a 1.6 s block of the main thread is ONE freeze - its start, four or more "
+              "samples of the main thread's stack (one every 250 ms) naming the function that blocks "
+              "(frWatchdogLongBlock), and its end, lasting 1.5 s or more",
+              QStringLiteral("freezes naming it %1, samples naming it %2, lasted %3 ms; first sample: %4")
+                  .arg(longFreezes).arg(longSamples).arg(lasted, 0, 'f', 0).arg(firstFrames));
+        check(shortSamples == 0,
+              "(fr-w1) control: a 250 ms block of the main thread is not a freeze - no sample names its function",
+              QStringLiteral("samples naming frWatchdogShortBlock: %1").arg(shortSamples));
+        check(longSamples > 0 && withLine == longSamples,
+              "(fr-w2) each sample names the function with its file and line (the build's own symbols: Release "
+              "builds write a .pdb since round FR)",
+              QStringLiteral("%1 of %2 samples with DevRecorderTest.cpp:<line>").arg(withLine).arg(longSamples));
+        const bool shotThere = !screenBefore.isEmpty() && QFileInfo::exists(dir12 + QLatin1Char('/') + screenBefore);
+        check(shotThere && beforeT >= 0.0 && beforeT <= startedAt && startedAt - beforeT < 1000.0,
+              "(fr-w3) WHAT WAS ON SCREEN JUST BEFORE: the freeze names the screenshot taken last before it began "
+              "(less than 1 s before), and the file is there",
+              QStringLiteral("'%1' taken at %2 ms, the freeze from %3 ms, on disk %4")
+                  .arg(screenBefore).arg(beforeT, 0, 'f', 0).arg(startedAt, 0, 'f', 0).arg(shotThere));
+        QFile sum12(dir12 + QStringLiteral("/summary.txt"));
+        const QString summary12 = sum12.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(sum12.readAll()) : QString();
+        check(summary12.contains(QLatin1String("-- freezes over 500 ms"))
+                  && summary12.contains(QLatin1String("frWatchdogLongBlock")),
+              "(fr-w4) the summary lists the freeze, with the stack seen most");
+    }
+
+    // --- 13. THE SCREENSHOTS KEPT (round FR, the user's answer 7) ------------
+    // The newest screenshots up to the cap, the oldest deleted as new ones come (until FR the capture STOPPED at the
+    // cap: the review's 22-hour recording kept its first 68 minutes), plus every one from a set time before a freeze
+    // to as long after it, whatever its age. Here the cap is 1 MB, the window shows noise (a screenshot is tens of KB)
+    // taken every 60 ms, and the time around a freeze 600 ms.
+    {
+        const QString root13 = root + QStringLiteral("/rolling");
+        QLabel noise(&window);
+        noise.setGeometry(window.rect());
+        QImage grain(window.size(), QImage::Format_RGB32);
+        QRandomGenerator dice(20261212);
+        for (int y = 0; y < grain.height(); ++y) {
+            auto *row = reinterpret_cast<quint32 *>(grain.scanLine(y));
+            for (int x = 0; x < grain.width(); ++x)
+                row[x] = 0xff000000u | (dice.generate() & 0xffffffu);
+        }
+        noise.setPixmap(QPixmap::fromImage(grain));
+        noise.show();
+        settle(150);
+        rec->setOutputRoot(root13);
+        rec->setCaptureIntervalMs(60);
+        rec->setSessionCapMB(1);
+        rec->setFreezeKeepMsForTest(600);
+        activate(&window);
+        rec->startRecording();
+        const QString dir13 = rec->sessionDir();
+        settle(3000);
+        frWatchdogLongBlock(900);
+        settle(4000);
+        rec->stopRecording();
+        rec->setCaptureIntervalMs(200);
+        rec->setSessionCapMB(400);
+        rec->setFreezeKeepMsForTest(0);
+        rec->setOutputRoot(root);
+        noise.hide();
+
+        double startedAt = -1.0, lasted = -1.0;
+        for (const QJsonObject &o : records(dir13))
+            if (o.value(QLatin1String("type")).toString() == QLatin1String("freezeEnd")) {
+                startedAt = o.value(QLatin1String("startedAt")).toDouble();
+                lasted = o.value(QLatin1String("ms")).toDouble();
+            }
+        const double from = startedAt - 600.0, until = startedAt + lasted + 600.0;
+        qint64 rollingBytes = 0, biggest = 0;
+        int aroundBefore = 0, aroundAfter = 0, olderLeft = 0, files = 0;
+        for (const QFileInfo &fi : QDir(dir13 + QStringLiteral("/screenshots")).entryInfoList(QDir::Files)) {
+            const double t = fi.fileName().mid(1, 8).toDouble();
+            ++files;
+            biggest = qMax(biggest, fi.size());
+            if (startedAt >= 0.0 && t >= from && t <= until)
+                (t < startedAt ? aroundBefore : aroundAfter) += 1;
+            else
+                rollingBytes += fi.size();
+            if (startedAt >= 0.0 && t >= startedAt - 2500.0 && t <= startedAt - 1500.0)
+                ++olderLeft;
+        }
+        QFile sum13(dir13 + QStringLiteral("/summary.txt"));
+        const QString summary13 = sum13.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(sum13.readAll()) : QString();
+        int deleted = 0;
+        for (const QString &line : summary13.split(QLatin1Char('\n')))
+            if (line.startsWith(QLatin1String("deleted by the ")))
+                deleted = line.section(QLatin1String(": "), 1).section(QLatin1Char(' '), 0, 0).toInt();
+        check(deleted > 0 && rollingBytes <= 1024 * 1024 + biggest && files > 0,
+              "(fr-s1) THE NEWEST SCREENSHOTS KEPT: with a 1 MB cap the oldest are deleted as new ones come (the "
+              "summary counts them), and the ones left outside a freeze's time hold no more than the cap and one "
+              "screenshot",
+              QStringLiteral("deleted %1; on disk %2 files, %3 KB outside the freeze's time (largest %4 KB)")
+                  .arg(deleted).arg(files).arg(rollingBytes / 1024).arg(biggest / 1024));
+        check(startedAt >= 0.0 && aroundBefore >= 3 && aroundAfter >= 3,
+              "(fr-s2) THE SCREENSHOTS AROUND A FREEZE ARE KEPT whatever their age: those taken in the 600 ms before "
+              "it began and the 600 ms after it ended are on disk, though megabytes of newer ones came after them",
+              QStringLiteral("freeze at %1 ms for %2 ms; kept before it %3, after it %4")
+                  .arg(startedAt, 0, 'f', 0).arg(lasted, 0, 'f', 0).arg(aroundBefore).arg(aroundAfter));
+        check(startedAt >= 0.0 && olderLeft == 0,
+              "(fr-s2) control: the screenshots taken 2.5 to 1.5 s before the freeze - outside its time - were "
+              "deleted by the rule",
+              QStringLiteral("%1 left").arg(olderLeft));
+    }
+#endif
+
+    // --- 14. EACH BOX ONCE (round FR) -----------------------------------------
+    // Qt tells every top-level window a box blocks; the review's recording counted 941 "modalOpen" for 73 boxes (one
+    // per floating bar). A box over TWO top-level windows, and a message box opened over it: each box is logged once
+    // as it opens and once as it closes, the inner one first, with the button that closed it.
+    {
+        const QString root14 = root + QStringLiteral("/boxes");
+        QLabel second(QStringLiteral("a second top-level window"));
+        second.resize(220, 80);
+        second.move(window.geometry().topRight() + QPoint(20, 0));
+        second.show();
+        settle(150);
+        struct BlockCounter : QObject
+        {
+            int n = 0;
+            bool eventFilter(QObject *o, QEvent *e) override
+            {
+                if (e->type() == QEvent::WindowBlocked && o->isWidgetType()
+                    && static_cast<QWidget *>(o)->isWindow())
+                    ++n;
+                return false;
+            }
+        } counter;
+        qApp->installEventFilter(&counter);
+        rec->setOutputRoot(root14);
+        rec->startRecording();
+        const QString dir14 = rec->sessionDir();
+        settle(150);
+        {
+            QDialog outer(&window);
+            outer.setWindowTitle(QStringLiteral("Outer Box"));
+            outer.setModal(true);
+            outer.resize(240, 140);
+            QTimer::singleShot(250, &outer, [&outer] {
+                QMessageBox inner(QMessageBox::Information, QStringLiteral("Inner Box"),
+                                  QStringLiteral("Over the outer box."), QMessageBox::Ok, &outer);
+                QTimer::singleShot(250, &inner, [&inner] { inner.button(QMessageBox::Ok)->click(); });
+                inner.exec();
+                QTimer::singleShot(150, &outer, [&outer] { outer.accept(); });
+            });
+            outer.exec();
+        }
+        settle(300);
+        rec->stopRecording();
+        qApp->removeEventFilter(&counter);
+        rec->setOutputRoot(root);
+        QStringList opens, closes;
+        for (const QJsonObject &o : records(dir14)) {
+            const QString type = o.value(QLatin1String("type")).toString();
+            if (type == QLatin1String("modalOpen"))
+                opens << o.value(QLatin1String("title")).toString();
+            else if (type == QLatin1String("modalClose"))
+                closes << QStringLiteral("%1/%2").arg(o.value(QLatin1String("title")).toString(),
+                                                      o.value(QLatin1String("closedBy")).toString());
+        }
+        check(opens == QStringList{QStringLiteral("Outer Box"), QStringLiteral("Inner Box")}
+                  && closes == QStringList{QStringLiteral("Inner Box/OK"), QStringLiteral("Outer Box/")},
+              "(fr-m1) EACH BOX ONCE: a box over two top-level windows and a message box opened over it - one "
+              "modalOpen and one modalClose each, the inner closed first, by OK",
+              QStringLiteral("opens [%1], closes [%2]").arg(opens.join(QLatin1String(", ")),
+                                                           closes.join(QLatin1String(", "))));
+        check(counter.n >= 3,
+              "(fr-m1) control: Qt told the windows they were blocked three times or more (the outer box blocked two "
+              "windows, the inner one the outer box)",
+              QStringLiteral("%1 times").arg(counter.n));
+    }
+
+    // --- 15. EVERY KEY PRESS, AND EACH MENU FIRING ONCE (round FR) --------------
+    // Until FR any second log of one action within 250 ms was dropped, so quick repeated presses of Ctrl+Z were lost;
+    // and a menu entry whose own work outlasted 250 ms was logged twice, because its parent menu relays the trigger
+    // only after that work (the review's 18 "MP4 Video..." for 9 exports: File > Export > MP4 Video... and its file
+    // dialog). Two Ctrl+Z 60 ms apart through the shortcut map, then an entry of a submenu opened from its parent menu
+    // (as File > Export is), whose work holds a box open for 400 ms.
+    {
+        const QString root15 = root + QStringLiteral("/presses");
+        QAction undo2(QStringLiteral("Undo Stroke"), &window);
+        undo2.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
+        window.addAction(&undo2);
+        int undoFired = 0, slowFired = 0;
+        QObject::connect(&undo2, &QAction::triggered, [&undoFired] { ++undoFired; });
+        QMenu fileMenu(&window);
+        fileMenu.addAction(&undo2);
+        QMenu *exportMenu = fileMenu.addMenu(QStringLiteral("Export"));
+        QAction *slow = exportMenu->addAction(QStringLiteral("Export Slowly"));
+        QObject::connect(slow, &QAction::triggered, &window, [&window, &slowFired] {
+            ++slowFired;
+            QDialog box(&window);
+            box.setModal(true);
+            QTimer::singleShot(400, &box, [&box] { box.accept(); });
+            box.exec();
+        });
+        rec->setOutputRoot(root15);
+        activate(&window);
+        rec->startRecording();
+        const QString dir15 = rec->sessionDir();
+        settle(150);
+        const bool firstClaimed = qt_sendShortcutOverrideEvent(&window, 0, Qt::Key_Z, Qt::ControlModifier);
+        settle(60);
+        const bool secondClaimed = qt_sendShortcutOverrideEvent(&window, 0, Qt::Key_Z, Qt::ControlModifier);
+        settle(200);
+        // File, then Export opened from it (Right on its entry: the submenu knows the menu that opened it), then the
+        // slow entry clicked.
+        fileMenu.popup(window.mapToGlobal(QPoint(10, 10)));
+        settle(150);
+        fileMenu.setActiveAction(exportMenu->menuAction());
+        QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+        QApplication::sendEvent(&fileMenu, &right);
+        settle(250);
+        const bool subOpen = exportMenu->isVisible();
+        const QPoint item = exportMenu->actionGeometry(slow).center();
+        QMouseEvent down(QEvent::MouseButtonPress, QPointF(item), exportMenu->mapToGlobal(item), Qt::LeftButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(exportMenu, &down);
+        QMouseEvent up(QEvent::MouseButtonRelease, QPointF(item), exportMenu->mapToGlobal(item), Qt::LeftButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(exportMenu, &up);
+        settle(800);
+        rec->stopRecording();
+        rec->setOutputRoot(root);
+        window.removeAction(&undo2);
+        int undoLogged = 0, slowLogged = 0;
+        for (const QJsonObject &o : records(dir15))
+            if (o.value(QLatin1String("type")).toString() == QLatin1String("action")) {
+                const QString text = o.value(QLatin1String("text")).toString();
+                undoLogged += text == QLatin1String("Undo Stroke") ? 1 : 0;
+                slowLogged += text == QLatin1String("Export Slowly") ? 1 : 0;
+            }
+        check(firstClaimed && secondClaimed && undoFired == 2 && undoLogged == 2,
+              "(fr-a1) EVERY KEY PRESS: two Ctrl+Z 60 ms apart fire the action twice and are logged twice (the old "
+              "250 ms window dropped the second)",
+              QStringLiteral("claimed %1/%2, fired %3, logged %4").arg(firstClaimed).arg(secondClaimed)
+                  .arg(undoFired).arg(undoLogged));
+        check(subOpen && slowFired == 1 && slowLogged == 1,
+              "(fr-a2) EACH MENU FIRING ONCE: a submenu's entry whose own work holds a box open for 400 ms is logged "
+              "once - its parent menu's relay, after the work, is not a second record",
+              QStringLiteral("submenu open %1, fired %2, logged %3").arg(subOpen).arg(slowFired).arg(slowLogged));
+    }
+
+    // --- 16. THE WINDOW'S TITLE IN THE LOG (round FR) ---------------------------
+    // The title as the user sees it - Qt's "[*]" a star while the window is marked modified - when the recording
+    // starts and whenever it changes (a hand test's "the title bar names ..." can then be read from the log).
+    {
+        const QString root16 = root + QStringLiteral("/title");
+        window.setWindowTitle(QStringLiteral("SANKO TV - First Project[*]"));
+        window.setWindowModified(false);
+        rec->setOutputRoot(root16);
+        rec->startRecording();
+        const QString dir16 = rec->sessionDir();
+        settle(100);
+        window.setWindowModified(true);
+        settle(100);
+        window.setWindowTitle(QStringLiteral("SANKO TV - Second Project[*]"));
+        settle(100);
+        window.setWindowModified(false);
+        settle(100);
+        rec->stopRecording();
+        rec->setOutputRoot(root);
+        QStringList titles;
+        for (const QJsonObject &o : records(dir16))
+            if (o.value(QLatin1String("type")).toString() == QLatin1String("windowTitle"))
+                titles << o.value(QLatin1String("title")).toString();
+        const QStringList expected{QStringLiteral("SANKO TV - First Project"),
+                                   QStringLiteral("SANKO TV - First Project*"),
+                                   QStringLiteral("SANKO TV - Second Project*"),
+                                   QStringLiteral("SANKO TV - Second Project")};
+        check(titles == expected,
+              "(fr-t1) THE WINDOW'S TITLE IN THE LOG: as the recording starts and at each change, as the user sees it "
+              "(the star while the window is marked modified)",
+              QStringLiteral("[%1]").arg(titles.join(QLatin1String(" | "))));
+        window.setWindowTitle(QString());
     }
 
     // --- 11. quitting while recording (2026-10-31) -------------------------

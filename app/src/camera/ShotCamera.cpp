@@ -1345,6 +1345,28 @@ void warmEnds()
     g_queue.clear();
     g_planKey.clear();
     g_planPanel.clear();
+    // THE PLAY HAS ENDED: THE COPIES GO BACK TO THE BUDGET (round FR, the user's answer 5 of 2026-12-12). The review of
+    // recording 20261210-091948 found the working set up to 1.4 GB higher after Play for many minutes: the copies past
+    // the budget (up to kMipMost, 768 MB) were let go of only when a later paint needed the room. Now, as the Play ends
+    // (a pause, a stop, the preview's end), the copies longest unused go until the cache holds no more than the budget
+    // (256 MB). Nothing drawn changes: a copy let go of is made again, the same, by the paint that needs it. (No paint
+    // runs here: this is called on the app's thread as the Play stops. The worker's copy under way is not in the cache
+    // yet; it is kept by the usual rule when it is done.)
+    const qint64 from = g_mipBytes;
+    while (g_mipBytes > g_mipBudget && !g_mips.isEmpty()) {
+        auto oldest = g_mips.begin();
+        for (auto it = g_mips.begin(); it != g_mips.end(); ++it)
+            if (it->used < oldest->used)
+                oldest = it;
+        g_mipBytes -= oldest->image.sizeInBytes();
+        g_mips.erase(oldest);
+        ++g_warmStats.trimmedCopies; // counted apart from `dropped` (the copies let go of while painting)
+    }
+    if (from > g_mipBytes) {
+        ++g_warmStats.trims;
+        g_warmStats.trimmedFrom = from;
+        g_warmStats.trimmedTo = g_mipBytes;
+    }
 }
 
 void setWarmForTest(bool on)

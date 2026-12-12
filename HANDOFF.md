@@ -1,5 +1,174 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-12 (23:35): HAND TEST FR READ (20261212-230711 AND 20261212-230811) - RIGHT BUILD, RIGHT COPY, NO STEP FAILED, NO FREEZE CAUGHT; THE USER'S ANSWERS 1-3 (BEFORE SELLING 21 OPENED); ROUND FR COMMITTED (THIS COMMIT) AND PUSHED; NEXT: CAMERA PHASE 4, ROUND 4A
+THE RECORDINGS (Release, git 7d4ce749a+dirty, built Dec 12 2026 18:56:20, both screens listed):
+ - 20261212-230711 (10.3 s): a false start. The copy was already open; Stop Recording from the menu at 10.3 s.
+ - 20261212-230811 (1193.5 s, from 23:08:11). Title at 0 s: "SANKO TV — TEST COPY - SpaceExplorer_004, FR".
+ - FREEZES: 0 in both. The worst stalls were 225 ms at 1168.0 s (Windows' file dialog opening for MP4) and 174 ms at
+   3.0 s, then 77 ms or less. Screenshots kept: 2372 (148.6 MB, under the 400 MB cap).
+PER STEP (handtest_FR.md):
+ 1 PASS. The title named the copy at 0 s. (The copy was opened before the recorder started.)
+ 2 PASS IN PART. Real work from 13 s to 641 s and on, including:
+   - Add Panel After, strokes, the eraser, brush sizes, QuickShape, Fill, Move, colours, layer opacity;
+   - the Select tool with its shapes flyout, twice (397 s and 428 s: the flyout opened, a shape picked, a selection
+     drawn, Cut, Paste in Place);
+   - New Frame twice, onion skin, Make Cycle..., cycle and frame lengths in the timeline's drawing menu;
+   - timeline zoom, fit and scroll; a layer's eye 6 times (912-918 s, 1024-1025 s).
+   NOT TESTED: Preferences (no box but the export opened all session) and Space-pan (the view's pan, zoom and
+   rotation never changed). No freeze.
+ 3 PASS.
+   - The film played 15 times: to its end with the Play button (799-896 s, ending at 876), and with Space from 957.3 s
+     to the film's end at 782 (the film had become shorter: "Total 00:00:32:15" in the 967.5 s screenshot).
+   - Paused halfway with Space at 945.8 s (frame 629), played on at 946.9 s, paused again at 951.8 s.
+   - Working set: 994-1162 MB while playing, 1020 MB at the end, no growth from play to play.
+   - The trim itself is not in the recording: the recorder does not log the cache's size.
+ 4 PASS. Ctrl+S at 981.1 s (no star). Ctrl+Shift+D at 993.75 s: the star at 993.77 s. Ctrl+Z ("Undo Duplicate Panel")
+   at 1000.53 s: the star went at 1000.54 s.
+ 5 PASS, with two strokes rather than three. Strokes at 1171.5 and 1171.8 s (star at 1171.59 s); Ctrl+Z at 1172.55
+   and 1173.10 s; the star went at 1173.11 s.
+   Earlier, 15 presses on the canvas (1136.8-1140.3 s) were followed by 10 Ctrl+Z 0.10-0.17 s apart. All 10 were
+   logged (the old 250 ms dedupe would have dropped them), and the star rightly stayed: 5 strokes were left.
+ 6 PASS. File > Export > MP4 Video... at 1167.32 s. The "Export MP4" box was logged once (one modalOpen, one
+   modalClose at 1168.91 s, 12 windows blocked). Its Cancel is not named: closedBy is recorded for SankoTV's message
+   boxes only, not Windows' file dialog. No export ran.
+ 7 PASS. Stop Recording at 1193.5 s. The title had had no star since 1173.11 s. The project file's last write is the
+   save at 1151 s (23:27:22). The copy's folder changed at 23:28:13 as SankoTV closed, and no session.lock is left.
+   SankoTV is not running. The close itself came after the recording stopped.
+THE USER'S ANSWERS (2026-12-12, with the hand test):
+ 1. Add to BEFORE SELLING: SankoTV.pdb and the Dev Recorder must not ship. DONE: item 21 opened.
+ 2. The lock file left after a clean close (the 17:43 section) goes to the saving round.
+ 3. Keep to the rule: no tool calls at all while a slice, a red run, the quick check or the gate is running.
+ROUND FR COMMITTED (THIS COMMIT), matching sha_FR_green2.txt (11 files), plus HANDOFF.md. No freeze was caught, so
+ by the user's word: next is Camera Phase 4, round 4A. First the (aw) clip check made independent of the run order;
+ then the engine with no UI (phase4-plan.md, Figma C4-1; the 4A spec in the next section once written).
+
+## STATUS 2026-12-12 (22:51): ROUND FR BUILT (a: THE FREEZE WATCHDOG; b: THE RECORDER'S FIXES; c: ANSWERS 5 AND 6; d: NO FREEZE REPRODUCED OFF SCREEN), CHECKS WITH CONTROLS, RED RUNS RR-FR-A TO E, QUICK CHECK GREEN BUT FOR (aw)'S KNOWN SLICE-ALONE FAILURE, GATE FR1 GREEN IN RELEASE (DEBUG RED: (gad2-1) A FOREGROUND LOSS, (fr-p1) THE CLOCK - THE CHECK CHANGED), GATE FR2 GREEN IN BOTH BUILDS; EXE "Dec 12 2026 18:56:20", git 7d4ce749a+dirty; TEST COPY "SpaceExplorer_004, FR", handtest_FR.md; NOT COMMITTED - WAITS FOR HAND TEST FR; NO ROUND 4A
+WHAT WAS BUILT (the spec in the 17:24 section below):
+ a. THE FREEZE WATCHDOG, a Dev Recorder tool, not a user control (app/src/devrecorder/FreezeWatchdog.h/.cpp, new, LF).
+   - A std::thread watches a beat that the recorder's 10 ms probe timer sets. After 500 ms without a beat, it reads
+     the main thread's stack: SuspendThread, GetThreadContext, a copy of the stack, ResumeThread. Nothing is
+     allocated or locked while the thread is stopped.
+   - It unwinds the copy with RtlVirtualUnwind and names each frame with dbghelp's wide calls (SymFromAddrW,
+     SymGetLineFromAddrW64).
+   - Samples: every 250 ms for the first 40, then every 1 s, up to 120 per freeze.
+   - A pause of the whole process (sleep, debugger) is told apart by the watchdog's own wake being over 1 s late, and
+     is not counted as a freeze.
+   - Records:
+     - freezeStart;
+     - freezeSample {frames, appFrame};
+     - freezeEnd {ms, samples, the 5 stacks seen most};
+     - screenBefore, the last screenshot before the freeze.
+   - summary.txt lists every freeze with the stack seen most.
+   - The build:
+     - dbghelp.dll is Windows' own, loaded from System32 (delay-loaded; no new dependency, nothing shipped).
+     - Release builds now write SankoTV.pdb (/Zi; /DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO), about 51 MB beside
+       the exe, so the names can be found. The optimisation is the same.
+     - FOR THE BEFORE SELLING LIST (the user closes it): the .pdb and the recorder must not ship.
+ b. THE RECORDER'S FIXES (DevRecorder.cpp/.h, LF):
+   - Each box is logged once, not once per window. openModals keeps a stack of the boxes open; a WindowBlocked event
+     for a box already logged only counts the window. On WindowUnblocked, the boxes that have gone are closed,
+     innermost first, with closedBy and the result.
+   - No key press is lost. The 250 ms dedupe is gone. A menu's relay is skipped only when it repeats the action logged
+     last and no menu has been shown since. (Qt's parent menus relay a trigger after the action's work returns: that
+     was the review's doubled "MP4 Video...".)
+   - The window title is logged: a windowTitle record {title, modified} at the start and at each title change or
+     modified change, with Qt's [*] written as *.
+   - Screenshots (answer 7): the newest 400 MB are kept, the oldest deleted as new ones come, plus every shot from 5 s
+     before to 5 s after each freeze. A shotsRolling record is written once, when deleting begins.
+ c. ANSWER 5, THE TRIM: shotcam::warmEnds() (ShotCamera.cpp/.h, CRLF) runs at a pause, a stop and a clear. It lets go
+   of the copies used longest ago until the cache is at the 256 MB budget or less. WarmStats gained trims,
+   trimmedCopies, trimmedFrom and trimmedTo.
+   ANSWER 6, SAVED AGAIN (MainWindow.cpp CRLF, MainWindow.h LF):
+   - QUndoStack::cleanChanged(true) makes the project saved again when it is unsaved, nothing outside the history has
+     changed (the new m_offStackDirty), and no save is under way.
+   - A completed save marks the history clean (markSavedTo: setClean when nothing changed since the snapshot,
+     resetClean when something did).
+   - These changes call markDirtyOffStack() and keep the project unsaved whatever Undo does:
+     - StoryboardPage and ConsistencyBoard documentChanged (Shot Info, Symmetry, the axis, depth);
+     - the tracks' lock, eye and mute;
+     - canvas size, frame rate and name;
+     - script re-parse;
+     - opening a recovery copy or the previous version;
+     - a missing model picture redrawn.
+   - Qt's clean state is lost for good when the marked command falls off the 60-command limit; then only a save
+     makes the project saved, as before. (No command merges: no mergeWith anywhere.)
+ d. THE REPRODUCTION (slice frrep, SANKO_LIFECYCLE_ONLY=frrep, SANKO_FR_PROJECT / SANKO_FR_OUT; a measurement, not a
+   check):
+   - It ran offscreen (QT_QPA_PLATFORM=offscreen, QT_QPA_PLATFORM_PLUGIN_PATH=C:/Qt/6.11.1/msvc2022_64/plugins/platforms)
+     on a scratch copy of SpaceExplorer_004, with the watchdog on.
+   - Steps A1-A4 the Select tool, its shapes flyout and hovering; B1-B6 a layer's eye, twice; C1-C4 timeline presses;
+     D1-D2 Preferences opened and closed; E1-E3 Space-held pan.
+   - Worst gap 11-27 ms per step, 0 freezes: NOT REPRODUCED off screen (the session is
+     scratchpad\frrep\out\20261212-181525).
+   - Whatever needs the user's screen (the side-by-side A/B on a TEST COPY of SpaceExplorer_004, this build against
+     the 4 December build) waits for "I'm away".
+CHECKS (each with a control; none judged by the clock):
+ - SankoDevRecorderTest, sections 12-16:
+   - (fr-w1) one freeze naming frWatchdogLongBlock, with 4 samples or more and 1500 ms or more. Control: a 250 ms
+     block is no freeze.
+   - (fr-w2) file:line in every sample.
+   - (fr-w3) screenBefore taken less than 1 s before the freeze, and the file exists.
+   - (fr-w4) summary.txt lists the freeze.
+   - (fr-s1) the rolling cap.
+   - (fr-s2) shots kept around a freeze. Control: older shots deleted.
+   - (fr-m1) an inner QMessageBox over an outer QDialog, with 2 more top-levels: opens [Outer, Inner], closes
+     [Inner/OK, Outer]. Control: Qt's blocked count is 3 or more.
+   - (fr-a1) two Ctrl+Z 60 ms apart, logged twice.
+   - (fr-a2) a submenu entry with a 400 ms box, logged once.
+   - (fr-t1) the titles in order.
+   - Result: 59 pass-lines.
+ - SankoProjectLifecycle, slice fr (runFreezeRoundPass, after runGroupWarmPass in the full run):
+   - (fr-p1) the trim as the play ends.
+   - (fr-p2) a pause trims too, and frame 26 drawn from what the trim left equals frame 26 drawn afresh, 0 px.
+     Control: frame 26 against 27 differs by 121206 px.
+   - (fr-u1) Ctrl+S, Ctrl+Shift+D, Ctrl+Z: saved again. Control: a recovery tick wrote a copy while unsaved.
+   - (fr-u2) redo and undo again.
+   - (fr-u3) control: Symmetry switched on with its button stays unsaved.
+   - (fr-u4) the recorder's title sequence.
+   - All with real keys and clicks (l3k::key, l3k::penClick).
+CHANGED CHECK (gate FR1 Debug failed it with "planned 0": the 2-second panel played once ended in the same loop turn
+ as the plan was made, so the clock decided; the code had trimmed 343.6 -> 251.7 MB). The code was read, then the fixture changed:
+ OLD: "(fr-p1) THE COPIES GO BACK TO THE BUDGET AS THE PLAY ENDS (the user's answer 5): the 60-layer crowd's 2-second
+ panel played once with Space in a maximised window, the copies made ahead past the 256 MB budget while it played; as
+ it stops on the film's last frame they are trimmed to the budget or less, and at rest the cache holds no more than the
+ budget or the paused picture's own copies, whichever is more"
+ NEW: "(fr-p1) THE COPIES GO BACK TO THE BUDGET AS THE PLAY ENDS (the user's answer 5): the 60-layer crowd's longer
+ panel (324 frames, the GA-d2 hand test's) played once with Space in a maximised window, the copies made ahead past the
+ 256 MB budget while it played; as it stops on the film's last frame they are trimmed to the budget or less, and at
+ rest the cache holds no more than the budget or the paused picture's own copies, whichever is more"
+ Positive control RR-FR-E (the new fixture, no trim): (fr-p1) FAIL "planned 1; held 581.0 MB; trims 0", and (fr-p2)
+ FAIL.
+RED RUNS (each marked, restored and hash-checked):
+ - RR-FR-A (no stack read, boxes per window, the old 250 ms dedupe, no title): FAIL x8 (w1, w2, w3, w4, m1, a1, a2,
+   t1); the controls passed.
+ - RR-FR-B (nothing deleted): (fr-s1) FAIL, and the (fr-s2) control FAIL.
+ - RR-FR-C (nothing kept around a freeze): (fr-s2) FAIL alone.
+ - RR-FR-D (no trim, never saved again): p1, p2, u1, u2 and u4 FAIL; the p2 control and u3 pass.
+ - RR-FR-E: see above.
+QUICK CHECK FR1 (39 slices, DevRecorderTest, CameraTest): all green but scenesshots (2 fails, both (aw)). One came with
+ a foreground loss to YouTube; re-run alone, only (aw)'s known "A 3 s CLIP" slice-alone failure remains (also in GA-d2's
+ quick check).
+GATE FR1:
+ - Release: all 9 families green (Lifecycle 2552 pass-lines).
+ - Debug: 8 families green; Lifecycle exit 2:
+   - (fr-p1): the clock, the check changed as above.
+   - (gad2-1): GA-d2's committed check, unchanged by FR. The lag reproduced (1336 rebuilt), but "paused 0": the pause's
+     Space was not heard, because Chrome took the foreground at 1418.1 s, as the section began. The user was on
+     YouTube (10 foreground losses). Not the app.
+GATE FR2 (Lifecycle only, the one family whose sources changed after FR1; every other family's sources hash-identical):
+ - Release: checks=2554, failures=0.
+ - Debug: checks=2554, failures=0; (gad2-1) and (fr-p1) passed (trim 581.0 -> 251.7 MB).
+ - Hash list: app/build/_probe/split/sha_FR_green2.txt, 11 files, all OK at 22:48.
+EXE: C:\SankoTV\app\build\Release\SankoTV.exe, linked 12 Dec 21:31:12, sha256 5b93948f88f6...
+ - system.txt will say git 7d4ce749a+dirty, built "Dec 12 2026 18:56:20". __DATE__/__TIME__ comes from MainWindow.cpp's
+   last compile; its source has not changed since.
+ - Debug exe: 21:31:43, stamp 19:35:40, sha256 caa9c8871d37...
+TEST COPY: C:\SankoTV-TestCopies\TEST COPY - SpaceExplorer_004, FR (scratchpad make_fr_copy.py, from the user's
+ Downloads\SankoTV_Save _test_Files\SpaceShip\SpaceExplorer_001\SpaceExplorer_004.sankotv; 63 paths rewritten, 0
+ missing, 60 asset files). HAND TEST LIST: Documents\SankoTV-Design\handtest_FR.md (7 steps).
+NOT COMMITTED: FR waits for hand test FR. Then: commit FR (sha_FR_green2.txt plus HANDOFF), then round 4A; the A/B only
+ after "I'm away".
+
 ## STATUS 2026-12-12 (17:43): HAND TEST GA-d2 REPEATED WITH THE DEV RECORDER (20261212-173506) - RIGHT BUILD, RIGHT COPY, NO STEP FAILED; GA-d (WITH GA-d2 INSIDE IT) COMMITTED (THIS COMMIT) ON THE USER'S WORD AND PUSHED; GROUP ANIMATION (GA-a TO GA-d) FINISHED - THE ROADMAP'S STEP 4 DONE; NEXT: ROUND FR (THE USER'S ANSWERS AND SPEC IN THE 17:24 SECTION BELOW); NO ROUND 4A
 THE RECORDING: 20261212-173506, 244.9 s, from 17:35:06. system.txt: Release, git cda31afc7+dirty, built Dec  8 2026
  23:23:46 (exe sha256 1c6df1041ede..., sha_GAd3_gate.txt 7 of 7 OK at 17:30). Title bar (screenshots at 0 s and 170 s):
@@ -12275,6 +12444,13 @@ may ship in a closed-source commercial product, flag it - do not decide.
     test on a modest PC (not the RTX 4090), for speed and memory, 3D
     included"). Not licensing; a product requirement. Also the "small
     one" item 17 asks for. Nothing done.
+
+21. OPEN - SankoTV.pdb AND THE DEV RECORDER MUST NOT SHIP (opened
+    2026-12-12, the user's answer 1 after hand test FR). Since round FR,
+    Release builds write SankoTV.pdb (about 51 MB, beside the exe) so the
+    freeze watchdog can name functions. Neither the .pdb nor the recorder
+    (the CMake option SANKOTV_DEV_RECORDER, below) goes to customers.
+    Nothing done.
 
 ALSO BEFORE SELLING, not licensing: the Developer Recorder below comes out.
 

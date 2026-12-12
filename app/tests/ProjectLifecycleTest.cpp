@@ -64947,6 +64947,357 @@ void runGroupWarmPass(const QString &scratch)
     shotcam::clearDepthCachesForTest();
 }
 
+// ---- (fr) ROUND FR (2026-12-12; the user's answers to the review of recording 20261210-091948). Answer 5: "trim the
+// layer copies back to the normal 256 MB when Play ends" - the review found the working set up to 1.4 GB higher for
+// many minutes after Play: the copies past the budget were let go of only when a later paint needed the room. Answer
+// 6: "a project undone back to its saved state counts as saved again" - five times the user deleted panels, exported
+// a shot and undid every delete, and the project stayed unsaved for hours (a star, the question at exit, a recovery
+// copy every 2 minutes). Both reached the user's way: Play and its end by Space, the loop buttons and the film's end
+// (gad2::play: Windows' own clicks and key); the save, the edits, Undo and Redo by their keys through the window
+// system; a button by the pen. Nothing judged by the clock.
+namespace fr {
+// The preview's picture of `panel` at `frame` of `frames`, at `size` (as gad2's own pictures are drawn).
+QImage pictureOf(const Panel &panel, int frame, int frames, const QSize &size)
+{
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    const shotcam::Stage st = panel.stage();
+    shotcam::drawShot(painter, panel, st, shotcam::neutral(st), QRectF(QPointF(0, 0), size), false,
+                      shotcam::panelAt(frame, frames));
+    painter.end();
+    return image;
+}
+int panelCount(workspace::Rig &r)
+{
+    Scene *s0 = r.window.scenesForTest().value(0);
+    return s0 ? s0->panels.size() : -1;
+}
+// The main window's titles in a recording's log, in order.
+QStringList titlesIn(const QString &sessionDir)
+{
+    QStringList titles;
+    QFile f(sessionDir + QStringLiteral("/events.jsonl"));
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+        while (!f.atEnd()) {
+            const QJsonObject o = QJsonDocument::fromJson(f.readLine()).object();
+            if (o.value(QLatin1String("type")).toString() == QLatin1String("windowTitle"))
+                titles << o.value(QLatin1String("title")).toString();
+        }
+    return titles;
+}
+} // namespace fr
+
+void runFreezeRoundPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (fr) round FR: the copies trimmed as Play ends, and saved again after Undo ---" << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/fr");
+    const QSize kMaximised(1920, 1040);
+    const qint64 budget = 256ll * 1024 * 1024;
+    shotcam::setMipBudgetForTest(0, 0);
+    shotcam::setWarmForTest(true);
+
+    // (fr-p1) THE PLAY ENDS AT THE FILM'S END: the 60-layer crowd's longer panel (324 frames, 13.5 s: the GA-d2 hand
+    // test's) played once in a maximised window with the copies made ahead. While the plan holds them the cache is past
+    // the budget (the control); as the Play stops on the film's last frame, the copies longest unused go until the
+    // cache holds no more than the budget. Then, at rest, it holds no more than the budget or the paused picture's own
+    // copies, whichever is more. THE LONGER PANEL, NOT THE 2-SECOND ONE (changed before it passed in both builds, gate
+    // FR1): in Debug a paint of the crowd takes about a second, and the 2-second panel played once reached its end in
+    // the same turn of the loop as the plan was made - "planned 0": the clock decided whether the plan was ever seen
+    // held. 13.5 s gives a Debug build a dozen paints after the plan (as (gad2-4) plays it).
+    gad2::Run once;
+    shotcam::WarmStats beforeOnce, atRest;
+    qint64 heldOnce = -1, restOnce = -1, pausedOwn = -1;
+    QSize pausedSize;
+    beforeOnce = shotcam::warmStatsForTest();
+    gad2::play(
+        once, dir + QStringLiteral("/once"), kMaximised, 324, true, 0,
+        [&](Rig &, Panel &) { heldOnce = shotcam::layerMipBytesForTest(); },
+        [&](Rig &r, Panel &panel) {
+            atRest = shotcam::warmStatsForTest();
+            restOnce = shotcam::layerMipBytesForTest();
+            pausedSize = r.animatic->previewPictureRectForTest().size();
+            shotcam::clearDepthCachesForTest();
+            if (!pausedSize.isEmpty())
+                fr::pictureOf(panel, 323, 324, pausedSize);
+            pausedOwn = shotcam::layerMipBytesForTest();
+        });
+    const int trimsOnce = atRest.trims - beforeOnce.trims;
+    check(QStringLiteral("(fr-p1) THE COPIES GO BACK TO THE BUDGET AS THE PLAY ENDS (the user's answer 5): the 60-layer "
+                         "crowd's longer panel (324 frames, the GA-d2 hand test's) played once with Space in a maximised "
+                         "window, the copies made ahead past the 256 MB budget while it played; as it stops on the "
+                         "film's last frame they are trimmed to the budget or less, and at rest the cache holds no more "
+                         "than the budget or the paused picture's own copies, whichever is more"),
+          once.opened && once.started && once.ended && once.planned && heldOnce > budget && trimsOnce >= 1
+              && atRest.trimmedFrom > budget && atRest.trimmedTo <= budget && restOnce >= 0
+              && restOnce <= qMax(budget, pausedOwn),
+          QStringLiteral("opened %1, played %2, stopped %3, planned %4; held while playing %5 MB; trims %6, the last from "
+                         "%7 MB to %8 MB; at rest %9 MB (the paused picture %10 x %11 alone: %12 MB)")
+              .arg(once.opened).arg(once.started).arg(once.ended).arg(once.planned)
+              .arg(heldOnce / 1048576.0, 0, 'f', 1).arg(trimsOnce).arg(atRest.trimmedFrom / 1048576.0, 0, 'f', 1)
+              .arg(atRest.trimmedTo / 1048576.0, 0, 'f', 1).arg(restOnce / 1048576.0, 0, 'f', 1)
+              .arg(pausedSize.width()).arg(pausedSize.height()).arg(pausedOwn / 1048576.0, 0, 'f', 1));
+
+    // (fr-p2) A PAUSE ENDS IT TOO, AND NOTHING DRAWN CHANGES: the same panel looped (Loop Start, Loop End, Space) and
+    // paused with Space - the cache trimmed to the budget; then the playing picture at frame 26 drawn from what the
+    // trim left equals the one drawn with every copy made afresh, byte for byte. Control: frame 26 against 27 differ.
+    gad2::Run looped;
+    shotcam::WarmStats beforeLoop = shotcam::warmStatsForTest(), afterPause;
+    QImage fromTrimmed, fromFresh, nextFrame;
+    gad2::play(looped, dir + QStringLiteral("/looped"), kMaximised, 48, true, 2, {}, [&](Rig &, Panel &panel) {
+        afterPause = shotcam::warmStatsForTest();
+        fromTrimmed = fr::pictureOf(panel, 25, 48, QSize(1280, 720));
+        shotcam::clearDepthCachesForTest();
+        fromFresh = fr::pictureOf(panel, 25, 48, QSize(1280, 720));
+        nextFrame = fr::pictureOf(panel, 26, 48, QSize(1280, 720));
+    });
+    const int trimsLoop = afterPause.trims - beforeLoop.trims;
+    const int differ = !fromTrimmed.isNull() && !fromFresh.isNull() ? gaui::differing(fromTrimmed, fromFresh) : -1;
+    const int oneFrame = !fromFresh.isNull() && !nextFrame.isNull() ? gaui::differing(fromFresh, nextFrame) : -1;
+    check(QStringLiteral("(fr-p2) A PAUSE ENDS THE PLAY TOO, AND NOTHING DRAWN CHANGES: the panel looped and paused with "
+                         "Space - the copies trimmed to the budget; the playing picture at frame 26 drawn from what the "
+                         "trim left equals the one drawn with every copy made afresh, byte for byte"),
+          looped.opened && looped.started && looped.ended && trimsLoop >= 1 && afterPause.trimmedTo <= budget
+              && differ == 0,
+          QStringLiteral("opened %1, played %2, paused %3; trims %4, the last to %5 MB; %6 px differ")
+              .arg(looped.opened).arg(looped.started).arg(looped.ended).arg(trimsLoop)
+              .arg(afterPause.trimmedTo / 1048576.0, 0, 'f', 1).arg(differ));
+    check(QStringLiteral("(fr-p2) control: the comparison sees one frame of the move (frame 26 against 27 differ)"),
+          oneFrame > 1000, QStringLiteral("%1 px differ").arg(oneFrame));
+    shotcam::clearDepthCachesForTest();
+
+    // (fr-u1) SAVED AGAIN AFTER UNDO (the user's answer 6): a small project saved with Ctrl+S; Ctrl+Shift+D duplicates
+    // its panel (unsaved: the star; a recovery tick writes a copy - the control); Ctrl+Z takes it back - the project
+    // is saved again: no star, nothing to ask at exit, and the next recovery tick writes nothing.
+    {
+        const gad::Many saved = gad::writeManyProject(dir + QStringLiteral("/undo"), 3, QStringLiteral("Saved Again"), 24);
+        Rig r(saved.path, QSize(1880, 900));
+        auto keysHere = [&] {
+            r.window.activateWindow();
+            l3k::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+            r.canvas->setFocus(Qt::OtherFocusReason);
+            pump(40);
+        };
+        auto *rec = devrec::Recorder::instance();
+        rec->setOutputRoot(dir + QStringLiteral("/rec"));
+        bool savedFirst = false, dirtied = false, copyWhileDirty = false, undone = false, savedAgain = false,
+             noCopy = false, redoDirty = false, savedTwice = false, offStackStays = false;
+        int panels0 = -1;
+        QString recDir;
+        if (r.ok) {
+            keysHere();
+            rec->startRecording();
+            recDir = rec->sessionDir();
+            panels0 = fr::panelCount(r);
+            l3k::key(Qt::Key_S, Qt::ControlModifier); // Save
+            savedFirst = r.window.waitForSaveForTest() && !r.window.isDirty();
+            pump(100);
+            keysHere();
+            l3k::key(Qt::Key_D, Qt::ControlModifier | Qt::ShiftModifier); // Duplicate Panel
+            pump(250);
+            dirtied = r.window.isDirty() && r.window.isWindowModified() && fr::panelCount(r) == panels0 + 1;
+            copyWhileDirty = r.window.fireRecoveryTickForTest();
+            keysHere();
+            l3k::key(Qt::Key_Z, Qt::ControlModifier); // Undo
+            pump(250);
+            undone = fr::panelCount(r) == panels0;
+            savedAgain = !r.window.isDirty() && !r.window.isWindowModified() && !r.window.shouldPromptToSave();
+            noCopy = !r.window.fireRecoveryTickForTest();
+            // (fr-u2) Redo takes it away from the saved place again; Undo back to it once more.
+            keysHere();
+            l3k::key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier); // Redo
+            pump(250);
+            redoDirty = r.window.isDirty() && fr::panelCount(r) == panels0 + 1;
+            keysHere();
+            l3k::key(Qt::Key_Z, Qt::ControlModifier);
+            pump(250);
+            savedTwice = !r.window.isDirty() && fr::panelCount(r) == panels0;
+            // (fr-u3) the control: a change Undo cannot take back - Symmetry switched on with its button - between the
+            // duplicate and its undo: the project stays unsaved.
+            keysHere();
+            l3k::key(Qt::Key_D, Qt::ControlModifier | Qt::ShiftModifier);
+            pump(250);
+            auto *symmetry = r.storyboard->findChild<QAbstractButton *>(QStringLiteral("toolSymmetry"));
+            const bool symWas = symmetry && symmetry->isChecked();
+            if (symmetry)
+                l3k::penClick(symmetry, QPointF(symmetry->rect().center()));
+            pump(200);
+            const bool symOn = symmetry && symmetry->isChecked() != symWas;
+            keysHere();
+            l3k::key(Qt::Key_Z, Qt::ControlModifier);
+            pump(250);
+            offStackStays = symOn && fr::panelCount(r) == panels0 && r.window.isDirty()
+                && r.window.shouldPromptToSave();
+            rec->stopRecording();
+        }
+        check(QStringLiteral("(fr-u1) SAVED AGAIN AFTER UNDO (the user's answer 6): a project saved with Ctrl+S, its panel "
+                             "duplicated with Ctrl+Shift+D (unsaved: the star, and a recovery tick writes a copy - the "
+                             "control), then Ctrl+Z - the project is saved again: no star, nothing to ask at exit, and the "
+                             "next recovery tick writes nothing"),
+              r.ok && savedFirst && dirtied && copyWhileDirty && undone && savedAgain && noCopy,
+              QStringLiteral("opened %1, saved %2, duplicated and unsaved %3, a copy while unsaved %4, undone %5, saved "
+                             "again %6, no copy after %7")
+                  .arg(r.ok).arg(savedFirst).arg(dirtied).arg(copyWhileDirty).arg(undone).arg(savedAgain).arg(noCopy));
+        check(QStringLiteral("(fr-u2) Redo (Ctrl+Shift+Z) takes it from the saved place again - unsaved - and Ctrl+Z "
+                             "brings it back saved"),
+              redoDirty && savedTwice, QStringLiteral("redo unsaved %1, saved again %2").arg(redoDirty).arg(savedTwice));
+        check(QStringLiteral("(fr-u3) control: a change Undo cannot take back (Symmetry switched on with its button) "
+                             "between the duplicate and its undo - the project stays unsaved"),
+              offStackStays, QStringLiteral("%1").arg(offStackStays));
+        const QStringList titles = fr::titlesIn(recDir);
+        int starAt = -1, cleanAfter = -1;
+        for (int i = 0; i < titles.size(); ++i)
+            if (starAt < 0 && titles.at(i).endsWith(QLatin1Char('*')))
+                starAt = i;
+            else if (starAt >= 0 && cleanAfter < 0 && !titles.at(i).endsWith(QLatin1Char('*')))
+                cleanAfter = i;
+        check(QStringLiteral("(fr-u4) the recorder's log has the window's title: the project's name at the start, the "
+                             "star as the duplicate made it unsaved, and the title without it after the undo"),
+              !titles.isEmpty() && titles.first().contains(QLatin1String("Saved Again"))
+                  && !titles.first().endsWith(QLatin1Char('*')) && starAt > 0 && cleanAfter > starAt,
+              QStringLiteral("[%1]").arg(titles.join(QLatin1String(" | "))));
+    }
+}
+
+// ---- (frrep) ROUND FR, part d: TRYING TO REPRODUCE THE FREEZES (the user's word of 2026-12-12: "try to reproduce the
+// freezes in a slice that opens no window on my screen, if you can: the Select tool and its shapes flyout, a layer's
+// eye, the timeline, Preferences, Space-pan"). A MEASUREMENT, NOT A CHECK: it judges nothing, counts no check, and
+// runs only when asked for by name - with QT_QPA_PLATFORM=offscreen, no window reaches a screen:
+//   SANKO_LIFECYCLE_ONLY=frrep  SANKO_FR_PROJECT=<a copy of the project to open>  SANKO_FR_OUT=<a folder for the log>
+// The project is opened in a 1920 x 1040 window with the Dev Recorder on (its freeze watchdog included), each step
+// done the user's way, and the longest the app's thread went without running during it printed; the recording's
+// summary lists every freeze with the main thread's stack.
+void runFreezeReproduction(const QString &scratch)
+{
+    using namespace workspace;
+    const QString project = qEnvironmentVariable("SANKO_FR_PROJECT");
+    const QString outDir = qEnvironmentVariable("SANKO_FR_OUT", scratch + QStringLiteral("/frrep"));
+    if (project.isEmpty() || !QFileInfo::exists(project)) {
+        out() << "FRREP refused: SANKO_FR_PROJECT must name a project file" << Qt::endl;
+        return;
+    }
+    out() << "--- (frrep) a measurement, not a check: the freezes of recording 20261210-091948 tried again ("
+          << QGuiApplication::platformName() << ") ---" << Qt::endl;
+    Rig r(project, QSize(1920, 1040));
+    if (!r.ok) {
+        out() << "FRREP: the project did not open" << Qt::endl;
+        return;
+    }
+    // The longest the app's thread went without running, from a 10 ms probe (as the recorder's).
+    QElapsedTimer probeClock;
+    probeClock.start();
+    qint64 probeLast = 0, worst = 0;
+    QTimer probe;
+    probe.setInterval(10);
+    QObject::connect(&probe, &QTimer::timeout, [&] {
+        const qint64 now = probeClock.elapsed();
+        worst = qMax(worst, now - probeLast);
+        probeLast = now;
+    });
+    probe.start();
+    auto *rec = devrec::Recorder::instance();
+    rec->setOutputRoot(outDir);
+    rec->startRecording();
+    const QString session = rec->sessionDir();
+    auto keysHere = [&] {
+        r.window.activateWindow();
+        l3k::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+    };
+    // The pen hovering over `w` from `a` to `b` in `steps` moves `ms` apart (no button: a hover).
+    auto hoverPen = [&](QWidget *w, QPointF a, QPointF b, int steps, int ms) {
+        QWindow *target = w->window()->windowHandle();
+        if (!target)
+            return;
+        for (int i = 0; i <= steps; ++i) {
+            const QPointF at = a + (b - a) * (double(i) / steps);
+            const QPointF global = w->mapToGlobal(at);
+            const QPointF local = global - QPointF(target->mapToGlobal(QPoint(0, 0)));
+            QWindowSystemInterface::handleTabletEvent(target, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                      int(QPointingDevice::PointerType::Pen), Qt::NoButton, 0.0, 0, 0,
+                                                      0, 0, 0, 7052);
+            QWindowSystemInterface::flushWindowSystemEvents();
+            pump(ms);
+        }
+    };
+    QStringList rows;
+    auto step = [&](const QString &what, const std::function<void()> &doIt) {
+        const int freezesBefore = rec->freezesForTest();
+        pump(300);
+        probeLast = probeClock.elapsed();
+        worst = 0;
+        doIt();
+        pump(3000); // the review's freezes began up to 3 s after the press
+        rows << QStringLiteral("%1: the longest the app's thread did not run %2 ms; freezes over 500 ms %3")
+                    .arg(what, -44).arg(worst).arg(rec->freezesForTest() - freezesBefore);
+    };
+    const QPointF canvasMid(r.canvas->width() / 2.0, r.canvas->height() / 2.0);
+    for (int i = 0; i < 4; ++i) {
+        keysHere();
+        l3k::key(Qt::Key_B); // the Brush first, as in the recording (Select pressed from another tool)
+        pump(200);
+        step(QStringLiteral("A%1 Select, its flyout, the pen over the canvas").arg(i + 1), [&] {
+            auto *select = r.storyboard->findChild<QAbstractButton *>(QStringLiteral("toolSelect"));
+            if (select)
+                l3k::penClick(select, QPointF(select->rect().center()));
+            pump(150);
+            hoverPen(r.canvas, canvasMid - QPointF(200, 100), canvasMid + QPointF(200, 100), 60, 50);
+        });
+    }
+    const auto eyes = r.storyboard->findChildren<QAbstractButton *>(QStringLiteral("layerEye"));
+    for (int i = 0; i < qMin(6, int(eyes.size())); ++i) {
+        QAbstractButton *eye = eyes.at(i);
+        step(QStringLiteral("B%1 a layer's eye, twice").arg(i + 1), [&] {
+            l3k::penClick(eye, QPointF(eye->rect().center()));
+            pump(500);
+            l3k::penClick(eye, QPointF(eye->rect().center()));
+        });
+    }
+    for (int i = 0; i < 4; ++i)
+        step(QStringLiteral("C%1 a press on the timeline").arg(i + 1), [&] {
+            l3k::penClick(r.surface, QPointF(120.0 + i * 180.0, r.surface->height() * 0.55));
+        });
+    for (int i = 0; i < 2; ++i)
+        step(QStringLiteral("D%1 Preferences opened and closed").arg(i + 1), [&] {
+            QAction *prefs = nullptr;
+            for (QAction *a : r.window.findChildren<QAction *>())
+                if (a->text().remove(QLatin1Char('&')).startsWith(QLatin1String("Preferences")))
+                    prefs = a;
+            if (!prefs)
+                return;
+            QTimer::singleShot(1500, &r.window, [] {
+                if (QWidget *box = QApplication::activeModalWidget())
+                    box->close();
+            });
+            prefs->trigger();
+        });
+    for (int i = 0; i < 3; ++i)
+        step(QStringLiteral("E%1 Space held, the canvas panned").arg(i + 1), [&] {
+            keysHere();
+            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                nullptr, QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+            pump(200);
+            libbox::pointerTo(r.canvas, canvasMid, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            for (int k = 1; k <= 30; ++k) {
+                libbox::pointerTo(r.canvas, canvasMid + QPointF(k * 6.0, k * 3.0), QEvent::MouseMove, Qt::LeftButton,
+                                  Qt::NoButton);
+                pump(30);
+            }
+            libbox::pointerTo(r.canvas, canvasMid + QPointF(180, 90), QEvent::MouseButtonRelease, Qt::NoButton,
+                              Qt::LeftButton);
+            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                nullptr, QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+        });
+    rec->stopRecording();
+    probe.stop();
+    for (const QString &row : rows)
+        out() << "  " << row << Qt::endl;
+    out() << "  the recording (its summary lists every freeze with the main thread's stack): " << session << Qt::endl;
+    r.window.markCleanForTest();
+}
+
 // ---- (gad2m) ROUND GA-d2: THE MEASUREMENTS (the user's word of 2026-12-08: "Report the measurements for the 2-second panel
 // and a longer one"; answer 1: "Explain the 2150 ms stall too"). A MEASUREMENT, NOT A CHECK: it judges nothing, counts no
 // check, and runs only when asked for by name:
@@ -68256,6 +68607,20 @@ int main(int argc, char **argv)
               << Qt::endl;
         return g_failures;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("fr")) {
+        runFreezeRoundPass(scratch); // round FR: the copies trimmed as Play ends, and saved again after Undo
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("frrep")) {
+        runFreezeReproduction(scratch); // round FR: the review's freezes tried again - a measurement, not a check
+        out() << QStringLiteral("FRREP done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return 0;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("gad2m")) {
         runGroupWarmMeasurement(scratch); // round GA-d2: a measurement for the user, not a check - it judges nothing
         out() << QStringLiteral("GAD2M done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
@@ -68730,6 +69095,7 @@ int main(int argc, char **argv)
     runGroupSwingPass(scratch);   // group animation, round GA-c: the swing point, joining and leaving, Ungroup, copies
     runGroupScalePass(scratch);   // group animation, round GA-d: a 3D layer in a sized group sharp, the measured panels
     runGroupWarmPass(scratch);    // round GA-d2: the copies a Play will need, made ahead (hand test GA-d step 8)
+    runFreezeRoundPass(scratch);  // round FR: the copies trimmed as Play ends, and saved again after Undo
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

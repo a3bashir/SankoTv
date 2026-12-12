@@ -282,7 +282,8 @@ void setMipBudgetForTest(qint64 bytes, qint64 most = 0);
 // frame will draw are worked out once per panel (at its second paint through one camera; not for a camera that
 // moves) and made on a worker thread, first needed first, by the code a paint makes them with - and kept while the
 // Play lasts, up to the most the cache may hold. warmEnds (pause, a stop, the preview's end) lets them go back to
-// the budget's rule. Nothing drawn changes: only when a copy is made, and which are kept.
+// the budget's rule, and since round FR lets go of the copies longest unused until the cache holds no more than its
+// budget (256 MB). Nothing drawn changes: only when a copy is made, and which are kept.
 void warmShot(const Panel &panel, const Stage &stage, const CameraState &state, const QRectF &target,
               int frames, double at);
 void warmEnds();
@@ -303,6 +304,12 @@ struct WarmStats
     double planMs = 0.0; // the latest plan's working-out, on the app's thread (a measurement)
     bool held = false;
     bool cameraMoves = false;
+    // Round FR: the cache trimmed back to its budget as a Play ended (warmEnds) - how often, and the latest trim's
+    // bytes before and after.
+    int trims = 0;
+    int trimmedCopies = 0;
+    qint64 trimmedFrom = 0;
+    qint64 trimmedTo = 0;
 };
 void setWarmForTest(bool on);
 void waitWarmIdleForTest();
