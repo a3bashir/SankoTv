@@ -521,6 +521,21 @@ target_compile_definitions(SankoProjectLifecycle PRIVATE
 target_sources(SankoCameraTest PRIVATE
     tests/Model3DChecks.cpp
     tests/Model3DChecks.h)
+# CAMERA PHASE 4, ROUND 4A (2026-12-12): THE 3D SHOT CAMERA'S ENGINE, NO UI YET - the camera in the set, its keys and
+# evaluation (src/camera/Camera3D), a panel drawn through it with cards, models, Layer Order and Depth-Tested
+# (src/camera/Shot3D; the set's pictures in src/scene3d/ModelRenderer). As round 3A's engine was, NOT YET IN
+# SankoTV.exe: the Camera family's (c4a) checks and its measurement slice (c4m) build it; round 4B links it into the
+# application. No new library: OpenGL through Qt GUI, the camera's maths in SankoTV's own code.
+target_sources(SankoCameraTest PRIVATE
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
+    src/camera/Shot3D.cpp
+    src/camera/Shot3D.h
+    tests/Camera3DChecks.cpp
+    tests/Camera3DChecks.h)
+# The (c4m) measurements draw the sample room (made for SankoTV, as the lifecycle family's (l3) checks import it).
+target_compile_definitions(SankoCameraTest PRIVATE
+    SANKO_MODELS3D_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/models3d")
 
 # SankoModel3DProbe <report.txt> <pictures-folder> <model>...: round 3A's
 # MEASURING TOOL (import time, a full picture and a half-size one, memory).

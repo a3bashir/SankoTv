@@ -26,6 +26,7 @@
 #include "export/MovieEncoder.h"
 #include "export/ProjectExport.h"
 #include "Model3DChecks.h"
+#include "Camera3DChecks.h"
 
 #include <QApplication>
 #include <QHash>
@@ -697,6 +698,28 @@ int main(int argc, char **argv)
         QDir(scratch).removeRecursively();
         ts << "\nRESULT " << (g_failures ? "FAIL" : "PASS") << " (checks=" << g_checks
            << " failures=" << g_failures << ") - the (m3) slice only\n";
+        outFile.close();
+        return g_failures;
+    }
+    // SANKO_CAMERA_ONLY=c4a: the 3D shot camera's checks alone (Camera Phase 4, round 4A); c4m: its measurements
+    // (playback, scrubbing, MP4 export, memory; decision 7's stretch on a real model) - a table, never judged.
+    if (qEnvironmentVariable("SANKO_CAMERA_ONLY") == QLatin1String("c4a")
+        || qEnvironmentVariable("SANKO_CAMERA_ONLY") == QLatin1String("c4m")) {
+        const bool measure = qEnvironmentVariable("SANKO_CAMERA_ONLY") == QLatin1String("c4m");
+        auto say = [&ts](const QString &line) {
+            ts << line << "\n";
+            ts.flush();
+        };
+        if (measure) {
+            ts << "--- (c4m) the 3D shot camera's measurements (SANKO_CAMERA_ONLY=c4m) ---\n";
+            runCamera3DMeasurements(scratch, say);
+        } else {
+            ts << "--- (c4a) the 3D shot camera (SANKO_CAMERA_ONLY=c4a) ---\n";
+            runCamera3DChecks(scratch, check, say);
+        }
+        QDir(scratch).removeRecursively();
+        ts << "\nRESULT " << (g_failures ? "FAIL" : "PASS") << " (checks=" << g_checks
+           << " failures=" << g_failures << ") - the (" << (measure ? "c4m" : "c4a") << ") slice only\n";
         outFile.close();
         return g_failures;
     }
@@ -4828,6 +4851,10 @@ int main(int argc, char **argv)
     // ---- (m3) Camera Phase 3, round 3A: the 3D drawing engine (tests/Model3DChecks.cpp) ----------------
     ts << "--- (m3) the 3D drawing engine: models read and drawn ---\n";
     runModel3DChecks(scratch, check);
+
+    // ---- (c4a) Camera Phase 4, round 4A: the 3D shot camera's engine (tests/Camera3DChecks.cpp) -------------
+    ts << "--- (c4a) the 3D shot camera: its keys, the cards and the models through it ---\n";
+    runCamera3DChecks(scratch, check, [&ts](const QString &line) { ts << line << "\n"; });
 
     delete scene;
     QDir(scratch).removeRecursively();

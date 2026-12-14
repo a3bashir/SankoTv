@@ -11207,6 +11207,27 @@ void runTimelineLookPass(const QString &scratch)
               AnimaticTimeline::labelColumnWidthForTest() == 134 && tl->rulerLabelStepForTest() == 3,
               QStringLiteral("column %1, step %2").arg(AnimaticTimeline::labelColumnWidthForTest())
                   .arg(tl->rulerLabelStepForTest()));
+        // THE DESIGN'S 80 px SHOTS ROW (kPanelDefaultH), SET HERE (round 4A, 2026-12-12). The SHOTS row takes
+        // the height the timeline has left, and a clip is the row less 4 px; the window restores the layout
+        // the passes before this one saved, and this program clears its settings when it starts. So alone
+        // (the scenesshots slice) the row was 92 px, the clip 88 and its thumbnail rightly 96x54, while in
+        // the full run the row was 80 and the clip 76. The pass now sets the row itself, through the
+        // workspace splitter as the user drags it, whatever ran before - and puts the splitter back as it
+        // found it at the end of this block, so the passes after it see the layout they always saw.
+        auto *split = r.storyboard->findChild<QSplitter *>(QStringLiteral("workspaceSplitter"));
+        const QList<int> splitBefore = split ? split->sizes() : QList<int>();
+        auto shotsRowTo = [&](int px) {
+            for (int i = 0; split && i < 3 && tl->shotsTrackHeightForTest() != px; ++i) {
+                const QList<int> sizes = split->sizes();
+                const int total = sizes.value(0) + sizes.value(1);
+                const int want = sizes.value(1) + px - tl->shotsTrackHeightForTest();
+                split->setSizes({total - want, want});
+                pump(200);
+            }
+            return tl->shotsTrackHeightForTest();
+        };
+        const int shotsBefore = tl->shotsTrackHeightForTest();
+        const int shots80 = shotsRowTo(80);
         const QVariantMap c0 = tl->clipPartsForTest(0), c3 = tl->clipPartsForTest(3);
         const QRect clip0 = tl->clipRectForTest(0);
         // SCENES + SHOTS (2026-11-18, Figma 621:716): a scene's clips touch - the body is the
@@ -11215,12 +11236,16 @@ void runTimelineLookPass(const QString &scratch)
         // give up its share of the gap there - (ss) measures that; this sample is one scene.
         // (CHANGED 2026-11-26, the user's note 5 after hand test I2-1: a thumbnail keeps its picture's
         // shape. It read "thumbnail at (6,6) 114x42" - a strip across the clip, cropped to fill.)
-        check(QStringLiteral("(aw) A 3 s CLIP at 42 px/s is 126 wide: its body the whole 126 (a scene's clips "
-                             "touch; it was 124, a 2 px gap), thumbnail at (6,6) 75x42 - its 16 : 9 picture whole "
-                             "in the 42 px over the name - number at (10,9), "
+        // (CHANGED 2026-12-12, round 4A: the row's height is set by the pass - see shotsRowTo above. It read
+        // "A 3 s CLIP at 42 px/s is 126 wide: ..." and took the clip's height from whatever the window had.)
+        check(QStringLiteral("(aw) A 3 s CLIP at 42 px/s on the design's 80 px SHOTS row (set by this pass, "
+                             "whatever the passes before it left) is 126 x 76: its body the whole 126 (a scene's "
+                             "clips touch; it was 124, a 2 px gap), thumbnail at (6,6) 75x42 - its 16 : 9 picture "
+                             "whole in the 42 px over the name - number at (10,9), "
                              "name at (8, bottom-20) 80 wide, pill 28x18 at (right-33, bottom-22); all shown"),
-              c0.value(QStringLiteral("body")).toString()
-                      == QStringLiteral("%1,%2 126x%3").arg(clip0.x()).arg(clip0.y()).arg(clip0.height())
+              shots80 == 80 && clip0.height() == 76
+                  && c0.value(QStringLiteral("body")).toString()
+                      == QStringLiteral("%1,%2 126x76").arg(clip0.x()).arg(clip0.y())
                   && c0.value(QStringLiteral("thumb")).toString()
                       == QStringLiteral("%1,%2 75x42").arg(clip0.x() + 6).arg(clip0.y() + 6)
                   && c0.value(QStringLiteral("number")).toString().startsWith(
@@ -11232,8 +11257,21 @@ void runTimelineLookPass(const QString &scratch)
                   && c0.value(QStringLiteral("thumbShown")).toBool()
                   && c0.value(QStringLiteral("nameShown")).toBool()
                   && c0.value(QStringLiteral("pillShown")).toBool(),
-              QStringLiteral("clip %1,%2 %3x%4; %5").arg(clip0.x()).arg(clip0.y()).arg(clip0.width())
-                  .arg(clip0.height()).arg(QJsonDocument(QJsonObject::fromVariantMap(c0)).toJson(QJsonDocument::Compact)));
+              QStringLiteral("SHOTS row %1 before, %2 set; clip %3,%4 %5x%6; %7").arg(shotsBefore).arg(shots80)
+                  .arg(clip0.x()).arg(clip0.y()).arg(clip0.width()).arg(clip0.height())
+                  .arg(QJsonDocument(QJsonObject::fromVariantMap(c0)).toJson(QJsonDocument::Compact)));
+        // Control: the thumbnail follows the row's height - on a 92 px row (a fresh window's, as the slice
+        // alone had it: an 88 px clip) the same clip's picture is 96x54, so the row must be set for the check
+        // above to hold.
+        {
+            const int shots92 = shotsRowTo(92);
+            const QString thumb92 = tl->clipPartsForTest(0).value(QStringLiteral("thumb")).toString();
+            const int back = shotsRowTo(80);
+            check(QStringLiteral("(aw) control: on a 92 px SHOTS row (a fresh window's) the 3 s clip's thumbnail "
+                                 "is 96x54, not 75x42 - it follows the row's height; the row set back to 80"),
+                  shots92 == 92 && thumb92.endsWith(QStringLiteral(" 96x54")) && back == 80,
+                  QStringLiteral("row %1, thumbnail %2, back %3").arg(shots92).arg(thumb92).arg(back));
+        }
         // (CHANGED 2026-11-26, as above: it read "keeps the thumbnail (72 wide)" and asked for 72x42.)
         check(QStringLiteral("(aw) the 2 s clip (84 px, its body the whole 84; it was 82) hides its NAME and "
                              "keeps the thumbnail (72 wide, so 41 high: its picture's shape) and the pill"),
@@ -11275,6 +11313,10 @@ void runTimelineLookPass(const QString &scratch)
                              "least 120 px apart: 60 px/s -> 2 s, 120 px/s -> 1 s, 12 px/s -> 10 s"),
               s100 == 2 && s200 == 1 && s20 == 10,
               QStringLiteral("%1 %2 %3").arg(s100).arg(s200).arg(s20));
+        if (split && splitBefore.size() == 2) { // the layout as this block found it (see shotsRowTo)
+            split->setSizes(splitBefore);
+            pump(200);
+        }
     }
 
     // ---- the painted colours, read from the canvas's own grab ----------------------

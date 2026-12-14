@@ -27,12 +27,55 @@
 #include "View3D.h"
 
 #include <QImage>
+#include <QMatrix4x4>
+#include <QPointF>
 #include <QSize>
 #include <QString>
+#include <QVector>
+#include <QVector3D>
 
 #include <memory>
 
 namespace sanko3d {
+
+// A SET OF MODELS SEEN BY ONE CAMERA (Camera Phase 4, round 4A, 2026-12-12; Figma C4-1, fixes F7 and F8). Every model
+// is drawn from the same eye into the same depth, so the models hide each other (F7), and each comes back as its own
+// picture - itself where it is the nearest - so that a drawing between two 3D layers in the Layers panel stays between
+// them (Layer Order). THE DEPTH PICTURE (F8; Phase 3 read colour only): the cards of a Depth-Tested scene are hidden
+// where a model is nearer than them, a hair (kCardHair) pulled towards the camera so that a card standing on a 3D
+// floor is not cut at its feet; with a smooth edge the depth is worked at twice the picture's size each way and the
+// hidden part's edge comes back as coverage.
+struct SetModel
+{
+    const Model *model = nullptr;
+    QMatrix4x4 place; // its own space to the set's (metres)
+    View view;        // its look, its sun (in its own space), the even light, Lines and the line's width; not its angle
+};
+// The camera: the set's space to the eye's (the eye looks along -Z, +Y up), and the lens as a pinhole - `focal`
+// pixels, the line of sight at `centre` (pixels from the picture's top left) - for a picture of `size` pixels.
+struct SetView
+{
+    QMatrix4x4 toEye;
+    double focal = 1.0;
+    QPointF centre;
+    QSize size;
+};
+// A card's quad in the set (metres): only its plane counts, so it may be drawn as large as it likes.
+struct SetCard
+{
+    QVector3D corners[4];
+};
+struct SetPictures
+{
+    QVector<QImage> pictures; // per model: Format_RGBA8888_Premultiplied, `size`; transparent where it is not seen
+    QVector<QImage> hidden;   // per card: Format_Grayscale8, `size`: 255 where a model is in front of it
+    QVector<float> distance;  // when asked: the nearest model's distance in front of the eye (metres) for each pixel
+    QSize distanceSize;       //   of `size` x `edgeTimes`, row 0 the top; infinity where there is none
+};
+// How far a Depth-Tested card is pulled towards the camera: this share of its distance.
+constexpr float kCardHair = 0.001f;
+// The near plane of the cards' depth test (metres): a card nearer than this is cut (shotcam::kCardNearClip).
+constexpr float kSetNear = 0.01f;
 
 class ModelRenderer
 {
@@ -64,6 +107,21 @@ public:
     // same rectangle into half the pixels. drawPart(part) is drawPartSized(part, part.size()).
     QImage drawPartSized(const Model &model, const View &view, const QSize &frame, const QRectF &part,
                          const QSize &size, QString *error = nullptr);
+
+    // THE SET (round 4A, above): every model of `models` seen by `view`, each in its own picture, and for each card of
+    // `cards` where a model hides it - its edge worked at `edgeTimes` (1 the plain edge, 2 the smooth one) the
+    // picture's size each way. `wantDistance`: the depth picture itself too, as distances (for the checks and the
+    // measurements). Empty pictures with `*error` when it cannot be drawn.
+    SetPictures drawSet(const QVector<SetModel> &models, const SetView &view, const QVector<SetCard> &cards,
+                        int edgeTimes, bool wantDistance, QString *error = nullptr);
+    // How long the last drawSet's parts took (milliseconds): the models' pictures, the cards' masks, the reading back.
+    struct SetTiming
+    {
+        double modelsMs = 0, masksMs = 0, readMs = 0;
+    };
+    SetTiming lastSetTiming() const;
+    // The bytes of the set's own drawing surfaces kept from the last drawSet (the masks' depth and colour).
+    qint64 setSurfaceBytes() const;
 
     // How smooth the model's edges are drawn: the samples taken per pixel - 4 (as made), 2, or 0 for
     // none. Fewer cost less of the graphics card's memory (the drawing surfaces are that many times the

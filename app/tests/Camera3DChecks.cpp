@@ -1,0 +1,1253 @@
+// SankoTV CAMERA family, section (c4a) - PERMANENT (Camera Phase 4, round 4A, 2026-12-12; the plan is
+// Documents\SankoTV-Design\camera\phase4-plan.md with Figma C4-1, approved with its fixes F1-F8 and the user's
+// eleven answers). The 3D shot camera's engine, with no UI yet: its state, keys and evaluation (src/camera/Camera3D),
+// a panel's drawings as cards and its 3D layers as models through it (src/camera/Shot3D), the set's pictures and the
+// depth picture (src/scene3d/ModelRenderer, drawSet).
+//
+// THE CHECK THE ROUND STANDS ON (the user's (d)): a 2D scene switched to 3D gives the same picture, pixel for pixel,
+// at its keys and on the frames between them - a push-in that keeps the 2D zoom's log curve, a roll past 180 degrees
+// and a card the camera has passed among them. Each check has a control that shows it can fail; the round's red runs
+// (HANDOFF) break the code itself. None is judged by the clock.
+//
+// SANKO_CAMERA_ONLY=c4a runs this section alone; c4m runs the measurements (never judged).
+
+#include "Camera3DChecks.h"
+
+#include "camera/Camera3D.h"
+#include "camera/Shot3D.h"
+#include "camera/ShotCamera.h"
+#include "export/MovieEncoder.h"
+#include "StoryboardModel.h"
+
+#include "Model3D.h"
+#include "ModelRenderer.h"
+#include "View3D.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QPainter>
+#include <QtMath>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <memory>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h> // the (c4m) measurement: the process's memory as Windows counts it
+
+namespace {
+
+using namespace shotcam;
+
+QString num(double v, int digits = 6)
+{
+    return QString::number(v, 'g', digits);
+}
+
+// ---- the depth scene ------------------------------------------------------------------------------------------
+// The family's (dp) scene (CameraTest.cpp, depthPanel): Sky 0 %, Mountains 50 %, House on the picture plane, Bush
+// 150 %, each a card with line work, a 40 px MARKER square in its own colour, and an 80 px patch of a one-pixel
+// checker - so that a quarter of a pixel's difference in where a card lands shows in the picture.
+struct Marker
+{
+    const char *name;
+    QPointF centre;
+    QColor colour;
+    double depth;
+};
+const Marker kMarkers[4] = {{"Sky", {300, 260}, QColor(220, 30, 30), 0.0},
+                            {"Mountains", {900, 500}, QColor(30, 170, 60), 0.5},
+                            {"House", {1400, 620}, QColor(30, 60, 220), 1.0},
+                            {"Bush", {620, 820}, QColor(200, 30, 200), 1.5}};
+
+Panel *depthPanel(const QSize &size = QSize(1920, 1080))
+{
+    Panel *panel = makeBlankPanel(size);
+    panel->layers.removeLast();
+    for (int i = 0; i < 4; ++i) {
+        const Marker &mk = kMarkers[i];
+        Layer layer = makeRasterLayer(QString::fromLatin1(mk.name), size);
+        QPainter p(&layer.image);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(QPen(mk.colour.darker(150), 3));
+        for (int k = 0; k < 6; ++k)
+            p.drawLine(QPointF(160 * (i + 1) + 90 * k, 960), QPointF(160 * (i + 1) + 90 * k + 300, 1060));
+        p.setRenderHint(QPainter::Antialiasing, false);
+        const QPoint at = (mk.centre + QPointF(40, -40)).toPoint();
+        for (int y = 0; y < 80; ++y)
+            for (int x = y % 2; x < 80; x += 2)
+                p.fillRect(QRect(at.x() + x, at.y() + y, 1, 1), mk.colour.darker(200));
+        p.fillRect(QRectF(mk.centre - QPointF(20, 20), QSizeF(40, 40)), mk.colour);
+        if (i == 3) // the Bush: a mark by the stage's centre too, in view while the push-in nears it
+            p.fillRect(QRectF(965, 545, 30, 30), mk.colour);
+        p.end();
+        layer.parallax = mk.depth;
+        panel->layers.append(layer);
+    }
+    panel->activeLayerIndex = 1;
+    panel->setLength(3 * 24, 24); // 3 s
+    return panel;
+}
+
+CameraKey keyAt(const Panel &panel, double at, double cx, double cy, double zoom, double rotation,
+                Ease ease = Ease::Linear)
+{
+    CameraKey k;
+    k.panelUid = panel.uid.value();
+    k.at = at;
+    k.state.cx = cx;
+    k.state.cy = cy;
+    k.state.zoom = zoom;
+    k.state.rotation = rotation;
+    k.ease = ease;
+    return k;
+}
+
+CameraKey3D key3At(const Panel &panel, double at, const CameraState3D &state, Ease ease = Ease::Linear)
+{
+    CameraKey3D k;
+    k.timing.panelUid = panel.uid.value();
+    k.timing.at = at;
+    k.timing.ease = ease;
+    k.state = state;
+    return k;
+}
+
+// How two pictures differ: how many pixels, and by how much at most (any of red, green, blue).
+struct Diff
+{
+    int count = 0;
+    int most = 0;
+};
+Diff differ(const QImage &a, const QImage &b)
+{
+    Diff d;
+    if (a.size() != b.size()) {
+        d.count = -1;
+        return d;
+    }
+    const QImage x = a.convertToFormat(QImage::Format_RGBX8888), y = b.convertToFormat(QImage::Format_RGBX8888);
+    for (int r = 0; r < x.height(); ++r) {
+        const uchar *p = x.constScanLine(r), *q = y.constScanLine(r);
+        for (int c = 0; c < x.width(); ++c) {
+            int most = 0;
+            for (int k = 0; k < 3; ++k)
+                most = qMax(most, qAbs(int(p[4 * c + k]) - int(q[4 * c + k])));
+            if (most > 0) {
+                ++d.count;
+                d.most = qMax(d.most, most);
+            }
+        }
+    }
+    return d;
+}
+
+// The mean colour of the 5 x 5 pixels about `at`.
+QColor around(const QImage &image, const QPointF &at)
+{
+    const QImage x = image.convertToFormat(QImage::Format_ARGB32);
+    int r = 0, g = 0, b = 0, n = 0;
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const QPoint p = (at + QPointF(dx, dy)).toPoint();
+            if (!x.rect().contains(p))
+                continue;
+            const QColor c = x.pixelColor(p);
+            r += c.red();
+            g += c.green();
+            b += c.blue();
+            ++n;
+        }
+    return n ? QColor(r / n, g / n, b / n) : QColor();
+}
+
+bool near3(const QColor &a, const QColor &b, int tol = 12)
+{
+    return qAbs(a.red() - b.red()) <= tol && qAbs(a.green() - b.green()) <= tol && qAbs(a.blue() - b.blue()) <= tol;
+}
+
+QString colourText(const QColor &c)
+{
+    return QStringLiteral("(%1,%2,%3)").arg(c.red()).arg(c.green()).arg(c.blue());
+}
+
+bool hasColour(const QImage &image, const QColor &colour)
+{
+    const QImage x = image.convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < x.height(); ++y) {
+        const QRgb *row = reinterpret_cast<const QRgb *>(x.constScanLine(y));
+        for (int c = 0; c < x.width(); ++c)
+            if (near3(QColor(row[c]), colour, 6))
+                return true;
+    }
+    return false;
+}
+
+// ---- models made here -------------------------------------------------------------------------------------------
+// A box `size` wide, high and deep about its own centre (0, 0, 0), one colour, every face its own corners and normal
+// (counter-clockwise seen from outside).
+sanko3d::Model boxModel(const QVector3D &size, const QColor &colour)
+{
+    sanko3d::Model m;
+    m.name = QStringLiteral("box");
+    m.format = QStringLiteral("made");
+    sanko3d::Material material;
+    material.base = QVector4D(colour.redF(), colour.greenF(), colour.blueF(), 1.0f);
+    m.materials.append(material);
+    const float x0 = -size.x() / 2, y0 = -size.y() / 2, z0 = -size.z() / 2;
+    const float x1 = -x0, y1 = -y0, z1 = -z0;
+    struct Face
+    {
+        QVector3D n;
+        QVector3D c[4];
+    };
+    const Face faces[6] = {
+        {{0, 0, 1}, {{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}}},
+        {{0, 0, -1}, {{x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}}},
+        {{1, 0, 0}, {{x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}}},
+        {{-1, 0, 0}, {{x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}}},
+        {{0, 1, 0}, {{x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}}},
+        {{0, -1, 0}, {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}}},
+    };
+    for (const Face &f : faces) {
+        const quint32 b = quint32(m.vertices.size());
+        for (const QVector3D &c : f.c) {
+            sanko3d::Vertex v;
+            v.px = c.x();
+            v.py = c.y();
+            v.pz = c.z();
+            v.nx = f.n.x();
+            v.ny = f.n.y();
+            v.nz = f.n.z();
+            m.vertices.append(v);
+        }
+        m.indices << b << b + 1 << b + 2 << b << b + 2 << b + 3;
+    }
+    sanko3d::Part part;
+    part.first = 0;
+    part.count = quint32(m.indices.size());
+    part.material = 0;
+    m.parts.append(part);
+    m.boundsMin = QVector3D(x0, y0, z0);
+    m.boundsMax = QVector3D(x1, y1, z1);
+    return m;
+}
+
+ModelPlacement standing(const Vec3 &centre)
+{
+    ModelPlacement p;
+    p.centre = centre;
+    return p;
+}
+
+// A view whose colours are the model's own (the even light alone).
+sanko3d::View evenLight()
+{
+    sanko3d::View v;
+    v.ambient = 1.0f;
+    return v;
+}
+
+int countAlpha(const QImage &image, int least)
+{
+    int n = 0;
+    const QImage x = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < x.height(); ++y) {
+        const uchar *row = x.constScanLine(y);
+        for (int c = 0; c < x.width(); ++c)
+            n += row[4 * c + 3] >= least ? 1 : 0;
+    }
+    return n;
+}
+
+// The columns and rows a picture's solid pixels span (alpha at least 128): its width and height in pixels.
+QSize solidSpan(const QImage &image)
+{
+    const QImage x = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    int left = x.width(), right = -1, top = x.height(), bottom = -1;
+    for (int y = 0; y < x.height(); ++y) {
+        const uchar *row = x.constScanLine(y);
+        for (int c = 0; c < x.width(); ++c)
+            if (row[4 * c + 3] >= 128) {
+                left = qMin(left, c);
+                right = qMax(right, c);
+                top = qMin(top, y);
+                bottom = qMax(bottom, y);
+            }
+    }
+    return right < 0 ? QSize() : QSize(right - left + 1, bottom - top + 1);
+}
+
+} // namespace
+
+void runCamera3DChecks(const QString &scratch, const Camera3DCheck &check, const Camera3DSay &say)
+{
+    Q_UNUSED(scratch);
+    const int fps = 24;
+
+    // Scene A: a push-in from 2x to 4x with a roll from 0 to 270 degrees, straight on (the 2D zoom's log curve, a
+    // roll past 180, and the Bush card passed from 2.8x on). Scene B: a slide, a gentle zoom out and a roll, eased.
+    Panel *panelA = depthPanel();
+    Panel *panelB = depthPanel();
+    Scene sceneA, sceneB;
+    sceneA.number = 1;
+    sceneB.number = 2;
+    sceneA.panels.append(panelA);
+    sceneB.panels.append(panelB);
+    sceneA.camera.keys << keyAt(*panelA, 0.0, 960, 540, 2.0, 0.0) << keyAt(*panelA, 1.0, 960, 540, 4.0, 270.0);
+    sceneB.camera.keys << keyAt(*panelB, 0.0, 900, 500, 1.6, -15.0, Ease::EaseInOut)
+                       << keyAt(*panelB, 1.0, 1040, 560, 1.4, 10.0, Ease::EaseInOut);
+    const Stage stage = panelA->stage();
+    const QSize canvas = panelA->cameraCanvas();
+    const World world = worldFor(canvas, stage.frame);
+    const SceneCamera3D cameraA = switchedTo3D(sceneA, world), cameraB = switchedTo3D(sceneB, world);
+    const QSize out(960, 540);
+    const QRectF target(QPointF(0, 0), QSizeF(out));
+    const QPointF c0 = stage.frameCentre();
+
+    // ---- (c4a-1) THE 2D CAMERA IS THE 3D CAMERA, AND BACK -----------------------------------------------------
+    {
+        double worst = 0.0;
+        int pairs = 0;
+        bool all = true;
+        for (const Scene *scene : {&sceneA, &sceneB})
+            for (int f = 0; f <= 72; f += 4) {
+                const CameraState s = evaluate(*scene, f, fps, canvas);
+                CameraState back;
+                double times = 0.0;
+                all = to2D(from2D(s, world), world, &back, &times) && times == 1.0 && all;
+                worst = qMax(worst, qMax(qAbs(back.cx - s.cx), qAbs(back.cy - s.cy)));
+                worst = qMax(worst, qAbs(back.zoom - s.zoom) / s.zoom * 1000.0);
+                worst = qMax(worst, qAbs(back.rotation - s.rotation));
+                ++pairs;
+            }
+        check(QStringLiteral("(c4a-1) A 2D CAMERA AS THE 3D ONE AND BACK IS THE SAME CAMERA: every framing of two "
+                             "scenes (a push-in with a roll past 180, a slide with a zoom out) - the 3D camera slid on "
+                             "the picture plane's scale, pushed in by (1 - 1/zoom) x 5 m, rolled by the rotation, "
+                             "straight ahead - comes back with its centre, zoom and rotation within 1e-9"),
+              all && pairs == 38 && worst <= 1e-9,
+              QStringLiteral("%1 framings, worst %2 (px, thousandths of the zoom, degrees)").arg(pairs).arg(num(worst)));
+        CameraState3D turned = from2D(evaluate(sceneA, 36, fps, canvas), world);
+        turned.pan = 10.0;
+        CameraState3D past = from2D(evaluate(sceneA, 36, fps, canvas), world);
+        past.place.z = -world.plane - 0.5;
+        CameraState3D aimed = from2D(evaluate(sceneA, 36, fps, canvas), world);
+        aimed.hasTarget = true;
+        aimed.target = Vec3(0.0, 0.0, -10.0);
+        CameraState none;
+        check(QStringLiteral("(c4a-1) control: a camera panned 10 degrees, one past the picture plane and one aimed at a "
+                             "target (even straight ahead) have no 2D twin - they are drawn the 3D way"),
+              !to2D(turned, world, &none) && !to2D(past, world, &none) && !to2D(aimed, world, &none), QString());
+    }
+
+    // ---- (c4a-2) A CARD LANDS WHERE THE 2D CAMERA PUTS ITS LAYER ------------------------------------------------
+    {
+        double worst = 0.0, worstSeen = 0.0;
+        int points = 0;
+        const QPointF corners[4] = {QPointF(0, 0), QPointF(1920, 0), QPointF(1920, 1080), QPointF(0, 1080)};
+        for (const Scene *scene : {&sceneA, &sceneB})
+            for (int f = 0; f <= 72; f += 6) {
+                const CameraState s = evaluate(*scene, f, fps, canvas);
+                const CameraState3D s3 = from2D(s, world);
+                for (double a : {0.0, 0.5, 1.0, 1.5}) {
+                    if (!layerShown(a, s))
+                        continue;
+                    const QTransform flat = layerToStage(a, s, stage) * shotTransform(s, stage, target);
+                    QTransform card;
+                    if (!cardToTarget(a, s3, world, c0, target, false, &card)) {
+                        worst = 1e9;
+                        continue;
+                    }
+                    QVector<QPointF> ps;
+                    for (const Marker &mk : kMarkers)
+                        ps << mk.centre;
+                    for (const QPointF &p : corners)
+                        ps << p;
+                    for (const QPointF &p : std::as_const(ps)) {
+                        const QPointF d = card.map(p) - flat.map(p);
+                        worst = qMax(worst, std::hypot(d.x(), d.y()));
+                        if (a > 0.0) {
+                            const QPointF seen = projectPoint(s3, world, cardPoint(a, p, world, c0), target);
+                            const QPointF e = seen - flat.map(p);
+                            worstSeen = qMax(worstSeen, std::hypot(e.x(), e.y()));
+                        }
+                        ++points;
+                    }
+                }
+            }
+        check(QStringLiteral("(c4a-2) A CARD LANDS WHERE THE 2D CAMERA PUTS ITS LAYER: at 26 framings of the two "
+                             "scenes, every shown card's markers and corners - Depth 0, 50, 100 and 150 % - fall within "
+                             "1e-6 px of the 2D camera's own transform (layerToStage then shotTransform), through the "
+                             "card's transform and through the set point the camera sees"),
+              points > 500 && worst <= 1e-6 && worstSeen <= 1e-6,
+              QStringLiteral("%1 points, worst %2 px (transform), %3 px (set point)")
+                  .arg(points)
+                  .arg(num(worst))
+                  .arg(num(worstSeen)));
+        const CameraState s = evaluate(sceneA, 72, fps, canvas);
+        CameraState3D wrong = from2D(s, world);
+        wrong.place.z *= 0.98; // pushed in 2 % short
+        QTransform card;
+        cardToTarget(1.0, wrong, world, c0, target, false, &card);
+        const QTransform flat = layerToStage(1.0, s, stage) * shotTransform(s, stage, target);
+        const QPointF d = card.map(kMarkers[2].centre) - flat.map(kMarkers[2].centre);
+        check(QStringLiteral("(c4a-2) control: the camera pushed in 2 % short of the 2D zoom's travel puts the House "
+                             "marker more than 1 px away"),
+              std::hypot(d.x(), d.y()) > 1.0, QStringLiteral("%1 px").arg(num(std::hypot(d.x(), d.y()))));
+    }
+
+    // ---- (c4a-3) THE 3D KEYS EVALUATE AS THE 2D ONES ----------------------------------------------------------
+    {
+        double worstPx = 0.0, worstZoom = 0.0, worstRoll = 0.0;
+        int frames = 0;
+        for (const auto &pair : {std::make_pair(&sceneA, &cameraA), std::make_pair(&sceneB, &cameraB)})
+            for (int f = -4; f <= 76; ++f) {
+                const CameraState s = evaluate(*pair.first, f, fps, canvas);
+                CameraState back;
+                if (!to2D(evaluate3D(*pair.first, *pair.second, f, fps), world, &back)) {
+                    worstPx = 1e9;
+                    continue;
+                }
+                worstPx = qMax(worstPx, qMax(qAbs(back.cx - s.cx), qAbs(back.cy - s.cy)));
+                worstZoom = qMax(worstZoom, qAbs(back.zoom - s.zoom) / s.zoom);
+                worstRoll = qMax(worstRoll, qAbs(back.rotation - s.rotation));
+                ++frames;
+            }
+        CameraState mid;
+        to2D(evaluate3D(sceneA, cameraA, 36, fps), world, &mid);
+        check(QStringLiteral("(c4a-3) THE 3D KEYS EVALUATE AS THE 2D ONES: on every frame of both scenes, before the "
+                             "first key and after the last too, the switched camera is the 2D camera - within 1e-9 px, "
+                             "1e-12 of the zoom and 1e-9 degrees - with the push-in's log curve (F1: 2x to 4x is "
+                             "2.828x at its middle, not 3x) and the roll as typed (F2: 0 to 270 is 135 at its middle)"),
+              frames == 162 && worstPx <= 1e-9 && worstZoom <= 1e-12 && worstRoll <= 1e-9
+                  && qAbs(mid.zoom - 2.0 * std::sqrt(2.0)) <= 1e-12 && qAbs(mid.rotation - 135.0) <= 1e-9,
+              QStringLiteral("%1 frames; worst %2 px, %3 of the zoom, %4 deg; middle zoom %5, roll %6")
+                  .arg(frames)
+                  .arg(num(worstPx))
+                  .arg(num(worstZoom))
+                  .arg(num(worstRoll))
+                  .arg(num(mid.zoom, 12))
+                  .arg(num(mid.rotation, 12)));
+        // Control: the plain straight line between the keys' places is another camera.
+        const CameraState3D a = cameraA.keys.at(0).state, b = cameraA.keys.at(1).state;
+        CameraState3D line = a;
+        line.place.z = (a.place.z + b.place.z) / 2.0;
+        CameraState lineMid;
+        to2D(line, world, &lineMid);
+        check(QStringLiteral("(c4a-3) control: the travel in a straight line instead (the middle of the two keys' "
+                             "places) would be a 2.667x framing (8/3) at the middle, not the log curve's 2.828x - the "
+                             "log curve is what the check holds"),
+              qAbs(lineMid.zoom - 8.0 / 3.0) <= 1e-9 && qAbs(lineMid.zoom - mid.zoom) > 0.15,
+              QStringLiteral("straight line %1x against %2x").arg(num(lineMid.zoom, 12)).arg(num(mid.zoom, 12)));
+    }
+
+    // ---- (c4a-4) THE AIM TURNS THE SHORTEST WAY, THE ROLL AS TYPED ---------------------------------------------
+    {
+        Scene scene;
+        Panel *panel = depthPanel(QSize(64, 36));
+        scene.panels.append(panel);
+        SceneCamera3D cam;
+        cam.on = true;
+        cam.world = world;
+        CameraState3D ka, kb;
+        ka.pan = 170.0;
+        kb.pan = -170.0;
+        cam.keys << key3At(*panel, 0.0, ka) << key3At(*panel, 1.0, kb);
+        const CameraState3D middle = evaluate3D(scene, cam, 36, fps), quarter = evaluate3D(scene, cam, 18, fps);
+        check(QStringLiteral("(c4a-4) THE AIM TURNS THE SHORTEST WAY: from pan 170 to pan -170 the camera turns 20 "
+                             "degrees through 180 (175 a quarter of the way), not 340 through 0"),
+              qAbs(qAbs(middle.pan) - 180.0) <= 1e-9 && qAbs(quarter.pan - 175.0) <= 1e-9 && middle.tilt == 0.0,
+              QStringLiteral("middle pan %1, quarter %2").arg(num(middle.pan, 12)).arg(num(quarter.pan, 12)));
+        // Near straight up, a turn that also tilts: the line of sight moves at an even speed, the pan and tilt worked
+        // back from it are the same turn, and the camera never turns over.
+        CameraState3D pa, pb;
+        pa.pan = -40.0;
+        pa.tilt = 10.0;
+        pb.pan = 60.0;
+        pb.tilt = 89.5;
+        SceneCamera3D up = cam;
+        up.keys.clear();
+        up.keys << key3At(*panel, 0.0, pa) << key3At(*panel, 1.0, pb);
+        const Turn ta = aimTurn(pa), tb = aimTurn(pb);
+        double leastStep = 1e9, mostStep = 0.0, worstSight = 0.0, leastUp = 1.0;
+        Vec3 last;
+        for (int f = 0; f <= 72; ++f) {
+            const CameraState3D s = evaluate3D(scene, up, f, fps);
+            const Vec3 sight = aimTurn(s).map(Vec3(0, 0, -1));
+            const Vec3 slerped = ta.slerp(tb, f / 72.0).map(Vec3(0, 0, -1));
+            worstSight = qMax(worstSight, (sight - slerped).length());
+            leastUp = qMin(leastUp, cameraTurn(s).map(Vec3(0, 1, 0)).y);
+            if (f > 0) {
+                const double step = std::acos(qBound(-1.0, sight.dot(last), 1.0));
+                leastStep = qMin(leastStep, step);
+                mostStep = qMax(mostStep, step);
+            }
+            last = sight;
+        }
+        check(QStringLiteral("(c4a-4) NEAR STRAIGHT UP NOTHING FLIPS: from pan -40 tilt 10 to pan 60 tilt 89.5 the line "
+                             "of sight moves the same angle every frame (within 0.1 %), the pan and tilt worked back "
+                             "give the same line of sight within 1e-9, and the camera's up never points down"),
+              mostStep > 0.0 && mostStep / leastStep <= 1.001 && worstSight <= 1e-9 && leastUp >= 0.0,
+              QStringLiteral("steps %1 .. %2 rad, sight %3, least up %4")
+                  .arg(num(leastStep))
+                  .arg(num(mostStep))
+                  .arg(num(worstSight))
+                  .arg(num(leastUp)));
+        // Straight up on a key (tilt 90): the pan worked back from the camera's right is the key's own.
+        CameraState3D top, level;
+        top.pan = 30.0;
+        top.tilt = 90.0;
+        level.pan = 30.0;
+        level.tilt = 90.0;
+        level.roll = 40.0; // differing in roll alone: the aim is the same at every frame, and straight up
+        SceneCamera3D pole = cam;
+        pole.keys.clear();
+        pole.keys << key3At(*panel, 0.0, top) << key3At(*panel, 1.0, level);
+        const CameraState3D atPole = evaluate3D(scene, pole, 36, fps);
+        check(QStringLiteral("(c4a-4) STRAIGHT UP BETWEEN TWO KEYS keeps the way the camera faces: pan 30 at tilt 90 on "
+                             "both keys stays pan 30 between them (read from the camera's right), the roll 20 at the "
+                             "middle"),
+              qAbs(atPole.pan - 30.0) <= 1e-6 && qAbs(atPole.tilt - 90.0) <= 1e-6 && qAbs(atPole.roll - 20.0) <= 1e-9,
+              QStringLiteral("pan %1, tilt %2, roll %3").arg(num(atPole.pan, 12)).arg(num(atPole.tilt, 12))
+                  .arg(num(atPole.roll, 12)));
+        check(QStringLiteral("(c4a-4) control: the pan between them in a straight line would be 0 at the middle - 180 "
+                             "degrees from the shortest way"),
+              qAbs((ka.pan + kb.pan) / 2.0 - middle.pan) >= 179.0,
+              QStringLiteral("straight line %1, shortest way %2").arg(num((ka.pan + kb.pan) / 2.0)).arg(num(middle.pan)));
+    } // (the scene deletes its panel)
+
+    // ---- (c4a-5) A TARGET STAYS IN THE MIDDLE -------------------------------------------------------------------
+    {
+        double worst = 0.0;
+        CameraState3D s;
+        s.hasTarget = true;
+        s.target = Vec3(-0.5, 0.2, -4.0);
+        const Vec3 places[4] = {Vec3(1.0, 0.5, 2.0), Vec3(-2.0, 1.5, -1.0), Vec3(0.0, -1.0, -8.0), Vec3(3.0, 0.0, -4.0)};
+        for (const Vec3 &p : places)
+            for (double roll : {0.0, 33.0, 200.0}) {
+                s.place = p;
+                s.roll = roll;
+                const QPointF at = projectPoint(s, world, s.target, target);
+                worst = qMax(worst, std::hypot(at.x() - target.center().x(), at.y() - target.center().y()));
+            }
+        CameraState3D free = s;
+        free.hasTarget = false;
+        free.place = places[0];
+        const QPointF off = projectPoint(free, world, s.target, target);
+        check(QStringLiteral("(c4a-5) A CAMERA WITH A TARGET SEES IT IN THE MIDDLE of the picture from four places on "
+                             "every side of it (behind it too), at three rolls; control: the camera at the first place "
+                             "without its target does not"),
+              worst <= 1e-9 && std::hypot(off.x() - 480, off.y() - 270) > 50,
+              QStringLiteral("worst %1 px; without the target %2 px away").arg(num(worst))
+                  .arg(num(std::hypot(off.x() - 480, off.y() - 270))));
+    }
+
+    // ---- (c4a-6) PHASE 2C'S RULE FOR PASSED CARDS (F4) --------------------------------------------------------
+    {
+        int agree = 0, differ2 = 0, edge = 0;
+        for (double a : {1.05, 1.3, 1.5, 2.0})
+            for (double z = 0.5; z <= 12.0; z += 0.005) {
+                CameraState s;
+                s.cx = 960;
+                s.cy = 540;
+                s.zoom = z;
+                const bool flat = !layerShown(a, s);
+                const bool deep = cardPassed(a, from2D(s, world), world);
+                const double d = z * (1.0 - a) + a;
+                if (flat == deep)
+                    ++agree;
+                else if (qAbs(d - kNearCut) <= 1e-9)
+                    ++edge;
+                else
+                    ++differ2;
+            }
+        CameraState3D before, beyond, sideways;
+        before.place.z = -4.5; // half a metre short of the picture plane
+        beyond.place.z = -5.2; // past it
+        sideways.place.z = -3.3;
+        sideways.pan = 90.0;
+        check(QStringLiteral("(c4a-6) A CARD THE CAMERA HAS PASSED IS NOT DRAWN, BY PHASE 2C'S RULE: for Depth 105, "
+                             "130, 150 and 200 % over a push from 0.5x to 12x, the 3D camera drops a card exactly when "
+                             "the 2D camera drops its layer; and in 3D a card at or behind the picture plane goes when "
+                             "the camera has gone past it, the horizon never, whatever way it looks"),
+              differ2 == 0 && agree > 9000 && !cardPassed(1.0, before, world) && cardPassed(1.0, beyond, world)
+                  && !cardPassed(0.0, beyond, world) && cardPassed(1.5, sideways, world)
+                  && !cardPassed(0.5, beyond, world),
+              QStringLiteral("%1 agree, %2 differ, %3 on the edge itself").arg(agree).arg(differ2).arg(edge));
+        check(QStringLiteral("(c4a-6) control: a camera 0.2 m in front of the Bush card's place (150 %) keeps it - "
+                             "the rule drops it only within 0.119 m"),
+              !cardPassed(1.5, [&] {
+                  CameraState3D s;
+                  s.place.z = -world.plane / 1.5 + 0.2;
+                  return s;
+              }(), world) && qAbs(passedWithin(1.5, world) - 0.5 * 0.5 / (1.5 * 1.4)) <= 1e-12,
+              QStringLiteral("within %1 m").arg(num(passedWithin(1.5, world))));
+    }
+
+    // ---- (c4a-7) THE SWITCHED SCENE'S PICTURE IS THE 2D ONE, PIXEL FOR PIXEL ------------------------------------
+    {
+        QStringList rows;
+        bool all = true;
+        int renders = 0;
+        bool bushPassed = false, bushShownBefore = false;
+        for (const auto &pair : {std::make_pair(&sceneA, &cameraA), std::make_pair(&sceneB, &cameraB)}) {
+            const Panel &panel = *pair.first->panels.first();
+            for (int f : {0, 12, 24, 36, 48, 60, 72}) {
+                const CameraState s = toPanelSpace(panel, evaluate(*pair.first, f, fps, canvas));
+                const CameraState3D s3 = evaluate3D(*pair.first, *pair.second, f, fps);
+                const QSize size = (f == 0 || f == 72) && pair.first == &sceneA ? QSize(1920, 1080) : out;
+                const QImage flat = renderShot(panel, s, panel.stage(), size);
+                Shot3DStats stats;
+                const QImage deep = renderShot3D(panel, panel.stage(), s3, world, {}, nullptr, size, Shot3DOptions(),
+                                                 &stats);
+                const Diff d = differ(flat, deep);
+                all = all && d.count == 0 && stats.straight;
+                ++renders;
+                if (pair.first == &sceneA && f >= 36)
+                    bushPassed = (f == 36 || bushPassed) && stats.passed == QStringList{QStringLiteral("Bush")}
+                        && !hasColour(deep, kMarkers[3].colour);
+                if (pair.first == &sceneA && f == 0)
+                    bushShownBefore = stats.passed.isEmpty() && hasColour(deep, kMarkers[3].colour);
+                rows << QStringLiteral("%1 f%2 %3x%4: %5 px differ")
+                            .arg(pair.first == &sceneA ? QStringLiteral("A") : QStringLiteral("B"))
+                            .arg(f)
+                            .arg(size.width())
+                            .arg(size.height())
+                            .arg(d.count);
+            }
+        }
+        check(QStringLiteral("(c4a-7) A 2D SCENE SWITCHED TO 3D GIVES THE SAME PICTURE, PIXEL FOR PIXEL: the depth scene "
+                             "(Sky 0, Mountains 50, House 100, Bush 150 %, one-pixel checkers on every card) through "
+                             "the push-in with a roll from 0 to 270 and the eased slide, at both keys and five frames "
+                             "between, two of them at the full 1920 x 1080 - not one pixel differs; from the push-in's "
+                             "middle on, the Bush card is passed in both (its mark by the centre gone) - and at the "
+                             "first key, shown"),
+              all && renders == 14 && bushPassed && bushShownBefore, rows.join(QStringLiteral("; ")));
+        // Control: the comparison sees a quarter of a pixel.
+        const CameraState s = toPanelSpace(*panelB, evaluate(sceneB, 36, fps, canvas));
+        CameraState moved = s;
+        moved.cx += 0.25;
+        const QImage flat = renderShot(*panelB, moved, panelB->stage(), out);
+        const QImage deep = renderShot3D(*panelB, panelB->stage(), evaluate3D(sceneB, cameraB, 36, fps), world, {},
+                                         nullptr, out);
+        const Diff d = differ(flat, deep);
+        check(QStringLiteral("(c4a-7) control: the 2D camera moved a quarter of a stage pixel makes the two pictures "
+                             "differ"),
+              d.count > 100, QStringLiteral("%1 px differ, by up to %2").arg(d.count).arg(d.most));
+        // The general way (the cards in perspective, as once the camera turns) for the same frames: reported.
+        QStringList general;
+        for (int f : {12, 36, 60}) {
+            const CameraState sa = toPanelSpace(*panelA, evaluate(sceneA, f, fps, canvas));
+            Shot3DOptions o;
+            o.forcePerspective = true;
+            const Diff g = differ(renderShot(*panelA, sa, panelA->stage(), out),
+                                  renderShot3D(*panelA, panelA->stage(), evaluate3D(sceneA, cameraA, f, fps), world,
+                                               {}, nullptr, out, o));
+            general << QStringLiteral("A f%1: %2 px differ, by up to %3").arg(f).arg(g.count).arg(g.most);
+        }
+        say(QStringLiteral("INFO (c4a-7) the same frames drawn the general (perspective) way, never used for a straight "
+                           "camera - reported, not judged: ")
+            + general.join(QStringLiteral("; ")));
+    }
+
+    // ---- (c4a-8) A TURNED CAMERA SEES THE CARDS IN PERSPECTIVE ------------------------------------------------
+    {
+        CameraState s;
+        s.cx = 960;
+        s.cy = 540;
+        s.zoom = 1.3;
+        CameraState3D turned = from2D(s, world);
+        turned.pan = 8.0;
+        turned.tilt = -4.0;
+        turned.roll = 5.0;
+        Shot3DStats stats;
+        const QImage deep = renderShot3D(*panelA, stage, turned, world, {}, nullptr, out, Shot3DOptions(), &stats);
+        QStringList seen;
+        bool all = !stats.straight;
+        int inside = 0;
+        for (int i = 0; i < 4; ++i) {
+            QTransform t;
+            cardToTarget(kMarkers[i].depth, turned, world, c0, target, false, &t);
+            const QPointF at = t.map(kMarkers[i].centre);
+            const QColor got = around(deep, at);
+            const bool in = target.adjusted(8, 8, -8, -8).contains(at);
+            inside += in ? 1 : 0;
+            all = all && (!in || near3(got, kMarkers[i].colour));
+            seen << QStringLiteral("%1 at (%2,%3) %4").arg(QString::fromLatin1(kMarkers[i].name))
+                        .arg(num(at.x(), 5)).arg(num(at.y(), 5)).arg(colourText(got));
+        }
+        check(QStringLiteral("(c4a-8) A TURNED CAMERA SEES THE CARDS IN PERSPECTIVE: panned 8, tilted -4 and rolled 5 "
+                             "degrees, each card's marker is drawn where the camera sees its set point - Sky at the "
+                             "horizon, Mountains at 10 m, House on the picture plane, Bush at 3.3 m"),
+              all && inside >= 3, seen.join(QStringLiteral("; ")));
+        const QImage straight = renderShot3D(*panelA, stage, from2D(s, world), world, {}, nullptr, out);
+        QTransform t;
+        cardToTarget(0.5, turned, world, c0, target, false, &t);
+        const QColor there = around(straight, t.map(kMarkers[1].centre));
+        check(QStringLiteral("(c4a-8) control: the camera straight ahead does not show the Mountains marker where the "
+                             "turned one does"),
+              !near3(there, kMarkers[1].colour), colourText(there));
+        // The edge of the card: a card turned away is narrower at its far side (the House's 40 px marker).
+        QTransform house;
+        cardToTarget(1.0, turned, world, c0, target, false, &house);
+        const double leftSide = QLineF(house.map(kMarkers[2].centre + QPointF(-20, -20)),
+                                       house.map(kMarkers[2].centre + QPointF(-20, 20))).length();
+        const double rightSide = QLineF(house.map(kMarkers[2].centre + QPointF(20, -20)),
+                                        house.map(kMarkers[2].centre + QPointF(20, 20))).length();
+        check(QStringLiteral("(c4a-8) THE CARD IS NOT A FLAT PICTURE TURNED: with the camera panned right, the House "
+                             "marker's right side - now further from the camera - is shorter than its left: a "
+                             "perspective transform, not an affine one"),
+              !house.isAffine() && rightSide < leftSide - 0.01,
+              QStringLiteral("left %1 px, right %2 px").arg(num(leftSide)).arg(num(rightSide)));
+    }
+
+    // ---- (c4a-9) THE BACKDROP (F3) -----------------------------------------------------------------------------
+    {
+        CameraState s;
+        s.cx = 960;
+        s.cy = 540;
+        s.rotation = 30.0;
+        const QImage flat = renderShot(*panelA, s, stage, out);
+        const QImage deep = renderShot3D(*panelA, stage, from2D(s, world), world, {}, nullptr, out);
+        const QColor flatCorner = flat.pixelColor(3, 3), deepCorner = deep.pixelColor(3, 3);
+        const QImage square = renderShot3D(*panelA, stage, from2D(s, world), world, {}, nullptr, QSize(800, 800));
+        const QImage squareFlat = renderShot(*panelA, s, stage, QSize(800, 800));
+        check(QStringLiteral("(c4a-9) THE WHITE BACKGROUND IS THE BACKDROP (F3): rolled 30 degrees at 1x, the frame's "
+                             "corner sees past the stage - black in 2D, white in 3D; the bars outside the frame in a "
+                             "square picture stay black in both"),
+              flatCorner == QColor(Qt::black) && deepCorner == QColor(Qt::white)
+                  && square.pixelColor(400, 3) == QColor(Qt::black) && squareFlat.pixelColor(400, 3) == QColor(Qt::black),
+              QStringLiteral("corner 2D %1, 3D %2; bar %3").arg(colourText(flatCorner), colourText(deepCorner),
+                                                              colourText(square.pixelColor(400, 3))));
+    }
+
+    // ---- (c4a-ans4) ANSWER 4: THE 3D CAMERA KEPT WHILE THE SCENE IS 2D ----------------------------------------
+    {
+        // Two panels; the 2D keys switched to 3D; back in 2D the keys are edited and a panel deleted; the 3D keys,
+        // kept as they were, come back - the deleted panel's key inert until the delete is undone.
+        Scene scene;
+        Panel *p1 = depthPanel(QSize(64, 36));
+        Panel *p2 = depthPanel(QSize(64, 36));
+        scene.panels << p1 << p2;
+        const World w = worldFor(p1->cameraCanvas(), p1->stage().frame);
+        scene.camera.keys << keyAt(*p1, 0.0, 32, 18, 1.0, 0.0) << keyAt(*p2, 0.5, 40, 20, 2.0, 30.0);
+        const SceneCamera3D kept = switchedTo3D(scene, w);
+        const QVector<CameraKey3D> keysThen = kept.keys;
+        // Back in 2D: a key moved, one added, the second panel deleted.
+        scene.camera.keys[0].state.cx = 20;
+        scene.camera.keys << keyAt(*p1, 1.0, 30, 15, 1.5, -10.0);
+        scene.panels.removeAll(p2);
+        const bool untouched = kept.keys.size() == keysThen.size() && kept.keys.at(0).state == keysThen.at(0).state
+            && kept.keys.at(1).state == keysThen.at(1).state;
+        const double inert = keyFrame(scene, kept.keys.at(1).timing, fps);
+        const CameraState3D alone = evaluate3D(scene, kept, 60, fps);
+        scene.panels << p2; // the delete undone
+        const double live = keyFrame(scene, kept.keys.at(1).timing, fps);
+        const CameraState3D back = evaluate3D(scene, kept, live, fps);
+        check(QStringLiteral("(c4a-ans4) ANSWER 4 IS FEASIBLE - THE 3D CAMERA KEPT, INACTIVE, WHILE THE SCENE IS 2D: "
+                             "its keys are its own (the 2D keys edited and one added leave them as they were); a key on "
+                             "a panel deleted in 2D is inert (not evaluated) and live again when the delete is undone"),
+              untouched && inert < 0.0 && alone == keysThen.at(0).state && live >= 0.0 && back == keysThen.at(1).state,
+              QStringLiteral("inert at %1, live at %2").arg(num(inert)).arg(num(live)));
+    } // (the scene deletes both panels: the second is back in it)
+
+    // ---- THE MODELS ---------------------------------------------------------------------------------------------
+    sanko3d::ModelRenderer renderer;
+    QString notReady;
+    const bool ready = renderer.ready(&notReady);
+    check(QStringLiteral("(c4a-m0) THE SET CAN BE DRAWN ON THIS COMPUTER (OpenGL 3.3, as the 3D layers)"), ready,
+          ready ? renderer.driver() : notReady);
+    if (ready) {
+        const QSize frame(960, 540);
+        const World w = worldFor(frame, frame);
+        const CameraState3D base; // the base camera, the world's lens
+        sanko3d::SetView view;
+        view.toEye = setToEye(base);
+        view.focal = lensPixels(base, w, QRectF(QPointF(0, 0), QSizeF(frame)));
+        view.centre = QPointF(480, 270);
+        view.size = frame;
+
+        // (c4a-m1) DECISION 7: a centred model is the 3D layer's own picture.
+        {
+            const sanko3d::Model box = boxModel(QVector3D(1.0f, 0.7f, 0.5f), QColor(200, 120, 60));
+            sanko3d::View v;
+            v.orbitDeg = 30.0f;
+            v.tiltDeg = 20.0f;
+            v.rollDeg = 10.0f;
+            v.lensMm = 35.0f;
+            const QImage phase3 = renderer.draw(box, v, frame);
+            auto setPicture = [&](double roll) {
+                const QVector3D c = box.centre();
+                const ModelPlacement p = placementFromPhase3(30.0, 20.0, roll, 35.0,
+                                                             sanko3d::distanceOf(box, v, frame), 0.0, 0.0, 1.0,
+                                                             Vec3(c.x(), c.y(), c.z()), w);
+                sanko3d::SetModel m;
+                m.model = &box;
+                m.place = modelToSet(p);
+                m.view = v;
+                const sanko3d::SetPictures got = renderer.drawSet({m}, view, {}, 1, false);
+                return got.pictures.isEmpty() ? QImage() : got.pictures.first();
+            };
+            const QImage inSet = setPicture(10.0);
+            // Where the two may differ: the edges (a pixel unlike a neighbour in the 3D layer's picture) and next to them.
+            auto offEdges = [&](const QImage &a, const QImage &b, int *all) {
+                const QImage x = a.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                const QImage y = b.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                if (x.size() != y.size() || x.isNull()) {
+                    *all = -1;
+                    return -1;
+                }
+                auto at = [&](int c, int r, int k) { return int(x.constScanLine(r)[4 * c + k]); };
+                int off = 0;
+                *all = 0;
+                for (int r = 0; r < x.height(); ++r)
+                    for (int c = 0; c < x.width(); ++c) {
+                        int most = 0;
+                        for (int k = 0; k < 4; ++k)
+                            most = qMax(most, qAbs(at(c, r, k) - int(y.constScanLine(r)[4 * c + k])));
+                        if (most <= 4)
+                            continue;
+                        ++*all;
+                        bool edge = false;
+                        for (int dy = -2; dy <= 2 && !edge; ++dy)
+                            for (int dx = -2; dx <= 2 && !edge; ++dx) {
+                                const int cc = qBound(0, c + dx, x.width() - 1), rr = qBound(0, r + dy, x.height() - 1);
+                                for (int k = 0; k < 4; ++k)
+                                    edge = edge || qAbs(at(cc, rr, k) - at(c, r, k)) > 8;
+                            }
+                        off += edge ? 0 : 1;
+                    }
+                return off;
+            };
+            int all = 0;
+            const int off = offEdges(phase3, inSet, &all);
+            check(QStringLiteral("(c4a-m1) DECISION 7 - A CENTRED MODEL IN THE SET IS ITS 3D LAYER'S PICTURE: a box seen "
+                                 "at orbit 30, tilt 20, roll 10, 35 mm, fitted, stands in the set turned and as far away "
+                                 "as its layer's eye; the base camera's picture of it differs from the layer's own only "
+                                 "along its edges (no pixel off them by more than 4 levels)"),
+                  off == 0 && all >= 0 && countAlpha(inSet, 255) > 20000,
+                  QStringLiteral("%1 px differ, %2 of them off the edges; %3 solid px").arg(all).arg(off)
+                      .arg(countAlpha(inSet, 255)));
+            int allWrong = 0;
+            const int offWrong = offEdges(phase3, setPicture(-10.0), &allWrong);
+            check(QStringLiteral("(c4a-m1) control: the box turned with its roll the other way differs off its edges"),
+                  offWrong > 1000, QStringLiteral("%1 px off the edges").arg(offWrong));
+        }
+
+        // (c4a-m2) F7: THE MODELS OF A SET HIDE EACH OTHER.
+        {
+            const sanko3d::Model nearBox = boxModel(QVector3D(1, 1, 1), QColor(220, 40, 40));
+            const sanko3d::Model farBox = boxModel(QVector3D(1.4f, 1.4f, 1.4f), QColor(40, 60, 220));
+            sanko3d::SetModel a, b;
+            a.model = &nearBox;
+            a.place = modelToSet(standing(Vec3(-0.25, 0.0, -4.0)));
+            a.view = evenLight();
+            b.model = &farBox;
+            b.place = modelToSet(standing(Vec3(0.35, 0.1, -5.5)));
+            b.view = evenLight();
+            const sanko3d::SetPictures ba = renderer.drawSet({b, a}, view, {}, 1, false);
+            const sanko3d::SetPictures ab = renderer.drawSet({a, b}, view, {}, 1, false);
+            const sanko3d::SetPictures bAlone = renderer.drawSet({b}, view, {}, 1, false);
+            int both = 0, hidden = 0;
+            if (ba.pictures.size() == 2 && bAlone.pictures.size() == 1) {
+                const QImage pa = ba.pictures.at(1).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                const QImage pb = ba.pictures.at(0).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                const QImage pbAlone = bAlone.pictures.at(0).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                for (int r = 0; r < pa.height(); ++r)
+                    for (int c = 0; c < pa.width(); ++c) {
+                        const int aa = pa.constScanLine(r)[4 * c + 3], bb = pb.constScanLine(r)[4 * c + 3];
+                        const int lone = pbAlone.constScanLine(r)[4 * c + 3];
+                        both += aa == 255 && bb == 255 ? 1 : 0;
+                        hidden += aa == 255 && lone == 255 ? 1 : 0;
+                    }
+            }
+            const bool sameEitherOrder = ab.pictures.size() == 2 && ba.pictures.size() == 2
+                && ab.pictures.at(0) == ba.pictures.at(1) && ab.pictures.at(1) == ba.pictures.at(0);
+            check(QStringLiteral("(c4a-m2) THE MODELS OF A SET HIDE EACH OTHER (F7): a red box in front of a blue one - "
+                                 "the blue one's picture is empty wherever the red one is solid, whichever comes first "
+                                 "in the list (the same pictures either way)"),
+                  both == 0 && hidden > 1000 && sameEitherOrder,
+                  QStringLiteral("%1 px solid in both, %2 px of the blue box hidden; same either order: %3")
+                      .arg(both).arg(hidden).arg(sameEitherOrder));
+            check(QStringLiteral("(c4a-m2) control: the blue box drawn alone is solid where the red one hides it"),
+                  hidden > 1000, QStringLiteral("%1 px").arg(hidden));
+        }
+
+        // (c4a-m3) LAYER ORDER AND DEPTH-TESTED, through the camera.
+        {
+            const sanko3d::Model box = boxModel(QVector3D(1, 1, 1), QColor(220, 40, 40));
+            Panel *panel = makeBlankPanel(frame);
+            panel->layers.removeLast();
+            Layer model = makeRasterLayer(QStringLiteral("Box"), frame);
+            model.type = QStringLiteral("model3d");
+            Layer farCard = makeRasterLayer(QStringLiteral("Far"), frame);
+            QPainter(&farCard.image).fillRect(QRect(280, 120, 400, 300), QColor(40, 180, 60));
+            farCard.parallax = 0.5;
+            Layer nearCard = makeRasterLayer(QStringLiteral("Near"), frame);
+            QPainter(&nearCard.image).fillRect(QRect(430, 330, 100, 50), QColor(210, 40, 210));
+            nearCard.parallax = 1.5;
+            panel->layers << model << farCard << nearCard; // the Background, Box, Far, Near
+            panel->setLength(24, 24);
+            const Stage st = panel->stage();
+            SetLayer layer;
+            layer.index = 1;
+            layer.model = &box;
+            layer.placement = standing(Vec3(0.0, 0.0, -4.0));
+            layer.look = evenLight();
+            const QVector<SetLayer> set{layer};
+            const QPointF overBox(480, 200), overBoth(480, 355), farOnly(300, 200);
+            Shot3DOptions order;
+            const QImage inOrder = renderShot3D(*panel, st, base, w, set, &renderer, frame, order);
+            Shot3DOptions tested;
+            tested.visibility = Visibility::DepthTested;
+            Shot3DStats stats;
+            const QImage inDepth = renderShot3D(*panel, st, base, w, set, &renderer, frame, tested, &stats);
+            const QColor red(220, 40, 40), green(40, 180, 60), magenta(210, 40, 210);
+            const QColor o1 = around(inOrder, overBox), o2 = around(inOrder, overBoth), o3 = around(inOrder, farOnly);
+            const QColor d1 = around(inDepth, overBox), d2 = around(inDepth, overBoth), d3 = around(inDepth, farOnly);
+            check(QStringLiteral("(c4a-m3) LAYER ORDER: the Layers panel decides - the Far card (Depth 50 %, behind the "
+                                 "box in the set) lies above the 3D layer in the list and covers it; the Near card (150 %) "
+                                 "covers both"),
+                  near3(o1, green) && near3(o2, magenta) && near3(o3, green),
+                  QStringLiteral("over the box %1, over both %2, the Far card alone %3")
+                      .arg(colourText(o1), colourText(o2), colourText(o3)));
+            check(QStringLiteral("(c4a-m3) DEPTH-TESTED: a card is hidden where a model is nearer - the box shows through "
+                                 "the Far card; the Near card, in front of the box, still covers it; the Far card is "
+                                 "whole beside the box"),
+                  near3(d1, red) && near3(d2, magenta) && near3(d3, green) && stats.models == 1
+                      && stats.hidingCards == 2,
+                  QStringLiteral("over the box %1, over both %2, the Far card alone %3; %4 model, %5 cards masked")
+                      .arg(colourText(d1), colourText(d2), colourText(d3))
+                      .arg(stats.models)
+                      .arg(stats.hidingCards));
+            Shot3DOptions never = tested;
+            never.layerHides = QVector<int>{-1, -1, 0, -1}; // the Far card: "never hides" (decision 9)
+            const QColor n1 = around(renderShot3D(*panel, st, base, w, set, &renderer, frame, never), overBox);
+            check(QStringLiteral("(c4a-m3) control: Depth-Tested with the Far card set not to hide behind 3D objects - it "
+                                 "covers the box again"),
+                  near3(n1, green), colourText(n1));
+            // Answer 10: no renderer - the 3D layer's last picture as a card.
+            Panel *lastPicture = new Panel(*panel);
+            QPainter(&lastPicture->layers[1].image).fillRect(QRect(0, 0, 200, 100), QColor(20, 20, 20));
+            const QColor seenLast = around(renderShot3D(*lastPicture, st, base, w, set, nullptr, frame, order),
+                                           QPointF(100, 50));
+            check(QStringLiteral("(c4a-m3) ANSWER 10: with nothing to draw the set with, a 3D layer shows its last "
+                                 "picture, as a card"),
+                  near3(seenLast, QColor(20, 20, 20)), colourText(seenLast));
+            delete lastPicture;
+            delete panel;
+        }
+
+        // (c4a-m4) THE DEPTH PICTURE (F8), and a card standing on a model's face.
+        {
+            const sanko3d::Model box = boxModel(QVector3D(1, 1, 1), QColor(220, 40, 40));
+            sanko3d::SetModel m;
+            m.model = &box;
+            m.place = modelToSet(standing(Vec3(0.0, 0.0, -4.0))); // its front face 3.5 m away
+            m.view = evenLight();
+            const sanko3d::SetPictures d = renderer.drawSet({m}, view, {}, 1, true);
+            const float centre = d.distance.isEmpty() ? -1.0f : d.distance.at(270 * 960 + 480);
+            const float corner = d.distance.isEmpty() ? -1.0f : d.distance.at(5 * 960 + 5);
+            check(QStringLiteral("(c4a-m4) THE DEPTH PICTURE IS THE SET'S DISTANCES: a box 4 m away, its front face at "
+                                 "3.5 m - read 3.5 m at the picture's centre (within 0.1 %), nothing (infinity) beside it"),
+                  d.distanceSize == frame && qAbs(centre - 3.5f) <= 0.0035f && std::isinf(corner),
+                  QStringLiteral("centre %1 m, corner %2").arg(num(centre)).arg(num(corner)));
+            m.place = modelToSet(standing(Vec3(0.0, 0.0, -5.0)));
+            const sanko3d::SetPictures moved = renderer.drawSet({m}, view, {}, 1, true);
+            const float movedCentre = moved.distance.isEmpty() ? -1.0f : moved.distance.at(270 * 960 + 480);
+            check(QStringLiteral("(c4a-m4) control: the box a metre further away reads 4.5 m"),
+                  qAbs(movedCentre - 4.5f) <= 0.0045f, QStringLiteral("%1 m").arg(num(movedCentre)));
+            // A card ON the box's front face is not hidden by it (a hair nearer); a card 1 % behind it is.
+            m.place = modelToSet(standing(Vec3(0.0, 0.0, -4.0)));
+            auto cardAt = [&](double metres) {
+                sanko3d::SetCard card;
+                const float h = float(metres);
+                card.corners[0] = QVector3D(-3 * h, -2 * h, -h);
+                card.corners[1] = QVector3D(3 * h, -2 * h, -h);
+                card.corners[2] = QVector3D(3 * h, 2 * h, -h);
+                card.corners[3] = QVector3D(-3 * h, 2 * h, -h);
+                return card;
+            };
+            const sanko3d::SetPictures on = renderer.drawSet({m}, view, {cardAt(3.5), cardAt(3.535)}, 1, false);
+            const int onFace = on.hidden.size() == 2 ? on.hidden.at(0).constScanLine(270)[480] : -1;
+            const int behind = on.hidden.size() == 2 ? on.hidden.at(1).constScanLine(270)[480] : -1;
+            check(QStringLiteral("(c4a-m4) A CARD STANDING ON A MODEL'S FACE IS NOT CUT BY IT (pulled a hair, 0.1 %, "
+                                 "towards the camera); control: the card 1 % further away is hidden"),
+                  onFace == 0 && behind == 255, QStringLiteral("on the face %1, behind %2").arg(onFace).arg(behind));
+
+            // (c4a-m5) THE SMOOTH EDGE: worked at twice the size each way.
+            const sanko3d::SetPictures plain = renderer.drawSet({m}, view, {cardAt(10.0)}, 1, false);
+            const sanko3d::SetPictures smooth = renderer.drawSet({m}, view, {cardAt(10.0)}, 2, false);
+            int plainBetween = -1, smoothBetween = -1;
+            qint64 plainSum = 0, smoothSum = 0;
+            if (plain.hidden.size() == 1 && smooth.hidden.size() == 1 && smooth.hidden.at(0).size() == frame) {
+                plainBetween = smoothBetween = 0;
+                for (int r = 0; r < frame.height(); ++r)
+                    for (int c = 0; c < frame.width(); ++c) {
+                        const int p = plain.hidden.at(0).constScanLine(r)[c];
+                        const int s = smooth.hidden.at(0).constScanLine(r)[c];
+                        plainBetween += p > 0 && p < 255 ? 1 : 0;
+                        smoothBetween += s > 0 && s < 255 ? 1 : 0;
+                        plainSum += p;
+                        smoothSum += s;
+                    }
+            }
+            const double edgeShare = plainSum > 0 ? double(qAbs(smoothSum - plainSum)) / 255.0 : -1.0;
+            check(QStringLiteral("(c4a-m5) THE SMOOTH EDGE: Depth-Tested with the smooth edge, the part of a card a model "
+                                 "hides has an edge of partly hidden pixels (four samples a pixel); the plain edge has "
+                                 "none - and both hide the same area, but for the edge"),
+                  plainBetween == 0 && smoothBetween > 200 && edgeShare >= 0.0 && edgeShare < 1200.0,
+                  QStringLiteral("partly hidden: plain %1, smooth %2; the areas differ by %3 px")
+                      .arg(plainBetween).arg(smoothBetween).arg(num(edgeShare)));
+        }
+    }
+    // (sceneA and sceneB delete their panels)
+}
+
+// ===================================================================================================================
+// (c4m) THE MEASUREMENTS - reported, never judged (the user's (g); decision 8 comes after them).
+
+namespace {
+
+double privateMb()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters;
+    ZeroMemory(&counters, sizeof(counters));
+    counters.cb = sizeof(counters);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                                sizeof(counters)))
+        return double(counters.PrivateUsage) / (1024.0 * 1024.0);
+    return 0.0;
+}
+
+// Frames through the platform's MP4 encoder, as the export does; the time it all took.
+bool encodeMovie(const QString &path, const QSize &size, int frames, const std::function<QImage(int)> &frameAt,
+                 double *ms, QString *why)
+{
+    std::unique_ptr<sankoexport::MovieEncoder> encoder(sankoexport::createMovieEncoder());
+    if (!encoder) {
+        *why = QStringLiteral("no encoder on this computer");
+        return false;
+    }
+    bool done = false, ok = false;
+    QString error;
+    QObject::connect(encoder.get(), &sankoexport::MovieEncoder::finished, [&](bool o, const QString &e) {
+        done = true;
+        ok = o;
+        error = e;
+    });
+    QElapsedTimer clock;
+    clock.start();
+    sankoexport::MovieSpec spec;
+    spec.path = path;
+    spec.frameSize = size;
+    spec.fps = 24;
+    if (!encoder->begin(spec, &error)) {
+        *why = error;
+        return false;
+    }
+    for (int i = 0; i < frames && !done; ++i) {
+        const QImage f = frameAt(i);
+        while (!encoder->addFrame(f, i) && !done)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+    while (!done && !encoder->endVideo())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    QElapsedTimer wait;
+    wait.start();
+    while (!done && wait.elapsed() < 300000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    *ms = clock.nsecsElapsed() / 1e6;
+    if (!ok)
+        *why = done ? error : QStringLiteral("the encoder did not finish");
+    return ok;
+}
+
+} // namespace
+
+void runCamera3DMeasurements(const QString &scratch, const Camera3DSay &say)
+{
+    const int fps = 24;
+#ifdef QT_DEBUG
+    const QString build = QStringLiteral("Debug");
+#else
+    const QString build = QStringLiteral("Release");
+#endif
+    say(QStringLiteral("(c4m) THE 3D CAMERA'S MEASUREMENTS on this PC, %1 build - reported, never judged").arg(build));
+    sanko3d::ModelRenderer renderer;
+    QString why;
+    if (!renderer.ready(&why)) {
+        say(QStringLiteral("(c4m) not measured: the set cannot be drawn here (%1)").arg(why));
+        return;
+    }
+    say(QStringLiteral("(c4m) drawn by %1").arg(renderer.driver()));
+
+    // The scene: the depth panel (1920 x 1080, four cards and the Background) switched to 3D, 3 s, its camera pushing
+    // in from 1.2x to 2x while it pans 15 degrees and tilts down 5 - the cards in perspective all the way.
+    Panel *panel = depthPanel();
+    Scene scene;
+    scene.number = 1;
+    scene.panels.append(panel);
+    const Stage stage = panel->stage();
+    const World world = worldFor(panel->cameraCanvas(), stage.frame);
+    SceneCamera3D camera;
+    camera.on = true;
+    camera.world = world;
+    {
+        CameraState s;
+        s.cx = 960;
+        s.cy = 540;
+        s.zoom = 1.2;
+        CameraState3D a = from2D(s, world);
+        s.zoom = 2.0;
+        CameraState3D b = from2D(s, world);
+        b.pan = 15.0;
+        b.tilt = -5.0;
+        camera.keys << key3At(*panel, 0.0, a, Ease::EaseInOut) << key3At(*panel, 1.0, b, Ease::EaseInOut);
+        scene.camera.keys << keyAt(*panel, 0.0, 960, 540, 1.2, 0.0, Ease::EaseInOut)
+                          << keyAt(*panel, 1.0, 960, 540, 2.0, 0.0, Ease::EaseInOut);
+    }
+    // The 3D room: the sample room made for SankoTV, as a 3D layer above the Sky and below the Mountains.
+    sanko3d::Model room;
+    const QString roomPath = QStringLiteral(SANKO_MODELS3D_DIR) + QStringLiteral("/sanko_room.glb");
+    QString roomWhy;
+    const bool roomRead = sanko3d::readModel(roomPath, &room, &roomWhy);
+    Panel *withRoom = new Panel(*panel);
+    {
+        Layer layer = makeRasterLayer(QStringLiteral("Room"), stage.canvas);
+        layer.type = QStringLiteral("model3d");
+        layer.model.orbit = 25.0;
+        layer.model.tilt = 12.0;
+        layer.model.lens = 35.0;
+        withRoom->layers.insert(2, layer);
+    }
+    QVector<SetLayer> roomSet;
+    if (roomRead)
+        roomSet << setLayerFromPhase3(withRoom->layers.at(2), 2, room, world, stage.frame);
+    else
+        say(QStringLiteral("(c4m) the sample room was not read: %1").arg(roomWhy));
+
+    struct Row
+    {
+        QString name;
+        const Panel *panel;
+        QVector<SetLayer> set;
+        Shot3DOptions options;
+        bool flat = false; // the 2D camera, as today (for comparison)
+    };
+    Shot3DOptions plain, smooth;
+    plain.visibility = Visibility::DepthTested;
+    smooth.visibility = Visibility::DepthTested;
+    smooth.edgeTimes = 2;
+    const QVector<Row> rows = {
+        {QStringLiteral("2D camera, as today (the same cards, no turn)"), panel, {}, Shot3DOptions(), true},
+        {QStringLiteral("3D: cards only"), panel, {}, Shot3DOptions(), false},
+        {QStringLiteral("3D: cards and the 3D room, Layer Order"), withRoom, roomSet, Shot3DOptions(), false},
+        {QStringLiteral("3D: Depth-Tested, plain edge"), withRoom, roomSet, plain, false},
+        {QStringLiteral("3D: Depth-Tested, smooth edge (2x)"), withRoom, roomSet, smooth, false},
+    };
+    const QSize preview(1280, 720), canvasSize(1920, 1080);
+    say(QStringLiteral("(c4m) | scene | playback 1280x720 (72 frames in order) | scrubbing 1920x1080 (24 frames "
+                       "jumping) | MP4 export 1920x1080 (72 frames) | memory: private MB before -> after (the set's "
+                       "surfaces) |"));
+    for (const Row &row : rows) {
+        auto frameAt = [&](int f, const QSize &size) {
+            if (row.flat)
+                return renderShot(*row.panel, toPanelSpace(*row.panel, evaluate(scene, f, fps, row.panel->cameraCanvas())),
+                                  stage, size);
+            return renderShot3D(*row.panel, stage, evaluate3D(scene, camera, f, fps), world, row.set, &renderer, size,
+                                row.options);
+        };
+        frameAt(0, preview); // the first frame (the model's copy on the graphics card made) is not counted
+        const double before = privateMb();
+        QElapsedTimer clock;
+        clock.start();
+        for (int f = 0; f < 72; ++f)
+            frameAt(f, preview);
+        const double playMs = clock.nsecsElapsed() / 1e6 / 72.0;
+        clock.start();
+        for (int i = 0; i < 24; ++i)
+            frameAt((i * 37) % 72, canvasSize);
+        const double scrubMs = clock.nsecsElapsed() / 1e6 / 24.0;
+        double movieMs = 0.0;
+        QString movieWhy;
+        const QString moviePath = scratch + QStringLiteral("/c4m_%1.mp4").arg(&row - rows.constData());
+        const bool movie = encodeMovie(moviePath, canvasSize, 72, [&](int f) { return frameAt(f, canvasSize); }, &movieMs,
+                                       &movieWhy);
+        QFile::remove(moviePath);
+        const double after = privateMb();
+        say(QStringLiteral("(c4m) | %1 | %2 ms a frame (%3 fps) | %4 ms a frame | %5 | %6 -> %7 (%8 MB) |")
+                .arg(row.name)
+                .arg(num(playMs, 4))
+                .arg(num(1000.0 / playMs, 3))
+                .arg(num(scrubMs, 4))
+                .arg(movie ? QStringLiteral("%1 s, %2 ms a frame").arg(num(movieMs / 1000.0, 3)).arg(num(movieMs / 72.0, 4))
+                           : QStringLiteral("not written: ") + movieWhy)
+                .arg(num(before, 4))
+                .arg(num(after, 4))
+                .arg(num(renderer.setSurfaceBytes() / (1024.0 * 1024.0), 3)));
+    }
+    renderer.rest();
+
+    // (e) DECISION 7'S OFF-CENTRE STRETCH, on a real model: the gothic statue (Poly Haven, CC0) moved across the frame
+    // in the set, against the 3D layer's picture, which only slides (the same size everywhere).
+    const QString statuePath = QStringLiteral("C:/SankoTV-Samples3D/made_glb/gothic_statue_2k.glb");
+    sanko3d::Model statue;
+    QString statueWhy;
+    if (!sanko3d::readModel(statuePath, &statue, &statueWhy)) {
+        say(QStringLiteral("(c4m) (e) not measured: %1 was not read (%2)").arg(statuePath, statueWhy));
+    } else {
+        const QSize frame(960, 540);
+        for (double lens : {35.0, 18.0}) {
+            const World w = worldFor(frame, frame, lens);
+            CameraState3D base;
+            base.lens = lens;
+            sanko3d::View v;
+            v.lensMm = float(lens);
+            v.orbitDeg = 20.0f;
+            const double distance = sanko3d::distanceOf(statue, v, frame) * 2.0; // half the frame's height
+            sanko3d::SetView view;
+            view.toEye = setToEye(base);
+            view.size = QSize(frame.width() * 3, frame.height()); // wide enough for the statue at the frame's edge
+            view.centre = QPointF(view.size.width() / 2.0, frame.height() / 2.0);
+            view.focal = lensPixels(base, w, QRectF(QPointF(0, 0), QSizeF(frame)));
+            QStringList line;
+            QSize centred;
+            for (double share : {0.0, 1.0 / 3.0, 1.0}) {
+                const double x = share * frame.width() / 2.0; // a third of the way out; the frame's edge
+                const QVector3D c = statue.centre();
+                const ModelPlacement p = placementFromPhase3(20.0, 0.0, 0.0, lens, distance, x, 0.0, 1.0,
+                                                             Vec3(c.x(), c.y(), c.z()), w);
+                sanko3d::SetModel m;
+                m.model = &statue;
+                m.place = modelToSet(p);
+                m.view = v;
+                const sanko3d::SetPictures got = renderer.drawSet({m}, view, {}, 1, false);
+                const QSize span = got.pictures.isEmpty() ? QSize() : solidSpan(got.pictures.first());
+                if (share == 0.0)
+                    centred = span;
+                line << QStringLiteral("%1: %2 x %3 px (%4 % wider, %5 % taller)")
+                            .arg(share == 0.0 ? QStringLiteral("centred")
+                                              : share < 0.5 ? QStringLiteral("a third out")
+                                                            : QStringLiteral("at the edge"))
+                            .arg(span.width())
+                            .arg(span.height())
+                            .arg(num(centred.width() > 0 ? (double(span.width()) / centred.width() - 1.0) * 100.0 : 0.0, 3))
+                            .arg(num(centred.height() > 0 ? (double(span.height()) / centred.height() - 1.0) * 100.0 : 0.0,
+                                     3));
+            }
+            say(QStringLiteral("(c4m) (e) the statue at %1 mm, its centre moved across at the same distance (the 3D "
+                               "layer's picture keeps the centred size): ")
+                    .arg(num(lens))
+                + line.join(QStringLiteral("; ")));
+        }
+        renderer.rest();
+    }
+    delete withRoom; // (the scene deletes `panel`)
+}

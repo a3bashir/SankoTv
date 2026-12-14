@@ -9,6 +9,7 @@
 #include <QSurfaceFormat>
 
 #include <cmath>
+#include <limits>
 
 #ifndef GL_MULTISAMPLE
 #define GL_MULTISAMPLE 0x809D
@@ -30,6 +31,9 @@
 #endif
 #ifndef GL_COLOR_ATTACHMENT1
 #define GL_COLOR_ATTACHMENT1 0x8CE1
+#endif
+#ifndef GL_DEPTH_CLAMP
+#define GL_DEPTH_CLAMP 0x864F
 #endif
 
 namespace sanko3d {
@@ -276,6 +280,64 @@ void main()
 }
 )";
 
+// THE SET'S SHADERS (round 4A): the colour and the outline's surface shaders as they are, with `invariant gl_Position`,
+// so that the depth every model leaves in the set's first pass is met exactly by its own second pass (GL_LEQUAL) - a
+// model is drawn where it is the nearest and nowhere else. And a card: its quad's depth alone, with a 1 where a model
+// lies in front of it.
+const char *kSetVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uPicture;
+out vec3 vPosition;
+out vec3 vNormal;
+out vec2 vUv;
+invariant gl_Position;
+void main()
+{
+    vPosition = aPosition;
+    vNormal = aNormal;
+    vUv = aUv;
+    gl_Position = uPicture * vec4(aPosition, 1.0);
+}
+)";
+
+const char *kSetSurfaceVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uPicture;
+uniform mat4 uToEye;
+out vec3 vEyePosition;
+out vec3 vEyeNormal;
+out vec2 vUv;
+invariant gl_Position;
+void main()
+{
+    vEyePosition = (uToEye * vec4(aPosition, 1.0)).xyz;
+    vEyeNormal = mat3(uToEye) * aNormal;
+    vUv = aUv;
+    gl_Position = uPicture * vec4(aPosition, 1.0);
+}
+)";
+
+const char *kCardVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uPicture;
+void main()
+{
+    gl_Position = uPicture * vec4(aPosition, 1.0);
+}
+)";
+
+const char *kCardFragmentShader = R"(#version 330 core
+out vec4 fragColor;
+void main()
+{
+    fragColor = vec4(1.0);
+}
+)";
+
 struct CardModel
 {
     GLuint vao = 0, vbo = 0, ibo = 0;
@@ -332,6 +394,118 @@ struct ModelRenderer::Private
     QHash<quint64, CardModel> models;
     Surfaces surfaces;
     Timing timing;
+    // THE SET'S (round 4A): its programs, made at its first drawing, and the cards' surfaces - a one-byte colour and a
+    // depth, at the picture's size times the edge's.
+    GLuint setProgram = 0, setSurfaceProgram = 0, cardProgram = 0;
+    QSize maskSize;
+    GLuint maskFbo = 0, maskColour = 0, maskDepth = 0;
+    SetTiming setTiming;
+
+    bool makeSetPrograms(QString *log)
+    {
+        if (cardProgram)
+            return true;
+        const GLuint colour = link(kSetVertexShader, kFragmentShader, log);
+        const GLuint surface = colour ? link(kSetSurfaceVertexShader, kSurfaceFragmentShader, log) : 0;
+        const GLuint card = surface ? link(kCardVertexShader, kCardFragmentShader, log) : 0;
+        if (!card) {
+            for (const GLuint made : {colour, surface})
+                if (made)
+                    f->glDeleteProgram(made);
+            return false;
+        }
+        setProgram = colour;
+        setSurfaceProgram = surface;
+        cardProgram = card;
+        return true;
+    }
+
+    void freeMask()
+    {
+        if (maskFbo)
+            f->glDeleteFramebuffers(1, &maskFbo);
+        const GLuint buffers[2] = {maskColour, maskDepth};
+        f->glDeleteRenderbuffers(2, buffers);
+        maskFbo = maskColour = maskDepth = 0;
+        maskSize = QSize();
+    }
+
+    bool ensureMask(const QSize &size, QString *error)
+    {
+        if (maskFbo && maskSize == size)
+            return true;
+        freeMask();
+        f->glGenRenderbuffers(1, &maskColour);
+        f->glBindRenderbuffer(GL_RENDERBUFFER, maskColour);
+        f->glRenderbufferStorage(GL_RENDERBUFFER, GL_R8, size.width(), size.height());
+        f->glGenRenderbuffers(1, &maskDepth);
+        f->glBindRenderbuffer(GL_RENDERBUFFER, maskDepth);
+        f->glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.width(), size.height());
+        f->glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        f->glGenFramebuffers(1, &maskFbo);
+        f->glBindFramebuffer(GL_FRAMEBUFFER, maskFbo);
+        f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, maskColour);
+        f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, maskDepth);
+        const bool ok = f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        f->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!ok) {
+            freeMask();
+            if (error)
+                *error = QStringLiteral("The graphics card could not make the depth picture's surface of %1 x %2 pixels")
+                             .arg(size.width())
+                             .arg(size.height());
+            return false;
+        }
+        maskSize = size;
+        return true;
+    }
+
+    // A model's copy on the card: the one kept by its id, or made now into `once` (a model with no id).
+    CardModel *cardOf(const Model &model, CardModel *once)
+    {
+        if (model.id == 0) {
+            *once = upload(model);
+            return once;
+        }
+        auto kept = models.find(model.id);
+        if (kept == models.end())
+            kept = models.insert(model.id, upload(model));
+        return &kept.value();
+    }
+
+    // Every part of `model` through `program`: its material's colour, cut-out and picture set per part (the uniforms
+    // of the colour program, or the surface program's), as drawOnce draws them.
+    void drawParts(const Model &model, const CardModel &card, GLuint prog, bool surface)
+    {
+        const GLint base = f->glGetUniformLocation(prog, "uBase");
+        const GLint cutoff = f->glGetUniformLocation(prog, "uCutoff");
+        const GLint hasTexture = f->glGetUniformLocation(prog, "uHasTexture");
+        const GLint bothSides = surface ? -1 : f->glGetUniformLocation(prog, "uBothSides");
+        f->glActiveTexture(GL_TEXTURE0);
+        f->glBindVertexArray(card.vao);
+        for (const Part &part : model.parts) {
+            const Material material = model.materials.value(part.material);
+            if (material.doubleSided)
+                f->glDisable(GL_CULL_FACE);
+            else
+                f->glEnable(GL_CULL_FACE);
+            if (bothSides >= 0)
+                f->glUniform1i(bothSides, material.doubleSided ? 1 : 0);
+            f->glUniform4f(base, material.base.x(), material.base.y(), material.base.z(), material.base.w());
+            f->glUniform1f(cutoff, material.cutOut ? material.cutoff : -1.0f);
+            const bool pictured = material.texture >= 0 && material.texture < card.textures.size();
+            f->glUniform1i(hasTexture, pictured ? 1 : 0);
+            if (pictured) {
+                f->glBindTexture(GL_TEXTURE_2D, card.textures.at(material.texture));
+                f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapOf(material.wrapU));
+                f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapOf(material.wrapV));
+            }
+            f->glDrawElements(GL_TRIANGLES, GLsizei(part.count), GL_UNSIGNED_INT,
+                              reinterpret_cast<const void *>(quintptr(part.first) * sizeof(quint32)));
+        }
+        f->glBindVertexArray(0);
+        f->glBindTexture(GL_TEXTURE_2D, 0);
+    }
 
     // The context made current for one call, and whatever was current before put back after it.
     struct Current
@@ -665,7 +839,9 @@ ModelRenderer::~ModelRenderer()
             for (CardModel &m : d->models)
                 d->freeModel(m);
             d->freeSurfaces();
-            for (const GLuint made : {d->program, d->surfaceProgram, d->seedProgram, d->acrossProgram, d->lineProgram})
+            d->freeMask();
+            for (const GLuint made : {d->program, d->surfaceProgram, d->seedProgram, d->acrossProgram, d->lineProgram,
+                                      d->setProgram, d->setSurfaceProgram, d->cardProgram})
                 if (made)
                     d->f->glDeleteProgram(made);
             if (d->wholeVao)
@@ -767,11 +943,13 @@ void ModelRenderer::forget(quint64 modelId)
 
 void ModelRenderer::rest()
 {
-    if (!d->ok || !d->surfaces.smoothFbo)
+    if (!d->ok || (!d->surfaces.smoothFbo && !d->maskFbo))
         return;
     Private::Current current(d.get());
-    if (current.ok)
+    if (current.ok) {
         d->freeSurfaces();
+        d->freeMask(); // the set's (round 4A)
+    }
 }
 
 qint64 ModelRenderer::cardBytes(quint64 modelId) const
@@ -1064,6 +1242,392 @@ QImage ModelRenderer::drawOnce(const Model &model, const View &view, const QSize
     f->glBindFramebuffer(GL_FRAMEBUFFER, 0);
     d->timing.readMs = clock.nsecsElapsed() / 1e6;
     return image;
+}
+
+// --- THE SET (round 4A) ------------------------------------------------------------------------------------------
+
+ModelRenderer::SetTiming ModelRenderer::lastSetTiming() const
+{
+    return d->setTiming;
+}
+
+qint64 ModelRenderer::setSurfaceBytes() const
+{
+    // the one-byte colour and the 4-byte depth of the cards' surface
+    return d->maskFbo ? qint64(d->maskSize.width()) * d->maskSize.height() * 5 : 0;
+}
+
+SetPictures ModelRenderer::drawSet(const QVector<SetModel> &models, const SetView &view, const QVector<SetCard> &cards,
+                                   int edgeTimes, bool wantDistance, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return SetPictures();
+    };
+    QString why;
+    if (!ready(&why))
+        return fail(why);
+    const QSize size = view.size;
+    if (size.width() < 1 || size.height() < 1)
+        return fail(QStringLiteral("A picture needs a size"));
+    const int times = edgeTimes >= 2 ? 2 : 1;
+    const QSize maskSize = size * times;
+    if (maskSize.width() > d->maxSurface || maskSize.height() > d->maxSurface)
+        return fail(QStringLiteral("%1 x %2 pixels is larger than this graphics card draws (%3)")
+                        .arg(maskSize.width())
+                        .arg(maskSize.height())
+                        .arg(d->maxSurface));
+    Private::Current current(d.get());
+    if (!current.ok)
+        return fail(QStringLiteral("The graphics driver did not let SankoTV draw"));
+    QString log;
+    if (!d->makeSetPrograms(&log))
+        return fail(QStringLiteral("The graphics driver refused SankoTV's set drawing program: %1").arg(log));
+    QOpenGLExtraFunctions *f = d->f;
+    d->setTiming = SetTiming();
+    QElapsedTimer clock, readClock;
+    double readMs = 0.0;
+
+    SetPictures out;
+    out.pictures.resize(models.size());
+    out.hidden.resize(cards.size());
+
+    // The models' copies on the card, and how near and far the set lies in front of the eye: the planes hug it, so
+    // the depth has its steps where the models are; a model wholly behind the eye is not drawn.
+    QVector<CardModel> onces(models.size());
+    QVector<CardModel *> copies(models.size(), nullptr);
+    QVector<QMatrix4x4> toEyes(models.size());
+    float nearest = std::numeric_limits<float>::max(), farthest = 0.0f;
+    for (int i = 0; i < models.size(); ++i) {
+        const SetModel &m = models.at(i);
+        if (!m.model || m.model->indices.isEmpty() || m.model->vertices.isEmpty())
+            continue;
+        toEyes[i] = view.toEye * m.place;
+        const QVector3D c = toEyes[i].map(m.model->centre());
+        const float stretch = qMax(toEyes[i].mapVector(QVector3D(1, 0, 0)).length(),
+                                   qMax(toEyes[i].mapVector(QVector3D(0, 1, 0)).length(),
+                                        toEyes[i].mapVector(QVector3D(0, 0, 1)).length()));
+        const float r = m.model->radius() * stretch * 1.05f + 1e-4f;
+        if (-c.z() + r <= 0.0f)
+            continue; // wholly behind the eye
+        copies[i] = d->cardOf(*m.model, &onces[i]);
+        nearest = qMin(nearest, -c.z() - r);
+        farthest = qMax(farthest, -c.z() + r);
+    }
+    struct FreeOnces
+    {
+        Private *d;
+        QVector<CardModel> *onces;
+        ~FreeOnces()
+        {
+            for (CardModel &m : *onces)
+                if (m.vao)
+                    d->freeModel(m);
+        }
+    } freeOnces{d.get(), &onces};
+    const float nearPlane = qMax(kSetNear, nearest);
+    const float farPlane = qMax(farthest, nearPlane * 1.5f);
+    // THE LENS AS A PINHOLE, drawn upside down as drawOnce draws (the rows come back top first): x on the picture is
+    // centre.x + focal x / -z, y (down) centre.y - focal y / -z.
+    const float W = float(size.width()), H = float(size.height()), fo = float(view.focal);
+    const QMatrix4x4 lens(2.0f * fo / W, 0.0f, -(2.0f * float(view.centre.x()) / W - 1.0f), 0.0f, //
+                          0.0f, -2.0f * fo / H, 1.0f - 2.0f * float(view.centre.y()) / H, 0.0f, //
+                          0.0f, 0.0f, -(farPlane + nearPlane) / (farPlane - nearPlane),
+                          -2.0f * farPlane * nearPlane / (farPlane - nearPlane), //
+                          0.0f, 0.0f, -1.0f, 0.0f);
+
+    const GLint cPicture = f->glGetUniformLocation(d->setProgram, "uPicture");
+    const GLint cEye = f->glGetUniformLocation(d->setProgram, "uEye");
+    const GLint cSun = f->glGetUniformLocation(d->setProgram, "uSun");
+    const GLint cAmbient = f->glGetUniformLocation(d->setProgram, "uAmbient");
+    const GLint cTexture = f->glGetUniformLocation(d->setProgram, "uTexture");
+    const GLint cLook = f->glGetUniformLocation(d->setProgram, "uLook");
+    const GLint cClay = f->glGetUniformLocation(d->setProgram, "uClay");
+    auto colourUniforms = [&](int i) {
+        const SetModel &m = models.at(i);
+        f->glUniformMatrix4fv(cPicture, 1, GL_FALSE, (lens * toEyes[i]).constData());
+        const QVector3D eyeAt = toEyes[i].inverted().map(QVector3D(0.0f, 0.0f, 0.0f));
+        f->glUniform3f(cEye, eyeAt.x(), eyeAt.y(), eyeAt.z());
+        const QVector3D sun = m.view.sun.normalized();
+        f->glUniform3f(cSun, sun.x(), sun.y(), sun.z());
+        f->glUniform1f(cAmbient, qBound(0.0f, m.view.ambient, 1.0f));
+        f->glUniform1i(cTexture, 0);
+        f->glUniform1i(cLook, m.view.look == Look::Clay ? 1 : m.view.look == Look::Flat ? 2 : 0);
+        f->glUniform1f(cClay, kClayGrey);
+    };
+    auto readPicture = [&](GLuint from, const QSize &drawn, bool smoothDown) {
+        f->glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
+        f->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, d->surfaces.plainFbo);
+        f->glBlitFramebuffer(0, 0, drawn.width(), drawn.height(), 0, 0, size.width(), size.height(),
+                             GL_COLOR_BUFFER_BIT, smoothDown ? GL_LINEAR : GL_NEAREST);
+        readClock.start();
+        QImage image(size, QImage::Format_RGBA8888_Premultiplied);
+        f->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->surfaces.plainFbo);
+        f->glReadBuffer(GL_COLOR_ATTACHMENT0);
+        f->glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        f->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE, image.bits());
+        readMs += readClock.nsecsElapsed() / 1e6;
+        return image;
+    };
+
+    clock.start();
+    bool anyModel = false;
+    for (CardModel *c : std::as_const(copies))
+        anyModel = anyModel || c;
+    if (anyModel) {
+        if (!d->ensureSurfaces(size, error))
+            return SetPictures();
+        // 1 THE SET'S DEPTH: every model, no colour.
+        f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.smoothFbo);
+        f->glViewport(0, 0, size.width(), size.height());
+        f->glDisable(GL_BLEND);
+        f->glDisable(GL_SCISSOR_TEST);
+        f->glEnable(GL_MULTISAMPLE);
+        f->glFrontFace(GL_CW);
+        f->glCullFace(GL_BACK);
+        f->glEnable(GL_DEPTH_TEST);
+        f->glDepthFunc(GL_LESS);
+        f->glDepthMask(GL_TRUE);
+        f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        f->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        f->glClearDepthf(1.0f);
+        f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        f->glUseProgram(d->setProgram);
+        f->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        for (int i = 0; i < models.size(); ++i)
+            if (copies[i]) {
+                colourUniforms(i);
+                d->drawParts(*models.at(i).model, *copies[i], d->setProgram, false);
+            }
+        // 2 EACH MODEL WHERE IT IS THE NEAREST (its own depth meets the set's exactly: invariant gl_Position).
+        f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        f->glDepthMask(GL_FALSE);
+        f->glDepthFunc(GL_LEQUAL);
+        for (int i = 0; i < models.size(); ++i) {
+            if (!copies[i] || models.at(i).view.look == Look::Outline)
+                continue;
+            f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.smoothFbo);
+            f->glUseProgram(d->setProgram);
+            f->glClear(GL_COLOR_BUFFER_BIT);
+            colourUniforms(i);
+            d->drawParts(*models.at(i).model, *copies[i], d->setProgram, false);
+            out.pictures[i] = readPicture(d->surfaces.smoothFbo, size, false);
+        }
+        // 3 THE OUTLINE'S MODELS AND LINES (round 3D's four steps, each model's surface where it is the nearest).
+        bool lineDepthDone = false;
+        for (int i = 0; i < models.size(); ++i) {
+            const View &v = models.at(i).view;
+            const bool outline = v.look == Look::Outline;
+            if (!copies[i] || !(outline || v.lines))
+                continue;
+            if (!d->makeLinePrograms(&log))
+                return fail(QStringLiteral("The graphics driver refused SankoTV's outline drawing program: %1").arg(log));
+            if (!d->ensureLineSurfaces(size, error))
+                return SetPictures();
+            const int lt = d->surfaces.lineTimes;
+            const QSize drawn = size * lt;
+            const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+            const GLenum one[1] = {GL_COLOR_ATTACHMENT0};
+            f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.surfaceFbo);
+            f->glDrawBuffers(2, both);
+            f->glViewport(0, 0, drawn.width(), drawn.height());
+            f->glDisable(GL_MULTISAMPLE);
+            f->glEnable(GL_DEPTH_TEST);
+            f->glUseProgram(d->setSurfaceProgram);
+            const GLint sPic = f->glGetUniformLocation(d->setSurfaceProgram, "uPicture");
+            const GLint sEye = f->glGetUniformLocation(d->setSurfaceProgram, "uToEye");
+            f->glUniform1i(f->glGetUniformLocation(d->setSurfaceProgram, "uTexture"), 0);
+            if (!lineDepthDone) {
+                // the set's depth at the outline's size, once
+                f->glDepthMask(GL_TRUE);
+                f->glDepthFunc(GL_LESS);
+                f->glClearDepthf(1.0f);
+                f->glClear(GL_DEPTH_BUFFER_BIT);
+                f->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                for (int j = 0; j < models.size(); ++j)
+                    if (copies[j]) {
+                        f->glUniformMatrix4fv(sPic, 1, GL_FALSE, (lens * toEyes[j]).constData());
+                        f->glUniformMatrix4fv(sEye, 1, GL_FALSE, toEyes[j].constData());
+                        d->drawParts(*models.at(j).model, *copies[j], d->setSurfaceProgram, true);
+                    }
+                lineDepthDone = true;
+            }
+            f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            f->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            f->glClear(GL_COLOR_BUFFER_BIT);
+            f->glDepthMask(GL_FALSE);
+            f->glDepthFunc(GL_LEQUAL);
+            f->glUniformMatrix4fv(sPic, 1, GL_FALSE, (lens * toEyes[i]).constData());
+            f->glUniformMatrix4fv(sEye, 1, GL_FALSE, toEyes[i].constData());
+            d->drawParts(*models.at(i).model, *copies[i], d->setSurfaceProgram, true);
+            // the seeds, along the rows, down the columns (drawOnce's steps 2 to 4)
+            const float w = float(drawn.width()), h = float(drawn.height());
+            const float half = qBound(kLineLeast, v.lineWidth, kLineMost) * 0.5f * float(lt);
+            const int reach = qMin(120, int(std::ceil(half)) + 1);
+            f->glDisable(GL_DEPTH_TEST);
+            f->glDisable(GL_CULL_FACE);
+            f->glBindVertexArray(d->wholeVao);
+            f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.seedFbo);
+            f->glDrawBuffers(1, one);
+            f->glUseProgram(d->seedProgram);
+            f->glActiveTexture(GL_TEXTURE1);
+            f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceDistance);
+            f->glActiveTexture(GL_TEXTURE0);
+            f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceNormal);
+            f->glUniform1i(d->eNormal, 0);
+            f->glUniform1i(d->eDistance, 1);
+            f->glUniform2f(d->eSize, w, h);
+            f->glUniform2f(d->eRayAdd, lens(0, 2), lens(1, 2));
+            f->glUniform2f(d->eRayTimes, 1.0f / lens(0, 0), 1.0f / lens(1, 1));
+            f->glUniform1f(d->eCrease, std::cos(qDegreesToRadians(kCreaseDegrees)));
+            f->glUniform1f(d->eJump, kDepthJump);
+            f->glDrawArrays(GL_TRIANGLES, 0, 3);
+            f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.acrossFbo);
+            f->glDrawBuffers(1, one);
+            f->glUseProgram(d->acrossProgram);
+            f->glBindTexture(GL_TEXTURE_2D, d->surfaces.seedTexture);
+            f->glUniform1i(d->aSeed, 0);
+            f->glUniform2f(d->aSize, w, h);
+            f->glUniform1i(d->aReach, reach);
+            f->glDrawArrays(GL_TRIANGLES, 0, 3);
+            f->glBindFramebuffer(GL_FRAMEBUFFER, d->surfaces.lineFbo);
+            f->glDrawBuffers(1, one);
+            f->glUseProgram(d->lineProgram);
+            f->glBindTexture(GL_TEXTURE_2D, d->surfaces.acrossTexture);
+            f->glActiveTexture(GL_TEXTURE1);
+            f->glBindTexture(GL_TEXTURE_2D, d->surfaces.surfaceNormal);
+            f->glUniform1i(d->lAcross, 0);
+            f->glUniform1i(d->lNormal, 1);
+            f->glUniform2f(d->lSize, w, h);
+            f->glUniform1i(d->lReach, reach);
+            f->glUniform1f(d->lHalf, half);
+            f->glUniform1i(d->lOnlyLines, outline ? 0 : 1);
+            f->glDrawArrays(GL_TRIANGLES, 0, 3);
+            f->glBindTexture(GL_TEXTURE_2D, 0);
+            f->glActiveTexture(GL_TEXTURE0);
+            f->glBindTexture(GL_TEXTURE_2D, 0);
+            f->glBindVertexArray(0);
+            f->glEnable(GL_DEPTH_TEST);
+            const QImage lines = readPicture(d->surfaces.lineFbo, drawn, lt > 1);
+            if (outline) {
+                out.pictures[i] = lines;
+            } else if (!out.pictures[i].isNull()) { // THE LINES OVER THE LOOK (round 3E)
+                QPainter painter(&out.pictures[i]);
+                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+                painter.drawImage(0, 0, lines);
+            }
+        }
+    }
+    for (int i = 0; i < models.size(); ++i)
+        if (out.pictures[i].isNull()) {
+            out.pictures[i] = QImage(size, QImage::Format_RGBA8888_Premultiplied);
+            out.pictures[i].fill(Qt::transparent);
+        }
+    d->setTiming.modelsMs = clock.nsecsElapsed() / 1e6;
+
+    // 4 THE DEPTH PICTURE AND THE CARDS' MASKS: the models' depth at the edge's size, then each card's quad - pulled
+    // a hair towards the eye, never cut by the near or far plane (its depth clamped) - marks where a model lies in
+    // front of it.
+    clock.start();
+    if (!cards.isEmpty() || wantDistance) {
+        if (!d->ensureMask(maskSize, error))
+            return SetPictures();
+        f->glBindFramebuffer(GL_FRAMEBUFFER, d->maskFbo);
+        f->glViewport(0, 0, maskSize.width(), maskSize.height());
+        f->glDisable(GL_BLEND);
+        f->glDisable(GL_SCISSOR_TEST);
+        f->glDisable(GL_MULTISAMPLE);
+        f->glFrontFace(GL_CW);
+        f->glCullFace(GL_BACK);
+        f->glEnable(GL_DEPTH_TEST);
+        f->glDepthFunc(GL_LESS);
+        f->glDepthMask(GL_TRUE);
+        f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        f->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        f->glClearDepthf(1.0f);
+        f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        f->glUseProgram(d->setProgram);
+        f->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        for (int i = 0; i < models.size(); ++i)
+            if (copies[i]) {
+                colourUniforms(i);
+                d->drawParts(*models.at(i).model, *copies[i], d->setProgram, false);
+            }
+        f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        if (wantDistance) {
+            readClock.start();
+            QVector<float> depth(qsizetype(maskSize.width()) * maskSize.height());
+            f->glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            f->glReadPixels(0, 0, maskSize.width(), maskSize.height(), GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+            readMs += readClock.nsecsElapsed() / 1e6;
+            const float n = nearPlane, fa = farPlane;
+            for (float &v : depth)
+                v = v >= 1.0f || !anyModel ? std::numeric_limits<float>::infinity()
+                                          : 2.0f * n * fa / ((fa + n) - (2.0f * v - 1.0f) * (fa - n));
+            out.distance = depth;
+            out.distanceSize = maskSize;
+        }
+        if (!cards.isEmpty()) {
+            GLuint vao = 0, vbo = 0;
+            f->glGenVertexArrays(1, &vao);
+            f->glBindVertexArray(vao);
+            f->glGenBuffers(1, &vbo);
+            f->glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            f->glEnableVertexAttribArray(0);
+            f->glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+            f->glUseProgram(d->cardProgram);
+            f->glUniformMatrix4fv(f->glGetUniformLocation(d->cardProgram, "uPicture"), 1, GL_FALSE,
+                                  (lens * view.toEye).constData());
+            f->glEnable(GL_DEPTH_CLAMP);
+            f->glDisable(GL_CULL_FACE);
+            f->glDepthMask(GL_FALSE);
+            f->glDepthFunc(GL_GREATER);
+            const QVector3D eye = view.toEye.inverted().map(QVector3D(0.0f, 0.0f, 0.0f));
+            for (int c = 0; c < cards.size(); ++c) {
+                f->glClear(GL_COLOR_BUFFER_BIT);
+                float corners[12];
+                for (int k = 0; k < 4; ++k) {
+                    const QVector3D p = eye + (cards.at(c).corners[k] - eye) * (1.0f - kCardHair);
+                    corners[k * 3] = p.x();
+                    corners[k * 3 + 1] = p.y();
+                    corners[k * 3 + 2] = p.z();
+                }
+                f->glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners, GL_STREAM_DRAW);
+                f->glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+                readClock.start();
+                QImage mask(maskSize, QImage::Format_Grayscale8);
+                f->glReadBuffer(GL_COLOR_ATTACHMENT0);
+                f->glPixelStorei(GL_PACK_ALIGNMENT, 4);
+                f->glReadPixels(0, 0, maskSize.width(), maskSize.height(), GL_RED, GL_UNSIGNED_BYTE, mask.bits());
+                readMs += readClock.nsecsElapsed() / 1e6;
+                if (times == 1) {
+                    out.hidden[c] = mask;
+                } else {
+                    // the smooth edge: four samples a pixel, averaged
+                    QImage cover(size, QImage::Format_Grayscale8);
+                    for (int y = 0; y < size.height(); ++y) {
+                        const uchar *r0 = mask.constScanLine(2 * y), *r1 = mask.constScanLine(2 * y + 1);
+                        uchar *o = cover.scanLine(y);
+                        for (int x = 0; x < size.width(); ++x)
+                            o[x] = uchar((r0[2 * x] + r0[2 * x + 1] + r1[2 * x] + r1[2 * x + 1] + 2) / 4);
+                    }
+                    out.hidden[c] = cover;
+                }
+            }
+            f->glDisable(GL_DEPTH_CLAMP);
+            f->glDepthFunc(GL_LESS);
+            f->glDepthMask(GL_TRUE);
+            f->glBindVertexArray(0);
+            f->glDeleteBuffers(1, &vbo);
+            f->glDeleteVertexArrays(1, &vao);
+        }
+        f->glUseProgram(0);
+    }
+    f->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    d->setTiming.masksMs = clock.nsecsElapsed() / 1e6;
+    d->setTiming.readMs = readMs;
+    return out;
 }
 
 } // namespace sanko3d

@@ -234,6 +234,35 @@ struct PoseOverride
     LayerPose pose;
     QPointF pivot; // stage px: the pivot the box turns and sizes about
 };
+// THE 3D CAMERA'S PART IN THE LAYERED PAINT (Camera Phase 4, round 4A, 2026-12-12; camera/Shot3D.cpp). The paint
+// below may be given one: it then asks it where each card goes - unless placesCards() is false, when the 2D camera
+// places them as always (the 3D camera aimed straight ahead IS a 2D camera, Camera3D.h) - and lets it draw a 3D
+// layer from the set's picture and a Depth-Tested card through its mask. Without one, every caller before round
+// 4A, the paint is exactly what it was.
+class LayerPlacer
+{
+public:
+    virtual ~LayerPlacer() = default;
+    virtual bool placesCards() const = 0;
+    // A card of depth `a`: its stage pixels to the target's - a perspective transform once the camera turns, whose
+    // third column is the distance in front of the camera. False: not drawn (passed, or wholly behind the camera).
+    virtual bool place(double a, QTransform *stageToTarget) const = 0;
+    // The 3D layer at `index` drawn from the set's picture, at `opacity`, through `base` (the painter's own transform
+    // at the paint's start). True when it is the placer's to draw (drawn, or nothing of it to draw).
+    virtual bool drawModel(QPainter &painter, int index, double opacity, const QTransform &base) const = 0;
+    // The card at `index`, drawn by the placer itself (Depth-Tested: hidden where a 3D model is nearer): `source` of
+    // `image` through `imageToTarget`, only inside `clip` (target px; empty: no clip). True when it drew it.
+    virtual bool drawCard(QPainter &painter, int index, const QImage &image, const QRect &source,
+                          const QTransform &imageToTarget, const QPainterPath &clip, double opacity,
+                          const QTransform &base) const = 0;
+};
+// The layered paint with a placer: `canvasToTarget` and `state` are the 2D camera's, used when the placer does not
+// place the cards; `backdrop` true leaves the stage's white to the caller (the 3D backdrop, F3).
+void paintLayersPlaced(QPainter &painter, const Panel &panel, const CameraState &state, const Stage &stage,
+                       const QTransform &canvasToTarget, const QRectF &visible, double at, const LayerPlacer &placer,
+                       bool backdrop);
+// A card is cut where it comes nearer to the camera than this (metres): the part of a slanted card behind the lens.
+inline constexpr double kCardNearClip = 0.01;
 // THE LAYERED PATH. The paper is white on the picture plane's stage, then
 // every drawn layer bottom to top with its opacity through layerToStage and
 // the consumer's own transform, each resampled ONCE into its target (never

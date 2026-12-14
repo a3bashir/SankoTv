@@ -1,5 +1,236 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-14 (05:50): THE USER OK'D ROUND 4A'S MEASUREMENTS - ROUND 4A COMMITTED (THIS COMMIT) AND PUSHED; FIGMA C4-2 (849:757) APPROVED WITH THE USER'S ANSWERS 1-3; NEXT: CAMERA PHASE 4, ROUND 4B
+THE USER'S WORD (pasted 2026-12-14, verbatim):
+"I OK round 4A's measurements. Commit and push round 4A with its HANDOFF notes, matching its hash list, git status clean.
+Figma C4-2 (849:757) is approved, with my answers. Record them in HANDOFF and add a short "Approved 2026-12-13" note on
+the frame before any check or gate runs:
+1. Keep the 2D and 3D key lists independent: keys edited in 2D never change the kept 3D keys.
+2. Yes, the grey note when a scene goes back to 3D after its 2D keys changed: "3D camera keys back as they were - 2D
+edits kept for 2D".
+3. Yes, "Convert Again from 2D" in the 3D switch's menu: it replaces the kept 3D keys with keys made from the current 2D
+keys, in one Undo step.
+Then build Camera Phase 4, round 4B: the 3D camera on the canvas, as in phase4-plan.md, Figma C4-1 and C4-2, and my
+answers recorded in HANDOFF, following the UI skill:
+a. The per-scene 3D switch first in the Camera bar, with C4-2's two key lists, its note and Convert Again from 2D; the
+CAMERA row's "3D" mark; one Undo step per switch.
+b. The 3D camera's own bar just above the Camera bar, with only what round 4B builds (pan, tilt, roll and the Lens
+popover opening above it, never over the timeline). Later rounds add their own parts.
+c. The Camera tool in 3D: the canvas looks through the camera with the frame held still; inside the frame it slides
+(Truck and Crane), a corner pushes in or pulls out, outside a corner rolls; the 3C gizmo's rings aim and roll, with Shift
+for 15-degree steps, Esc to cancel and the gizmo's size keys; Stay inside artwork greyed once a key turns the camera.
+d. Keys and eases on the CAMERA row as today; 3D layers drawn live from the camera in the canvas, preview, SHOTS clips,
+panel strip, MP4, PNG and PDF, the same picture everywhere.
+e. The lens on switching and real-size imports (answer 7), the driver check that greys the switch without OpenGL 3.3
+(answer 10), and file version 11.
+Old projects and 2D scenes must look and work exactly as before. If 4B needs any control, menu entry or note that C4-1
+or C4-2 does not show, put a Figma proposal in area 003 first and stop for my answers on that part.
+Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family green
+in both builds), a fresh TEST COPY with a 3D scene (a room and a few drawing cards), the exe stamp and a short hand-test
+list (handtest_4B.md). Don't commit 4B until my hand test passes.
+No tool calls at all while a slice, a red run, the quick check or the gate is running. Don't use Figma or any other
+window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+THE USER'S ANSWERS ON C4-2 (answer 4 of the plan, now settled):
+ 1. The 2D and 3D key lists stay INDEPENDENT: keys edited in 2D never change the kept 3D keys.
+ 2. A GREY status-bar note when a scene goes back to 3D after its 2D keys changed, worded exactly:
+    "3D camera keys back as they were - 2D edits kept for 2D".
+ 3. "Convert Again from 2D" in the 3D switch's menu: it replaces the kept 3D keys with keys made from the current 2D
+    keys, in one Undo step.
+ROUND 4A COMMITTED (THIS COMMIT) AND PUSHED: the 13 files of the 2026-12-13 section below, every one unchanged since
+ the full gate 4A1 (last written 00:24 on 2026-12-13, before the quick check's build at 00:37), sha_C4A_green.txt and
+ sha_AW_green.txt verified OK, all 13 hashed in build/_probe/split/sha_4A_commit.txt; plus HANDOFF.md.
+NEXT: the "Approved 2026-12-13" note on Figma C4-2, then round 4B (its spec above; the plan in
+ Documents\SankoTV-Design\camera\phase4-plan.md, Figma C4-1 834:757 and C4-2 849:757).
+
+## STATUS 2026-12-13 (02:40, after the full gate): CAMERA PHASE 4 ROUND 4A BUILT - THE 3D SHOT CAMERA'S ENGINE, NO UI - AND THE (aw) CLIP CHECK MADE INDEPENDENT OF THE RUN ORDER; (c4a) 33/33 IN RELEASE AND DEBUG, RED RUNS RR-AW-1/2 AND RR-C4A-A/B/C; MEASUREMENTS (c4m) REPORTED, NOT JUDGED; QUICK CHECK 4A1 GREEN, FULL GATE 4A1 GREEN (EVERY FAMILY, BOTH BUILDS); FIGMA C4-2 (849:757) FOR ANSWER 4 - STOP FOR THE USER'S ANSWERS BEFORE ROUND 4B; NO NEW FILE VERSION, NO NEW LIBRARY; NOT COMMITTED - WAITS FOR THE USER'S OK ON THE MEASUREMENTS
+THE USER'S WORD FOR ROUND 4A (pasted 2026-12-12 with hand test FR, verbatim; answers 1-3 are in the 23:35 section):
+"Otherwise, start Camera Phase 4, round 4A. First, the (aw) clip check in the scenesshots slice made independent of the
+run order, with a control and a red run, reporting its old and new wording. Then the engine, with no UI, as in
+C:\Users\User\Documents\SankoTV-Design\camera\phase4-plan.md and the approved Figma C4-1, with my answers recorded in
+HANDOFF. It covers:
+a. The 3D camera state, its keys and their evaluation: place, aim (pan and tilt, the shortest way), roll (by its typed
+degrees), lens 18-135 mm and an optional target, on the same keys, anchors, pins and five eases as today.
+b. Drawing layers as cards at the distance their Depth gives, with the picture plane 5 m from the camera, Depth 0 % as
+the horizon, the white Background as the backdrop, and Phase 2C's rule for passed cards.
+c. Cards and 3D models drawn together through the camera, in Layer Order and in Depth-Tested, with 3D models in one set
+hiding each other and the depth picture built for Depth-Tested.
+d. The check that a 2D scene switched to 3D gives the same picture, pixel for pixel, at keys and on in-between frames (a
+push-in keeping the 2D zoom's log curve), including a passed card and a roll past 180 degrees.
+e. Decision 7's off-centre stretch, measured on a real model.
+f. Answer 4: whether a scene switched back to 2D can keep its 3D camera data inactive and restore it on switching back,
+and what happens to camera keys edited in 2D meanwhile. Show the result in a small Figma frame in area 003 and stop for
+my answers on it before round 4B builds the switch.
+g. Measurements on this PC, in Release and Debug: playback, scrubbing, MP4 export and memory for a switched scene with
+cards only, with a 3D room, and in Depth-Tested with the plain edge and with the smooth edge (drawn at twice the size),
+in a short table. They are reported, never judged as pass or fail; decision 8, the slowest PC supported, comes after
+them.
+Old projects and 2D scenes must render exactly as before. If 4A needs a new file version, report it. No new library; if
+one turns out to be needed, CLAUDE.md rule 13 applies before it is added.
+Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family green
+in both builds). Round 4A has no UI, so no TEST COPY and no hand test: report the measurements and the Figma frame for
+answer 4 instead. Don't commit 4A until I OK the measurements.
+Don't use Figma or any other window while the quick check or the gate runs."
+FIRST - (aw) MADE INDEPENDENT OF THE RUN ORDER (ProjectLifecycleTest.cpp, runTimelineLookPass, test code only):
+ - Why it failed slice-alone: the clip's size follows the SHOTS row's height, and the row's height was whatever the
+   passes before it had left (80 px in the full family, 92 px in a fresh window, so the scenesshots slice alone failed).
+ - Now the pass sets the SHOTS row to the design's 80 px itself (shotsRowTo(px), through workspaceSplitter), checks, and
+   puts the splitter back as it found it.
+ - OLD wording (verbatim): "(aw) A 3 s CLIP at 42 px/s is 126 wide: its body the whole 126 (a scene's clips touch; it was
+   124, a 2 px gap), thumbnail at (6,6) 75x42 - its 16 : 9 picture whole in the 42 px over the name - number at (10,9),
+   name at (8, bottom-20) 80 wide, pill 28x18 at (right-33, bottom-22); all shown"
+ - NEW wording (verbatim): "(aw) A 3 s CLIP at 42 px/s on the design's 80 px SHOTS row (set by this pass, whatever the
+   passes before it left) is 126 x 76: its body the whole 126 (a scene's clips touch; it was 124, a 2 px gap), thumbnail
+   at (6,6) 75x42 - its 16 : 9 picture whole in the 42 px over the name - number at (10,9), name at (8, bottom-20) 80
+   wide, pill 28x18 at (right-33, bottom-22); all shown"
+ - NEW CONTROL (verbatim): "(aw) control: on a 92 px SHOTS row (a fresh window's) the 3 s clip's thumbnail is 96x54, not
+   75x42 - it follows the row's height; the row set back to 80"
+ - Runs (slice scenesshots alone): green1 FAIL 4 (my first fixture set a 76 px row - mine, mended); green2 PASS 59/59.
+ - RED RUNS, each marked, restored with the Edit tool and hash-checked (sha_AW_green.txt): RR-AW-1, the row-setting
+   loop switched off: 2 FAILs ((aw) and its control); RR-AW-2, AnimaticTimeline's kNameStripH = 26: 2 FAILs.
+THE ENGINE (no UI, nothing in Scene or the project file; only SankoCameraTest compiles it so far):
+ - app/src/camera/Camera3D.h/.cpp (new, LF). The 3D camera: CameraState3D (place, pan, tilt, roll, lens, an optional
+   target), CameraKey3D (the CameraKey timing - panel uid and place, or pinned to the sound - with its ease, and a 3D
+   state), SceneCamera3D (on, the world, the keys; NOT in Scene until 4B), evaluate3D (the same keys, anchors, pins and
+   five eases as the 2D camera), from2D / to2D / switchedTo3D, the aim (Turn: a quaternion; slerp the shortest way;
+   pan and tilt read back from it, at the pole the pan from the camera's right), projectPoint, cardPoint, cardToTarget
+   (a card's homography), cardPassed (Phase 2C's rule), and Decision 7's placement of a 3D layer's model in the set.
+   - The world: metres, X right, Y up, the base camera at the origin looking down -Z, the picture plane 5 m away
+     (answer 8). A card of Depth a stands 5/a m away; Depth 0 % is the horizon (answer 3).
+   - The 2D camera (centre, zoom, roll) is the 3D camera slid on the picture plane's scale and pushed in by 5(1 - 1/zoom)
+     m, straight ahead, rolled. Between two keys the distance to the picture plane travels geometrically: the 2D zoom's
+     log curve (F1). The roll is linear in its typed degrees (F2); the aim takes the shortest way.
+   - Passed: a card of Depth over 100 % is passed when the camera is within 0.1 x 5(a-1)/(a(a-0.1)) m of it (the 2D
+     kNearCut 0.1 in 3D terms); a card at or under 100 % only when behind it; Depth 0 never.
+ - app/src/camera/Shot3D.h/.cpp (new, LF). renderShot3D draws a panel through the 3D camera: the white Background as the
+   backdrop over the whole frame (F3); a camera with a 2D twin goes through the 2D paint path itself (pixel for pixel
+   the 2D picture); a turned camera draws each card with its homography; the set's models (Layer Order: in the Layers
+   panel's order; Depth-Tested: a card is cut where a model is nearer, unless its row does not hide); no OpenGL: a 3D
+   layer shows its last picture as a card (answer 10).
+ - app/src/camera/ShotCamera.h/.cpp (CRLF kept): a LayerPlacer interface and paintLayersPlaced. With no placer,
+   paintLayers does exactly what it did (the 2D path unchanged); with one, the placer says where each card goes, draws
+   the models, and may cut a card (the Depth-Tested mask).
+ - app/src/scene3d/ModelRenderer.h/.cpp (LF): drawSet - the models of one set drawn in one depth buffer (a depth pass,
+   then each model's colour with GL_LEQUAL and an invariant position, so they hide each other: F7), the Depth-Tested
+   card masks (each card's quad pulled 0.1 % towards the camera, tested GL_GREATER with depth clamp, into an R8 mask;
+   the smooth edge drawn at twice the size and averaged) and the depth picture (eye distance in metres: F8). Phase 3's
+   own drawing is untouched.
+ - app/tests/Camera3DChecks.h/.cpp (new, LF): the (c4a) checks and the (c4m) measurements; CameraTest.cpp (CRLF) runs
+   (c4a) in the full Camera family after (m3) and has the slices c4a and c4m; CMakeLists.txt (CRLF) adds the files to
+   SankoCameraTest and SANKO_MODELS3D_DIR.
+THE CHECKS (c4a), 33 lines, green in Release and Debug (c4a_run3, c4m_Release_c4a, c4m_Debug_c4a), none by the clock:
+ (c4a-1) a 2D camera as the 3D one and back is the same camera (worst 5e-13); control: a panned camera, one past the
+   picture plane and one with a target have no 2D twin.
+ (c4a-2) a card lands where the 2D camera puts its layer, 776 points, worst 1.5e-11 px; control: pushed in 2 % short,
+   50.6 px away.
+ (c4a-3) the 3D keys evaluate as the 2D ones on every frame of both scenes (162 frames; the middle zoom 2.82842712475,
+   the roll 135 of 0-270); control: a straight-line travel would be 2.667x at the middle.
+ (c4a-4) the aim the shortest way (170 to -170 through 180); no flip near straight up (equal steps, 0.0216645 rad);
+   straight up between two keys keeps pan 30, roll 20; control: a straight-line pan would be 0 at the middle.
+ (c4a-5) a camera with a target sees it in the middle (4 places, 3 rolls, worst 5e-13 px); control: 237.954 px away
+   without the target.
+ (c4a-6) a passed card dropped exactly when the 2D camera drops its layer (Depth 105-200 %, 0.5x-12x: 0 differ);
+   control: 0.2 m in front of the Bush card keeps it (the rule drops it within 0.119 m).
+ (c4a-7) THE ANSWER TO d: the depth scene (Sky 0, Mountains 50, House 100, Bush 150 %, one-pixel checkers on every card)
+   switched to 3D gives the 2D picture pixel for pixel - 14 renders, at the keys and in-between frames, through a push-in
+   with a roll from 0 to 270 (the Bush card passed from the middle on) and a slide: 0 px differ in all 14; control: the
+   2D camera moved a quarter of a stage pixel, 8933 px differ. INFO: the same frames drawn the perspective way, 0 px.
+ (c4a-8) a turned camera (pan 8, tilt -4, roll 5) sees each card's marker where the set point is; perspective, not
+   affine (the far side shorter); control: straight ahead does not.
+ (c4a-9) the white Background as the backdrop: rolled 30 at 1x, the frame's corner is white in 3D, black in 2D.
+ (c4a-ans4) answer 4 is feasible: the 3D keys are their own (2D keys edited and added leave them as they were); a key on
+   a panel deleted in 2D is inert and live again after the delete is undone.
+ (c4a-m0) the set can be drawn here (RTX 4090, OpenGL 3.3.0 NVIDIA 610.88).
+ (c4a-m1) Decision 7: a centred model in the set is its 3D layer's picture (0 px differ, 125120 solid px); control: the
+   roll the other way, 38954 px off.
+ (c4a-m2) models in one set hide each other, the same either order (F7); control: 33366 px hidden.
+ (c4a-m3) Layer Order (the Layers panel decides) and Depth-Tested (a nearer model cuts a card); control: a row that does
+   not hide covers the box again; answer 10's last picture as a card.
+ (c4a-m4) the depth picture: 3.5 m at the box's face, infinity beside it; control: 4.5 m a metre further; a card on a
+   model's face is not cut (the 0.1 % hair), 1 % behind it is.
+ (c4a-m5) the smooth edge has partly hidden pixels (1068), the plain edge none; both hide the same area.
+ THREE CORRECTIONS TO MY OWN NEW CHECKS before they were ever green (the code was right each time; old and new wording):
+  - (c4a-3) control. OLD: "...would be a 2.4x framing at the middle - the log curve is what the check holds" (2.4 was my
+    arithmetic slip). NEW: "...would be a 2.667x framing (8/3) at the middle, not the log curve's 2.828x - the log curve
+    is what the check holds" (5/(5-3.125) = 2.667; the margin 0.4 became 0.15).
+  - (c4a-5) control: the free camera stood at the loop's last place, level with the target (0 px away, vacuous). OLD:
+    "control: the same camera without its target does not". NEW: "control: the camera at the first place without its
+    target does not" (237.954 px away).
+  - (c4a-7): the Bush card's art lay outside the frame at frame 0, so "shown before, passed after" was vacuous. A Bush
+    mark by the stage's centre (965,545,30,30) added to my fixture. OLD end: "...the Bush card is passed in both (its
+    marker gone) - and before it, shown". NEW end: "...the Bush card is passed in both (its mark by the centre gone) -
+    and at the first key, shown".
+ Also mended in my own check code: c4a_run1 crashed after (c4a-4) - my checks deleted panels their Scene deletes too (a
+  double delete; Scene::~Scene deletes its panels).
+ RED RUNS (each marked "RED RUN RR-C4A-x", restored with the Edit tool, sha256sum -c OK against sha_C4A_green.txt,
+  rebuilt, exe time checked):
+  - RR-C4A-A: the log curve switched off (a straight-line travel) and GL_ALWAYS in drawSet's colour pass: 4 FAILs -
+    (c4a-3) and its control, (c4a-7) (in-betweens differ 4077-58470 px, keys 0), (c4a-m2).
+  - RR-C4A-B: the roll the shortest way (std::remainder) and no Depth-Tested mask: 3 FAILs - (c4a-3) (roll -45 at the
+    middle), (c4a-7), (c4a-m3) Depth-Tested.
+  - RR-C4A-C: cardPassed never true over 100 %: 1 FAIL - (c4a-6) (5457 differ).
+  The restored green build (exe 00:24:11) then ran c4a and c4m in Release and Debug (c4m_both.log): c4a PASS 33/0 in both.
+THE MEASUREMENTS (c4m) - REPORTED, NEVER JUDGED. The depth scene (4 cards, 1920x1080 stage) through a 72-frame push-in
+ with a roll; the 3D room = the fixture sanko_room.glb as a 3D layer; each shot drawn off screen; MP4 through the app's
+ own MovieEncoder (Media Foundation, as the export); memory = the process's private MB before -> after each row (noisy:
+ earlier rows free memory), with the set's own GPU surfaces in brackets. RTX 4090, OpenGL 3.3.0 NVIDIA 610.88.
+ | Release | playback 1280x720, a frame | scrubbing 1920x1080, a frame | MP4 1920x1080, 72 frames | memory MB |
+ | 2D camera, as today | 2.591 ms (386 fps) | 5.178 ms | 1.33 s (18.53 ms) | 181.3 -> 183.9 (0) |
+ | 3D, cards only | 8.89 ms (112 fps) | 19.76 ms | 2.42 s (33.68 ms) | 183.9 -> 128.9 (0) |
+ | 3D, cards + room, Layer Order | 12.6 ms (79.4 fps) | 27.03 ms | 2.94 s (40.77 ms) | 169.4 -> 207 (0) |
+ | 3D, Depth-Tested, plain edge | 20.64 ms (48.5 fps) | 44.47 ms | 4.18 s (58.05 ms) | 205.1 -> 223.1 (9.89) |
+ | 3D, Depth-Tested, smooth (2x) | 30.03 ms (33.3 fps) | 58.89 ms | 5.59 s (77.67 ms) | 221.1 -> 253.4 (39.6) |
+ | Debug | playback | scrubbing | MP4 | memory MB |
+ | 2D camera, as today | 77.17 ms (13 fps) | 128.9 ms | 14.5 s (201.4 ms) | 182.8 -> 127.4 |
+ | 3D, cards only | 41.37 ms (24.2 fps) | 95.99 ms | 11.8 s (164.5 ms) | 127.4 -> 127.6 |
+ | 3D, cards + room | 47.29 ms (21.1 fps) | 106.9 ms | 12.8 s (177.9 ms) | 167.1 -> 210.2 |
+ | 3D, Depth-Tested, plain | 60.11 ms (16.6 fps) | 135 ms | 14.7 s (204.6 ms) | 206.2 -> 222.9 (9.89) |
+ | 3D, Depth-Tested, smooth | 81.28 ms (12.3 fps) | 180.2 ms | 17.8 s (247.7 ms) | 222.6 -> 253.3 (39.6) |
+ - In Debug the 2D row is slower than the 3D cards row; not looked into (likely the 2D path's reduced copies in Debug).
+ - Decision 8 (the slowest PC supported) is the user's, after these.
+ (e) DECISION 7'S OFF-CENTRE STRETCH on a real model (the gothic statue, C:/SankoTV-Samples3D/made_glb/
+  gothic_statue_2k.glb), its centre moved across at the same distance, against the centred size its 3D layer keeps:
+  - 35 mm: centred 127x162 px; a third out 132x162 (+3.94 % wide, 0 % tall); at the edge 148x162 (+16.5 %).
+  - 18 mm: centred 116x153 px; a third out 127x153 (+9.48 %); at the edge 172x153 (+48.3 %).
+  - The plan's 1/cos estimate was 1.5 % / 12 % at 35 mm and 41 % at 18 mm's edge: a real model stretches more, because
+    off centre it also shows its side. (1 px is about 0.8 %.)
+ANSWER 4 (f): FEASIBLE. Figma C4-2 "PROPOSAL 2026-12-13 C4-2 - Answer 4: a scene switched back to 2D keeps its 3D
+ camera" (849:757, area 003, under C4-1; picture: Documents\SankoTV-Design\camera\C4-2_answer4_proposal_2026-12-13_v3.png).
+ - Recommended: two lists of camera keys, one in use. The first switch to 3D makes the 3D keys from the 2D ones (the
+   same picture: (c4a-7)); after that a switch only changes which list is in use. Keys added, moved, deleted or eased in
+   2D change the 2D keys only; the 3D keys come back exactly as they were. Both lists are anchored to panels (uid and
+   place) or pinned, so a panel added or retimed moves both; a 3D key on a panel deleted in 2D is inert, live again on
+   Undo. No confirmation box (it was asked for only if keeping was not feasible); the switch one Undo step.
+ - Not recommended: carrying 2D edits into the 3D keys (a key that pans or tilts has no 2D framing to copy from).
+ - The user's three questions on the frame: 1 independent lists, or carry 2D edits over where they can be? 2 a grey
+   status-bar note when a scene goes back to 3D after its 2D keys changed? 3 a "Convert Again from 2D" entry in the 3D
+   switch's menu (round 4B)?
+ - STOP for the user's answers on C4-2 before round 4B builds the switch.
+FILE VERSION: none in 4A (nothing saved). Round 4B saves the 3D keys beside the 2D ones: version 11 (ProjectIO.h:260 -
+ version 10 is kFileVersionGroupMotion, group motion's).
+LIBRARIES: none added. OpenGL through Qt GUI as Phase 3; the MP4 measurement uses the app's existing encoder.
+A RULE BREACH OF MINE: right after starting c4a_run1 in the background I made one tool call (reading camera_test.txt)
+ while the slice was running - against the user's answer 3 (no tool calls at all while a slice runs). It changed
+ nothing in the run (which crashed by my double delete, above); no other call was made during any run.
+LINE ENDINGS: Camera3D.h/.cpp, Shot3D.h/.cpp, Camera3DChecks.h/.cpp new and LF (0 CR); ModelRenderer.* stay LF;
+ ShotCamera.* (2345 / 484), CameraTest.cpp (4865), ProjectLifecycleTest.cpp (69399), CMakeLists.txt (667) CRLF, CR =
+ lines. Every source edit through the Edit tool.
+GREEN HASHES: build/_probe/split/sha_C4A_green.txt (5 files) and sha_AW_green.txt.
+QUICK CHECK 4A1 (build/_probe/split/quick_4A1.sh, ended 01:05:59): Release build exit 0, 0 errors; all 39 Lifecycle
+ slices PASS, among them scenesshots 59/0 run alone (the (aw) fix in the run order that failed before); fr 7, gad2 9,
+ gad 17, gac 37, gab 32, ga 32, bgsave 29, safesave 242, symmetry 74, camh 20, motion 26, i1b 30, i1b2 32, i2 36,
+ i2b 23, lr 22, fc 33, l3 40, l3c 41, l3d 20, l3e 21, l3k 14, ut 9, ut2 25, ut2r 41, uirules 10, pn 9, lt 10, os 23,
+ panels 57, playback 47, keptart 49, stagemode 125, overlays 59, strip 114, popz 145, keysview 73, pmb 14;
+ SankoDevRecorderTest PASS; SankoCameraTest RESULT PASS (checks=457 failures=0), the 33 (c4a) lines inside the family.
+FULL GATE 4A1 (tools/fullgate.sh 4A1, 01:06 to 02:39, 5586 s; SankoTV.exe was not running before it; no tool call
+ while it ran): FAMILIES FAILING (Release): 0, FAMILIES FAILING (Debug): 0. Builds exit 0, 0 errors (Release exe
+ 01:08:54, Debug exe 01:11:17). In both builds: QuickShapeGeometryLock 19/0, DevRecorderTest 59/0, CanvasEdgeLock
+ 74/0, CanvasSizeLock 170/0, BrushLibraryTest 187/0, PaintPixelLock 13/0, CanvasBrushLock 3/0, ProjectLifecycle
+ 2555/0, CameraTest 457/0. The green hashes above verified OK after the gate.
+NEXT: report to the user. Not committed until the user OKs the measurements; round 4B not before the user's answers
+ on C4-2.
+
 ## STATUS 2026-12-12 (23:35): HAND TEST FR READ (20261212-230711 AND 20261212-230811) - RIGHT BUILD, RIGHT COPY, NO STEP FAILED, NO FREEZE CAUGHT; THE USER'S ANSWERS 1-3 (BEFORE SELLING 21 OPENED); ROUND FR COMMITTED (THIS COMMIT) AND PUSHED; NEXT: CAMERA PHASE 4, ROUND 4A
 THE RECORDINGS (Release, git 7d4ce749a+dirty, built Dec 12 2026 18:56:20, both screens listed):
  - 20261212-230711 (10.3 s): a false start. The copy was already open; Stop Recording from the menu at 10.3 s.

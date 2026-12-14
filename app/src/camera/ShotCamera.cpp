@@ -1039,10 +1039,45 @@ QThreadPool *warmPool()
 // LAYER MOTION (batch I-1): a layer that moves is posed first - Panel::motionAt(`at`), in
 // stage px - and drawn with its keyed opacity; then its depth and the consumer's transform,
 // as every layer. `override`: one layer at a given pose (the canvas's Move box mid-drag).
+// THE 3D CAMERA (round 4A): `placer` (ShotCamera.h, LayerPlacer) places the cards and draws the
+// 3D layers when given; `backdrop` leaves the stage's white to the caller. Neither: as before.
+// A CARD SEEN IN PERSPECTIVE (round 4A): the part of `rect` (its source px) in front of the
+// camera - `toTarget`'s third column is the distance in front, in metres - cut where it comes
+// nearer than kCardNearClip, in target px.
+QPolygonF frontPolygon(const QRectF &rect, const QTransform &toTarget)
+{
+    const QPointF corners[4] = {rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()};
+    auto ahead = [&](const QPointF &p) {
+        return toTarget.m13() * p.x() + toTarget.m23() * p.y() + toTarget.m33() - kCardNearClip;
+    };
+    QPolygonF cut;
+    for (int i = 0; i < 4; ++i) {
+        const QPointF p = corners[i], q = corners[(i + 1) % 4];
+        const double wp = ahead(p), wq = ahead(q);
+        if (wp >= 0.0)
+            cut << p;
+        if ((wp >= 0.0) != (wq >= 0.0))
+            cut << p + (q - p) * (wp / (wp - wq));
+    }
+    QPolygonF out;
+    for (const QPointF &p : std::as_const(cut))
+        out << toTarget.map(p);
+    return out;
+}
+
+// How many target px one source px is at the source point `p` of a perspective transform: the
+// map's area scale there, det / w^3.
+double perspectiveScale(const QTransform &t, const QPointF &p)
+{
+    const double w = t.m13() * p.x() + t.m23() * p.y() + t.m33();
+    return w > 0.0 ? std::sqrt(qAbs(t.determinant() / (w * w * w))) : 0.0;
+}
+
 void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state,
                  const Stage &stage, const QTransform &canvasToTarget, const QRectF &visible,
                  const QColor &paper = QColor(), double at = 0.0,
-                 const PoseOverride &override = PoseOverride())
+                 const PoseOverride &override = PoseOverride(), const LayerPlacer *placer = nullptr,
+                 bool backdrop = false)
 {
     paintBegins(); // the copies this paint uses are not let go of to make room for its others (round GA-d)
     painter.save();
@@ -1050,7 +1085,8 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     painter.setTransform(canvasToTarget * base);
     const QRectF stageRect(QPointF(0, 0), QSizeF(stage.canvas));
-    painter.fillRect(stageRect, Qt::white);
+    if (!backdrop)
+        painter.fillRect(stageRect, Qt::white);
     bool paperDone = !paper.isValid() || paper == QColor(Qt::white);
     auto tintPaper = [&] {
         painter.save();
@@ -1083,7 +1119,11 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         if (!overridden && !panel.layerDrawn(layer))
             continue;
         const double a = panel.effectiveParallax(layer);
-        if (!layerShown(a, state))
+        // The 3D camera's cards (round 4A): placed by the placer, or by the 2D camera; its 3D layers are models.
+        const bool placesCards = placer && placer->placesCards();
+        const bool model = placer && layer.is3D();
+        QTransform cardTo;
+        if (!model && (placesCards ? !placer->place(a, &cardTo) : !layerShown(a, state)))
             continue;
         double opacity = panel.layerEffectiveOpacity(layer);
         QTransform motion;
@@ -1101,8 +1141,31 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         }
         if (opacity <= 0.0)
             continue;
-        const QTransform toTarget = motion * layerToStage(a, state, stage) * canvasToTarget;
-        const double scale = std::sqrt(qAbs(toTarget.determinant()));
+        if (model) {
+            if (placer->drawModel(painter, index, opacity, base))
+                continue;
+            // No picture of the set (no OpenGL 3.3, answer 10): its last picture, as a card.
+            if (placesCards ? !placer->place(a, &cardTo) : !layerShown(a, state))
+                continue;
+        }
+        const QTransform toTarget = placesCards ? motion * cardTo
+                                                : motion * layerToStage(a, state, stage) * canvasToTarget;
+        // A card in perspective (round 4A): its part in front of the camera and inside `visible`, and its scale there.
+        const bool perspective = !toTarget.isAffine();
+        QPolygonF front;
+        double scale = 0.0;
+        if (perspective) {
+            front = frontPolygon(QRectF(QPointF(0, 0), QSizeF(layer.pixelSize())), toTarget)
+                        .intersected(QPolygonF(visible));
+            if (front.size() < 3)
+                continue;
+            QPointF middle; // the corners' average: inside, as the part is convex
+            for (const QPointF &p : std::as_const(front))
+                middle += p / double(front.size());
+            scale = perspectiveScale(toTarget, toTarget.inverted().map(middle));
+        } else {
+            scale = std::sqrt(qAbs(toTarget.determinant()));
+        }
         // Off the picture plane, with its kept art (batch B2); on it, the stage's
         // image as always (its kept art lies outside the frame).
         // A layer that moves may bring its kept art into the frame too (batch I-1).
@@ -1111,26 +1174,52 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         // drawn larger for (Layer::modelSharp - the same stage, more pixels), reduced to this size,
         // instead of its stage-size pixels enlarged. Every other layer, and a 3D layer at or under its
         // own size, as before.
+        // (The 3D camera's cards, round 4A, with their kept art at every depth: a turned camera can see past the
+        // stage's edge at the picture plane too.)
         QRect extent(QPoint(0, 0), layer.pixelSize());
         const QImage mip = layer.sharpAt(scale) ? layer.modelSharp
-            : a != 1.0 || !motion.isIdentity() ? layerKeptMip(layer, scale, &extent)
-                                               : layerMip(layer, scale);
+            : a != 1.0 || !motion.isIdentity() || placesCards ? layerKeptMip(layer, scale, &extent)
+                                                              : layerMip(layer, scale);
         if (mip.isNull())
             continue;
         const QTransform mipToTarget =
             QTransform::fromScale(extent.width() / double(mip.width()),
                                   extent.height() / double(mip.height()))
             * QTransform::fromTranslate(extent.x(), extent.y()) * toTarget;
-        const QRect src = mipToTarget.inverted()
-                              .mapRect(visible)
-                              .adjusted(-2, -2, 2, 2)
-                              .toAlignedRect()
-            & mip.rect();
+        QRect src;
+        QPainterPath clip; // a card in perspective: only its part in front of the camera
+        if (perspective) {
+            const QPolygonF part = frontPolygon(QRectF(mip.rect()), mipToTarget).intersected(QPolygonF(visible));
+            if (part.size() < 3)
+                continue;
+            const QTransform back = mipToTarget.inverted();
+            QPolygonF source;
+            for (const QPointF &p : part)
+                source << back.map(p);
+            src = source.boundingRect().adjusted(-2, -2, 2, 2).toAlignedRect() & mip.rect();
+            clip.addPolygon(part);
+            clip.closeSubpath();
+        } else {
+            src = mipToTarget.inverted()
+                      .mapRect(visible)
+                      .adjusted(-2, -2, 2, 2)
+                      .toAlignedRect()
+                & mip.rect();
+        }
         if (src.isEmpty())
             continue;
+        if (placer && placer->drawCard(painter, index, mip, src, mipToTarget, clip, opacity, base))
+            continue;
+        if (perspective) {
+            painter.save();
+            painter.setTransform(base);
+            painter.setClipPath(clip, painter.hasClipping() ? Qt::IntersectClip : Qt::ReplaceClip);
+        }
         painter.setTransform(mipToTarget * base);
         painter.setOpacity(opacity);
         painter.drawImage(QPointF(src.topLeft()), mip, src);
+        if (perspective)
+            painter.restore();
     }
     if (!paperDone) // only the Background layer (or none)
         tintPaper();
@@ -1198,6 +1287,15 @@ QImage cachedThumb(const QVector<quint64> &key, const std::function<QImage()> &m
     return image;
 }
 } // namespace
+
+void paintLayersPlaced(QPainter &painter, const Panel &panel, const CameraState &state, const Stage &stage,
+                       const QTransform &canvasToTarget, const QRectF &visible, double at, const LayerPlacer &placer,
+                       bool backdrop)
+{
+    if (stage.canvas.isEmpty())
+        return;
+    paintLayers(painter, panel, state, stage, canvasToTarget, visible, QColor(), at, PoseOverride(), &placer, backdrop);
+}
 
 QImage renderShot(const Panel &panel, const CameraState &state, const Stage &stage,
                   const QSize &out, double at)
