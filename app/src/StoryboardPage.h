@@ -382,6 +382,13 @@ public:
     // GROW TO FIT THIS MOVE (batch 6d, Figma MARGIN-2): the offer's words for a panel
     // whose art the camera leaves (empty: it does not), and the step that gives it.
     QString growToFitText(int sceneIndex, int panelIndex, QMargins *grow = nullptr) const;
+    // A 3D SCENE WHOSE CAMERA TURNS SO FAR THAT NO MARGIN COULD FILL THE FRAME (round 4C2; Figma C4-4 section 3): the
+    // offer stays, without amounts, greyed with kNotForTurning as its tooltip. Empty: not so.
+    QString growTooFarText(int sceneIndex, int panelIndex) const;
+    static const QString kNotForTurning; // "Not for a camera that turns": also Stay inside artwork's (Figma C4-3)
+    // The offer in a menu - the CAMERA row's, a clip's, its amber chip's - with Grow all and Start the move here after
+    // it (addMoveFitEntries); null: the move leaves no art here, nothing is added. `apart`: a line before it.
+    QAction *addGrowToFitEntry(QMenu *menu, int sceneIndex, int panelIndex, bool apart);
     void showQuickPreviewForTest(shotcam::QuickMove move) { showQuickPreview(move); }
     QPixmap stripThumbForTest(Panel *panel, qreal dpr) const { return stripThumbPixmap(panel, dpr); }
     void clearQuickPreviewForTest() { clearQuickPreview(); }
@@ -395,6 +402,7 @@ public:
         int fromKey = -1, toKey = -1;     // key indices; -1 at a held framing's open end
         double fromFrame = 0, toFrame = 0; // scene frames of the span
         QVector<int> panels;               // the scene's panels it leaves, in order
+        bool tooFar = false;               // one of them no margin could fill (round 4C2: a 3D camera that turns)
     };
     bool moveExitsAt(int sceneIndex, int panelIndex, MoveExits *out) const;
     QString growAllToFitText(int sceneIndex, int panelIndex) const;
@@ -1643,6 +1651,7 @@ private:
     // panel (the previous one for the last), and stops at what that one can give.
     void lockedDurationChange(int sceneIndex, int panelIndex, int frames);
     int m_cameraBarNaturalW = 0; // the bar's own width (the fit check's seam adds to it)
+    int m_cameraBarFold = 0;     // what its "..." holds (round 4C2): 0 nothing (no "..."), 1 the guides, 2 Stay inside too
     StageClear *m_stageClear = nullptr; // the bars fade while the film plays
     static const QString kClearStageKey;
     // THE COMPACT BAR AND THE STRIP STEPPING ASIDE (2026-11-03, Figma PB-1

@@ -2422,12 +2422,15 @@ private:
 // own chevron (8 x 4 px, 1.4 px, round ends, #dddddd) on a flat button 24 px high; under the pointer, and while its menu
 // is up, the frame's ground - the accent at 14 %, corners of 4. The frame draws it 7 px wide, the width of its
 // character; here it is 16, so that the drawn chevron has its 4 px either side and a pen can land on it.
+// DOTS (round 4C2; Figma C4-4 section 1, approved 2026-12-16): the "..." at the bar's end, 24 px square, the same button
+// with three dots for the chevron - where the bar's last switches are when the canvas is too narrow for them.
 class CamMenuButton : public QAbstractButton
 {
 public:
-    explicit CamMenuButton(QWidget *parent) : QAbstractButton(parent)
+    enum Glyph { Chevron, Dots };
+    explicit CamMenuButton(QWidget *parent, Glyph glyph = Chevron) : QAbstractButton(parent), m_glyph(glyph)
     {
-        setFixedSize(16, 24);
+        setFixedSize(glyph == Dots ? 24 : 16, 24);
         setCursor(Qt::PointingHandCursor);
         setAttribute(Qt::WA_Hover);
     }
@@ -2446,14 +2449,41 @@ protected:
             p.setBrush(ground);
             p.drawRoundedRect(QRectF(rect()), 4, 4);
         }
-        QPen pen(isEnabled() ? QColor(0xdd, 0xdd, 0xdd) : QColor(0x66, 0x66, 0x66), 1.4);
+        const QColor ink = isEnabled() ? QColor(0xdd, 0xdd, 0xdd) : QColor(0x66, 0x66, 0x66);
+        const double cx = width() / 2.0, cy = height() / 2.0;
+        if (m_glyph == Dots) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(ink);
+            for (const double x : {cx - 5.0, cx, cx + 5.0})
+                p.drawEllipse(QPointF(x, cy), 1.2, 1.2);
+            return;
+        }
+        QPen pen(ink, 1.4);
         pen.setCapStyle(Qt::RoundCap);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
-        const double cx = width() / 2.0, cy = height() / 2.0;
         p.drawPolyline(QPolygonF({QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2), QPointF(cx + 4, cy - 2)}));
     }
+
+private:
+    Glyph m_glyph;
 };
+
+// A bar menu's tick (the Ease menu's, its own look): 12 px, in the accent; nothing on an entry that is off.
+QIcon camMenuTick(bool on)
+{
+    QPixmap tick(12, 12);
+    tick.fill(Qt::transparent);
+    if (on) {
+        QPainter p(&tick);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QPen pen(SankoTheme::kPurple, 1.6);
+        pen.setCapStyle(Qt::RoundCap);
+        p.setPen(pen);
+        p.drawPolyline(QPolygonF({QPointF(2, 6.5), QPointF(5, 9.5), QPointF(10, 3)}));
+    }
+    return QIcon(tick);
+}
 
 // A flat bar button with a drawn glyph: the key diamond, the delete cross,
 // or the previous / next key arrows (an arrowhead beside a small diamond).
@@ -5389,6 +5419,7 @@ QWidget *StoryboardPage::createCameraPanel()
         d->setFixedSize(1, 24);
         d->setStyleSheet(QStringLiteral("background:#4d4d4d;border:none;"));
         row->addWidget(d, 0, Qt::AlignVCenter);
+        return d;
     };
     auto addSwitch = [bar, row, &label](const QString &text, const QString &name, QLabel **labelOut = nullptr) {
         QLabel *l = label(text);
@@ -5526,26 +5557,104 @@ QWidget *StoryboardPage::createCameraPanel()
     CamSwitch *inside = addSwitch(QStringLiteral("Stay inside artwork"),
                                   QStringLiteral("camStayInside"), &insideLabel);
     insideLabel->setObjectName(QStringLiteral("camStayInsideLabel"));
-    divider();
+    QFrame *lastDivider = divider();
     CamSwitch *safe = addSwitch(QStringLiteral("Safe Area"), QStringLiteral("camSafeArea"));
     CamSwitch *title = addSwitch(QStringLiteral("Title Safe"), QStringLiteral("camTitleSafe"));
+    QWidget *safeLabel = row->itemAt(row->indexOf(safe) - 1)->widget();
+    QWidget *titleLabel = row->itemAt(row->indexOf(title) - 1)->widget();
+    // THE "..." AT THE BAR'S END (round 4C2, 2026-12-16; Figma C4-4 section 1 with the user's answer 1: "Safe Area and
+    // Title Safe fold first, then Stay inside artwork, and only when the bar doesn't fit. At a wider window the bar stays
+    // exactly as today, with no "..."): the switches the canvas has no room for are entries of its menu, by their own
+    // names, ticked when on; choosing one turns it on or off. Stay inside artwork is greyed there when its switch is,
+    // with the same tooltip. The menu opens ABOVE the bar, in the Ease menu's look, left to itself as the 3D switch's is.
+    auto *more = new CamMenuButton(bar, CamMenuButton::Dots);
+    more->setObjectName(QStringLiteral("camMore"));
+    more->setToolTip(QStringLiteral("More"));
+    row->addWidget(more, 0, Qt::AlignVCenter);
+    more->hide();
+    connect(more, &QAbstractButton::clicked, this, [this, bar, more, inside, safe, title] {
+        afterKeyboardBack([this, bar, more, inside, safe, title] {
+            if (cameraCovered() || !more->isVisible() || !more->isEnabled())
+                return;
+            auto *menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("camMoreMenu"));
+            menu->setAttribute(Qt::WA_DeleteOnClose, true);
+            menu->setStyleSheet(QStringLiteral(
+                "QMenu{background:#212121;border:1px solid #2a2a2a;border-radius:6px;"
+                "padding:4px;color:#dddddd;}"
+                "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
+                "QMenu::item:selected{background:#333333;}"
+                "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+                "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"));
+            menu->setFont(cameraBarFont());
+            auto entry = [menu](const QString &text, const QString &name, bool on) {
+                QAction *a = menu->addAction(camMenuTick(on), text);
+                a->setObjectName(name);
+                a->setData(on);
+                return a;
+            };
+            if (inside->isHidden()) {
+                QAction *a = entry(QStringLiteral("Stay inside artwork"), QStringLiteral("camMoreStayInside"), inside->isOn());
+                sankoGreyWithReason(menu, a, inside->toolTip(), !inside->isEnabled());
+                connect(a, &QAction::triggered, this, [this] { setCameraStayInside(!m_cameraStayInside); });
+            }
+            connect(entry(QStringLiteral("Safe Area"), QStringLiteral("camMoreSafeArea"), safe->isOn()),
+                    &QAction::triggered, this, [this, safe, title] { setCameraGuides(!safe->isOn(), title->isOn()); });
+            connect(entry(QStringLiteral("Title Safe"), QStringLiteral("camMoreTitleSafe"), title->isOn()),
+                    &QAction::triggered, this, [this, safe, title] { setCameraGuides(safe->isOn(), !title->isOn()); });
+            more->menuOpen = true;
+            more->update();
+            connect(menu, &QMenu::aboutToHide, more, [more] {
+                more->menuOpen = false;
+                more->update();
+            });
+            menu->popup(aboveBar(bar, more, menu->sizeHint()));
+        });
+    });
     // ITS WIDTH (batch 6c): Figma's spacing when the canvas has the room; tighter when
     // not, so the bar with its Stage button still fits the narrowest window (pf).
     // ROUND 4B2: a fourth, tightest step. With the 3D switch's menu button the third (8, 5) came to 1164 px against a
     // canvas of 1154 at the 1366 px window with every dock open - 14 px past its right edge, (pf) red in the first
     // quick check. A spacing of 4 over the row's 25 gaps gives 1139 px, inside that canvas with 7 px either side.
-    // STILL OPEN, the user's to decide (HANDOFF 2026-12-15): that canvas is the one with the Layers panel dragged to
-    // its narrowest. With the docks at their first width the canvas at 1366 px is 1103 px, which the bar fitted until
-    // round 4B (1087 px); since 4B's 3D switch it is wider than that canvas (1143 px then, 1139 px now).
-    bar->onFit = [this, bar, row] {
-        int w = 0;
-        for (const QPoint &step : {QPoint(14, 10), QPoint(10, 7), QPoint(8, 5), QPoint(8, 4)}) { // edge, spacing
-            row->setContentsMargins(step.x(), 11, step.x(), 11);
-            row->setSpacing(step.y());
-            w = row->sizeHint().width();
-            if (w <= m_canvas->width() - 12)
-                break;
+    // That canvas is the one with the Layers panel dragged to its narrowest. With the docks at their first width the
+    // canvas at 1366 px is 1103 px, which the bar fitted until round 4B (1087 px) and no more with 4B's 3D switch.
+    // ROUND 4C2 (the user's answer 1 to Figma C4-4): the tightest spacing still too wide, the bar FOLDS its last switches
+    // into the "..." - Safe Area and Title Safe together, then Stay inside artwork - and takes the widest spacing that
+    // fits then. The widths are worked out first, from the parts' own, so that nothing is shown and hidden to measure it.
+    const QVector<QWidget *> guides{safeLabel, safe, titleLabel, title}, insides{insideLabel, inside, lastDivider};
+    bar->onFit = [this, bar, row, more, guides, insides] {
+        const int room = m_canvas->width() - 12;
+        auto kept = [&](QWidget *w, int fold) {
+            return w == more ? fold > 0 : guides.contains(w) ? fold < 1 : insides.contains(w) ? fold < 2 : true;
+        };
+        QPoint step; // edge, spacing
+        auto fits = [&](int fold) {
+            int parts = 0, n = 0;
+            for (int i = 0; i < row->count(); ++i)
+                if (QWidget *w = row->itemAt(i)->widget(); w && kept(w, fold)) {
+                    parts += w->sizeHint().expandedTo(w->minimumSizeHint()).boundedTo(w->maximumSize())
+                                 .expandedTo(w->minimumSize()).width();
+                    ++n;
+                }
+            for (const QPoint &s : {QPoint(14, 10), QPoint(10, 7), QPoint(8, 5), QPoint(8, 4)}) {
+                step = s;
+                if (parts + (n - 1) * s.y() + 2 * s.x() <= room)
+                    return true;
+            }
+            return false;
+        };
+        int fold = 0;
+        while (!fits(fold) && fold < 2)
+            ++fold;
+        if (fold != m_cameraBarFold) {
+            m_cameraBarFold = fold;
+            for (QWidget *w : guides + insides + QVector<QWidget *>{more})
+                w->setVisible(kept(w, fold));
         }
+        row->setContentsMargins(step.x(), 11, step.x(), 11);
+        row->setSpacing(step.y());
+        row->invalidate();
+        const int w = row->sizeHint().width();
         m_cameraBarNaturalW = w;
         bar->setFixedSize(w + m_cameraBarExtraW, 52);
     };
@@ -5577,18 +5686,7 @@ QWidget *StoryboardPage::createCameraPanel()
     connect(ease, &QAbstractButton::clicked, this, [this, bar, ease, menu] {
         for (QAction *a : menu->actions()) {
             // The checked ease in the accent: a drawn tick as the icon.
-            QPixmap tick(12, 12);
-            tick.fill(Qt::transparent);
-            if (a->isChecked()) {
-                QPainter p(&tick);
-                p.setRenderHint(QPainter::Antialiasing, true);
-                QPen pen(SankoTheme::kPurple, 1.6);
-                pen.setCapStyle(Qt::RoundCap);
-                p.setPen(pen);
-                p.drawPolyline(QPolygonF({QPointF(2, 6.5), QPointF(5, 9.5),
-                                          QPointF(10, 3)}));
-            }
-            a->setIcon(QIcon(tick));
+            a->setIcon(camMenuTick(a->isChecked()));
         }
         ease->menuOpen = true;
         ease->update();
@@ -5774,12 +5872,12 @@ QWidget *StoryboardPage::createCameraPanel()
     // The hover notes: each control's own tooltip is kept in "camTip" so a
     // note can stand in for it and the original come back.
     const QList<QWidget *> controls{switch3D, menu3D, animate, prev, addKey, delKey, pinKey, next, quick, stageMode, ease,
-                                    inside, safe, title};
+                                    inside, safe, title, more};
     for (QWidget *w : controls)
         w->setProperty("camTip", w->toolTip());
 
     // Bar <- the scene, the playhead and the preview.
-    m_syncCameraBar = [this, bar, switch3D, menu3D, label3D, animate, inside, insideLabel, safe, title, prev, addKey,
+    m_syncCameraBar = [this, bar, switch3D, menu3D, label3D, animate, inside, insideLabel, safe, title, more, prev, addKey,
                        delKey, pinKey, next, quick, ease, easeLabelW, menu, controls] {
         animate->setOn(m_cameraAnimate);
         safe->setOn(m_canvas->isSafeAreaEnabled());
@@ -5833,7 +5931,7 @@ QWidget *StoryboardPage::createCameraPanel()
         animate->setEnabled(!covered);
         inside->setEnabled(!covered && !turns);
         if (!covered && turns) // (Figma C4-3 section 3, approved 2026-12-14: the user's answer 4)
-            inside->setToolTip(QStringLiteral("Not for a camera that turns"));
+            inside->setToolTip(kNotForTurning);
         switch3D->setEnabled(!covered && valid && openGl);
         label3D->setEnabled(valid && openGl);
         if (!covered && !openGl)
@@ -5843,6 +5941,7 @@ QWidget *StoryboardPage::createCameraPanel()
         menu3D->setEnabled(!covered && valid);
         safe->setEnabled(!covered);
         title->setEnabled(!covered);
+        more->setEnabled(!covered); // (its tooltip then says why, as the others')
         prev->setEnabled(!covered && before);
         next->setEnabled(!covered && after);
         addKey->setEnabled(!covered && valid);
@@ -7071,6 +7170,36 @@ QString StoryboardPage::growToFitText(int sceneIndex, int panelIndex, QMargins *
     return QStringLiteral("Grow %1's margins to fit this move (%2)").arg(panelName, sides.join(QStringLiteral(", ")));
 }
 
+const QString StoryboardPage::kNotForTurning = QStringLiteral("Not for a camera that turns");
+static_assert(shotcam::kMaxStageSide == stagemargin::kMaxSide, "the marks' \"no margin could fill it\" is the stage's own cap");
+
+QString StoryboardPage::growTooFarText(int sceneIndex, int panelIndex) const
+{
+    const Scene *scene = m_scenes.value(sceneIndex);
+    const Panel *panel = scene ? scene->panels.value(panelIndex) : nullptr;
+    if (!panel
+        || !shotcam::artExit(*scene, panelIndex, cameraFps(), sceneFilmStart(sceneIndex), stageFor(panel)).tooFar)
+        return QString();
+    return QStringLiteral("Grow Panel %1's margins to fit this move").arg(panelIndex + 1);
+}
+
+QAction *StoryboardPage::addGrowToFitEntry(QMenu *menu, int sceneIndex, int panelIndex, bool apart)
+{
+    const QString grow = growToFitText(sceneIndex, panelIndex);
+    const QString tooFar = grow.isEmpty() ? growTooFarText(sceneIndex, panelIndex) : QString();
+    if (grow.isEmpty() && tooFar.isEmpty())
+        return nullptr;
+    if (apart)
+        menu->addSeparator();
+    QAction *a = menu->addAction(grow.isEmpty() ? tooFar : grow);
+    a->setObjectName(QStringLiteral("cameraGrowToFit"));
+    connect(a, &QAction::triggered, this, [this, sceneIndex, panelIndex] { growPanelToFit(sceneIndex, panelIndex); });
+    if (!tooFar.isEmpty())
+        sankoGreyWithReason(menu, a, kNotForTurning);
+    addMoveFitEntries(menu, sceneIndex, panelIndex); // batch E: Grow all, Start the move here
+    return a;
+}
+
 void StoryboardPage::growPanelToFit(int sceneIndex, int panelIndex)
 {
     Scene *scene = m_scenes.value(sceneIndex);
@@ -7167,11 +7296,13 @@ bool StoryboardPage::moveExitsAt(int sceneIndex, int panelIndex, MoveExits *out)
     }
     for (int j = 0; j < scene->panels.size(); ++j) {
         const shotcam::ArtExit e = shotcam::artExit(*scene, j, fps, film, stageFor(scene->panels.at(j)));
-        if (!e.leaves() || e.grow.isNull())
+        if (!e.leaves() || (e.grow.isNull() && !e.tooFar))
             continue;
         const int start = shotcam::panelStartFrame(*scene, j, fps);
-        if (start + e.last >= m.fromFrame - 0.5 && start + e.first <= m.toFrame + 0.5)
+        if (start + e.last >= m.fromFrame - 0.5 && start + e.first <= m.toFrame + 0.5) {
             m.panels.append(j);
+            m.tooFar = m.tooFar || e.tooFar;
+        }
     }
     if (m.panels.isEmpty())
         return false;
@@ -7218,7 +7349,7 @@ void StoryboardPage::growAllToFit(int sceneIndex, int panelIndex)
 {
     MoveExits m;
     if (!m_undoStack || growAllToFitText(sceneIndex, panelIndex).isEmpty()
-        || !moveExitsAt(sceneIndex, panelIndex, &m))
+        || !moveExitsAt(sceneIndex, panelIndex, &m) || m.tooFar)
         return;
     if (refuseShotsEdit()) // Q8: a margin is the SHOTS track's
         return;
@@ -7284,6 +7415,9 @@ void StoryboardPage::addMoveFitEntries(QMenu *menu, int sceneIndex, int panelInd
         QAction *a = menu->addAction(growAll);
         a->setObjectName(QStringLiteral("cameraGrowAllToFit"));
         connect(a, &QAction::triggered, this, [this, sceneIndex, panelIndex] { growAllToFit(sceneIndex, panelIndex); });
+        MoveExits m;
+        if (moveExitsAt(sceneIndex, panelIndex, &m) && m.tooFar) // one of them cannot be given what it needs (4C2)
+            sankoGreyWithReason(menu, a, kNotForTurning);
         if (shotsLocked())
             sankoGreyWithReason(menu, a, QStringLiteral("The SHOTS track is locked."));
     }
@@ -8188,11 +8322,22 @@ bool StoryboardPage::quickMovePlan(shotcam::QuickMove move, int sceneIndex, int 
     plan->startFrame = shotcam::panelStartFrame(*scene, sp, fps);
     const int endFrames = shotcam::panelFrames(*scene->panels.at(ep), fps);
     plan->endFrame = shotcam::panelStartFrame(*scene, ep, fps) + endFrames;
+    // Any panel the move would still leave the art of (Stay inside off, or a panel in
+    // the middle of the span): said, and where the offer to grow it is (batch 6d).
+    auto sayLeaves = [this, plan] {
+        const QString leaves = quickLeavesText(*plan);
+        if (!leaves.isEmpty())
+            plan->note += (plan->note.isEmpty() ? QString() : QStringLiteral(" "))
+                + QStringLiteral("The move%1: Grow to fit is on the clip.").arg(leaves.mid(2)); // " leaves the art of ..."
+    };
     if (scene->camera.is3D) { // the 3D camera's moves (round 4C)
-        const bool made = quickFrames3D(move, plan, why);
-        if (made)
-            quickPlanKeys(plan);
-        return made;
+        if (!quickFrames3D(move, plan, why))
+            return false;
+        quickPlanKeys(plan);
+        sayLeaves(); // (round 4C2: its art's edges are the 3D camera's)
+        if (!plan->note.isEmpty() && !plan->say.isEmpty()) // an Orbit still says what it goes round
+            plan->note.prepend(plan->say + QStringLiteral(". "));
+        return true;
     }
     // START: the camera as it already is at the span's first frame.
     const shotcam::CameraState start = shotcam::evaluateAtPanel(*scene, sp, 0, fps, sceneFilmStart(si));
@@ -8233,12 +8378,7 @@ bool StoryboardPage::quickMovePlan(shotcam::QuickMove move, int sceneIndex, int 
         }
     }
     quickPlanKeys(plan);
-    // Any panel the move would still leave the art of (Stay inside off, or a panel in
-    // the middle of the span): said, and where the offer to grow it is (batch 6d).
-    const QString leaves = quickLeavesText(*plan);
-    if (!leaves.isEmpty())
-        plan->note += (plan->note.isEmpty() ? QString() : QStringLiteral(" "))
-            + QStringLiteral("The move%1: Grow to fit is on the clip.").arg(leaves.mid(2)); // " leaves the art of ..."
+    sayLeaves();
     return true;
 }
 
@@ -8524,8 +8664,7 @@ QString StoryboardPage::quickLeavesText(const QuickPlan &plan) const
     const Scene *scene = m_scenes.value(plan.sceneIndex);
     if (!scene || plan.after.keys.isEmpty())
         return QString();
-    if (plan.is3D) // the art's edge as a 3D camera sees it waits for the user's answer (Figma C4-4 section 3)
-        return QString();
+    // (A 3D scene's too since round 4C2, Figma C4-4 section 3: artExit reads its 3D camera.)
     Scene trial = *scene; // the panels shared, the camera the plan's
     trial.camera = plan.after;
     const int fps = cameraFps();
@@ -9774,14 +9913,7 @@ void StoryboardPage::onCameraRowMenu(int flatPanel, const QPoint &globalPos)
     int si = -1, pi = -1;
     if (flatToScenePanel(flatPanel, &si, &pi)) {
         // The move leaves this panel's art (batch 6d, Figma MARGIN-2): grow it to fit.
-        const QString grow = growToFitText(si, pi);
-        if (!grow.isEmpty()) {
-            menu.addSeparator();
-            QAction *g = menu.addAction(grow);
-            g->setObjectName(QStringLiteral("cameraGrowToFit"));
-            connect(g, &QAction::triggered, this, [this, si, pi] { growPanelToFit(si, pi); });
-            addMoveFitEntries(&menu, si, pi); // batch E: Grow all, Start the move here
-        }
+        addGrowToFitEntry(&menu, si, pi, true);
         menu.addSeparator();
         addQuickMoveEntries(&menu, QStringLiteral("Quick Move on Panel %1").arg(flatPanel + 1),
                             flatPanel);
@@ -9819,6 +9951,12 @@ QVariantMap StoryboardPage::cameraBarStateForTest() const
         if (!l->objectName().isEmpty())
             m.insert(l->objectName() + QStringLiteral(".enabled"), l->isEnabled());
     m.insert(QStringLiteral("visible"), m_cameraPanel->isVisible());
+    // (Round 4C2: what the bar shows and what its "..." holds; the bar's own width.)
+    for (const char *name : {"camMore", "camStayInside", "camStayInsideLabel", "camSafeArea", "camTitleSafe"})
+        if (const auto *w = m_cameraPanel->findChild<QWidget *>(QLatin1String(name)))
+            m.insert(QLatin1String(name) + QStringLiteral(".shown"), !w->isHidden());
+    m.insert(QStringLiteral("fold"), m_cameraBarFold);
+    m.insert(QStringLiteral("width"), m_cameraBarNaturalW);
     return m;
 }
 
@@ -10215,7 +10353,7 @@ QPixmap StoryboardPage::stripThumbPixmap(Panel *panel, qreal dprOverride) const
             QTransform t;
             t.translate(at.x(), at.y());
             t.scale(sx, sy);
-            const bool soft = state.zoom > shotcam::sharpLimit(stage) + 1e-9;
+            const bool soft = shotcam::shotSoft(*panel, state, 0.0, shotcam::sharpLimit(stage));
             QPen pen(soft ? QColor(0xf5, 0xa6, 0x23) : SankoTheme::kPurple,
                      1.5 * dpr);
             pen.setJoinStyle(Qt::MiterJoin);
@@ -11006,16 +11144,11 @@ void StoryboardPage::setupAnimaticSection(QWidget *centerColumn,
         int si = -1, pi = -1;
         if (!flatToScenePanel(flat, &si, &pi))
             return;
-        const QString grow = growToFitText(si, pi);
-        if (grow.isEmpty())
-            return;
         QMenu menu(this);
         menu.setObjectName(QStringLiteral("artExitMenu"));
         menu.setStyleSheet(SankoTimelineTheme::kSpeedMenuSheet);
-        QAction *g = menu.addAction(grow);
-        g->setObjectName(QStringLiteral("cameraGrowToFit"));
-        connect(g, &QAction::triggered, this, [this, si, pi] { growPanelToFit(si, pi); });
-        addMoveFitEntries(&menu, si, pi); // batch E: Grow all, Start the move here
+        if (!addGrowToFitEntry(&menu, si, pi, false))
+            return;
         if (m_clipMenuHookForTest) {
             m_clipMenuHookForTest(&menu);
             return;
@@ -12277,17 +12410,8 @@ void StoryboardPage::onClipContextMenu(int flat, const QPoint &globalPos)
     // menus offer it.
     QAction *grow = nullptr;
     int growScene = -1, growPanel = -1;
-    if (flatToScenePanel(currentFlatIndex(), &growScene, &growPanel)) {
-        const QString growText = growToFitText(growScene, growPanel);
-        if (!growText.isEmpty()) {
-            menu.addSeparator();
-            grow = menu.addAction(growText);
-            grow->setObjectName(QStringLiteral("cameraGrowToFit"));
-            connect(grow, &QAction::triggered, this,
-                    [this, growScene, growPanel] { growPanelToFit(growScene, growPanel); });
-            addMoveFitEntries(&menu, growScene, growPanel); // batch E: Grow all, Start the move here
-        }
-    }
+    if (flatToScenePanel(currentFlatIndex(), &growScene, &growPanel))
+        grow = addGrowToFitEntry(&menu, growScene, growPanel, true);
     // A LOCKED SHOTS track (Part B): the entries stay, greyed, so the lock is seen
     // where the edit was tried - their names alone, and why as their tooltip (the
     // user's rule, 2026-11-13; they said " (locked)" before). A margin is the SHOTS

@@ -1,6 +1,82 @@
 # SankoTV — Session Handoff Brief
 
-## STATUS 2026-12-16 (11:50): CAMERA PHASE 4 ROUND 4C COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("this time only"); handtest_4C.md AND ITS TEST COPY KEPT FOR A LATER CHECK; THE USER'S FIVE ANSWERS (FIGMA C4-4, MY DECISIONS IN 4C) RECORDED; NEXT: ROUND 4C2, THE FOUR PARTS OF C4-4
+## STATUS 2026-12-16 (15:15, after the full gate): CAMERA PHASE 4 ROUND 4C2 BUILT, GATED AND COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST: THE FOUR PARTS OF FIGMA C4-4 (THE "⋯" MENU, THE "3D" MARK BESIDE THE SCENE'S NAME, OFF THE ART AND "SOFT" / "PASSED" FROM THE 3D CAMERA); (l4c2) 19/19 AND (c42) 9/9 IN RELEASE AND DEBUG; RED RUNS 4C2-A TO E; FULL GATE 4C2 GREEN (EVERY FAMILY, BOTH BUILDS); EXE 13:36:33, git da404d017+dirty; TEST COPY "courtyard, 4C2", handtest_4C2.md; ROUND 4D NOT STARTED
+ROUND 4C2 WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-16): "If the full
+ gate is green in both builds, commit and push round 4C2 without waiting for my hand test, matching its hash list, git
+ status clean. Record in HANDOFF that 4C2 was committed without my hand test, at my request. Mark Figma C4-4 BUILT.
+ Don't start round 4D yet." So NEITHER 4C NOR 4C2 HAS BEEN TRIED BY HAND. Kept for the later check, do not delete or
+ overwrite: handtest_4C.md and handtest_4C2.md (C:\Users\User\Documents\SankoTV-Design) with their copies in
+ C:\SankoTV-TestCopies, "TEST COPY - character in the room, 4C" and "TEST COPY - courtyard, 4C2".
+ The commit is the 14 files of app/build/_probe/split/round4C2_gate.sha (made before the gate, checked again after it:
+ 14 of 14 the same) and this file. Nothing new in the file format (still version 11, or 12 with a target or an orbit).
+ No new library.
+
+BUILT, as C4-4 draws it and the user's answers 1 to 4 (verbatim in the section below):
+ 1. THE "⋯" (`camMore`, a 24 px CamMenuButton at the Camera bar's end, tooltip "More"). The bar first takes its tighter
+    spacings as before; when the tightest is still too wide Safe Area and Title Safe fold together into the "⋯", then
+    Stay inside artwork; after a fold it takes the widest spacing that fits (bar->onFit). Its menu opens above the bar in
+    the Ease menu's look, the entries ticked when on; Stay inside artwork is greyed there when its switch is.
+ 2. THE "3D" MARK at the left end of the scene's own block in the SCENES row, the name after it; in a narrow block the
+    mark stays and the name is cut short with "…". The CAMERA row has none any more.
+ 3. OFF THE ART (shotcam::artExit3D): a frame of a 3D scene is marked when it shows the cut edge of a drawing that
+    reaches the edge of its stage. The amounts of "Grow Panel's margins to fit this move" are measured on the drawing
+    itself; when no margin could fill the frame (ArtExit::tooFar) the entry has no amounts and is greyed, "Not for a
+    camera that turns", in the CAMERA row's, the chip's and the clip's menus.
+ 4. "SOFT" (shotcam::shotSoft, softestDrawing): each drawing from its own distance to the 3D camera, the softest named,
+    "Soft 1.40× ‘Hero’"; 3D models never. "PASSED" (shotcam::passedShown) and its hover list read the 3D camera; a
+    drawing the camera only turned away from is not passed. 2D scenes are as they were.
+
+FIGMA C4-4 WAS WRONG IN ONE FIGURE OF MINE, CORRECTED ON THE FRAME: it said the canvas is 997 px at a 1260 px window and
+ Stay inside artwork folds there too. Measured: the timeline's header keeps the canvas at 1048 px or more, so at 1260 px
+ only Safe Area and Title Safe fold (the bar 1024 px). The order of folding is the user's; the second fold is built and
+ checked, on a canvas held narrower by the check itself, but today's app cannot be made that narrow.
+   window 1880 (docks 260, canvas 1617): everything on the bar, 1301 px, no "⋯"
+   window 1366 (docks 260, canvas 1103): Safe Area and Title Safe in the "⋯", 1072 px
+   window 1366 (docks at their narrowest 209, canvas 1154): everything on the bar, 1139 px, no "⋯"
+   window 1260 (docks 209, canvas 1048): Safe Area and Title Safe in the "⋯", 1024 px
+   first fold under a canvas of 1151, second under 1014.
+
+A GAP FOUND BY A CHECK AND FILLED: a pressed 3D Quick Move that leaves the art said nothing; it now says, in amber as a
+ 2D one does, "The move leaves the art of Panel 1: Grow to fit is on the clip." (quickMovePlan, sayLeaves).
+
+FOUND, NOT MENDED (older than this round): a 3D camera aimed STRAIGHT AHEAD draws a still drawing at Depth 100 % without
+ the art it keeps past the stage, as a 2D scene does; as soon as the camera turns, that art is drawn. The amber marks
+ follow the picture drawn, so they are right in both, but the art appears and disappears. For the user to decide.
+
+DECISIONS OF MINE (the design does not say; reported to the user):
+ 1. A drawing the camera has turned wholly past (no edge of it in the frame) is not marked.
+ 2. A solid 3D model in front of a drawing's cut edge hides it (asked at 9 points along the edge); a half see-through or
+    hidden layer does not, a see-through material of a solid layer does. Drawings in front are not asked, as in 2D.
+ 3. "Not for a camera that turns" also when a turned camera's amounts would take the stage past its 8192 px.
+ 4. "Grow all" is greyed when one of its panels could not be filled. Under the SHOTS lock the lock's reason is said.
+ 5. A layer's own scale keys are not counted in "Soft", as in 2D. A camera that only turns enlarges nothing.
+ 6. The mark is not drawn in a block narrower than itself, nor when the SCENES row is hidden.
+
+CHECKS: engine (c42-1) to (c42-8) with (c42-5p), which looks at the drawn picture of 132 cameras; slice "l4c2", 19.
+ ONE OLDER CHECK CHANGED ON PURPOSE, (l4b-1), for answer 2. Old wording: "the CAMERA row's "3D" mark", test marks == 1.
+  New: "the "3D" mark in the scene's own block on the SCENES row", test marks == 1 AND inside the scene's block, not on
+  the CAMERA row. Its control (no mark while the scene is 2D) is as it was; red in red run D. The old words stand in a
+  comment beside the new.
+ RED RUNS, each built on its own and every file put back to its hash: A (Soft and Passed read the 2D camera; the bar
+  never folds): (c42-1), (c42-4) and nine of (l4c2). B (the 2D rule for off the art; the name clipped, not cut): (c42-5),
+  (c42-5p), (c42-6), (c42-7), (c42-8) and twelve of (l4c2), four of them only through a fault of my check, since mended.
+  C (never "too far"; kept art always counts; both folds at once; the name beside the mark): (c42-7), (c42-8) and eight.
+  D (Stay inside not greyed in the "⋯"; models hide nothing; no note; the menu below the bar; the mark on the CAMERA
+  row): (c42-2), eight of (l4c2) and (l4b-1). E, after the gate and in a scratch worktree so that the gated tree stayed
+  untouched (the frame's four sides not asked in drawingTimes): (c42-3) alone. So each new check was red at least once.
+ QUICK CHECK 4C2 (Release, 12:52): one red, (l4c2-1), my new check: in a whole run an earlier pass leaves the docks at
+  209 px, so the 1366 px window had a canvas of 1154 and the bar fitted whole. The app was right. The check now starts
+  each window from no saved dock layout and also measures 1366 px with the docks at their narrowest. No older check was
+  red. Only the check changed after it; the slice was run again in Release and in Debug, then the gate on the final tree.
+ FULL GATE 4C2 (5833 s): every family green in Release and in Debug, 0 failures: QuickShape 19, DevRecorder 59, CanvasEdge
+  74, CanvasSize 170, BrushLibrary 187, PaintPixel 13, CanvasBrush 3, Lifecycle 2639, Camera 473, in both.
+ EXE: app\build\Release\SankoTV.exe, 2026-12-16 13:36:33, sha256 01c99b3f..., stamp "Dec 16 2026 13:36:10".
+ TEST COPY: made by SANKO_LIFECYCLE_ONLY=make4c2 with the gate's own build (runMake4c2Copy).
+
+NEXT: the user's word. Round 4D is not started.
+
+## STATUS 2026-12-16 (11:46): CAMERA PHASE 4 ROUND 4C COMMITTED (da404d017) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("this time only"); handtest_4C.md AND ITS TEST COPY KEPT FOR A LATER CHECK; THE USER'S FIVE ANSWERS (FIGMA C4-4, MY DECISIONS IN 4C) RECORDED; NEXT: ROUND 4C2, THE FOUR PARTS OF C4-4
+(The heading first said 11:50; the clock said 11:46.)
 ROUND 4C WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-16): "I'm skipping
  the hand tests this time only. Commit round 4C on my word, without a hand test. Record in HANDOFF that 4C was
  committed without my hand test, at my request, and keep handtest_4C.md and its TEST COPY for a later check."

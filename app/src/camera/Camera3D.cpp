@@ -1208,6 +1208,195 @@ QStringList passedCards(const Panel &panel, const CameraState3D &state, const Wo
     return names;
 }
 
+// --- A drawing seen too near, and its cut edge (round 4C2) --------------------------------------------------------
+
+namespace {
+
+// A card's pixels in the camera's own space: x right, y up, `z` the distance in front of it along the line of sight.
+// (The horizon's: the way they lie in, one picture plane away - no distance of its own.)
+struct CardInEye
+{
+    CardInEye(double depth, const CameraState3D &state, const World &world, const QPointF &stageCentre)
+        : a(depth), place(state.place), toEye(cameraTurn(state).conjugated()), world(world), c0(stageCentre)
+    {
+        // The frame at 1 m in front of the camera, from its middle.
+        halfW = state.lens > 0.0 ? kFrameWidth3DMm / state.lens / 2.0 : 0.0;
+        halfH = world.frame.width() > 0.0 ? halfW * world.frame.height() / world.frame.width() : 0.0;
+    }
+    Vec3 at(const QPointF &p) const
+    {
+        const Vec3 e = toEye.map(a > 0.0 ? cardPoint(a, p, world, c0) - place : cardWay(p, world, c0));
+        return Vec3(e.x, e.y, -e.z);
+    }
+    // How far inside the frame's four sides and the near cut a point is (each below 0: outside), `w` and `h` the
+    // frame's halves asked for.
+    static void insides(const Vec3 &e, double w, double h, double out[5])
+    {
+        out[0] = e.z - kCardNearClip;
+        out[1] = w * e.z - e.x;
+        out[2] = w * e.z + e.x;
+        out[3] = h * e.z - e.y;
+        out[4] = h * e.z + e.y;
+    }
+    double a = 1.0;
+    Vec3 place;
+    Turn toEye;
+    const World &world;
+    QPointF c0;
+    double halfW = 0.0, halfH = 0.0;
+};
+
+// Whether the panel's layer is a card that is drawn at `at`, and not passed.
+bool cardShown(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world)
+{
+    return !layer.is3D() && layer.type != QLatin1String("background") && layer.type != QLatin1String("group")
+        && panel.layerDrawn(layer) && panel.layerOpacityAt(layer, at) > 0.0
+        && !cardPassed(panel.effectiveParallax(layer), state, world);
+}
+
+} // namespace
+
+double drawingTimes(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world)
+{
+    if (!cardShown(panel, layer, at, state, world) || !(world.lens > 0.0))
+        return 0.0;
+    const QRect box = artBoxOf(layer.pixelsOf(panel.drawingAtPlace(layer, at)));
+    if (box.isEmpty())
+        return 0.0;
+    const double a = panel.effectiveParallax(layer);
+    const CardInEye card(a, state, world, panel.stage().frameCentre());
+    const QTransform motion = panel.motionAt(layer, at);
+    // What of its art's box is in the frame: the box's corners, cut by the near side and the frame's four.
+    QVector<Vec3> shown;
+    for (const QPointF &corner : {QPointF(box.left(), box.top()), QPointF(box.left() + box.width(), box.top()),
+                                  QPointF(box.left() + box.width(), box.top() + box.height()),
+                                  QPointF(box.left(), box.top() + box.height())})
+        shown.append(card.at(motion.map(corner)));
+    for (int side = 0; side < 5 && !shown.isEmpty(); ++side) {
+        QVector<Vec3> cut;
+        for (int i = 0; i < shown.size(); ++i) {
+            const Vec3 &p = shown.at(i), &q = shown.at((i + 1) % shown.size());
+            double ip[5], iq[5];
+            CardInEye::insides(p, card.halfW, card.halfH, ip);
+            CardInEye::insides(q, card.halfW, card.halfH, iq);
+            if (ip[side] >= 0.0)
+                cut.append(p);
+            if ((ip[side] >= 0.0) != (iq[side] >= 0.0))
+                cut.append(p + (q - p) * (ip[side] / (ip[side] - iq[side])));
+        }
+        shown = cut;
+    }
+    if (shown.size() < 3)
+        return 0.0;
+    const double lensTimes = state.lens == world.lens ? 1.0 : state.lens / world.lens;
+    if (!(a > 0.0))
+        return lensTimes;
+    double nearest = shown.first().z;
+    for (const Vec3 &e : std::as_const(shown))
+        nearest = qMin(nearest, e.z);
+    const double from = world.plane / a;
+    return from / qMax(nearest, state.place.z + from) * lensTimes;
+}
+
+SoftDrawing softestDrawing(const Panel &panel, double at, const CameraState3D &state, const World &world)
+{
+    SoftDrawing softest;
+    for (const Layer &layer : panel.layers) {
+        const double times = drawingTimes(panel, layer, at, state, world);
+        if (times > 0.0 && times >= softest.times - 1e-9) {
+            softest.times = qMax(softest.times, times);
+            softest.name = layer.name;
+        }
+    }
+    return softest;
+}
+
+bool cardLineShows(const Panel &panel, int index, double at, const QPointF &from, const QPointF &to,
+                   const CameraState3D &state, const World &world, const QPointF &stageCentre)
+{
+    if (index < 0 || index >= panel.layers.size() || !cardShown(panel, panel.layers.at(index), at, state, world))
+        return false;
+    const Layer &layer = panel.layers.at(index);
+    const CardInEye card(panel.effectiveParallax(layer), state, world, stageCentre);
+    if (!(card.halfW > 0.0) || !(card.halfH > 0.0))
+        return false;
+    const QTransform motion = panel.motionAt(layer, at);
+    const Vec3 p = card.at(motion.map(from)), q = card.at(motion.map(to));
+    // The part of it half a frame pixel or more inside the frame.
+    const double w = card.halfW * (1.0 - 1.0 / world.frame.width()), h = card.halfH * (1.0 - 1.0 / world.frame.height());
+    double ip[5], iq[5], begin = 0.0, end = 1.0;
+    CardInEye::insides(p, w, h, ip);
+    CardInEye::insides(q, w, h, iq);
+    for (int side = 0; side < 5; ++side) {
+        if (ip[side] < 0.0 && iq[side] < 0.0)
+            return false;
+        if (ip[side] < 0.0)
+            begin = qMax(begin, ip[side] / (ip[side] - iq[side]));
+        else if (iq[side] < 0.0)
+            end = qMin(end, ip[side] / (ip[side] - iq[side]));
+    }
+    if (!(end - begin > 1e-9))
+        return false;
+    // A SOLID 3D MODEL ABOVE IT IN THE LIST hides what is behind it on the picture (Layer Order): asked at points along
+    // what shows, the first that nothing covers ends it.
+    QVector<const Layer *> models;
+    for (int i = index + 1; i < panel.layers.size(); ++i) {
+        const Layer &above = panel.layers.at(i);
+        ModelPlacement stands;
+        if (above.is3D() && panel.layerDrawn(above) && panel.layerOpacityAt(above, at) > 0.999 && g_modelEyes.meets
+            && standsAt(above, world, &stands))
+            models.append(&above);
+    }
+    if (models.isEmpty())
+        return true;
+    const Turn looks = cameraTurn(state);
+    constexpr int kPoints = 9;
+    for (int k = 0; k < kPoints; ++k) {
+        const Vec3 e = p + (q - p) * (begin + (end - begin) * (k + 0.5) / kPoints);
+        const Vec3 way = looks.map(Vec3(e.x / e.z, e.y / e.z, -1.0));
+        bool covered = false;
+        double along = 0.0;
+        Vec3 on, half;
+        for (const Layer *model : std::as_const(models))
+            covered = covered || g_modelEyes.meets(*model, world, state.place, way, &along, &on, &half);
+        if (!covered)
+            return true;
+    }
+    return false;
+}
+
+bool frameOnCard(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                 const QPointF &stageCentre, QRectF *reach)
+{
+    const double a = panel.effectiveParallax(layer), m = world.metresPerPixel();
+    bool undone = false;
+    const QTransform back = panel.motionAt(layer, at).inverted(&undone);
+    if (!undone || !(m > 0.0) || !(state.lens > 0.0))
+        return false;
+    const double w = kFrameWidth3DMm / state.lens / 2.0, h = w * world.frame.height() / world.frame.width();
+    const Turn looks = cameraTurn(state);
+    double left = 0.0, top = 0.0, right = 0.0, bottom = 0.0;
+    bool first = true;
+    for (const QPointF &corner : {QPointF(-w, h), QPointF(w, h), QPointF(w, -h), QPointF(-w, -h)}) {
+        const Vec3 way = looks.map(Vec3(corner.x(), corner.y(), -1.0));
+        if (!(way.z < -1e-9))
+            return false; // level with the card, or away from it
+        const double along = a > 0.0 ? (-world.plane / a - state.place.z) / way.z : 1.0;
+        if (!(along > 0.0))
+            return false;
+        // The card's pixel there (cardPoint and cardWay undone), then the drawing's own.
+        const Vec3 there = a > 0.0 ? state.place + way * along : way * (world.plane / -way.z);
+        const QPointF p = back.map(stageCentre + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m));
+        left = first ? p.x() : qMin(left, p.x());
+        right = first ? p.x() : qMax(right, p.x());
+        top = first ? p.y() : qMin(top, p.y());
+        bottom = first ? p.y() : qMax(bottom, p.y());
+        first = false;
+    }
+    *reach = QRectF(QPointF(left, top), QPointF(right, bottom));
+    return true;
+}
+
 ModelPlacement placementFromPhase3(double orbit, double tilt, double roll, double lens, double distance, double x,
                                    double y, double scale, const Vec3 &modelCentre, const World &world)
 {

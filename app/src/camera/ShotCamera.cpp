@@ -93,12 +93,89 @@ Stage panelStage(const Panel &panel, const QSize &projectMargin)
     return panel.ownMargin ? panel.stage() : stageWithMargin(panel.canvasSize(), projectMargin);
 }
 
+namespace {
+// THE CUT EDGE of a drawing that reaches the edge of its stage (round 4C2): the line its art ends on there, in its own
+// stage px - as long as its ink along that side, and as far out as what it keeps past the stage (`kept`: where the
+// shot draws that).
+struct CutEdge
+{
+    int side = 0; // 0 left, 1 top, 2 right, 3 bottom
+    QPointF from, to;
+};
+QVector<CutEdge> cutEdgesOf(const Layer &layer, bool kept); // below, with the depth edges
+
+// A 3D scene's (round 4C2; ShotCamera.h): frame by frame, each drawing that reaches its stage's edge.
+ArtExit artExit3D(const Scene &scene, int panelIndex, int fps, int filmStart, const Stage &stage)
+{
+    ArtExit out;
+    const Panel &panel = *scene.panels.at(panelIndex);
+    const double W = stage.canvas.width(), H = stage.canvas.height();
+    const QPointF centre = stage.frameCentre();
+    double need[4] = {0.0, 0.0, 0.0, 0.0}; // left, top, right, bottom: as QMargins has them
+    const int frames = panelFrames(panel, fps);
+    for (int f = 0; f < frames; ++f) {
+        const CameraState s = evaluateAtPanel(scene, panelIndex, f, fps, filmStart);
+        if (!s.view3D)
+            continue;
+        const CameraState3D &camera = s.view3D->camera;
+        const World &world = s.view3D->world;
+        const double at = panelAt(f, frames);
+        // Aimed straight ahead, the shot draws a still drawing on the picture plane as the 2D camera does: without what
+        // it keeps past the stage (paintLayers) - so there the stage is where it ends.
+        CameraState flat;
+        double lensTimes = 1.0;
+        const bool straight = to2D(camera, world, &flat, &lensTimes);
+        bool off = false;
+        for (int i = 0; i < panel.layers.size(); ++i) {
+            const Layer &stored = panel.layers.at(i);
+            if (stored.is3D() || !panel.layerDrawn(stored) || stored.type == QLatin1String("background")
+                || stored.type == QLatin1String("group"))
+                continue;
+            const bool kept = !straight || panel.effectiveParallax(stored) != 1.0 || !panel.motionAt(stored, at).isIdentity();
+            const QVector<CutEdge> edges = cutEdgesOf(panel.layerHasRun(stored)
+                                                          ? stored.asDrawing(panel.drawingAtPlace(stored, at)) : stored, kept);
+            bool shows = false;
+            for (const CutEdge &edge : edges)
+                shows = shows || cardLineShows(panel, i, at, edge.from, edge.to, camera, world, centre);
+            if (!shows)
+                continue;
+            off = true;
+            QRectF reach;
+            if (!frameOnCard(panel, stored, at, camera, world, centre, &reach)) {
+                out.tooFar = true;
+                continue;
+            }
+            // Every side it reaches: a margin given and drawn on at one side shows the next one's edge.
+            const double past[4] = {-reach.left(), -reach.top(), reach.right() - W, reach.bottom() - H};
+            for (const CutEdge &edge : edges)
+                need[edge.side] = qMax(need[edge.side], past[edge.side]);
+        }
+        if (!off)
+            continue;
+        ++out.frames;
+        if (out.first < 0)
+            out.first = f;
+        out.last = f;
+    }
+    // A turned camera's frame may reach further along the drawing than any stage can.
+    if (stage.frame.width() + need[0] + need[2] > kMaxStageSide || stage.frame.height() + need[1] + need[3] > kMaxStageSide)
+        out.tooFar = out.tooFar || sceneCameraTurns(scene);
+    if (out.tooFar)
+        return out;
+    auto px = [](double v) { return v < 1e-6 ? 0 : int(std::ceil(qMin(v, 1e6) - 1e-6)); };
+    out.grow = QMargins(px(need[0]), px(need[1]), px(need[2]), px(need[3]));
+    return out;
+}
+} // namespace
+
 ArtExit artExit(const Scene &scene, int panelIndex, int fps, int filmStart, const Stage &stage)
 {
     ArtExit out;
     if (panelIndex < 0 || panelIndex >= scene.panels.size() || !scene.panels.at(panelIndex)
         || stage.canvas.isEmpty() || liveKeyCount(scene, fps, filmStart) == 0)
         return out;
+    if (scene.camera.is3D)
+        return artExit3D(scene, panelIndex, fps, filmStart, stage);
     const Panel &panel = *scene.panels.at(panelIndex);
     const QVector<DepthEdge> edges = depthEdges(panel);
     const double W = stage.canvas.width(), H = stage.canvas.height();
@@ -684,6 +761,21 @@ double sharpLimit(const Stage &stage, const QSize &out)
         return 1.0;
     return qMax(stage.frame.width() / double(out.width()),
                 stage.frame.height() / double(out.height()));
+}
+
+bool shotSoft(const Panel &panel, const CameraState &state, double at, double limit, QString *text)
+{
+    double times = state.zoom;
+    QString whose;
+    if (state.view3D) {
+        const SoftDrawing softest = softestDrawing(panel, at, state.view3D->camera, state.view3D->world);
+        times = softest.times;
+        whose = QStringLiteral(" ") + QChar(0x2018) + softest.name + QChar(0x2019);
+    }
+    const bool soft = times > limit + 1e-9;
+    if (text)
+        *text = soft ? QStringLiteral("Soft ") + QString::number(times, 'f', 2) + QChar(0x00D7) + whose : QString();
+    return soft;
 }
 
 // --- Depth (Phase 2B) ----------------------------------------------------------
@@ -1857,6 +1949,96 @@ quint8 edgeBitsOf(const Layer &layer)
     g_edgeBits.insert(key, bits);
     return bits;
 }
+
+// HOW FAR ALONG EACH EDGE THE INK GOES (round 4C2, a 3D scene's cut edges): the first and last pixel at 10 % opacity or
+// more within 2 px of the side (edgeBitsOf's own band and opacity), down the left and right sides, along the top and the
+// bottom; -1: the art does not reach that side. Kept as the edge bits are.
+struct InkSpans
+{
+    int first[4] = {-1, -1, -1, -1}; // left, top, right, bottom
+    int last[4] = {-1, -1, -1, -1};
+};
+QHash<qint64, InkSpans> g_inkSpans;
+
+InkSpans inkSpansOf(const Layer &layer)
+{
+    const qint64 key = layer.placedKey();
+    {
+        QMutexLocker lock(&g_depthMutex);
+        auto it = g_inkSpans.constFind(key);
+        if (it != g_inkSpans.constEnd())
+            return it.value();
+    }
+    constexpr int kBand = 2, kVisible = 26;
+    InkSpans spans;
+    const QImage image = layer.pixels();
+    const QImage img = (image.format() == QImage::Format_ARGB32_Premultiplied || image.format() == QImage::Format_ARGB32)
+        ? image
+        : image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int w = img.width(), h = img.height();
+    auto inked = [&spans](int side, int place) {
+        spans.first[side] = spans.first[side] < 0 ? place : qMin(spans.first[side], place);
+        spans.last[side] = qMax(spans.last[side], place);
+    };
+    for (int y = 0; y < h; ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < qMin(kBand, w); ++x)
+            if (qAlpha(line[x]) >= kVisible)
+                inked(0, y);
+        for (int x = qMax(0, w - kBand); x < w; ++x)
+            if (qAlpha(line[x]) >= kVisible)
+                inked(2, y);
+        if (y < kBand || y >= h - kBand)
+            for (int x = 0; x < w; ++x)
+                if (qAlpha(line[x]) >= kVisible) {
+                    if (y < kBand)
+                        inked(1, x);
+                    if (y >= h - kBand)
+                        inked(3, x);
+                }
+    }
+    QMutexLocker lock(&g_depthMutex);
+    if (g_inkSpans.size() > 1024)
+        g_inkSpans.clear(); // keys of images long since edited
+    g_inkSpans.insert(key, spans);
+    return spans;
+}
+
+QVector<CutEdge> cutEdgesOf(const Layer &layer, bool withKept)
+{
+    QVector<CutEdge> edges;
+    if (!layer.hasPixels())
+        return edges;
+    const InkSpans spans = inkSpansOf(layer);
+    const QSize size = layer.pixelSize();
+    // What it keeps past the stage (batch B1) is its own art: its edge is where that ends (as depthEdges has it), and
+    // runs as far along.
+    const QRect hidden = withKept ? hiddenArtOf(layer) : QRect();
+    const QRect kept = hidden.isEmpty() ? QRect() : hidden.translated(-layer.stageRect.topLeft());
+    for (int side = 0; side < 4; ++side) {
+        if (spans.first[side] < 0)
+            continue;
+        const bool upright = side == 0 || side == 2;
+        double from = spans.first[side], to = spans.last[side] + 1.0;
+        double out = side == 0 || side == 1 ? 0.0 : side == 2 ? size.width() : size.height();
+        if (!kept.isEmpty()) {
+            const int pastEach[4] = {-kept.left(), -kept.top(), kept.left() + kept.width() - size.width(),
+                                     kept.top() + kept.height() - size.height()};
+            const double past = pastEach[side];
+            if (past > 0.0) {
+                out += side == 0 || side == 1 ? -past : past;
+                from = qMin(from, double(upright ? kept.top() : kept.left()));
+                to = qMax(to, double(upright ? kept.top() + kept.height() : kept.left() + kept.width()));
+            }
+        }
+        CutEdge edge;
+        edge.side = side;
+        edge.from = upright ? QPointF(out, from) : QPointF(from, out);
+        edge.to = upright ? QPointF(out, to) : QPointF(to, out);
+        edges.append(edge);
+    }
+    return edges;
+}
 } // namespace
 
 QVector<DepthEdge> depthEdges(const Panel &panel)
@@ -1953,6 +2135,11 @@ QStringList passedLayers(const Panel &panel, const CameraState &state)
         if (panel.layerDrawn(layer) && !layerShown(panel.effectiveParallax(layer), state))
             out << layer.name;
     return out;
+}
+
+QStringList passedShown(const Panel &panel, const CameraState &state)
+{
+    return state.view3D ? passedCards(panel, state.view3D->camera, state.view3D->world) : passedLayers(panel, state);
 }
 
 QString passedText(const QStringList &names)

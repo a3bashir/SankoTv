@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace layer3d {
 
@@ -40,7 +41,18 @@ struct Host::Private
         sanko3d::Model model;
         QDateTime modified;
         qint64 size = -1;
+        // WHERE ITS FACES ARE, FOR A RAY (round 4C2): every kFacesEach faces of a part in a row, with the box round them -
+        // a ray that misses the box misses them all, so rayMeets need not ask each (the timeline asks whether a model
+        // hides a drawing's cut edge, over every frame of a move). Made at the first ray.
+        struct Faces
+        {
+            quint32 first = 0, count = 0; // of the model's indices
+            bool bothSides = true;
+            QVector3D least, most;
+        };
+        QVector<Faces> faces;
     };
+    static constexpr quint32 kFacesEach = 64;
     QHash<QString, Kept> models;      // by key(): the models read and still held
     QHash<QString, ModelFacts> facts; // by key(): what is known of each, kept past rest()
     std::unique_ptr<sanko3d::ModelRenderer> renderer;
@@ -108,6 +120,34 @@ struct Host::Private
         f.lowest = kept.model.boundsMin.y();
         facts.insert(k, f);
         return &models.insert(k, kept)->model;
+    }
+
+    // The faces of a model held (modelFor gave it), in boxes.
+    const QVector<Kept::Faces> &facesOf(const QString &file)
+    {
+        Kept &kept = models[key(file)];
+        if (!kept.faces.isEmpty())
+            return kept.faces;
+        const sanko3d::Model &model = kept.model;
+        for (const sanko3d::Part &part : model.parts) {
+            const bool bothSides = part.material < 0 || part.material >= model.materials.size()
+                || model.materials.at(part.material).doubleSided;
+            const quint32 whole = part.count / 3 * 3;
+            for (quint32 k = 0; k < whole; k += kFacesEach * 3) {
+                Kept::Faces f;
+                f.first = part.first + k;
+                f.count = qMin(kFacesEach * 3, whole - k);
+                f.bothSides = bothSides;
+                for (quint32 i = 0; i < f.count; ++i) {
+                    const sanko3d::Vertex &v = model.vertices.at(int(model.indices.at(int(f.first + i))));
+                    const QVector3D p(v.px, v.py, v.pz);
+                    f.least = i == 0 ? p : QVector3D(qMin(f.least.x(), p.x()), qMin(f.least.y(), p.y()), qMin(f.least.z(), p.z()));
+                    f.most = i == 0 ? p : QVector3D(qMax(f.most.x(), p.x()), qMax(f.most.y(), p.y()), qMax(f.most.z(), p.z()));
+                }
+                kept.faces.append(f);
+            }
+        }
+        return kept.faces;
     }
 };
 
@@ -599,10 +639,29 @@ bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotc
         return shotcam::Vec3(double(v.px) - c.x(), double(v.py) - c.y(), double(v.pz) - c.z());
     };
     double nearestAlong = -1.0;
-    for (const sanko3d::Part &part : model->parts) {
-        const bool bothSides = part.material < 0 || part.material >= model->materials.size()
-            || model->materials.at(part.material).doubleSided;
-        for (quint32 k = part.first; k + 2 < part.first + part.count; k += 3) {
+    // Whether the ray goes through a box of faces (its edges given a hair: a face may lie flat in one).
+    const double hair = 1e-6 * double((model->boundsMax - model->boundsMin).length());
+    auto through = [&](const Private::Kept::Faces &f) {
+        double enter = 0.0, leave = std::numeric_limits<double>::infinity();
+        const double from[3] = {o.x, o.y, o.z}, to[3] = {w.x, w.y, w.z};
+        for (int axis = 0; axis < 3; ++axis) {
+            const double least = double(f.least[axis]) - double(c[axis]) - hair, most = double(f.most[axis]) - double(c[axis]) + hair;
+            if (to[axis] == 0.0) {
+                if (from[axis] < least || from[axis] > most)
+                    return false;
+                continue;
+            }
+            const double s = (least - from[axis]) / to[axis], t = (most - from[axis]) / to[axis];
+            enter = qMax(enter, qMin(s, t));
+            leave = qMin(leave, qMax(s, t));
+        }
+        return enter <= leave;
+    };
+    for (const Private::Kept::Faces &faces : d->facesOf(layer.model.file)) {
+        if (!through(faces))
+            continue;
+        const bool bothSides = faces.bothSides;
+        for (quint32 k = faces.first; k + 2 < faces.first + faces.count; k += 3) {
             const shotcam::Vec3 a = corner(model->indices.at(int(k)));
             const shotcam::Vec3 ab = corner(model->indices.at(int(k + 1))) - a, ac = corner(model->indices.at(int(k + 2))) - a;
             const shotcam::Vec3 p = w.cross(ac);

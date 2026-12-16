@@ -2056,7 +2056,7 @@ private:
     shotcam::CameraState shotCameraDragState(const QPointF &widgetPos,
                                              bool shift, int *stoppedBy = nullptr) const;
     bool shotCameraSoft(const ShotCameraView &v,
-                        const shotcam::CameraState &s) const;
+                        const shotcam::CameraState &s, QString *text = nullptr) const; // `text`: what the note says
     QString shotCameraChipText(const ShotCameraView &v,
                                const shotcam::CameraState &s) const;
     // Phase 2B, Q5: a drawing tool, a panel with depth, the camera elsewhere.

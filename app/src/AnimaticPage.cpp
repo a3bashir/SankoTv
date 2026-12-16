@@ -995,8 +995,9 @@ QVariantMap AnimaticPage::shotCamDevrecState() const
     m.insert(QStringLiteral("shotCam.rotation"), camera.rotation);
     m.insert(QStringLiteral("shotCam.keyAtPlayhead"), keyAtPlayhead);
     const shotcam::Stage stage = stageFor(it.panel);
+    // (A 3D scene's: from its drawings' own distances to the 3D camera, as the note says it - round 4C2.)
     m.insert(QStringLiteral("shotCam.soft"),
-             camera.zoom > shotcam::sharpLimit(stage) + 1e-9);
+             shotcam::shotSoft(*it.panel, camera, shotcam::panelAt(frameIn, frames), shotcam::sharpLimit(stage)));
     // Phase 2A: the stage and the frame the shot is (the same without a margin).
     m.insert(QStringLiteral("shotCam.stageW"), stage.canvas.width());
     m.insert(QStringLiteral("shotCam.stageH"), stage.canvas.height());
@@ -1004,12 +1005,8 @@ QVariantMap AnimaticPage::shotCamDevrecState() const
     m.insert(QStringLiteral("shotCam.frameH"), stage.frame.height());
     // Phase 2B: the layers off the picture plane in the playhead's panel.
     m.insert(QStringLiteral("shotCam.depthLayers"), it.panel->depthLayerCount());
-    int passed = 0; // drawn layers the camera has reached (not drawn)
-    for (const Layer &layer : it.panel->layers)
-        if (it.panel->layerDrawn(layer)
-            && !shotcam::layerShown(it.panel->effectiveParallax(layer), camera))
-            ++passed;
-    m.insert(QStringLiteral("shotCam.passedLayers"), passed);
+    // Drawn layers the camera has reached (not drawn): a 3D scene's 3D camera, since round 4C2.
+    m.insert(QStringLiteral("shotCam.passedLayers"), int(shotcam::passedShown(*it.panel, camera).size()));
     return m;
 }
 

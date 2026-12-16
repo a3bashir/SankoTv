@@ -65563,14 +65563,20 @@ void run4bPass(const QString &scratch)
     // "Quick Move greyed, saying "Not yet for the 3D camera"". What it opens now is (l4c-4)'s; the control that the
     // button is still greyed where it must be, with the preview over the canvas, is (qm.4)'s.
     const bool quickOn = quick->isEnabled() && quick->toolTip() == QLatin1String("Quick Move");
+    // Changed in round 4C2 (2026-12-16; the user's answer 2 to Figma C4-4: the mark "in the SCENES row, at the left end of
+    // the scene's own block, beside its name"). Its words were "the CAMERA row's "3D" mark", its test `marks == 1` alone;
+    // now the one mark must be in the scene's own block too. The control (no mark while the scene is 2D) is below, as it was.
+    const QRectF markAt = rp->timeline->camera3DMarksForTest().value(0);
+    const bool markInBlock = QRectF(rp->timeline->sceneBlockRectForTest(0)).contains(markAt) && !markAt.isEmpty()
+        && !markAt.intersects(QRectF(rp->timeline->cameraRowForTest()));
     check(QStringLiteral("(l4b-1) THE 3D SWITCH, FIRST IN THE CAMERA BAR, PRESSED THE USER'S WAY: the \"3D\" switch sits "
                          "before Animate, its tooltip \"3D Camera\"; a press turns the scene to the 3D camera in ONE undo "
                          "step \"Use the 3D Camera\"; the grey note \"Scene 1 uses the 3D camera: every frame shows as it "
-                         "did\" - and so it does: four frames of both panels, pixel for pixel; the CAMERA row's \"3D\" "
-                         "mark; the 3D camera's bar just above the Camera bar, centred over it; Quick Move still "
-                         "pressable, its tooltip its name"),
+                         "did\" - and so it does: four frames of both panels, pixel for pixel; the \"3D\" mark in the "
+                         "scene's own block on the SCENES row; the 3D camera's bar just above the Camera bar, centred over it; "
+                         "Quick Move still pressable, its tooltip its name"),
           firstInBar && offBefore && on && onNote == QLatin1String("Scene 1 uses the 3D camera: every frame shows as it did")
-              && onNoteGrey && asItWas && barAbove && marks == 1 && quickOn,
+              && onNoteGrey && asItWas && barAbove && marks == 1 && markInBlock && quickOn,
           QStringLiteral("first %1, off before %2, on %3 (%4 step(s) '%5'), note '%6' (grey %17), frames as they were %7, "
                          "bar above %8 (bar %9,%10 %11x%12; Camera bar top %13), marks %14, Quick Move on %15 ('%16')")
               .arg(firstInBar).arg(offBefore).arg(on).arg(stack->index() - steps0).arg(stack->undoText()).arg(onNote)
@@ -67191,6 +67197,1040 @@ void run4b2Pass(const QString &scratch)
 // in the 3D camera's bar - pressed, picked on the canvas with the pen, let go, held by the keys, following the layer of
 // the same name from panel to panel - and THE 3D QUICK MOVES in their popover, each tile pressed. ACCEPTANCE TEST 5: Look
 // At a figure, Orbit 90 degrees over a panel, the figure in the middle in every frame. SANKO_LIFECYCLE_ONLY=l4c.
+// (l4c2) ROUND 4C2 (2026-12-16; Figma C4-4, approved 2026-12-16 with the user's four answers): the Camera bar's "..." at a
+// narrow window, the "3D" mark beside the scene's name, the amber off-the-art marks and "Grow ... to fit this move" worked
+// out from the 3D camera, "Soft" for each drawing and "Passed" from the 3D camera. Every control pressed the user's way;
+// no check is judged by the clock. SANKO_LIFECYCLE_ONLY=l4c2 runs it alone.
+namespace l4c2 {
+const QSize kFrame(1920, 1080); // the output's own size: soft is past 1.00
+
+// Scene 1, COURTYARD, three panels of 24 frames, each the paper, the Wall over the whole stage at Depth 50 % and the Hero, a
+// box in the middle on the picture plane; the third has two more boxes there. Scene 2, STREET: two panels as the first.
+QString writeSet(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Turns.sankotv");
+    auto panelOf = [](int boxes) {
+        Panel *panel = makeBlankPanel(kFrame);
+        panel->layers.removeLast();
+        auto add = [&](const QString &name, double depth, const QRect &at, const QColor &colour) {
+            Layer layer = makeRasterLayer(name, kFrame);
+            QPainter p(&layer.image);
+            p.fillRect(at, colour);
+            p.end();
+            layer.parallax = depth;
+            panel->layers << layer;
+        };
+        add(QStringLiteral("Wall"), 0.5, QRect(QPoint(0, 0), kFrame), QColor(90, 120, 150));
+        for (int i = 0; i < boxes; ++i)
+            add(i == 0 ? QStringLiteral("Hero") : QStringLiteral("Soft Box %1").arg(i + 1), 1.0,
+                QRect(860 + 220 * i, 440, 200, 200), QColor(70, 160, 90)); // (nothing here is amber or purple)
+        panel->activeLayerIndex = 1;
+        panel->setLength(24, 24);
+        return panel;
+    };
+    Scene *yard = new Scene;
+    yard->number = 1;
+    yard->location = QStringLiteral("COURTYARD");
+    yard->panels << panelOf(1) << panelOf(1) << panelOf(3);
+    Scene *street = new Scene;
+    street->number = 2;
+    street->location = QStringLiteral("STREET");
+    street->panels << panelOf(1) << panelOf(1);
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Turns");
+    data.fps = 24;
+    data.canvasSize = kFrame;
+    data.scenes = {yard, street};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete yard;
+    delete street;
+    return path;
+}
+
+// What the Camera bar shows: its parts by name, its spacing and edge, its place against the canvas.
+struct BarSeen
+{
+    int fold = -1, width = 0, spacing = 0, edge = 0;
+    bool more = false, inside = false, insideLabel = false, safe = false, title = false, fits = false;
+    bool whole() const { return !more && inside && insideLabel && safe && title; }
+    bool guidesIn() const { return more && inside && insideLabel && !safe && !title; }
+    bool allIn() const { return more && !inside && !insideLabel && !safe && !title; }
+};
+BarSeen lookAtBar(workspace::Rig &r)
+{
+    QWidget *bar = r.storyboard->cameraBarForTest();
+    const QVariantMap m = r.storyboard->cameraBarStateForTest();
+    auto shown = [&](const char *name) { return m.value(QLatin1String(name) + QStringLiteral(".shown")).toBool(); };
+    BarSeen s;
+    s.fold = m.value(QStringLiteral("fold")).toInt();
+    s.width = bar->width();
+    if (bar->layout()) {
+        s.spacing = bar->layout()->spacing();
+        s.edge = bar->layout()->contentsMargins().left();
+    }
+    s.more = shown("camMore");
+    s.inside = shown("camStayInside");
+    s.insideLabel = shown("camStayInsideLabel");
+    s.safe = shown("camSafeArea");
+    s.title = shown("camTitleSafe");
+    const QRect canvas(r.canvas->mapToGlobal(QPoint(0, 0)), r.canvas->size()), at = bar->frameGeometry();
+    s.fits = bar->isVisible() && at.left() >= canvas.left() && at.right() <= canvas.right();
+    return s;
+}
+QString barText(const BarSeen &s)
+{
+    return QStringLiteral("fold %1, %2 px wide, spacing %3,%4, shows%5%6%7%8, fits %9").arg(s.fold).arg(s.width).arg(s.edge)
+        .arg(s.spacing).arg(s.inside ? QStringLiteral(" Stay inside") : QString(), s.safe ? QStringLiteral(" Safe Area") : QString(),
+                            s.title ? QStringLiteral(" Title Safe") : QString(), s.more ? QStringLiteral(" ...") : QString())
+        .arg(s.fits);
+}
+
+// The dock layout the pass found, put back when it ends (each window saves its own as it goes): later passes pin pictures
+// to the Layers panel's width.
+struct DockLayoutKept
+{
+    QHash<QString, QVariant> kept;
+    DockLayoutKept()
+    {
+        QSettings s = sankoSettings();
+        s.beginGroup(QStringLiteral("storyboard/nativeDock"));
+        for (const QString &k : s.allKeys())
+            kept.insert(k, s.value(k));
+    }
+    ~DockLayoutKept()
+    {
+        QSettings s = sankoSettings();
+        s.beginGroup(QStringLiteral("storyboard/nativeDock"));
+        s.remove(QString());
+        for (auto it = kept.constBegin(); it != kept.constEnd(); ++it)
+            s.setValue(it.key(), it.value());
+    }
+};
+
+// The docks as the app first opens them: no layout saved.
+void firstLayout()
+{
+    QSettings s = sankoSettings();
+    s.beginGroup(QStringLiteral("storyboard/nativeDock"));
+    s.remove(QString());
+}
+
+// The right-hand docks `width` wide, as a drag of their edge makes them.
+void docksTo(workspace::Rig &r, int width)
+{
+    auto *dockHost = r.storyboard->findChild<QMainWindow *>(QStringLiteral("storyboardDockHost"));
+    auto *layers = r.storyboard->findChild<QDockWidget *>(QStringLiteral("dockLayers"));
+    if (dockHost && layers)
+        dockHost->resizeDocks({layers}, {width}, Qt::Horizontal);
+    pump(120);
+}
+int docksWidth(workspace::Rig &r)
+{
+    auto *layers = r.storyboard->findChild<QDockWidget *>(QStringLiteral("dockLayers"));
+    return layers ? layers->width() : 0;
+}
+// The canvas `width` px wide: the window made narrower or wider, as the user does, as far as that goes. The timeline's header
+// under the canvas never gets narrower than its own controls (about 1048 px, whatever the window and the docks), so below
+// that the canvas alone is held to `width`: the bar has only the canvas to go by.
+bool canvasTo(workspace::Rig &r, int width)
+{
+    r.canvas->setMaximumWidth(QWIDGETSIZE_MAX);
+    pump(40);
+    for (int i = 0; i < 6 && r.canvas->width() != width; ++i) {
+        const int was = r.canvas->width();
+        r.window.resize(r.window.width() + width - was, r.window.height());
+        pump(120);
+        if (r.canvas->width() == was)
+            break; // as far as the window goes
+    }
+    if (r.canvas->width() > width)
+        r.canvas->setMaximumWidth(width);
+    pump(100);
+    return r.canvas->width() == width;
+}
+
+// THE BAR AT THE WINDOWS OF A SMALL LAPTOP (the user's 1366 px and 1260 px), the docks as the window leaves them.
+void barAtWindows(const QString &project)
+{
+    using namespace workspace;
+    struct Seen
+    {
+        int window = 0, canvas = 0, docks = 0;
+        BarSeen bar;
+    };
+    QVector<Seen> all;
+    for (int width : {1880, 1366, 1260}) {
+        firstLayout(); // (an earlier pass may have left the docks narrower, and each window here saves its own)
+        Rig r(project, QSize(width, 900));
+        auto *camBtn = r.ok ? r.storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+        if (!camBtn)
+            break;
+        l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+        pump(300);
+        r.window.resize(width, 900); // (a window opened narrower than it can be is grown; once laid out it can be made less)
+        pump(400);
+        all.append({r.window.width(), r.canvas->width(), docksWidth(r), lookAtBar(r)});
+        if (width == 1366) { // and with the docks dragged to their narrowest
+            docksTo(r, 1);
+            pump(200);
+            all.append({r.window.width(), r.canvas->width(), docksWidth(r), lookAtBar(r)});
+        }
+        r.window.markCleanForTest();
+    }
+    firstLayout();
+    QStringList lines;
+    for (const Seen &s : std::as_const(all))
+        lines << QStringLiteral("window %1, docks %2, canvas %3: %4").arg(s.window).arg(s.docks).arg(s.canvas).arg(barText(s.bar));
+    check(QStringLiteral("(l4c2-1) THE CAMERA BAR AT A 1366 PX AND A 1260 PX WINDOW, the docks at their first width (at 1260 as narrow as "
+                         "the window makes them): inside the canvas at both, Safe Area and Title Safe in the \"...\" and Stay inside "
+                         "artwork on the bar; at 1366 with the docks dragged to their narrowest the whole bar fits, and there is no "
+                         "\"...\"; control: at 1880 everything is on the bar and there is no \"...\""),
+          all.size() == 4 && all.at(0).bar.whole() && all.at(0).bar.fits && all.at(0).bar.spacing == 10
+              && all.at(1).window == 1366 && all.at(1).docks > all.at(2).docks && all.at(1).bar.guidesIn() && all.at(1).bar.fits
+              && all.at(2).window == 1366 && all.at(2).bar.whole() && all.at(2).bar.fits && all.at(3).window == 1260
+              && all.at(3).bar.guidesIn() && all.at(3).bar.fits,
+          lines.join(QStringLiteral(" | ")));
+}
+} // namespace l4c2
+
+void run4c2Pass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4c2;
+    out() << "--- (l4c2) round 4C2: the narrow Camera bar's \"...\", the \"3D\" mark beside the scene's name, the art's cut edge, "
+             "Soft and Passed from the 3D camera ---"
+          << Qt::endl;
+    const DockLayoutKept layoutKept; // (put back last, after the rig has gone)
+    const QString dir = scratch + QStringLiteral("/l4c2");
+    const QString project = writeSet(dir);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    barAtWindows(project);
+
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *yard = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    Scene *street = rp->ok ? rp->window.scenesForTest().value(1) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *pop3D = rp->ok ? rp->storyboard->cameraQuickPopover3DForTest() : nullptr;
+    auto barChild = [&](const char *name) { return camBar ? camBar->findChild<QWidget *>(QLatin1String(name)) : nullptr; };
+    QWidget *switch3D = barChild("cam3D"), *quick = barChild("camQuickMove"), *inside = barChild("camStayInside");
+    auto *more = qobject_cast<QAbstractButton *>(barChild("camMore"));
+    if (!stack || !yard || !street || yard->panels.size() != 3 || street->panels.size() != 2 || !win || !camBtn || !pop3D
+        || !switch3D || !quick || !inside || !more) {
+        check(QStringLiteral("(l4c2) the fixture opens: a scene of three panels and one of two, the Camera bar with its \"...\" "
+                             "button, the 3D Quick Move popover"),
+              false, QStringLiteral("rig %1, scenes %2 %3, bar %4, button %5").arg(rp->ok).arg(yard != nullptr)
+                         .arg(street != nullptr).arg(camBar != nullptr).arg(more != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const int fps = 24;
+    auto settle = [&] {
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto globalRect = [](const QWidget *w) { return QRect(w->mapToGlobal(QPoint(0, 0)), w->size()); };
+    auto note = [&] { return rp->canvas->noteBarText(); };
+    auto clearNote = [&] {
+        rp->canvas->expireNoteForTest();
+        pump(30);
+    };
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto penDrag = [&](const QPointF &from, const QPointF &to) {
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            pen(from + (to - from) * (i / 6.0), Qt::LeftButton);
+        pen(to, Qt::NoButton);
+        settle();
+    };
+    auto selectPanel = [&](int flat) {
+        emit rp->animatic->panelSelectRequested(flat);
+        pump(300);
+    };
+    const int wideWindow = rp->window.width();
+    const int docksFirst = docksWidth(*rp);
+    auto canvasTo = [&](int width) { return l4c2::canvasTo(*rp, width); };
+    auto wideAgain = [&] {
+        rp->canvas->setMaximumWidth(QWIDGETSIZE_MAX);
+        rp->window.resize(wideWindow, rp->window.height());
+        pump(250);
+        docksTo(*rp, docksFirst);
+        pump(150);
+    };
+    const QString pictures = qEnvironmentVariable("SANKO_4C2_PICTURES"); // (they judge nothing)
+    auto picture = [&](QWidget *w, const QString &name) {
+        if (!pictures.isEmpty())
+            w->grab().save(pictures + QLatin1Char('/') + name + QStringLiteral(".png"));
+    };
+    press(camBtn);
+
+    // ---- (l4c2-2) THE FOLDS, pixel by pixel of the canvas's width.
+    {
+        const BarSeen wide = lookAtBar(*rp);
+        const QImage wideBar = camBar->grab().toImage();
+        picture(camBar, QStringLiteral("bar_wide"));
+        QStringList wrong;
+        BarSeen before = wide, lastWhole, firstGuides, lastGuides, firstAll;
+        int wholeAt = 0, guidesAt = 0, steps = 0;
+        bool reached = canvasTo(1170);
+        for (int w = 1170; w >= 900 && reached && firstAll.fold < 0; w -= w > 1145 || w <= 1045 ? 1 : 10) {
+            reached = canvasTo(w);
+            const BarSeen s = lookAtBar(*rp);
+            ++steps;
+            if (!s.fits || !(s.whole() || s.guidesIn() || s.allIn()) || s.fold < before.fold || s.width > w - 12)
+                wrong << QStringLiteral("at %1: %2").arg(w).arg(barText(s));
+            if (s.whole()) {
+                lastWhole = s;
+                wholeAt = w;
+            }
+            if (s.guidesIn()) {
+                if (firstGuides.fold < 0)
+                    firstGuides = s;
+                lastGuides = s;
+                guidesAt = w;
+            }
+            if (s.allIn())
+                firstAll = s;
+            before = s;
+        }
+        picture(camBar, QStringLiteral("bar_all_in"));
+        wideAgain();
+        const BarSeen again = lookAtBar(*rp);
+        const bool asItWas = again.whole() && camBar->grab().toImage() == wideBar;
+        check(QStringLiteral("(l4c2-2) ONLY WHEN THE BAR DOESN'T FIT: the canvas made narrower step by step, the bar keeps everything "
+                             "down to the width its tightest spacing just fits, 12 px of canvas to spare, and one pixel less folds "
+                             "Safe Area and Title Safe together into the \"...\", the spacing wide again; narrower still, Stay inside "
+                             "artwork joins them - again not before the tightest no longer fits; always inside the canvas; made wide "
+                             "again, the bar is the one it was, pixel for pixel, with no \"...\""),
+              reached && wide.whole() && wrong.isEmpty() && steps > 30 && lastWhole.spacing == 4 && lastWhole.width == wholeAt - 12
+                  && firstGuides.guidesIn() && firstGuides.spacing > 4 && lastGuides.spacing == 4
+                  && lastGuides.width == guidesAt - 12 && firstAll.allIn() && firstAll.spacing > 4 && asItWas,
+              QStringLiteral("wide: %1; whole down to a canvas of %2: %3; then %4; those down to %5: %6; then %7; back as it was %8; "
+                             "wrong: %9")
+                  .arg(barText(wide)).arg(wholeAt).arg(barText(lastWhole), barText(firstGuides)).arg(guidesAt)
+                  .arg(barText(lastGuides), barText(firstAll)).arg(asItWas)
+                  .arg(wrong.isEmpty() ? QStringLiteral("none") : wrong.mid(0, 4).join(QStringLiteral("; "))));
+    }
+
+    // The "..." menu: opened by a press on its button, read, picked the pen's way.
+    struct Entry
+    {
+        QString name, text, tip;
+        bool on = false, enabled = false;
+    };
+    struct MenuSeen
+    {
+        bool up = false, above = false, clearOfTimeline = false, lit = false;
+        QVector<Entry> entries;
+        QString names() const
+        {
+            QStringList n;
+            for (const Entry &e : entries)
+                n << e.text + (e.on ? QStringLiteral(" (on)") : QString()) + (e.enabled ? QString() : QStringLiteral(" (grey)"));
+            return n.join(QStringLiteral(" | "));
+        }
+    };
+    auto menuUp = []() -> QMenu * {
+        auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        return m && m->objectName() == QLatin1String("camMoreMenu") ? m : nullptr;
+    };
+    auto popupGone = [] { return l3k::until([] { return QApplication::activePopupWidget() == nullptr; }, 60); };
+    auto openMore = [&]() -> QPointer<QMenu> {
+        l3k::penClick(more, QPointF(more->rect().center()));
+        l3k::until([&] { return menuUp() != nullptr; }, 60);
+        pump(60);
+        return QPointer<QMenu>(menuUp());
+    };
+    // The tick's own pixels in an entry's icon: the accent.
+    auto ticked = [](QAction *a) {
+        const QImage i = a->icon().pixmap(12, 12).toImage().convertToFormat(QImage::Format_ARGB32);
+        int n = 0;
+        for (int y = 0; y < i.height(); ++y)
+            for (int x = 0; x < i.width(); ++x) {
+                const QColor c = i.pixelColor(x, y);
+                n += c.alpha() > 128 && c.blue() > 200 && c.blue() > c.green() + 80 ? 1 : 0;
+            }
+        return n > 5;
+    };
+    auto look = [&](QMenu *m) {
+        MenuSeen s;
+        if (!m)
+            return s;
+        s.up = true;
+        const QRect at = globalRect(m);
+        s.above = at.bottom() < globalRect(camBar).top();
+        s.clearOfTimeline = !at.intersects(globalRect(rp->animatic));
+        for (QAction *a : m->actions())
+            s.entries.append({a->objectName(), a->text(), a->toolTip(), ticked(a), a->isEnabled()});
+        return s;
+    };
+    auto pick = [&](QMenu *m, const char *name) {
+        QAction *entry = m ? m->findChild<QAction *>(QLatin1String(name)) : nullptr;
+        if (!entry)
+            return false;
+        const QPointF at = QPointF(m->actionGeometry(entry).center());
+        libbox::pointerTo(m, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        pump(40);
+        libbox::pointerTo(m, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        libbox::pointerTo(m, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        const bool gone = popupGone();
+        settle();
+        return gone;
+    };
+    auto closeMenu = [&](QMenu *m) {
+        if (m) {
+            m->setAttribute(Qt::WA_NoMouseReplay);
+            m->close();
+        }
+        popupGone();
+        pump(80);
+    };
+    auto barOn = [&](const char *name) {
+        return rp->storyboard->cameraBarStateForTest().value(QLatin1String(name) + QStringLiteral(".on")).toBool();
+    };
+
+    // ---- (l4c2-3) THE "..." MENU.
+    {
+        rp->storyboard->setCameraGuides(false, false);
+        rp->storyboard->setCameraStayInside(true);
+        const bool narrow = canvasTo(1103);
+        const int steps = stack->index();
+        const QWidget *title = barChild("camTitleSafe"), *ease = barChild("camEase");
+        const QRect at(more->mapTo(camBar, QPoint(0, 0)), more->size());
+        const bool placed = more->isVisible() && more->size() == QSize(24, 24) && more->toolTip() == QLatin1String("More")
+            && at.left() > ease->mapTo(camBar, QPoint(ease->width(), 0)).x() && at.right() <= camBar->width() - 8 && !title->isVisible();
+        QPointer<QMenu> m = openMore();
+        const MenuSeen first = look(m);
+        if (m)
+            picture(m, QStringLiteral("more_menu"));
+        picture(camBar, QStringLiteral("bar_guides_in"));
+        const bool pickedSafe = pick(m, "camMoreSafeArea");
+        const bool safeOn = rp->canvas->isSafeAreaEnabled() && !rp->canvas->isTitleSafeEnabled() && barOn("camSafeArea");
+        m = openMore();
+        const MenuSeen second = look(m);
+        const bool pickedTitle = pick(m, "camMoreTitleSafe");
+        const bool bothOn = rp->canvas->isSafeAreaEnabled() && rp->canvas->isTitleSafeEnabled();
+        m = openMore();
+        const bool pickedAgain = pick(m, "camMoreSafeArea");
+        const bool safeOff = !rp->canvas->isSafeAreaEnabled() && rp->canvas->isTitleSafeEnabled();
+        check(QStringLiteral("(l4c2-3) THE \"...\" MENU (the user's answer 1): a 24 px button at the bar's end, its tooltip \"More\"; a "
+                             "press opens a menu ABOVE the bar, clear of the timeline, with the switches the bar has no room for by "
+                             "their own names - Safe Area, Title Safe - ticked when on; choosing one turns it on, or off again, and "
+                             "closes the menu; no undo step, as on the bar"),
+              narrow && placed && first.up && first.above && first.clearOfTimeline
+                  && first.names() == QLatin1String("Safe Area | Title Safe") && pickedSafe && safeOn
+                  && second.names() == QLatin1String("Safe Area (on) | Title Safe") && pickedTitle && bothOn && pickedAgain
+                  && safeOff && stack->index() == steps,
+              QStringLiteral("canvas %1; placed %2; first '%3' (above %4, clear %5); then '%6'; on %7, both %8, off %9; steps +%10")
+                  .arg(rp->canvas->width()).arg(placed).arg(first.names()).arg(first.above).arg(first.clearOfTimeline)
+                  .arg(second.names()).arg(safeOn).arg(bothOn).arg(safeOff).arg(stack->index() - steps));
+        rp->storyboard->setCameraGuides(false, false);
+
+        const bool narrower = canvasTo(997);
+        m = openMore();
+        const MenuSeen three = look(m);
+        const bool pickedInside = pick(m, "camMoreStayInside");
+        const bool insideOff = !rp->storyboard->cameraStayInside();
+        m = openMore();
+        const MenuSeen threeOff = look(m);
+        pick(m, "camMoreStayInside");
+        const bool insideOn = rp->storyboard->cameraStayInside();
+        check(QStringLiteral("(l4c2-3) NARROWER STILL, Stay inside artwork is its first entry, before Safe Area and Title Safe, and "
+                             "works the same: ticked, chosen, off; chosen again, on"),
+              narrower && three.names() == QLatin1String("Stay inside artwork (on) | Safe Area | Title Safe") && pickedInside
+                  && insideOff && threeOff.names() == QLatin1String("Stay inside artwork | Safe Area | Title Safe") && insideOn,
+              QStringLiteral("'%1'; off %2; '%3'; on %4").arg(three.names()).arg(insideOff).arg(threeOff.names()).arg(insideOn));
+
+        // THE PREVIEW OVER THE CANVAS: the button is off, saying why, as the bar's others.
+        rp->animatic->togglePlay();
+        pump(80);
+        rp->animatic->togglePlay();
+        pump(60);
+        const bool covered = rp->animatic->previewVisible() && !more->isEnabled();
+        rp->animatic->leavePreview();
+        settle();
+        check(QStringLiteral("(l4c2-3) with the preview over the canvas the \"...\" is off, like the rest of the bar; back on the "
+                             "canvas it is on again, its tooltip its name"),
+              covered && more->isEnabled() && more->toolTip() == QLatin1String("More"),
+              QStringLiteral("covered %1, then on %2 ('%3')").arg(covered).arg(more->isEnabled()).arg(more->toolTip()));
+    }
+
+    // ---- (l4c2-4) THE PRESS THAT CLOSES ITS MENU OVER THE CANVAS does nothing there.
+    {
+        selectPanel(0);
+        settle();
+        const QSize fr = yard->panels.at(0)->stage().frame;
+        rp->canvas->placeViewForTest(0.6 * rp->canvas->height() / fr.height(), yard->panels.at(0)->stage().frameCentre(),
+                                     QPointF(rp->canvas->width() / 2.0, rp->canvas->height() / 2.0));
+        settle();
+        rp->storyboard->setCameraStayInside(false); // (inside, the whole frame has nowhere to go)
+        const QPointF body = rp->canvas->shotCameraQuadForTest().boundingRect().center();
+        const int steps = stack->index();
+        const QJsonObject before = shotcam::toJson(*yard);
+        QPointer<QMenu> m = openMore();
+        const bool up = m != nullptr;
+        const QPointF global = rp->canvas->mapToGlobal(body);
+        auto mouseAt = [&](QWindow *w, const QPointF &g, QEvent::Type type, Qt::MouseButtons buttons) {
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+                w, g - QPointF(w->mapToGlobal(QPoint(0, 0))), g, buttons, Qt::LeftButton, type);
+        };
+        if (m)
+            mouseAt(m->windowHandle(), global, QEvent::MouseButtonPress, Qt::LeftButton);
+        pump(60);
+        mouseAt(win, global + QPointF(40, 0), QEvent::MouseMove, Qt::LeftButton);
+        mouseAt(win, global + QPointF(40, 0), QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        const bool closedOnly = up && !menuUp() && stack->index() == steps && shotcam::toJson(*yard) == before
+            && !rp->canvas->shotCameraDraggingForTest();
+        penDrag(body, body + QPointF(40, 0));
+        const bool dragged = stack->index() == steps + 1;
+        while (stack->index() > steps)
+            stack->undo();
+        rp->storyboard->setCameraStayInside(true);
+        settle();
+        check(QStringLiteral("(l4c2-4) A PRESS ON THE CANVAS CLOSES THE \"...\" MENU and does nothing else there: no drag, no undo step; "
+                             "control: the same drag with no menu up moves the camera, one step"),
+              closedOnly && dragged, QStringLiteral("menu up %1, closed only %2, dragged %3").arg(up).arg(closedOnly).arg(dragged));
+    }
+
+    // ---- (l4c2-5) THE "3D" MARK, at the left end of the scene's own block (the user's answer 2).
+    wideAgain();
+    rp->timeline->setZoomForTest(300.0f); // the scene's block wide enough for its mark and its name
+    pump(80);
+    auto setKeys = [&](Scene *scene, const QVector<QPair<int, shotcam::CameraState3D>> &keys) { // (panel, its framing)
+        const shotcam::World world = shotcam::sceneWorld(*scene);
+        shotcam::SceneCamera camera = scene->camera;
+        camera.keys.clear();
+        for (const auto &k : keys) {
+            shotcam::CameraKey key = shotcam::makeKey(*scene, k.first, 0, fps, shotcam::nearest2D(k.second, world));
+            key.state3D = k.second;
+            camera.keys << key;
+        }
+        rp->storyboard->applyCameraForUndo(scene, camera);
+        settle();
+    };
+    auto aimed = [](double pan, const shotcam::Vec3 &place = shotcam::Vec3()) {
+        shotcam::CameraState3D s;
+        s.pan = pan;
+        s.place = place;
+        return s;
+    };
+    setKeys(yard, {{0, aimed(0.0)}, {1, aimed(0.0)}}); // a key at its very start
+    setKeys(street, {{0, aimed(0.0)}});
+    selectPanel(0);
+    settle();
+    const int steps2D = stack->index();
+    auto timelineNow = [&] {
+        pump(60);
+        return rp->surface->grab().toImage();
+    };
+    // Pixels two pictures of the timeline do not share inside `r` (its own px).
+    auto apart = [&](const QImage &a, const QImage &b, const QRectF &r) {
+        const qreal dpr = a.devicePixelRatio();
+        int n = 0;
+        for (int y = qCeil(r.top() * dpr); y < int(r.bottom() * dpr); ++y)
+            for (int x = qCeil(r.left() * dpr); x < int(r.right() * dpr); ++x)
+                if (a.rect().contains(x, y) && b.rect().contains(x, y) && a.pixel(x, y) != b.pixel(x, y))
+                    ++n;
+        return n;
+    };
+    {
+        const QImage flat = timelineNow();
+        const bool noneIn2D = rp->timeline->camera3DMarksForTest().isEmpty();
+        press(switch3D);
+        const QImage deep = timelineNow();
+        picture(rp->surface, QStringLiteral("timeline_mark"));
+        const QVector<QRectF> marks = rp->timeline->camera3DMarksForTest();
+        const QRectF mark = marks.value(0);
+        const QRect block = rp->timeline->sceneBlockRectForTest(0), other = rp->timeline->sceneBlockRectForTest(1);
+        const QRect name = rp->timeline->sceneNameRectForTest(0), cameraRow = rp->timeline->cameraRowForTest();
+        const bool placed = marks.size() == 1 && QRectF(block).contains(mark) && qAbs(mark.left() - block.left() - 4.0) < 0.5
+            && mark.height() == 16.0 && name.left() >= mark.right() && !mark.intersects(QRectF(cameraRow));
+        const int inMark = apart(flat, deep, mark), inOther = apart(flat, deep, other);
+        const int inCamera = apart(flat, deep, QRectF(block.left(), cameraRow.top(), block.width(), cameraRow.height()));
+        const int restOfBlock = apart(flat, deep, QRectF(mark.right() + 3, block.top(), block.right() - mark.right() - 3, block.height()));
+        check(QStringLiteral("(l4c2-5) THE \"3D\" MARK IS BESIDE THE SCENE'S NAME (the user's answer 2, choice A): in the SCENES row, 4 px "
+                             "from the left end of the scene's own block, the name after it and not moved; a key at the scene's "
+                             "very start no longer covers it: the CAMERA row is the 2D scene's, pixel for pixel, and so is scene 2's "
+                             "block; control: the 2D scene has none"),
+              noneIn2D && placed && inMark > 60 && inOther == 0 && inCamera == 0 && restOfBlock == 0,
+              QStringLiteral("marks %1 at %2,%3 %4x%5 in the block %6..%7; name from %8; pixels changed: in the mark %9, scene 2 %10, "
+                             "the CAMERA row %11, the block's rest %12")
+                  .arg(marks.size()).arg(mark.left()).arg(mark.top()).arg(mark.width()).arg(mark.height()).arg(block.left())
+                  .arg(block.right()).arg(name.left()).arg(inMark).arg(inOther).arg(inCamera).arg(restOfBlock));
+
+        // The scene's lock beside it: it works as before.
+        const QRect lockAt = rp->timeline->sceneLockRectForTest(0);
+        yard->lengthLocked = true;
+        const QRect lockedAt = rp->timeline->sceneLockRectForTest(0);
+        rp->surface->update();
+        pump(40);
+        picture(rp->surface, QStringLiteral("timeline_mark_locked"));
+        yard->lengthLocked = false;
+        // Too narrow for both: the mark whole, the name cut short; narrower than the mark: no mark.
+        QStringList narrow;
+        QString inkSaid;
+        bool markStays = true, cutShort = false, goneAtLast = false;
+        const float zoomWas = rp->timeline->zoomForTest();
+        for (float zoom : {60.0f, 30.0f, 15.0f, 8.0f, 4.0f, 2.0f, 1.0f}) {
+            rp->timeline->setZoomForTest(zoom);
+            pump(60);
+            const QRect b = rp->timeline->sceneBlockRectForTest(0), n = rp->timeline->sceneNameRectForTest(0);
+            const QVector<QRectF> now = rp->timeline->camera3DMarksForTest();
+            if (b.width() >= int(mark.width()) + 1)
+                markStays = markStays && now.size() == 1 && QRectF(b).contains(now.first()) && n.right() <= b.right();
+            else
+                goneAtLast = now.isEmpty() || goneAtLast;
+            if (!now.isEmpty() && b.width() < 90) {
+                // Cut short with "...", not only clipped: the name's last 6 px of ink are three dots, all of them below
+                // the row's middle, where a capital's ink goes up past it.
+                const QImage shown = timelineNow();
+                const qreal dpr = shown.devicePixelRatio();
+                auto ink = [&](int x, int y) {
+                    const QPoint at = QPointF(x * dpr, y * dpr).toPoint();
+                    return shown.rect().contains(at) && shown.pixelColor(at).lightness() > 140;
+                };
+                int lastInk = -1, top = 9999;
+                for (int x = n.left(); x <= n.right(); ++x)
+                    for (int y = b.top() + 3; y < b.bottom() - 3; ++y)
+                        if (ink(x, y))
+                            lastInk = x;
+                for (int x = qMax(n.left(), lastInk - 5); x <= lastInk; ++x)
+                    for (int y = b.top() + 3; y < b.bottom() - 3; ++y)
+                        if (ink(x, y))
+                            top = qMin(top, y);
+                cutShort = lastInk >= 0 && top != 9999 && top > b.center().y();
+                inkSaid = QStringLiteral("last ink at %1, its top %2, the row's middle %3").arg(lastInk).arg(top).arg(b.center().y());
+                picture(rp->surface, QStringLiteral("timeline_mark_%1px").arg(b.width()));
+                // Nothing of the name past the block's end: the pixels after it are the 2D scene's.
+                const QImage deepNow = timelineNow();
+                stack->undo();
+                const QImage flatNow = timelineNow();
+                stack->redo();
+                pump(60);
+                markStays = markStays && apart(flatNow, deepNow, QRectF(b.right() + 1, b.top(), 300, b.height())) == 0;
+            }
+            narrow << QStringLiteral("%1 px: %2").arg(b.width()).arg(now.size());
+        }
+        rp->timeline->setZoomForTest(zoomWas);
+        pump(80);
+        check(QStringLiteral("(l4c2-5) IN A BLOCK TOO NARROW FOR BOTH the mark stays whole inside it and the name is cut short with "
+                             "\"...\", nothing past the block's end; the scene's lock stands clear of the mark"),
+              markStays && cutShort && !mark.intersects(QRectF(lockAt)) && !mark.intersects(QRectF(lockedAt)),
+              QStringLiteral("stays %1, cut %2 (%6), gone in a block narrower than it %3; lock at %4; %5").arg(markStays).arg(cutShort)
+                  .arg(goneAtLast).arg(lockedAt.left()).arg(narrow.join(QStringLiteral(", ")), inkSaid));
+    }
+    const int steps3D = stack->index();
+    const bool in3D = yard->camera.is3D && !street->camera.is3D && steps3D == steps2D + 1;
+
+    // ---- (l4c2-6) OFF THE ART: the marks and Grow, from the 3D camera (the user's answer 3).
+    struct Offer
+    {
+        bool there = false, enabled = false;
+        QString text, tip;
+    };
+    Offer growOffer, allOffer, startOffer;
+    bool choose = false;
+    rp->storyboard->setClipMenuHookForTest([&](QMenu *m) {
+        auto read = [&](const char *name) {
+            Offer o;
+            for (QAction *a : m->actions())
+                if (a->objectName() == QLatin1String(name))
+                    o = {true, a->isEnabled(), a->text(), a->toolTip()};
+            return o;
+        };
+        growOffer = read("cameraGrowToFit");
+        allOffer = read("cameraGrowAllToFit");
+        startOffer = read("cameraStartMoveHere");
+        if (choose)
+            for (QAction *a : m->actions())
+                if (a->objectName() == QLatin1String("cameraGrowToFit"))
+                    a->trigger();
+    });
+    auto offerText = [](const Offer &o) {
+        return o.there ? QStringLiteral("'%1' %2 ('%3')").arg(o.text, o.enabled ? QStringLiteral("on") : QStringLiteral("grey"), o.tip)
+                       : QStringLiteral("none");
+    };
+    auto atClip = [&](int flat) { rightClickClip(*rp, flat); };
+    auto atRow = [&](int flat) {
+        const QPoint at(rp->timeline->clipRectForTest(flat).center().x(), rp->timeline->cameraRowForTest().y() + 14);
+        QContextMenuEvent ev(QContextMenuEvent::Mouse, at, rp->surface->mapToGlobal(at));
+        QCoreApplication::sendEvent(rp->surface, &ev);
+        pump(200);
+    };
+    auto atChip = [&](int flat) {
+        const QPointF at = rp->timeline->artExitChipRectForTest(flat).center();
+        sendMouse(rp->surface, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(rp->surface, QEvent::MouseButtonRelease, at, Qt::LeftButton);
+        pump(200);
+    };
+    auto off = [&] {
+        QStringList f;
+        for (int i = 0; i < 5; ++i)
+            f << QString::number(rp->timeline->artExitFramesForTest(i));
+        return f.join(QLatin1Char(','));
+    };
+    {
+        const QString straight = off();
+        setKeys(yard, {{0, aimed(20.0)}, {1, aimed(0.0)}}); // turned at its start, straight from panel 2 on
+        const QString turning = off();
+        const QMargins need = rp->timeline->artExitGrowForTest(0);
+        const QString chip = rp->timeline->artExitChipTextForTest(0);
+        // The CAMERA row's amber over panel 1, and none over panel 2.
+        rp->timeline->setZoomForTest(300.0f);
+        const QImage shown = timelineNow();
+        picture(rp->surface, QStringLiteral("timeline_off_art"));
+        auto amberIn = [&](int flat) {
+            const QRect clip = rp->timeline->clipRectForTest(flat), row = rp->timeline->cameraRowForTest();
+            const qreal dpr = shown.devicePixelRatio();
+            int n = 0;
+            for (int y = row.top() + 2; y < row.bottom() - 1; ++y)
+                for (int x = clip.left() + 6; x < clip.right() - 6; x += 2) {
+                    const QColor c = shown.pixelColor(QPointF(x * dpr, y * dpr).toPoint());
+                    n += c.red() > 150 && c.green() > 90 && c.blue() < 90 && c.red() > c.blue() + 60 ? 1 : 0;
+                }
+            return n;
+        };
+        const int amber1 = amberIn(0), amber2 = amberIn(1);
+        check(QStringLiteral("(l4c2-6) OFF THE ART IN A 3D SCENE IS THE 3D CAMERA'S (the user's answer 3): turned 20 degrees at the "
+                             "scene's start and straight again from panel 2, panel 1's frames that see past the Wall's edge are "
+                             "marked - the amber on the CAMERA row and the clip's chip; panel 2, 3 and the 2D scene none; control: "
+                             "aimed straight none is"),
+              in3D && straight == QLatin1String("0,0,0,0,0") && turning.endsWith(QLatin1String(",0,0,0,0"))
+                  && rp->timeline->artExitFramesForTest(0) >= 20 && need.right() > 0 && need.left() == 0 && amber1 > 20 && amber2 == 0
+                  && chip == QStringLiteral("leaves Panel 1's art for %1 f").arg(rp->timeline->artExitFramesForTest(0)),
+              QStringLiteral("straight %1; turning %2; needs %3,%4,%5,%6; amber %7 and %8; '%9'").arg(straight, turning)
+                  .arg(need.left()).arg(need.top()).arg(need.right()).arg(need.bottom()).arg(amber1).arg(amber2).arg(chip));
+
+        // Grow: the same entry and words, chosen from the clip's menu: one step; then the drawing has room.
+        const int steps = stack->index();
+        atRow(0);
+        const Offer fromRow = growOffer;
+        atChip(0);
+        const Offer fromChip = growOffer;
+        choose = true;
+        atClip(0);
+        choose = false;
+        const Offer fromClip = growOffer;
+        const bool grown = stack->index() == steps + 1 && stack->undoText() == QLatin1String("Stage Margin (Panel 1)")
+            && rp->storyboard->panelMargins(yard->panels.at(0)) == need && rp->timeline->artExitFramesForTest(0) == 0;
+        while (stack->index() > steps) // (only its own step: the one before it is the 3D switch's)
+            stack->undo();
+        settle();
+        const QString words = QStringLiteral("Grow Panel 1's margins to fit this move (top %1 px, right %2 px, bottom %3 px)")
+                                  .arg(need.top()).arg(need.right()).arg(need.bottom());
+        check(QStringLiteral("(l4c2-6) GROW TO FIT, MEASURED ON THE DRAWING ITSELF: the same entry and words in the CAMERA row's menu, "
+                             "the chip's and the clip's; chosen, panel 1's margins grow by what the turned camera sees past the Wall, "
+                             "one undo step, and the mark is gone; Undo brings both back"),
+              fromRow.there && fromRow.enabled && fromRow.text == fromChip.text && fromRow.text == fromClip.text
+                  && fromRow.text == words && grown && rp->timeline->artExitFramesForTest(0) >= 20,
+              QStringLiteral("row %1; chip %2; clip %3; wanted '%4'; grown %5").arg(offerText(fromRow), offerText(fromChip),
+                                                                                   offerText(fromClip), words).arg(grown));
+    }
+    {
+        // A SOLID 3D MODEL ABOVE THE WALL HIDES ITS CUT EDGE: a slab 4 m wide and 8 m tall, 5 m away, its middle at the
+        // first frame's right side. Turned 20 degrees the camera sees the Wall's right edge there, 27.2 degrees out, and
+        // its top and bottom edges too, from 10 degrees out to that corner: the slab stands before all three.
+        QByteArray obj = "o Slab\n";
+        for (double z : {0.2, -0.2})
+            for (const char *xy : {"-2.0 -4.0", "2.0 -4.0", "2.0 4.0", "-2.0 4.0"})
+                obj += "v " + QByteArray(xy) + ' ' + QByteArray::number(z) + '\n';
+        obj += "vn 0 0 1\nvn 0 0 -1\nvn 1 0 0\nvn -1 0 0\nvn 0 1 0\nvn 0 -1 0\n"
+               "f 1//1 2//1 3//1 4//1\nf 6//2 5//2 8//2 7//2\nf 2//3 6//3 7//3 3//3\n"
+               "f 5//4 1//4 4//4 8//4\nf 4//5 3//5 7//5 8//5\nf 5//6 6//6 2//6 1//6\n";
+        const bool wrote = l3::writeBytes(dir + QStringLiteral("/slab.obj"), obj);
+        setKeys(yard, {{0, aimed(20.0)}});
+        const QString bare = off();
+        const int steps = stack->index();
+        const bool imported = wrote && rp->storyboard->importModelFile(dir + QStringLiteral("/slab.obj"));
+        pump(300);
+        Panel *first = yard->panels.at(0);
+        const int slab = first->activeLayerIndex;
+        const bool isSlab = imported && first->layers.at(slab).is3D();
+        auto offWith = [&](double x, double opacity, bool visible) {
+            if (!isSlab)
+                return QStringLiteral("no model");
+            Layer &l = first->layers[slab];
+            l.model.x = x;
+            l.opacity = opacity;
+            l.visible = visible;
+            return off();
+        };
+        const QString inMiddle = offWith(0.0, 1.0, true);  // in front of the Hero, away from the edge
+        const QString before = offWith(960.0, 1.0, true);  // in front of the edge
+        const QString thin = offWith(960.0, 0.5, true);    // seen through
+        const QString hidden = offWith(960.0, 1.0, false); // not drawn
+        offWith(0.0, 1.0, true);
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        const QString marked = QStringLiteral("24,24,24,0,0");
+        check(QStringLiteral("(l4c2-6) A SOLID 3D MODEL IN FRONT OF THE WALL'S CUT EDGE HIDES IT, and has no edge of its own: with a slab "
+                             "standing there panel 1's frames are not marked, the other panels' are; controls: the slab in the "
+                             "middle of the frame, half see-through, or hidden, they are marked as without it"),
+              isSlab && bare == marked && inMiddle == marked && before == QLatin1String("0,24,24,0,0") && thin == marked
+                  && hidden == marked && off() == marked,
+              QStringLiteral("without it %1; in the middle %2; before the edge %3; at 50 % %4; hidden %5; model %6").arg(bare, inMiddle)
+                  .arg(before, thin, hidden).arg(isSlab));
+    }
+    {
+        // TURNED TOO FAR, over all three panels.
+        setKeys(yard, {{0, aimed(50.0)}});
+        const QString far3 = off();
+        const int steps = stack->index();
+        choose = true;
+        atRow(0);
+        const Offer row = growOffer, rowAll = allOffer;
+        atChip(0);
+        const Offer chip = growOffer;
+        atClip(0);
+        const Offer clip = growOffer, clipAll = allOffer;
+        choose = false;
+        const bool untouched = stack->index() == steps && rp->storyboard->panelMargins(yard->panels.at(0)) == QMargins();
+        const QString words = QStringLiteral("Grow Panel 1's margins to fit this move");
+        const QString why = QStringLiteral("Not for a camera that turns");
+        auto grey = [&](const Offer &o, const QString &text) { return o.there && !o.enabled && o.text == text && o.tip == why; };
+        check(QStringLiteral("(l4c2-7) WHEN NO MARGIN COULD FILL THE FRAME (turned 50 degrees) the frames are marked still, and the entry is "
+                             "there, greyed, with no amounts, its tooltip \"Not for a camera that turns\" - in the CAMERA row's menu, the "
+                             "chip's and the clip's; \"Grow all 3 panels to fit this move\" too; chosen all the same, nothing changes; "
+                             "control: (l4c2-6)'s, at 20 degrees, could be chosen"),
+              far3 == QLatin1String("24,24,24,0,0") && grey(row, words) && grey(chip, words) && grey(clip, words)
+                  && grey(rowAll, QStringLiteral("Grow all 3 panels to fit this move")) && clipAll.tip == why && untouched,
+              QStringLiteral("frames %1; row %2 and %3; chip %4; clip %5; untouched %6").arg(far3, offerText(row), offerText(rowAll),
+                                                                                          offerText(chip), offerText(clip)).arg(untouched));
+        // The SHOTS lock's reason still comes first.
+        rp->animatic->setTrackLocked(TimelineTrack::Shots, true);
+        pump(40);
+        atClip(0);
+        const Offer locked = growOffer;
+        rp->animatic->setTrackLocked(TimelineTrack::Shots, false);
+        pump(40);
+        check(QStringLiteral("(l4c2-7) under the SHOTS lock the clip's entry says \"The SHOTS track is locked.\", as every entry there"),
+              locked.there && !locked.enabled && locked.tip == QLatin1String("The SHOTS track is locked."), offerText(locked));
+    }
+    rp->storyboard->setClipMenuHookForTest({});
+
+    // ---- (l4c2-8) THE QUICK MOVE'S NOTE names the panels a 3D move would leave.
+    {
+        setKeys(yard, {{0, aimed(0.0)}});
+        selectPanel(0);
+        settle();
+        const int steps = stack->index();
+        press(quick);
+        l3k::until([&] { return pop3D->isVisible(); }, 60);
+        auto *line = pop3D->findChild<QLabel *>(QStringLiteral("camQuick3DSpanText"));
+        auto tile = [&](const char *name) {
+            return pop3D->findChild<QToolButton *>(QStringLiteral("camQuick3D") + QLatin1String(name));
+        };
+        QString onPush, onPan;
+        QToolButton *push = tile("PushIn"), *pan = tile("PanRight");
+        if (push && pan && line) {
+            libbox::pointerTo(push, QPointF(push->rect().center()), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            settle();
+            onPush = line->text();
+            libbox::pointerTo(pan, QPointF(pan->rect().center()), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            settle();
+            onPan = line->text();
+            rp->storyboard->clearNoteForTest();
+            press(pan);
+        }
+        const QString said = rp->storyboard->lastNoteForTest();
+        const QString leaves = off();
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        check(QStringLiteral("(l4c2-8) A 3D QUICK MOVE SAYS WHICH PANEL'S ART IT LEAVES, as a 2D one does: the pointer on Pan Right, the "
+                             "popover's line ends \"leaves the art of Panel 1\"; pressed, its note says where Grow to fit is; control: "
+                             "Push In leaves none"),
+              line && onPan.contains(QLatin1String("leaves the art of Panel 1")) && !onPush.contains(QLatin1String("leaves the art"))
+                  && said.contains(QLatin1String("The move leaves the art of Panel 1")) && !leaves.startsWith(QLatin1String("0,")),
+              QStringLiteral("push '%1'; pan '%2'; note '%3'; frames %4").arg(onPush, onPan, said, leaves));
+    }
+
+    // ---- (l4c2-9) SOFT, FOR EACH DRAWING FROM ITS OWN DISTANCE (the user's answer 4).
+    const QString open = QString(QChar(0x2018)), shut = QString(QChar(0x2019)), times = QString(QChar(0x00D7));
+    auto amberShown = [&] {
+        QCoreApplication::processEvents();
+        StatusNoteBar *bar = rp->storyboard->noteBarForTest();
+        return bar ? bar->amberShownText() : QString();
+    };
+    // The panel strip's outline: amber pixels and purple ones.
+    auto stripOutline = [&](Panel *panel) {
+        const QImage i = rp->storyboard->stripThumbForTest(panel, 1.0).toImage().convertToFormat(QImage::Format_RGB32);
+        int amber = 0, purple = 0;
+        for (int y = 0; y < i.height(); ++y)
+            for (int x = 0; x < i.width(); ++x) {
+                const QColor c = i.pixelColor(x, y);
+                // (The outline is 1.5 px, softened over the Wall's blue-grey and the Hero's green: by hue, not by value.)
+                amber += c.red() > 170 && c.green() > 120 && c.green() < 200 && c.blue() < 110 ? 1 : 0;
+                purple += c.blue() > 190 && c.blue() > c.green() + 70 ? 1 : 0;
+            }
+        return amber > 40 && purple > 40 ? QStringLiteral("both") : amber > 40 ? QStringLiteral("amber") : purple > 40 ? QStringLiteral("purple") : QStringLiteral("neither");
+    };
+    auto recorded = [&](const char *what) { return rp->animatic->shotCamDevrecState().value(QLatin1String(what)); };
+    {
+        const shotcam::Vec3 in(0.0, 0.0, 5.0 * (1.0 / 1.4 - 1.0)); // 1.40 times on the picture plane
+        selectPanel(0);
+        rp->canvas->setFocus();
+        struct SoftSeen
+        {
+            QString note, amber, strip;
+            bool soft = false;
+        };
+        auto seeSoft = [&](Panel *panel) {
+            clearNote();
+            settle();
+            return SoftSeen{note(), amberShown(), stripOutline(panel), recorded("shotCam.soft").toBool()};
+        };
+        auto textOf = [](const SoftSeen &s) {
+            return QStringLiteral("'%1' (amber '%2', strip %3, recorded %4)").arg(s.note, s.amber, s.strip).arg(s.soft);
+        };
+        Panel *first = yard->panels.at(0);
+        setKeys(yard, {{0, aimed(0.0)}});
+        const SoftSeen base = seeSoft(first);
+        setKeys(yard, {{0, aimed(0.0, in)}});
+        const SoftSeen nearHero = seeSoft(first);
+        picture(rp->canvas, QStringLiteral("canvas_soft"));
+        setKeys(yard, {{0, aimed(25.0)}}); // turned where it stands: the nearest 2D framing is not asked
+        const SoftSeen turned = seeSoft(first);
+        for (Layer &l : first->layers)
+            if (l.name == QLatin1String("Hero"))
+                l.visible = false;
+        setKeys(yard, {{0, aimed(0.0, in)}});
+        const SoftSeen noHero = seeSoft(first);
+        for (Layer &l : first->layers)
+            if (l.name == QLatin1String("Hero"))
+                l.visible = true;
+        const QString hero = QStringLiteral("Soft 1.40") + times + QLatin1Char(' ') + open + QStringLiteral("Hero") + shut;
+        const QString wall = QStringLiteral("Soft 1.17") + times + QLatin1Char(' ') + open + QStringLiteral("Wall") + shut;
+        auto calm = [](const SoftSeen &s) {
+            return !s.note.contains(QLatin1String("Soft")) && s.amber.isEmpty() && s.strip == QLatin1String("purple") && !s.soft;
+        };
+        auto says = [](const SoftSeen &s, const QString &text) {
+            return s.note.endsWith(text) && s.amber == text && s.strip == QLatin1String("amber") && s.soft;
+        };
+        check(QStringLiteral("(l4c2-9) SOFT NAMES THE SOFTEST DRAWING (the user's answer 4): 1.4 times nearer the note ends \"Soft 1.40x "
+                             "'Hero'\", that part in amber, the panel strip's outline amber too, and the recorder says so; with the Hero "
+                             "hidden it is the Wall, 1.17 from its own 10 m; controls: from the first place, and turned 25 degrees there, "
+                             "nothing is soft and the outline is purple"),
+              calm(base) && says(nearHero, hero) && calm(turned) && says(noHero, wall),
+              QStringLiteral("base %1; near %2; turned %3; no Hero %4").arg(textOf(base), textOf(nearHero), textOf(turned), textOf(noHero)));
+
+        // The 2D scene beside it, the same framing: as before.
+        setKeys(street, {{0, aimed(0.0, in)}});
+        selectPanel(3);
+        settle();
+        const SoftSeen flat = seeSoft(street->panels.at(0));
+        check(QStringLiteral("(l4c2-9) A 2D SCENE'S \"Soft 1.40x\" IS EXACTLY AS IT WAS: no name, its amber, the strip and the recorder the same"),
+              !street->camera.is3D && says(flat, QStringLiteral("Soft 1.40") + times), textOf(flat));
+        selectPanel(0);
+        settle();
+    }
+
+    // ---- (l4c2-10) PASSED: the 3D camera's, in the note, its hover list and the recorder.
+    {
+        setKeys(yard, {{0, aimed(0.0)}, {2, aimed(0.0, shotcam::Vec3(0.0, 0.0, -6.0))}});
+        selectPanel(2);
+        clearNote();
+        settle();
+        const QString through = note(), throughTip = rp->canvas->noteBarTip();
+        const int throughSaid = recorded("shotCam.passedLayers").toInt();
+        const QString throughAmber = amberShown();
+        setKeys(yard, {{0, aimed(0.0)}, {2, aimed(180.0)}});
+        clearNote();
+        settle();
+        const QString away = note(), awayTip = rp->canvas->noteBarTip();
+        const int awaySaid = recorded("shotCam.passedLayers").toInt();
+        const QString wallSoft = QStringLiteral("Soft 2.50") + times + QLatin1Char(' ') + open + QStringLiteral("Wall") + shut;
+        check(QStringLiteral("(l4c2-10) PASSED IS THE 3D CAMERA'S (the user's answer 4): 6 m ahead it has gone past the three boxes 5 m away - "
+                             "the note says \"Passed 3 layers\", its hover names them, the recorder counts them, and the Wall is soft, "
+                             "2.50 times; turned right round where it first stood it has passed none of them, and nothing is soft"),
+              through.contains(QLatin1String("Passed 3 layers")) && throughTip == QLatin1String("Passed: Hero, Soft Box 2, Soft Box 3")
+                  && throughSaid == 3 && throughAmber == wallSoft && !away.contains(QLatin1String("Passed")) && awayTip.isEmpty()
+                  && awaySaid == 0 && !away.contains(QLatin1String("Soft")),
+              QStringLiteral("'%1' tip '%2' (%3), amber '%4'; turned '%5' tip '%6' (%7)").arg(through, throughTip).arg(throughSaid)
+                  .arg(throughAmber, away, awayTip).arg(awaySaid));
+        // Drawings with "Soft " in their names: only the warning is amber, the whole of it - not the name in "Passed",
+        // and not from the soft drawing's own "Soft" on.
+        for (Layer &l : yard->panels.at(2)->layers) {
+            if (l.name == QLatin1String("Hero") || l.name == QLatin1String("Soft Box 3"))
+                l.visible = false;
+            if (l.name == QLatin1String("Wall"))
+                l.name = QStringLiteral("Soft Wall");
+        }
+        setKeys(yard, {{0, aimed(0.0)}, {2, aimed(0.0, shotcam::Vec3(0.0, 0.0, -6.0))}});
+        clearNote();
+        settle();
+        const QString one = note(), oneAmber = amberShown();
+        for (Layer &l : yard->panels.at(2)->layers) {
+            l.visible = true;
+            if (l.name == QLatin1String("Soft Wall"))
+                l.name = QStringLiteral("Wall");
+        }
+        check(QStringLiteral("(l4c2-10) with one drawing passed, \"Soft Box 2\", and the soft one called \"Soft Wall\", the note names the first "
+                             "in grey and all of \"Soft 2.50x 'Soft Wall'\" is amber, and nothing else"),
+              one.contains(QStringLiteral("Passed ") + open + QStringLiteral("Soft Box 2") + shut)
+                  && oneAmber == QStringLiteral("Soft 2.50") + times + QLatin1Char(' ') + open + QStringLiteral("Soft Wall") + shut,
+              QStringLiteral("'%1', amber '%2'").arg(one, oneAmber));
+    }
+
+    // ---- (l4c2-11) STAY INSIDE ARTWORK in the "..." menu of a scene whose camera turns: greyed, as its switch is.
+    {
+        setKeys(yard, {{0, aimed(20.0)}});
+        selectPanel(0);
+        const bool narrow = canvasTo(997);
+        QPointer<QMenu> m = openMore();
+        const MenuSeen turned = look(m);
+        closeMenu(m);
+        setKeys(yard, {{0, aimed(0.0)}});
+        m = openMore();
+        const MenuSeen straight = look(m);
+        closeMenu(m);
+        const Entry first = turned.entries.value(0), then = straight.entries.value(0);
+        check(QStringLiteral("(l4c2-11) STAY INSIDE ARTWORK IS GREYED IN THE \"...\" MENU WHEN ITS SWITCH IS: in a scene whose camera turns, with the "
+                             "switch's own tooltip \"Not for a camera that turns\"; control: aimed straight it can be chosen"),
+              narrow && turned.entries.size() == 3 && first.text == QLatin1String("Stay inside artwork") && !first.enabled
+                  && first.tip == QLatin1String("Not for a camera that turns") && then.enabled
+                  && then.tip != QLatin1String("Not for a camera that turns"),
+              QStringLiteral("turned '%1' (tip '%2'); straight '%3'").arg(turned.names(), first.tip, straight.names()));
+    }
+    finish();
+}
+
 namespace l4c {
 // A solid figure to look at: a box 0.6 m wide, 1.8 m tall and 0.4 m deep, standing on its ground. An OBJ file.
 bool writeFigure(const QString &path)
@@ -68388,6 +69428,223 @@ void runMake4bCopy()
     }
     out() << "MAKE4B: " << (ok ? "made " : "NOT made ") << path << " (scene 1 3D: " << (scene && scene->camera.is3D)
           << ", file version " << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
+    if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    layer3d::Host::instance().close();
+}
+
+// THE HAND TEST'S COPY FOR ROUND 4C2 (2026-12-16): a project made here, opened, tried and saved - not a check. Asked for by
+// name:  SANKO_LIFECYCLE_ONLY=make4c2  SANKO_MAKE4C2_OUT=<the copy's .sankotv path, in a folder of its own>
+// At 1920 x 1080, 24 fps, panels of 72 frames. Scene 1, COURTYARD, switched to the 3D camera with the Camera bar's own switch
+// (a press), a drawn house front at Depth 50 % over the whole stage behind a Hero (and, in panel 3, a Lantern and a Bush):
+//   panel 1: keys at its 1st, 7th and last frame - the camera turns 20 degrees past the house front's right end;
+//   panel 2: the camera 1.4 times nearer - the Hero past its pixels;
+//   panel 3: on past the Hero, the Lantern and the Bush;
+//   panel 4: back at the start, turned 50 degrees - no margin could fill that frame.
+// Scene 2, STREET: a 2D scene, pushed in and moved off its art across two panels.
+// What each part then says is printed; with SANKO_MAKE4C2_PICTURES naming a folder, pictures are saved there.
+void runMake4c2Copy()
+{
+    using namespace workspace; // (the Rig)
+    const QString path = qEnvironmentVariable("SANKO_MAKE4C2_OUT");
+    if (path.isEmpty() || !path.endsWith(QLatin1String(".sankotv")) || QFileInfo::exists(path)) {
+        out() << "MAKE4C2: SANKO_MAKE4C2_OUT must name the copy's .sankotv file, not there yet" << Qt::endl;
+        return;
+    }
+    const QString pictures = qEnvironmentVariable("SANKO_MAKE4C2_PICTURES");
+    const QSize size(1920, 1080);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    auto card = [&](const QString &name, double depth, const std::function<void(QPainter &)> &draw) {
+        Layer layer = makeRasterLayer(name, size);
+        QPainter p(&layer.image);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        draw(p);
+        p.end();
+        layer.parallax = depth;
+        return layer;
+    };
+    auto ink = [](QPainter &p, const QColor &fill) {
+        p.setPen(QPen(QColor(0x22, 0x22, 0x22), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(fill);
+    };
+    auto panelWith = [&](const QVector<Layer> &cards) {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast(); // the paper stays
+        for (const Layer &l : cards)
+            panel->layers << l;
+        panel->activeLayerIndex = panel->layers.size() - 1;
+        panel->setLength(72, 24);
+        return panel;
+    };
+    const QVector<Layer> yardCards = {
+        card(QStringLiteral("House Front"), 0.5, [&](QPainter &p) { // drawn out to every edge of the stage
+            p.fillRect(QRect(QPoint(0, 0), size), QColor(0xd8, 0xc3, 0xa5));
+            p.fillRect(QRect(0, 880, 1920, 200), QColor(0x9a, 0x8f, 0x7d));
+            p.setPen(QPen(QColor(0xb8, 0xa1, 0x82), 3));
+            for (int y = 60; y < 880; y += 60)
+                for (int x = (y / 60 % 2) * 60; x < 1920; x += 120)
+                    p.drawRect(QRect(x, y, 120, 60));
+            for (int i = 0; i < 5; ++i) {
+                ink(p, QColor(0x6f, 0x9b, 0xb8));
+                p.drawRect(QRectF(90 + 380 * i, 170, 200, 260));
+                p.drawLine(QPointF(190 + 380 * i, 170), QPointF(190 + 380 * i, 430));
+            }
+            ink(p, QColor(0x7a, 0x4b, 0x32));
+            p.drawRect(QRectF(1240, 560, 220, 320));
+        }),
+        card(QStringLiteral("Hero"), 1.0, [&](QPainter &p) {
+            ink(p, QColor(0xf2, 0x9e, 0x4c));
+            p.drawEllipse(QPointF(940, 400), 70, 70);
+            p.drawRoundedRect(QRectF(865, 475, 150, 260), 40, 40);
+            p.drawRect(QRectF(880, 730, 45, 170));
+            p.drawRect(QRectF(955, 730, 45, 170));
+        }),
+        card(QStringLiteral("Lantern"), 1.2, [&](QPainter &p) {
+            ink(p, QColor(0x55, 0x55, 0x60));
+            p.drawRect(QRectF(1268, 420, 20, 520));
+            ink(p, QColor(0xf5, 0xd5, 0x4a));
+            p.drawRoundedRect(QRectF(1238, 330, 80, 100), 12, 12);
+        }),
+        card(QStringLiteral("Bush"), 1.4, [&](QPainter &p) {
+            ink(p, QColor(0x5f, 0xb0, 0x4f));
+            for (const QPointF &c : {QPointF(420, 960), QPointF(520, 900), QPointF(630, 950)})
+                p.drawEllipse(c, 110, 90);
+        }),
+    };
+    const QVector<Layer> streetCards = {
+        card(QStringLiteral("Sky"), 1.0, [&](QPainter &p) {
+            p.fillRect(QRect(QPoint(0, 0), size), QColor(0xbf, 0xd9, 0xe8));
+            p.fillRect(QRect(0, 800, 1920, 280), QColor(0x9d, 0xb2, 0x7a));
+        }),
+        card(QStringLiteral("House"), 1.0, [&](QPainter &p) {
+            ink(p, QColor(0xd9, 0xb3, 0x8c));
+            p.drawRect(QRectF(1080, 560, 380, 300));
+            ink(p, QColor(0xc6, 0x4b, 0x3c));
+            p.drawPolygon(QPolygonF({QPointF(1050, 570), QPointF(1490, 570), QPointF(1270, 400)}));
+        }),
+    };
+    Scene *yard = new Scene;
+    yard->number = 1;
+    yard->location = QStringLiteral("COURTYARD");
+    for (int i = 0; i < 4; ++i)
+        yard->panels << panelWith(i == 2 ? yardCards : yardCards.mid(0, 2));
+    Scene *street = new Scene;
+    street->number = 2;
+    street->location = QStringLiteral("STREET");
+    street->panels << panelWith(streetCards) << panelWith(streetCards);
+    {
+        const shotcam::CameraState start = shotcam::neutral(street->panels.at(0)->stage());
+        shotcam::CameraState pushed = start;
+        pushed.zoom = 1.35;
+        pushed.cx += 400.0;
+        street->camera.keys = {shotcam::makeKey(*street, 0, 0, 24, start), shotcam::makeKey(*street, 1, 71, 24, pushed)};
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QFileInfo(path).completeBaseName();
+    data.fps = 24;
+    data.canvasSize = size;
+    data.scenes = {yard, street};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    {
+        QFile f(path);
+        if (w.ok && f.open(QIODevice::WriteOnly))
+            f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    }
+    delete yard;
+    delete street;
+    layer3d::Host::instance().close();
+    auto rig = std::make_unique<Rig>(path);
+    Rig *rp = rig.get();
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    bool ok = w.ok && scene && scene->panels.size() == 4 && camBtn && switch3D;
+    auto selectPanel = [&](int flat) {
+        emit rp->animatic->panelSelectRequested(flat);
+        pump(400);
+        rp->canvas->expireNoteForTest();
+        pump(100);
+    };
+    if (ok) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+        pump(200);
+        l3k::penClick(switch3D, QPointF(switch3D->rect().center()));
+        pump(300);
+        ok = scene->camera.is3D;
+        const shotcam::World world = shotcam::sceneWorld(*scene);
+        shotcam::SceneCamera camera = scene->camera;
+        camera.keys.clear();
+        auto key = [&](int panel, int frame, double pan, double ahead) {
+            shotcam::CameraState3D s;
+            s.pan = pan;
+            s.place = shotcam::Vec3(0.0, 0.0, -ahead);
+            shotcam::CameraKey k = shotcam::makeKey(*scene, panel, frame, 24, shotcam::nearest2D(s, world));
+            k.state3D = s;
+            camera.keys << k;
+        };
+        const double nearer = 5.0 * (1.0 - 1.0 / 1.4); // 1.4 times, at the Hero's 5 m
+        key(0, 0, 0.0, 0.0);
+        key(0, 6, 2.0, 0.0);
+        key(0, 71, 20.0, 0.0);
+        key(1, 0, 0.0, nearer);
+        key(1, 71, 0.0, nearer);
+        key(2, 36, 0.0, 6.0);
+        key(2, 71, 0.0, 6.0);
+        key(3, 0, 50.0, 0.0);
+        rp->storyboard->applyCameraForUndo(scene, camera);
+        pump(200);
+        selectPanel(0);
+        ok = ok && rp->window.saveProjectForTest(path);
+        pump(300);
+    }
+    out() << "MAKE4C2: " << (ok ? "made " : "NOT made ") << path << " (scene 1 3D: " << (scene && scene->camera.is3D)
+          << ", file version " << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
+    if (ok) { // what it shows, read back and never saved
+        for (int flat = 0; flat < 6; ++flat) {
+            selectPanel(flat);
+            rp->canvas->repaint();
+            const int si = flat < 4 ? 0 : 1, pi = flat < 4 ? flat : flat - 4;
+            const QString grow = rp->storyboard->growToFitText(si, pi);
+            out() << "MAKE4C2: panel " << flat + 1 << ": '" << rp->canvas->noteBarText() << "'; hover '" << rp->canvas->noteBarTip()
+                  << "'; off the art " << rp->timeline->artExitFramesForTest(flat) << " f; '"
+                  << (grow.isEmpty() ? rp->storyboard->growTooFarText(si, pi) + QStringLiteral(" (greyed)") : grow) << "'" << Qt::endl;
+            if (!pictures.isEmpty()) {
+                const Panel *p = rp->window.scenesForTest().at(si)->panels.at(pi);
+                for (int f : {0, 71})
+                    shotcam::renderShot(*p, shotcam::evaluateAtPanel(*rp->window.scenesForTest().at(si), pi, f, 24, si == 0 ? 0 : 288),
+                                        p->stage(), QSize(960, 540), shotcam::panelAt(f, 72))
+                        .save(pictures + QStringLiteral("/copy_p%1_f%2.png").arg(flat + 1).arg(f));
+            }
+        }
+        selectPanel(0);
+        if (!pictures.isEmpty()) {
+            rp->surface->grab().save(pictures + QStringLiteral("/copy_timeline.png"));
+            for (int width : {1366, 1260}) {
+                rp->window.resize(width, 900);
+                pump(500);
+                rp->window.grab().save(pictures + QStringLiteral("/copy_window_%1.png").arg(width));
+                rp->storyboard->cameraBarForTest()->grab().save(pictures + QStringLiteral("/copy_bar_%1.png").arg(width));
+            }
+        }
+        // HOW LONG THE ART'S EDGE TAKES TO WORK OUT (a measurement, not a check): with the sample room in front of the
+        // house front in every panel, so that its faces are asked; the timeline does this when a camera or a layer changes.
+        for (int i = 0; i < 4; ++i) {
+            emit rp->animatic->panelSelectRequested(i);
+            pump(300);
+            rp->storyboard->importModelFile(l3::modelsDir() + QStringLiteral("/sanko_room.glb"));
+            pump(200);
+        }
+        QElapsedTimer clock;
+        clock.start();
+        int frames = 0;
+        for (int i = 0; i < 4; ++i)
+            frames += shotcam::artExit(*scene, i, 24, 0, scene->panels.at(i)->stage()).frames;
+        out() << "MAKE4C2: with a room in front, the four panels' edges worked out in " << clock.nsecsElapsed() / 1.0e6 << " ms ("
+              << frames << " frames off)" << Qt::endl;
+    }
     if (rp->ok)
         rp->window.markCleanForTest();
     rig.reset();
@@ -71757,6 +73014,18 @@ int main(int argc, char **argv)
         runMake4bCopy(); // the hand test's copy for round 4B: not a check
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4c2")) {
+        runMake4c2Copy(); // the hand test's copy for round 4C2: not a check
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4c2")) {
+        run4c2Pass(scratch); // round 4C2: Figma C4-4's four parts
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4c")) {
         run4cPass(scratch); // Camera Phase 4, round 4C: Look At and the 3D Quick Moves
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -72354,6 +73623,7 @@ int main(int argc, char **argv)
     run4bPass(scratch);           // Camera Phase 4, round 4B: the 3D camera on the canvas (2026-12-14)
     run4b2Pass(scratch);          // round 4B2: Figma C4-3's menu, notes and copy-and-paste rule (2026-12-15)
     run4cPass(scratch);           // round 4C: Look At and the 3D Quick Moves (2026-12-16)
+    run4c2Pass(scratch);          // round 4C2: Figma C4-4's four parts (2026-12-16)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

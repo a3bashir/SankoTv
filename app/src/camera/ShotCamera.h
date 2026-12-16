@@ -65,8 +65,17 @@ struct ArtExit
     int first = -1;   // the first and last of them, from the panel's start
     int last = -1;
     QMargins grow;    // whole px each side, to fit every frame of the move
+    // A 3D SCENE (round 4C2; below): the camera turns so far that no margin could fill the frame (`grow` is then null).
+    bool tooFar = false;
     bool leaves() const { return frames > 0; }
 };
+// IN A 3D SCENE (round 4C2; Figma C4-4 section 3, approved 2026-12-16) it is worked out from the 3D camera itself: a
+// frame is off the art when it shows the CUT EDGE of a drawing that reaches the edge of its stage (cardLineShows; a kept
+// drawing's edge is where what it keeps past the stage ends, wherever the shot draws that). 3D models and the white backdrop have no such edge and
+// never count; nor does a drawing the camera has passed or turned away from. The margin is measured on the drawing
+// itself: how far past its stage the frame would take (frameOnCard), on every side the drawing reaches. A 2D scene is
+// worked out exactly as before.
+constexpr int kMaxStageSide = 8192; // a stage's longest side (stagemargin::kMaxSide): past it no margin can be given
 ArtExit artExit(const Scene &scene, int panelIndex, int fps, int filmStart, const Stage &stage);
 
 // The keys' space and a panel's stage (Panel::keyShift): a state read on the
@@ -218,6 +227,12 @@ void drawShot(QPainter &painter, const QPixmap &picture, const Stage &stage,
 // Past this zoom an output pixel has less than one source pixel (spec 5):
 // the FRAME's pixels against the output's.
 double sharpLimit(const Stage &stage, const QSize &out = kOutputFrame);
+// SOFT (the Camera tool's note, its frame, the panel strip's outline and the recorder): whether the shot at the place
+// `at` of the panel (0 its first frame, 1 its end) is enlarged past `limit` (sharpLimit). `*text`: what the note says
+// then, else nothing. A 2D scene: the camera's zoom, "Soft 1.43x", as it always was. A 3D scene (round 4C2; Figma C4-4
+// section 4): the drawing shown the most times its own size, from its own distance to the 3D camera (Camera3D.h,
+// softestDrawing), and which - "Soft 1.40x 'Hero'"; a 3D model is never soft.
+bool shotSoft(const Panel &panel, const CameraState &state, double at, double limit, QString *text = nullptr);
 
 // DEPTH (Phase 2B, 2026-11-01; the Phase 2 spec's 4.3 / 4.4, Figma 2B-1 to
 // 2B-5). A layer of parallax `a` (Layer::parallax through the folder rule,
@@ -508,6 +523,9 @@ QuickFrames quickMove(QuickMove move, const CameraState &start,
 // drawn layers whose divisor is below kNearCut at `state` - not drawn -
 // bottom to top, by name.
 QStringList passedLayers(const Panel &panel, const CameraState &state);
+// The same, read from the camera the scene uses (round 4C2; Figma C4-4 section 4): a 3D scene's from its 3D camera
+// (passedCards) - the note, its hover list and the recorder -, not from the nearest 2D framing.
+QStringList passedShown(const Panel &panel, const CameraState &state);
 // The mode chip's words for them (the user's Q1): "Passed 'Bush'",
 // "Passed 'Bush', 'Leaves'", "Passed 3 layers"; empty for none.
 QString passedText(const QStringList &names);

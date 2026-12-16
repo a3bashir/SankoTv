@@ -300,6 +300,33 @@ bool cardPassed(double a, const CameraState3D &state, const World &world);
 // The cards passed at `state`, bottom to top, by name (shotcam::passedLayers' 3D twin, for the bar's "Passed 'Bush'").
 QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world);
 
+// --- A drawing seen too near, and its cut edge (round 4C2; Figma C4-4, approved 2026-12-16) --------------------------
+// HOW MANY TIMES ITS OWN SIZE A DRAWING IS SHOWN by the 3D camera, from its own distance to it (section 4): how far its
+// card stands from the base camera over how far it is now - the nearest of what the frame shows of its art, along the
+// line of sight, but never nearer than the camera is to the card itself (square to it), so a camera that only turns
+// enlarges nothing - times the lens against the set's. Aimed straight ahead that is the 2D camera's zoom, for a drawing
+// on the picture plane. At the horizon (Depth 0 %): the lens alone. 0: nothing of it is in the frame (or it is hidden,
+// passed, empty, a 3D model - drawn live, never soft - the Background or a folder). A layer's own size keys are not
+// counted, as 2D's "Soft" does not count them.
+double drawingTimes(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world);
+// The drawing shown the most times its own size, by name (the topmost of equals): what "Soft 1.40x 'Hero'" names.
+struct SoftDrawing
+{
+    QString name;
+    double times = 0.0; // 0: no drawing in the frame
+};
+SoftDrawing softestDrawing(const Panel &panel, double at, const CameraState3D &state, const World &world);
+// THE CUT EDGE OF A DRAWING (section 3): whether the frame shows any of the line `from` - `to` of the panel's layer
+// (its own stage px, before its motion) - at least half a frame pixel inside the frame, in front of the camera, and not
+// hidden by a solid 3D model above it in the layer list (asked at points along what shows; other drawings above are not
+// asked, as in 2D). `stageCentre`: cardPoint's.
+bool cardLineShows(const Panel &panel, int layer, double at, const QPointF &from, const QPointF &to,
+                   const CameraState3D &state, const World &world, const QPointF &stageCentre);
+// WHAT OF A DRAWING THE FRAME WOULD TAKE: the frame's four corners on the layer's own plane, in its own stage px (before
+// its motion), as the box round them. False: a corner never meets the plane - no drawing, however large, fills the frame.
+bool frameOnCard(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                 const QPointF &stageCentre, QRectF *reach);
+
 // THE TURN A MODEL STANDS AT (decision 7): a Phase 3 model's eye - orbit, tilt, roll, at `distance` from its centre -
 // is the base camera; the model stands in the set so that the base camera sees it so: turned by roll, tilt and the
 // orbit's opposite, its centre `distance` in front. Its picture's offset (x, y, frame px) moves it across the set at

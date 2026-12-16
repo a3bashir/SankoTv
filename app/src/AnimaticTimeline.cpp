@@ -154,6 +154,29 @@ constexpr int kMinClipPx = 4;
 // The amber chip's last size (GROW-1, Figma 552:696): a 14 px "!" marker, in the clip's
 // corner while it fits, centred over the clip when not.
 constexpr int kArtExitMarker = 14;
+// A 3D scene's "3D" mark on the SCENES row (round 4C2, Figma C4-4 section 2): its place from the block's left end, and
+// the room between it and the scene's lock or name.
+constexpr int kScene3DGap = 4;
+QFont scene3DMarkFont()
+{
+    QFont f(QStringLiteral("Segoe UI"));
+    f.setPixelSize(9);
+    f.setWeight(QFont::DemiBold);
+    return f;
+}
+// The Layers panel's 3D badge's look: its ground, edge, ink and font.
+void paintScene3DMark(QPainter &p, const QRectF &r)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setFont(scene3DMarkFont());
+    p.setPen(QPen(QColor(0x44, 0x44, 0x5a), 1.0));
+    p.setBrush(QColor(0x20, 0x20, 0x2a));
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+    p.setPen(QColor(0xb8, 0xb8, 0xcc));
+    p.drawText(r, Qt::AlignCenter, QStringLiteral("3D"));
+    p.restore();
+}
 // How long a tooltip may take to appear (Qt rolls one in over 50 to 120 ms, or fades
 // it in over 150): while it does, a drag's chip waits rather than ask for a new one.
 constexpr int kChipRollMs = 200;
@@ -2761,16 +2784,27 @@ void AnimaticTimeline::renderCanvas(QPainter &p)
             p.setPen(kSceneName);
             // Its lock before the name: always on a locked scene, faint on hover on
             // another (a click locks it); the two centred together. Otherwise as before.
+            // THE "3D" MARK (round 4C2; Figma C4-4 section 2, the user's choice A): at the left end of the block of a
+            // scene that uses the 3D camera, the name beside it - where it always stands, or right after the mark when
+            // the mark would be in its way, cut short with "..." when the block is too narrow for both.
+            const QRectF mark = scene3DMarkRect(si);
             if (locked || si == m_sceneHover) {
                 const QRect g = sceneLockGlyphRect(si);
                 const QColor faint = m_sceneLockHover ? kTrackControl : QColor(0x6f, 0x6f, 0x80);
                 paintSceneLock(p, g, locked ? kTrackControlActive : faint);
                 p.setPen(kSceneName);
-                p.drawText(QRect(g.right() + 5, kSceneY, qMax(0, r.right() - g.right() - 4), kSceneH),
-                           Qt::AlignVCenter | Qt::AlignLeft, name);
+                const QRect after(g.right() + 5, kSceneY, qMax(0, r.right() - g.right() - 4), kSceneH);
+                p.drawText(after, Qt::AlignVCenter | Qt::AlignLeft,
+                           mark.isEmpty() ? name : QFontMetrics(f).elidedText(name, Qt::ElideRight, after.width()));
+            } else if (!mark.isEmpty()) {
+                const QRect named = sceneNameRect(si);
+                p.drawText(named, Qt::AlignVCenter | Qt::AlignLeft,
+                           QFontMetrics(f).elidedText(name, Qt::ElideRight, named.width()));
             } else {
                 p.drawText(r, Qt::AlignCenter, name);
             }
+            if (!mark.isEmpty())
+                paintScene3DMark(p, mark);
             i = j;
             ++sceneOrdinal;
         }
@@ -3861,7 +3895,32 @@ QRect AnimaticTimeline::sceneLockGlyphRect(int sceneIndex) const
     constexpr int kLockW = 8, kLockH = 9, kLockGap = 4;
     const int nameW = QFontMetrics(sceneNameFont()).horizontalAdvance(sceneNameOf(sceneIndex));
     const int left = r.left() + (r.width() - (kLockW + kLockGap + nameW)) / 2;
-    return QRect(qMax(r.left() + 3, left), kSceneY + (kSceneH - kLockH) / 2, kLockW, kLockH);
+    const QRectF mark = scene3DMarkRect(sceneIndex); // the "3D" mark before both (round 4C2)
+    const int least = mark.isEmpty() ? r.left() + 3 : int(std::ceil(mark.right())) + kScene3DGap;
+    return QRect(qMax(least, left), kSceneY + (kSceneH - kLockH) / 2, kLockW, kLockH);
+}
+
+QRectF AnimaticTimeline::scene3DMarkRect(int sceneIndex) const
+{
+    if (!m_canvas || !m_tracks.scenesVisible || sceneIndex < 0 || sceneIndex >= m_scenes.size()
+        || !m_scenes.at(sceneIndex) || !m_scenes.at(sceneIndex)->camera.is3D)
+        return QRectF();
+    const QRect block = sceneBlockRect(sceneIndex);
+    const qreal w = QFontMetrics(scene3DMarkFont()).horizontalAdvance(QStringLiteral("3D")) + 12; // the Layers badge's
+    if (block.width() < w) // (a scene drawn narrower than the mark: nothing of it could be read)
+        return QRectF();
+    const qreal in = qMin(qreal(kScene3DGap), (block.width() - w) / 2.0);
+    return QRectF(block.left() + in, kSceneY + 3.0, w, 16.0); // clear of the baseline under the row
+}
+
+QRect AnimaticTimeline::sceneNameRect(int sceneIndex) const
+{
+    const QRect block = sceneBlockRect(sceneIndex);
+    const QRectF mark = scene3DMarkRect(sceneIndex);
+    const int least = mark.isEmpty() ? block.left() : int(std::ceil(mark.right())) + kScene3DGap;
+    const int nameW = QFontMetrics(sceneNameFont()).horizontalAdvance(sceneNameOf(sceneIndex));
+    const int left = qMax(least, block.left() + (block.width() - nameW) / 2);
+    return QRect(left, kSceneY, qMax(0, block.right() + 1 - left), kSceneH);
 }
 
 QString AnimaticTimeline::sceneEndTip(int sceneIndex) const
@@ -4146,6 +4205,16 @@ const AnimaticTimeline::ArtExits *AnimaticTimeline::artExitsOf(int sceneIndex) c
               << panel->ownMargin << panel->flattenFingerprint();
             for (const Layer &layer : panel->layers)
                 s << panel->effectiveParallax(layer);
+            // A 3D scene's camera looks at layers by name, and its models stand where their own numbers put them: they
+            // may hide a drawing's edge (round 4C2; their pictures are in the fingerprint, these are not).
+            if (scene->camera.is3D)
+                for (const Layer &layer : panel->layers) {
+                    s << layer.name << layer.is3D();
+                    if (layer.is3D()) {
+                        const Layer::Model3D &m = layer.model;
+                        s << m.file << m.orbit << m.tilt << m.roll << m.lens << m.distance << m.x << m.y << m.scale;
+                    }
+                }
         }
     }
     ArtExits &cached = m_artExits[scene];
@@ -4289,18 +4358,10 @@ double AnimaticTimeline::cameraRowOpacityForTest() const
 QVector<QRectF> AnimaticTimeline::camera3DMarkRects() const
 {
     QVector<QRectF> rects;
-    if (!m_canvas)
-        return rects;
-    const double ppf = pxPerFrame();
-    const qreal cy = cameraTrackY() + kCameraH / 2.0;
-    QFont mf(QStringLiteral("Segoe UI"));
-    mf.setPixelSize(9);
-    mf.setWeight(QFont::DemiBold);
-    const qreal w = QFontMetrics(mf).horizontalAdvance(QStringLiteral("3D")) + 12; // the Layers badge's width
     for (const Block &b : m_blocks)
-        if (b.sceneStart && b.sceneIndex >= 0 && b.sceneIndex < m_scenes.size()
-            && m_scenes.at(b.sceneIndex)->camera.is3D)
-            rects.append(QRectF(contentXToScreen(b.startFrame * ppf) + 4.0, cy - 8.0, w, 16.0));
+        if (b.sceneStart)
+            if (const QRectF r = scene3DMarkRect(b.sceneIndex); !r.isEmpty())
+                rects.append(r);
     return rects;
 }
 
@@ -4308,8 +4369,7 @@ void AnimaticTimeline::paintCameraRow(QPainter &p)
 {
     using namespace SankoTimelineTheme;
     const QVector<CameraMark> marks = cameraMarks();
-    const QVector<QRectF> marks3D = camera3DMarkRects(); // (none in a project without a 3D scene)
-    if ((marks.isEmpty() && !m_camPreview && marks3D.isEmpty()) || !m_canvas)
+    if ((marks.isEmpty() && !m_camPreview) || !m_canvas)
         return;
     const int y0 = cameraTrackY();
     const qreal cy = y0 + kCameraH / 2.0;
@@ -4320,21 +4380,7 @@ void AnimaticTimeline::paintCameraRow(QPainter &p)
     p.setOpacity(cameraRowOpacityForTest());
     p.setRenderHint(QPainter::Antialiasing, true);
 
-    // THE "3D" MARK (Camera Phase 4, round 4B; Figma C4-1 section 2): at the start of each scene that uses the 3D
-    // camera, in the Layers panel's 3D badge's look (its ground, edge, ink and font); under the keys.
-    if (!marks3D.isEmpty()) {
-        QFont mf(QStringLiteral("Segoe UI"));
-        mf.setPixelSize(9);
-        mf.setWeight(QFont::DemiBold);
-        p.setFont(mf);
-        for (const QRectF &r : marks3D) {
-            p.setPen(QPen(QColor(0x44, 0x44, 0x5a), 1.0));
-            p.setBrush(QColor(0x20, 0x20, 0x2a));
-            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
-            p.setPen(QColor(0xb8, 0xb8, 0xcc));
-            p.drawText(r, Qt::AlignCenter, QStringLiteral("3D"));
-        }
-    }
+    // (A 3D scene's "3D" mark stood here under the keys, round 4B; it is on the SCENES row since round 4C2.)
 
     // THE PART OFF A PANEL'S ART (batch 6d, Figma MARGIN-2): the frames of each clip
     // whose shot leaves its stage, amber under the move, the move dashed amber there.

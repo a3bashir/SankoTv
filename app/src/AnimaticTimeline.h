@@ -276,6 +276,7 @@ public:
     QVariantList cameraSegmentsForTest() const;
     double cameraRowOpacityForTest() const;
     QVector<QRectF> camera3DMarksForTest() const { return camera3DMarkRects(); } // (round 4B: the "3D" marks)
+    QRect sceneNameRectForTest(int sceneIndex) const { return sceneNameRect(sceneIndex); } // (round 4C2: beside its mark)
 
     // THE LAYER ROW (batch I-1, 2026-11-24; Figma I-1 693:755, option A, approved): a 28 px
     // row under CAMERA, there while any layer of the project has motion kept (no project
@@ -495,9 +496,14 @@ private:
         bool stranded = false; // ...and outside its scene (hollow grey; strandedMarks)
     };
     QVector<CameraMark> cameraMarks() const;
-    // THE "3D" MARK (round 4B; Figma C4-1 section 2): where each scene that uses the 3D camera shows it, at its start
-    // on the CAMERA row (screen px); none in a project without one.
+    // THE "3D" MARK (round 4B; Figma C4-1 section 2): where each scene that uses the 3D camera shows it (screen px); none
+    // in a project without one. At its start on the CAMERA row, under its keys, until round 4C2 (Figma C4-4 section 2,
+    // the user's choice A, 2026-12-16): now on the SCENES row, at the left end of the scene's own block, beside its
+    // name - where nothing is drawn over it. The same look and size.
     QVector<QRectF> camera3DMarkRects() const;
+    QRectF scene3DMarkRect(int sceneIndex) const; // one scene's; empty: a 2D scene, a hidden row, no room
+    // A scene's name on that row: where it starts, beside its mark when it has one (the whole room to the block's end).
+    QRect sceneNameRect(int sceneIndex) const;
     // The STRANDED pinned keys (Phase 2E, D17): drawn hollow at their time,
     // never a segment, never numbered among the live keys, never dragged.
     QVector<CameraMark> strandedMarks() const;

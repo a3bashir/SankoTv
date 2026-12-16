@@ -1261,6 +1261,316 @@ void runCamera3DChecks(const QString &scratch, const Camera3DCheck &check, const
                       .arg(num(middle.x())).arg(num(middle.y())).arg(seen));
         }
     }
+
+    // ---- (c42) ROUND 4C2 (2026-12-16; Figma C4-4 sections 3 and 4): A DRAWING SEEN TOO NEAR, ITS CUT EDGE, PASSED -----
+    // Panels of filled boxes: one over the whole stage reaches its four edges (a backdrop cut at the stage), a small one
+    // none. All on 1920 x 1080 frames, the camera's set the app's own (35 mm).
+    {
+        struct Box
+        {
+            const char *name;
+            double depth;
+            QRect at; // frame px; empty: the whole stage
+        };
+        const QSize frameSize(1920, 1080);
+        auto panelOf = [&](const QVector<Box> &boxes, const QMargins &margin = QMargins(), int lessRight = 0) {
+            const QSize size = frameSize.grownBy(margin);
+            Panel *panel = makeBlankPanel(size);
+            panel->layers.removeLast();
+            for (const Box &box : boxes) {
+                Layer layer = makeRasterLayer(QString::fromLatin1(box.name), size);
+                QPainter p(&layer.image);
+                p.fillRect(box.at.isEmpty() ? QRect(QPoint(0, 0), size - QSize(lessRight, 0))
+                                            : box.at.translated(margin.left(), margin.top()),
+                           QColor(90, 120, 150));
+                p.end();
+                layer.parallax = box.depth;
+                panel->layers.append(layer);
+            }
+            panel->margin = margin;
+            panel->setLength(3 * 24, 24);
+            return panel;
+        };
+        const World set = worldFor(frameSize, frameSize);
+        const double perMetre = 1.0 / set.metresPerPixel(); // the picture plane's px
+        auto seen = [&](const CameraState3D &camera) {
+            CameraState s = nearest2D(camera, set);
+            auto view = std::make_shared<View3D>();
+            view->camera = camera;
+            view->world = set;
+            s.view3D = view;
+            return s;
+        };
+        auto aimed = [](double pan, double tilt = 0.0, const Vec3 &place = Vec3()) {
+            CameraState3D s;
+            s.place = place;
+            s.pan = pan;
+            s.tilt = tilt;
+            return s;
+        };
+        const QRect middleBox(860, 440, 200, 200);
+
+        // (c42-1) SOFT: each drawing from its own distance; the softest named; a turn alone enlarges nothing.
+        {
+            Scene scene;
+            Panel *panel = panelOf({{"Sky", 0.0, QRect()}, {"Wall", 0.5, QRect()}, {"Hero", 1.0, middleBox}});
+            scene.panels << panel;
+            const double limit = sharpLimit(panel->stage());
+            Layer &sky = panel->layers[1], &wall = panel->layers[2], &hero = panel->layers[3];
+            double worst = 0.0;
+            for (double zoom : {1.0, 1.2, 1.4, 2.0, 3.0})
+                for (double roll : {0.0, 30.0}) {
+                    CameraState s;
+                    s.cx = 990.0;
+                    s.cy = 520.0;
+                    s.zoom = zoom;
+                    s.rotation = roll;
+                    const CameraState3D c = from2D(s, set);
+                    worst = qMax(worst, qAbs(drawingTimes(*panel, hero, 0.0, c, set) - zoom));
+                    worst = qMax(worst, qAbs(drawingTimes(*panel, wall, 0.0, c, set) - zoom / depthDivisor(0.5, s)));
+                }
+            CameraState in;
+            in.cx = 960.0;
+            in.cy = 540.0;
+            in.zoom = 1.4;
+            QString text2D, text3D;
+            const bool soft2D = shotSoft(*panel, in, 0.0, limit, &text2D);
+            const bool soft3D = shotSoft(*panel, seen(from2D(in, set)), 0.0, limit, &text3D);
+            check(QStringLiteral("(c42-1) SOFT, EACH DRAWING FROM ITS OWN DISTANCE: aimed straight ahead a drawing on the picture "
+                                 "plane is shown the 2D camera's zoom times its own size and one at Depth 50 % as many as 2D's depth "
+                                 "gives, at five zooms, rolled or not; the note names the softest - \"Soft 1.40x 'Hero'\" - and a 2D "
+                                 "scene's says what it always did, \"Soft 1.40x\""),
+                  worst < 1e-9 && limit == 1.0 && soft2D && soft3D && text2D == QString::fromUtf8("Soft 1.40\xC3\x97")
+                      && text3D == QString::fromUtf8("Soft 1.40\xC3\x97 \xE2\x80\x98Hero\xE2\x80\x99"),
+                  QStringLiteral("worst %1; '%2' and '%3'").arg(num(worst)).arg(text2D, text3D));
+
+            double most = 0.0;
+            int turned = 0, named = 0;
+            for (int pan = -50; pan <= 50; pan += 5)
+                for (int tilt = -30; tilt <= 30; tilt += 10) {
+                    const SoftDrawing softest = softestDrawing(*panel, 0.0, aimed(pan, tilt), set);
+                    most = qMax(most, softest.times);
+                    named += softest.times > 0.0 ? 1 : 0;
+                    ++turned;
+                }
+            const SoftDrawing nearer = softestDrawing(*panel, 0.0, aimed(25.0, 0.0, Vec3(0.0, 0.0, -1.5)), set);
+            check(QStringLiteral("(c42-2) A CAMERA THAT ONLY TURNS ENLARGES NOTHING: from its first place, turned up to 50 degrees "
+                                 "across and 30 up or down, no drawing is shown more than its own size; control: turned 25 "
+                                 "degrees 1.5 m nearer, it is soft"),
+                  most <= 1.0 + 1e-12 && named == turned && nearer.times > 1.1,
+                  QStringLiteral("%1 cameras, %2 with a drawing in the frame, the most %3; nearer: '%4' %5 times")
+                      .arg(turned).arg(named).arg(num(most, 12)).arg(nearer.name).arg(num(nearer.times)));
+
+            const SoftDrawing past = softestDrawing(*panel, 0.0, aimed(0.0, 0.0, Vec3(0.0, 0.0, -6.0)), set);
+            const SoftDrawing aside = softestDrawing(*panel, 0.0, aimed(35.0, 0.0, Vec3(0.0, 0.0, -2.0)), set);
+            CameraState3D longLens;
+            longLens.lens = 2.0 * set.lens;
+            const double atHorizon = drawingTimes(*panel, sky, 0.0, longLens, set);
+            const SoftDrawing away = softestDrawing(*panel, 0.0, aimed(180.0), set);
+            QString none;
+            const bool softAway = shotSoft(*panel, seen(aimed(180.0)), 0.0, limit, &none);
+            hero.visible = false;
+            const SoftDrawing hidden = softestDrawing(*panel, 0.0, aimed(0.0, 0.0, Vec3(0.0, 0.0, -2.0)), set);
+            hero.visible = true;
+            const SoftDrawing shown = softestDrawing(*panel, 0.0, aimed(0.0, 0.0, Vec3(0.0, 0.0, -2.0)), set);
+            check(QStringLiteral("(c42-3) ONLY WHAT THE FRAME SHOWS IS NAMED: with the Hero passed, hidden or out of the frame the "
+                                 "Wall is the softest (2.5 times from 4 m off its 10); the horizon is enlarged by the lens alone, "
+                                 "twice at twice the lens; turned away from everything, nothing is soft; control: shown, the Hero "
+                                 "is, 1.67 times"),
+                  past.name == QLatin1String("Wall") && qAbs(past.times - 2.5) < 1e-9 && aside.name == QLatin1String("Wall")
+                      && hidden.name == QLatin1String("Wall") && atHorizon == 2.0 && away.times == 0.0 && !softAway
+                      && none.isEmpty() && shown.name == QLatin1String("Hero") && qAbs(shown.times - 5.0 / 3.0) < 1e-9,
+                  QStringLiteral("passed: '%1' %2; aside '%3'; hidden '%4'; horizon %5; away %6; shown '%7' %8")
+                      .arg(past.name).arg(num(past.times)).arg(aside.name, hidden.name).arg(num(atHorizon)).arg(num(away.times))
+                      .arg(shown.name).arg(num(shown.times)));
+
+            // (c42-4) PASSED: only what the camera has gone past.
+            const CameraState3D turnedAway = aimed(180.0), through = aimed(0.0, 0.0, Vec3(0.0, 0.0, -6.0));
+            const CameraState3D throughTurned = aimed(150.0, 0.0, Vec3(0.0, 0.0, -6.0));
+            const QStringList turnedOnly = passedShown(*panel, seen(turnedAway)), gone = passedShown(*panel, seen(through));
+            const QStringList goneTurned = passedShown(*panel, seen(throughTurned));
+            const QStringList by2D = passedLayers(*panel, seen(turnedAway)), flat = passedShown(*panel, in);
+            CameraState close = in;
+            close.zoom = 40.0;
+            check(QStringLiteral("(c42-4) PASSED IS GONE PAST, NOT TURNED AWAY FROM: at its first place and turned right round the "
+                                 "camera has passed nothing; 6 m ahead it has passed the Hero, aimed ahead or turned back to it; a 2D "
+                                 "scene's are read as before"),
+                  turnedOnly.isEmpty() && gone == QStringList{QStringLiteral("Hero")} && goneTurned == gone && flat.isEmpty()
+                      && passedShown(*panel, close) == passedLayers(*panel, close),
+                  QStringLiteral("turned '%1' (its nearest 2D framing says '%2'), gone '%3', gone and turned '%4'")
+                      .arg(turnedOnly.join(QLatin1Char(',')), by2D.join(QLatin1Char(',')), gone.join(QLatin1Char(',')),
+                           goneTurned.join(QLatin1Char(','))));
+        }
+
+        // THE CUT EDGE. One panel of 72 frames, its keys given by their 3D cameras.
+        auto exitOf = [&](Panel *panel, const QVector<CameraState3D> &keys, bool is3D = true) {
+            Scene scene;
+            scene.panels << panel;
+            scene.camera.is3D = scene.camera.made3D = is3D;
+            for (int i = 0; i < keys.size(); ++i) {
+                CameraKey k;
+                k.panelUid = panel->uid.value();
+                k.at = keys.size() < 2 ? 0.0 : double(i) / (keys.size() - 1);
+                k.state = nearest2D(keys.at(i), set);
+                k.state3D = keys.at(i);
+                scene.camera.keys << k;
+            }
+            const ArtExit e = artExit(scene, 0, fps, 0, panel->stage());
+            scene.panels.clear(); // the caller's
+            return e;
+        };
+        auto text = [](const ArtExit &e) {
+            return QStringLiteral("%1 frames %2 to %3, %4/%5/%6/%7%8").arg(e.frames).arg(e.first).arg(e.last).arg(e.grow.left())
+                .arg(e.grow.top()).arg(e.grow.right()).arg(e.grow.bottom()).arg(e.tooFar ? QStringLiteral(", too far") : QString());
+        };
+        auto alike = [](const ArtExit &a, const ArtExit &b) {
+            return a.frames == b.frames && a.first == b.first && a.last == b.last && a.grow == b.grow && a.tooFar == b.tooFar;
+        };
+
+        // (c42-5) AIMED STRAIGHT AHEAD, on the picture plane, it is the 2D rule's answer. (2D counts the stage itself, for
+        // every drawing; in a 3D scene the amounts are the drawing's own, so one at Depth 50 % needs half of them.)
+        {
+            const std::unique_ptr<Panel> wall(panelOf({{"Wall", 0.5, QRect()}, {"Hero", 1.0, middleBox}}));
+            const std::unique_ptr<Panel> floor(panelOf({{"Floor", 1.0, QRect(0, 900, 1920, 180)}}));
+            CameraState a, b;
+            a.cx = 960.0;
+            a.cy = 540.0;
+            b = a;
+            b.cx = 1500.0;
+            b.cy = 600.0;
+            b.zoom = 1.2;
+            const QVector<CameraState3D> slide{from2D(a, set), from2D(b, set)};
+            const ArtExit wall3 = exitOf(wall.get(), slide);
+            const ArtExit floor3 = exitOf(floor.get(), slide), floor2 = exitOf(floor.get(), slide, false);
+            const ArtExit still = exitOf(wall.get(), {CameraState3D()}), zoomed = exitOf(wall.get(), {from2D(a, set), [&] {
+                                                                                                 CameraState z = a;
+                                                                                                 z.zoom = 2.0;
+                                                                                                 return from2D(z, set);
+                                                                                             }()});
+            check(QStringLiteral("(c42-5) AIMED STRAIGHT AHEAD THE MARKS ARE THE 2D SCENE'S, frame for frame and pixel for pixel: a "
+                                 "slide off a floor along the bottom on the picture plane; a backdrop at Depth 50 % needs half of it, "
+                                 "for it moves half as far; none at the first framing and none for a push-in"),
+                  floor2.leaves() && alike(floor3, floor2) && wall3.leaves() && wall3.last == floor3.last
+                      && 2 * wall3.grow.right() == floor3.grow.right() && wall3.grow.left() == 0 && !still.leaves()
+                      && !zoomed.leaves(),
+                  QStringLiteral("floor: 3D %1; 2D %2; wall %3; still %4").arg(text(floor3), text(floor2), text(wall3), text(still)));
+        }
+
+        // (c42-5p) THE DRAWN PICTURE IS THE JUDGE: a wall over the whole stage, the white backdrop behind it.
+        {
+            const std::unique_ptr<Panel> wall(panelOf({{"Wall", 0.5, QRect()}}));
+            wall->setLength(1, 24);
+            const QSize small4(480, 270);
+            auto white = [](const QImage &picture) {
+                const QImage x = picture.convertToFormat(QImage::Format_RGB32);
+                int n = 0;
+                for (int y = 0; y < x.height(); ++y) {
+                    const QRgb *row = reinterpret_cast<const QRgb *>(x.constScanLine(y));
+                    for (int c = 0; c < x.width(); ++c)
+                        n += qRed(row[c]) >= 250 ? 1 : 0;
+                }
+                return n;
+            };
+            int cameras = 0, marked = 0;
+            QStringList wrong;
+            for (const Vec3 &place : {Vec3(), Vec3(0.6, 0.2, -1.0), Vec3(0.1, -0.1, -4.0), Vec3(-0.3, -0.1, -6.0)})
+                for (int pan = -50; pan <= 50; pan += 10)
+                    for (int tilt : {-16, 0, 8}) {
+                        const CameraState3D c = aimed(pan, tilt, place);
+                        const bool leaves = exitOf(wall.get(), {c}).leaves();
+                        const int seenWhite = white(renderShot3D(*wall, wall->stage(), c, set, {}, nullptr, small4));
+                        ++cameras;
+                        marked += leaves ? 1 : 0;
+                        if (leaves != (seenWhite > 0))
+                            wrong << QStringLiteral("pan %1 tilt %2 from %3: marked %4, white %5 px").arg(pan).arg(tilt)
+                                         .arg(num(place.z)).arg(leaves).arg(seenWhite);
+                    }
+            check(QStringLiteral("(c42-5p) A FRAME IS MARKED WHEN, AND ONLY WHEN, ITS PICTURE SHOWS PAST THE WALL: 132 cameras, turned and "
+                                 "moved, each one's drawn picture looked at for the white behind the wall; some are marked and some "
+                                 "not"),
+                  cameras == 132 && wrong.isEmpty() && marked > 10 && marked < cameras - 10,
+                  QStringLiteral("%1 marked of %2; wrong: %3").arg(marked).arg(cameras)
+                      .arg(wrong.isEmpty() ? QStringLiteral("none") : wrong.join(QStringLiteral("; "))));
+        }
+
+        // (c42-6) TURNED: the amounts are what the drawing needs, no less and not much more.
+        {
+            QStringList lines;
+            bool all = true;
+            for (const CameraState3D &camera : {aimed(20.0), aimed(-12.0, 8.0), aimed(15.0, -5.0, Vec3(0.6, 0.0, -1.0))}) {
+                const std::unique_ptr<Panel> wall(panelOf({{"Wall", 0.5, QRect()}}));
+                const ArtExit e = exitOf(wall.get(), {camera});
+                const std::unique_ptr<Panel> grown(panelOf({{"Wall", 0.5, QRect()}}, e.grow));
+                const ArtExit after = exitOf(grown.get(), {camera});
+                const QMargins less = e.grow - QMargins(e.grow.left() > 3 ? 3 : 0, 0, e.grow.right() > 3 ? 3 : 0, 0);
+                const std::unique_ptr<Panel> tight(panelOf({{"Wall", 0.5, QRect()}}, less));
+                const ArtExit under = exitOf(tight.get(), {camera});
+                all = all && e.frames == 72 && !e.tooFar && !e.grow.isNull() && !after.leaves() && under.leaves();
+                lines << QStringLiteral("pan %1: %2; grown and drawn on: %3; 3 px less: %4").arg(num(camera.pan))
+                             .arg(text(e), text(after), text(under));
+            }
+            check(QStringLiteral("(c42-6) A TURNED CAMERA SEES PAST THE BACKDROP: the amounts are measured on the drawing itself - given "
+                                 "them and drawn on, the same camera shows no cut edge; control: 3 px less and it does (three "
+                                 "cameras)"),
+                  all, lines.join(QStringLiteral(" | ")));
+        }
+
+        // (c42-7) TOO FAR, and what never counts.
+        {
+            const std::unique_ptr<Panel> wall(panelOf({{"Wall", 0.5, QRect()}}));
+            const std::unique_ptr<Panel> hero(panelOf({{"Hero", 1.0, middleBox}}));
+            const std::unique_ptr<Panel> paper(panelOf({}));
+            const ArtExit at40 = exitOf(wall.get(), {aimed(40.0)}), at50 = exitOf(wall.get(), {aimed(50.0)});
+            const ArtExit never = exitOf(wall.get(), {aimed(65.0, 0.0, Vec3(-4.0, 0.0, 0.0))});
+            const ArtExit round = exitOf(wall.get(), {aimed(180.0)});
+            const ArtExit past = exitOf(wall.get(), {aimed(20.0, 0.0, Vec3(0.0, 0.0, -11.0))});
+            const ArtExit noEdge = exitOf(hero.get(), {aimed(20.0)}), noPaper = exitOf(paper.get(), {aimed(20.0)});
+            wall->layers[1].visible = false;
+            const ArtExit hidden = exitOf(wall.get(), {aimed(20.0)});
+            wall->layers[1].visible = true;
+            check(QStringLiteral("(c42-7) WHEN NO MARGIN COULD FILL THE FRAME it says so and gives no amounts: turned 50 degrees (more than "
+                                 "the largest stage) and 65 from 4 m aside (a side of the frame never meets the drawing); at 40 it still "
+                                 "gives them. Never off the art: turned wholly away, past the drawing, a drawing that reaches no edge, the "
+                                 "Background alone, a hidden drawing"),
+                  at40.leaves() && !at40.tooFar && !at40.grow.isNull() && at50.leaves() && at50.tooFar && at50.grow.isNull()
+                      && never.leaves() && never.tooFar && never.grow.isNull() && !round.leaves() && !round.tooFar && !past.leaves()
+                      && !noEdge.leaves() && !noPaper.leaves() && !hidden.leaves(),
+                  QStringLiteral("40: %1; 50: %2; 65 aside: %3; round: %4; past: %5; no edge: %6; paper: %7; hidden: %8")
+                      .arg(text(at40), text(at50), text(never), text(round), text(past), text(noEdge), text(noPaper), text(hidden)));
+        }
+
+        // (c42-8) ART KEPT PAST THE STAGE is art wherever the shot draws it: its edge is where it ends. (Aimed straight ahead
+        // the shot leaves out what a still drawing on the picture plane keeps, as in 2D: there the stage is the edge.)
+        {
+            struct Case
+            {
+                double depth, pan, aside; // aside: the picture plane's px
+                bool leaves;
+                int right; // the amount asked for at the right; -1: some
+            };
+            QStringList lines;
+            bool all = true;
+            for (const Case &each : {Case{1.0, 0.0, 150.0, true, 150}, Case{1.0, 1.0, 150.0, false, 0}, Case{1.0, 1.0, 300.0, true, -1},
+                                     Case{0.5, 0.0, 300.0, false, 0}, Case{0.5, 0.0, 500.0, true, 250}}) {
+                const std::unique_ptr<Panel> wall(panelOf({{"Wall", each.depth, QRect()}}, QMargins(200, 200, 200, 200)));
+                wall->marginTo(QMargins(), frameSize);
+                const CameraState3D c = aimed(each.pan, 0.0, Vec3(each.aside / perMetre, 0.0, 0.0));
+                const ArtExit e = exitOf(wall.get(), {c});
+                // The picture's right side: the wall, or the white past it.
+                const QImage shot = renderShot3D(*wall, wall->stage(), c, set, {}, nullptr, QSize(960, 540))
+                                        .convertToFormat(QImage::Format_RGB32);
+                const bool whiteAtRight = qRed(shot.pixel(957, 270)) >= 250;
+                all = all && e.leaves() == each.leaves && whiteAtRight == each.leaves
+                    && (each.right < 0 ? e.grow.right() > 200 : e.grow.right() == each.right);
+                lines << QStringLiteral("Depth %1, turned %2, %3 px aside: %4, white at the right %5").arg(num(each.depth))
+                             .arg(num(each.pan)).arg(num(each.aside)).arg(text(e)).arg(whiteAtRight);
+            }
+            check(QStringLiteral("(c42-8) ART KEPT 200 PX PAST THE STAGE IS ART WHERE THE SHOT DRAWS IT: the mark goes with the white at the "
+                                 "picture's right side in five shots - a drawing on the picture plane seen straight and turned, one at "
+                                 "Depth 50 %, within what it keeps and past it"),
+                  all, lines.join(QStringLiteral(" | ")));
+        }
+    }
 }
 
 // ===================================================================================================================

@@ -1587,13 +1587,15 @@ void DrawingCanvas::syncNoteBar()
             const ShotCameraView v = shotCameraView();
             if (v.valid) {
                 const shotcam::CameraState s = shotCameraShownState(v);
-                const QStringList passed = shotcam::passedLayers(*m_panel, s);
+                const QStringList passed = shotcam::passedShown(*m_panel, s); // (the 3D camera's, round 4C2)
                 if (passed.size() >= 3)
                     tip = QStringLiteral("Passed: ") + passed.join(QStringLiteral(", "));
                 // ...and its "Soft 1.43x", past the sharp limit, is a warning: amber, like the
                 // other warnings (batch I-1b round 2, the user's answer); the rest stays grey.
-                if (shotCameraSoft(v, s))
-                    amberFrom = text.lastIndexOf(QStringLiteral("Soft "));
+                // (It ends the note; a 3D scene's names a drawing, whose name may hold "Soft " too.)
+                QString softText;
+                if (shotCameraSoft(v, s, &softText))
+                    amberFrom = int(text.lastIndexOf(softText));
             }
         }
     }
@@ -2251,9 +2253,10 @@ QString DrawingCanvas::shotCameraEdgeText() const
 }
 
 bool DrawingCanvas::shotCameraSoft(const ShotCameraView &v,
-                                   const shotcam::CameraState &s) const
+                                   const shotcam::CameraState &s, QString *text) const
 {
-    return s.zoom > v.sharpLimit + 1e-9;
+    // (A 3D scene's: the drawing shown the most times its own size, posed where the playhead is - round 4C2.)
+    return m_panel && shotcam::shotSoft(*m_panel, s, s.view3D ? motionView().at : 0.0, v.sharpLimit, text);
 }
 
 namespace {
@@ -2301,9 +2304,10 @@ QString DrawingCanvas::shotCameraChipText(const ShotCameraView &v,
         t += dot + (v.keyAtPlayhead ? QStringLiteral("key at ")
                                     : QStringLiteral("new key at "))
             + v.timecode;
-    if (shotCameraSoft(v, s))
-        t += dot + QStringLiteral("Soft ") + QString::number(s.zoom, 'f', 2)
-            + QChar(0x00D7);
+    // In a 3D scene it names the softest drawing: "Soft 1.40x 'Hero'" (round 4C2; Figma C4-4 section 4).
+    QString softText;
+    if (shotCameraSoft(v, s, &softText))
+        t += dot + softText;
     return t;
 }
 
