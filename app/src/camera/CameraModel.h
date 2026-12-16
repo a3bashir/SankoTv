@@ -16,6 +16,7 @@
 #include <QPointF>
 #include <QRect>
 #include <QSize>
+#include <QSizeF>
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <memory>
 
 namespace shotcam {
 
@@ -89,6 +91,86 @@ inline Stage stageWithMargins(const QSize &canvas, const QMargins &margins)
     return Stage(canvas, frame, QPoint(margins.left(), margins.top()));
 }
 
+// --- THE 3D SHOT CAMERA'S DATA (Camera Phase 4; round 4A's engine in Camera3D.h, round 4B puts it in the scene and
+// the project file) --------------------------------------------------------------------------------------------------
+// Here, not in Camera3D.h, because a scene holds them by value (StoryboardModel.h) and every target that compiles the
+// model compiles them. Metres; +X right, +Y up, the base camera at the origin looking along -Z; the picture plane
+// (Depth 100 %) 5 m in front of it (answer 8); the lens in mm on a frame 36 mm wide, 18 to 135 mm as the 3D bar's.
+inline constexpr double kPlaneMetres = 5.0;
+inline constexpr double kLens3DLeast = 18.0, kLens3DMost = 135.0;
+inline constexpr double kFrameWidth3DMm = 36.0;
+inline constexpr double kSwitchLensMm = 35.0;
+
+// A point or a way in the set, in doubles (the camera's maths is done in doubles; the graphics card gets floats).
+struct Vec3
+{
+    double x = 0.0, y = 0.0, z = 0.0;
+    Vec3() = default;
+    Vec3(double ax, double ay, double az) : x(ax), y(ay), z(az) {}
+    Vec3 operator+(const Vec3 &o) const { return Vec3(x + o.x, y + o.y, z + o.z); }
+    Vec3 operator-(const Vec3 &o) const { return Vec3(x - o.x, y - o.y, z - o.z); }
+    Vec3 operator*(double k) const { return Vec3(x * k, y * k, z * k); }
+    double dot(const Vec3 &o) const { return x * o.x + y * o.y + z * o.z; }
+    Vec3 cross(const Vec3 &o) const { return Vec3(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x); }
+    double length() const { return std::sqrt(x * x + y * y + z * z); }
+    bool operator==(const Vec3 &o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator!=(const Vec3 &o) const { return !(*this == o); }
+};
+
+// ONE FRAMING OF THE 3D CAMERA (the plan, section 5): where it stands, where it aims (pan and tilt), its roll and its
+// lens; optionally a target, which it aims at from wherever it stands (pan and tilt are then worked out).
+struct CameraState3D
+{
+    Vec3 place;           // metres
+    double pan = 0.0;     // degrees; + turns the camera to its right, about the set's up
+    double tilt = 0.0;    // degrees, -90 (straight down) .. 90 (straight up); + aims up
+    double roll = 0.0;    // degrees, clockwise as the 2D camera's rotation (the picture turns the other way); as typed
+    double lens = kSwitchLensMm; // mm on a frame 36 mm wide
+    bool hasTarget = false;
+    Vec3 target;
+    bool operator==(const CameraState3D &o) const
+    {
+        return place == o.place && pan == o.pan && tilt == o.tilt && roll == o.roll && lens == o.lens
+            && hasTarget == o.hasTarget && (!hasTarget || target == o.target);
+    }
+    bool operator!=(const CameraState3D &o) const { return !(*this == o); }
+};
+
+// THE SET'S SCALE for a scene (answers 7 and 8): the picture plane `plane` metres in front of the base camera, the
+// lens the scene was switched with, the frame's pixels and the base framing's centre in the keys' space (the camera
+// canvas's centre: Panel::cameraCanvas, as shotcam::neutral). One pixel of the picture plane is metresPerPixel().
+struct World
+{
+    double plane = kPlaneMetres;
+    double lens = kSwitchLensMm;
+    QSizeF frame;
+    QPointF centre;
+    double metresPerPixel() const
+    {
+        return frame.width() > 0.0 && lens > 0.0 ? plane * kFrameWidth3DMm / (lens * frame.width()) : 0.0;
+    }
+    bool operator==(const World &o) const
+    {
+        return plane == o.plane && lens == o.lens && frame == o.frame && centre == o.centre;
+    }
+    bool operator!=(const World &o) const { return !(*this == o); }
+};
+
+// A 3D SCENE'S CAMERA AT ONE FRAME, carried by the CameraState every consumer already passes (round 4B): the
+// canvas, the preview, the SHOTS clips, the panel strip and the exports evaluate a scene's camera once
+// (shotcam::evaluateAtPanel) and draw what it returns, so a 3D scene's frame reaches all of them on the one road.
+// `exact2D`: the 2D camera that the CameraState's own numbers are draws this frame pixel for pixel (a camera aimed
+// straight ahead with the world's lens, short of the picture plane, its frame inside the stage, and no 3D layer in
+// the panel - a 2D scene switched to 3D shows exactly as before), so the 2D paths draw it; otherwise the 3D one does
+// (ShotCamera.h, needs3D).
+struct View3D
+{
+    CameraState3D camera;
+    World world;
+    bool exact2D = false;
+    bool operator==(const View3D &o) const { return camera == o.camera && world == o.world && exact2D == o.exact2D; }
+};
+
 // One framing. The frame has the CANVAS's aspect: width = canvasW / zoom,
 // height = canvasH / zoom, centred on (cx, cy), turned by `rotation`
 // degrees clockwise about its centre. NEUTRAL = {canvasW/2, canvasH/2, 1,
@@ -100,10 +182,14 @@ struct CameraState
     double cy = 0.0;       // canvas px
     double zoom = 1.0;     // 1 = the whole canvas; 2 = half its width
     double rotation = 0.0; // degrees, clockwise
+    // A 3D SCENE'S FRAME (round 4B): its 3D camera, beside the nearest 2D framing (the numbers above: the 2D twin when
+    // the camera aims straight ahead). Null in a 2D scene: every 2D frame is exactly what it was.
+    std::shared_ptr<const View3D> view3D;
     bool operator==(const CameraState &o) const
     {
         return cx == o.cx && cy == o.cy && zoom == o.zoom
-            && rotation == o.rotation;
+            && rotation == o.rotation
+            && (view3D == o.view3D || (view3D && o.view3D && *view3D == *o.view3D));
     }
     bool operator!=(const CameraState &o) const { return !(*this == o); }
 };
@@ -160,12 +246,31 @@ struct CameraKey
     // its time again.
     bool pinned = false;
     double time = 0.0; // seconds from the film's start; used only when pinned
+    // A 3D KEY'S FRAMING (round 4B): in a 3D scene's list (SceneCamera::is3D) this is the key's camera and `state`
+    // is not read; a 2D key's is not read. The anchor, the pin and the ease above are the same for both.
+    CameraState3D state3D;
 };
 
+// A SCENE'S CAMERA. `keys` is the list IN USE. A scene switched to the 3D camera (round 4B; Figma C4-1 section 1,
+// C4-2 and the user's answers of 2026-12-13) keeps TWO LISTS: its 2D keys and its 3D keys, one in use, the other
+// kept as it was (`other`). The first switch to 3D makes the 3D keys from the 2D ones (the same picture); after that a
+// switch only swaps the lists, so keys edited in 2D never change the kept 3D keys (answer 1), and the whole switch is
+// one Undo step (the camera's edit command holds the whole SceneCamera). Both lists are anchored to the panels, so a
+// panel added, retimed or deleted moves (or strands) both alike.
 struct SceneCamera
 {
-    QVector<CameraKey> keys; // empty = the neutral camera
-    bool isEmpty() const { return keys.isEmpty(); }
+    QVector<CameraKey> keys; // the list in use; empty in a 2D scene = the neutral camera
+    bool is3D = false;       // the 3D camera is in use: `keys` are 3D keys (state3D), `other` the 2D ones
+    bool made3D = false;     // the scene has been switched to 3D once: `other` holds its 3D keys while it is 2D
+    QVector<CameraKey> other; // the list not in use (see above); empty and unused while made3D is false
+    double lens3D = kSwitchLensMm; // the set's lens (answer 7): the lens the scene was first switched with
+    // The 2D keys' fingerprint when the scene last went back to 2D (0: it never did): switching to 3D again after
+    // they changed says so (answer 2's grey note). shotcam::keysPrint.
+    quint64 print2D = 0;
+    // A 3D scene is never "the neutral camera": its frames are the set seen from its 3D camera.
+    bool isEmpty() const { return keys.isEmpty() && !is3D; }
+    const QVector<CameraKey> &keys2D() const { return is3D ? other : keys; }
+    const QVector<CameraKey> &keys3D() const { return is3D ? keys : other; }
 };
 
 // LAYER MOTION (batch I-1, 2026-11-24; Figma I-1 693:755, approved with the user's answers

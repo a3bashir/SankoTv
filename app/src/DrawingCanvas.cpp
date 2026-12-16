@@ -10,6 +10,7 @@
 #include "scene3d/View3D.h" // where a room's lines meet (round PG; header-only: sanko3d::vanishingOf)
 #include "StoryboardModel.h"
 #include "camera/ShotCamera.h"
+#include "camera/Camera3D.h" // the 3D camera's drags and readouts (Camera Phase 4, round 4B)
 
 #include <QDir>
 #include <QHelpEvent>
@@ -1489,6 +1490,26 @@ QString DrawingCanvas::toolNoteText() const
         if (!film.isNull())
             return film;
     }
+    // THE CAMERA TOOL IN A 3D SCENE (round 4B; Figma C4-1 section 7): in Gizmo Resize mode its note, else the ring under
+    // the pointer or in hand says what it does; at rest, the camera's own note below.
+    if (m_tool == Camera && shotCamera3D(shotCameraView())) {
+        if (gizmoResizeMode())
+            return QStringLiteral("Gizmo Resize: [ smaller, ] bigger - the rings are %1 px across - Insert to leave")
+                .arg(m_gizmoSize);
+        const QString shift = QStringLiteral(" - Shift: 15") + QChar(0x00B0) + QStringLiteral(" steps");
+        switch (m_camDrag >= 0 ? m_camDrag : m_camHover) {
+        case kCamPan:
+            return QStringLiteral("Pan ring: drag along it to turn the camera left or right") + shift;
+        case kCamTilt:
+            return QStringLiteral("Tilt band: drag up or down to aim the camera higher or lower") + shift;
+        case kCamRoll:
+            return QStringLiteral("Roll ring: drag around it to turn the picture") + shift;
+        case kCamFree:
+            return QStringLiteral("Free turn: left and right pan the camera, up and down tilt it") + shift;
+        default:
+            break;
+        }
+    }
     if (const QString camera = shotCameraChipForTest(); !camera.isEmpty())
         return camera;
     // A ROOM'S GUIDES WITH THE PERSPECTIVE TOOL (round PG; Figma PG-1 section 2's grey note): where they
@@ -1667,7 +1688,17 @@ shotcam::CameraState DrawingCanvas::shotCameraShownState(const ShotCameraView &v
 
 QPolygonF DrawingCanvas::shotCameraWidgetQuad(const shotcam::CameraState &s) const
 {
+    // THE CAMERA TOOL IN A 3D SCENE (round 4B; the user's answer 1): the frame holds still at the base framing and the
+    // set moves under it. (A drawing tool's frame overlay, and a target without the 3D drawing, show its nearest 2D
+    // framing.)
+    if (s.view3D && m_tool == Camera && !m_stageMode && shotcam::hasDraw3D())
+        return viewTransform().map(shotcam::frameQuad(shotcam::neutral(stage()), stage()));
     return viewTransform().map(shotcam::frameQuad(s, stage()));
+}
+
+bool DrawingCanvas::shotCamera3D(const ShotCameraView &v) const
+{
+    return v.valid && v.state.view3D && m_tool == Camera && !m_stageMode && shotcam::hasDraw3D();
 }
 
 // --- The camera guides (2026-11-06, Figma CAM-1 / CAM-2) ----------------------
@@ -2102,7 +2133,7 @@ QVector<QPointF> DrawingCanvas::shotCameraHandles(const QPolygonF &quad) const
     return handles;
 }
 
-int DrawingCanvas::shotCameraHitTest(const QPointF &p) const
+int DrawingCanvas::shotCameraHitTest(const QPointF &p, Qt::KeyboardModifiers mods) const
 {
     if (m_tool != Camera)
         return -1;
@@ -2117,6 +2148,10 @@ int DrawingCanvas::shotCameraHitTest(const QPointF &p) const
         if (qAbs(p.x() - h.at(i).x()) <= kCamHandleTol
             && qAbs(p.y() - h.at(i).y()) <= kCamHandleTol)
             return 1 + i;
+    // A 3D scene (round 4B): after the corners, the gizmo's rings - and Alt inside the blue circle, the free turn.
+    if (shotCamera3D(v))
+        if (const int ring = camera3DRingHit(p, mods); ring >= 0)
+            return ring;
     if (quad.containsPoint(p, Qt::OddEvenFill))
         return 0;
     for (int i = 0; i < 4; ++i)
@@ -2141,7 +2176,7 @@ void DrawingCanvas::shotCameraUpdateCursor(int hit)
 {
     if (m_panning || m_spaceHeld || m_rotateHeld || m_rotating)
         return;
-    if (hit < 0) {
+    if (hit < 0 || hit >= kCamPan) { // (a 3D scene's rings: the tool's own pointer, as over the 3C gizmo's)
         setCursor(toolCursor());
         syncWindowCursor();
         return;
@@ -2167,6 +2202,8 @@ shotcam::CameraState DrawingCanvas::shotCameraDragState(const QPointF &widgetPos
 {
     if (stoppedBy)
         *stoppedBy = -1;
+    if (m_camStart.view3D && shotcam::hasDraw3D()) // a 3D scene (round 4B): the camera moves, the frame holds still
+        return shotCamera3DDragState(widgetPos, shift, stoppedBy);
     shotcam::CameraState s = m_camStart;
     const QPointF cp = toCanvasF(widgetPos); // back through the view
     const QPointF c(m_camStart.cx, m_camStart.cy);
@@ -2208,20 +2245,41 @@ bool DrawingCanvas::shotCameraSoft(const ShotCameraView &v,
     return s.zoom > v.sharpLimit + 1e-9;
 }
 
+namespace {
+QString degreesText(double degrees); // "-15°" (with the 3D gizmo's code, below)
+} // namespace
+
 QString DrawingCanvas::shotCameraChipText(const ShotCameraView &v,
                                           const shotcam::CameraState &s) const
 {
     const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
-    QString t = QStringLiteral("SHOT CAMERA") + dot
+    // A 3D SCENE (round 4B; Figma C4-1 section 7): "SHOT CAMERA · 3D · ANIMATE ON · pan -15°, tilt -5°, roll 0°, lens
+    // 35 mm · key at ..." - its aim, roll and lens in place of DEPTH, and the cards it has passed as today.
+    const bool threeD = s.view3D != nullptr;
+    QString t = QStringLiteral("SHOT CAMERA") + (threeD ? dot + QStringLiteral("3D") : QString()) + dot
         + (v.animate ? QStringLiteral("ANIMATE ON") : QStringLiteral("ANIMATE OFF"));
-    // The panel has a layer off the picture plane (Phase 2B, Q4)...
-    if (m_panel && m_panel->hasDepth())
-        t += dot + QStringLiteral("DEPTH");
-    // ...and the layers the camera has passed (Phase 2C, D10 / Q1).
-    if (m_panel) {
-        const QString passed = shotcam::passedText(shotcam::passedLayers(*m_panel, s));
-        if (!passed.isEmpty())
-            t += dot + passed;
+    if (threeD) {
+        const shotcam::CameraState3D &c = s.view3D->camera;
+        const double mm = std::round(c.lens * 10.0) / 10.0;
+        t += dot
+            + QStringLiteral("pan %1, tilt %2, roll %3, lens %4 mm")
+                  .arg(degreesText(c.pan), degreesText(c.tilt), degreesText(c.roll),
+                       mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1));
+        if (m_panel) {
+            const QString passed = shotcam::passedText(shotcam::passedCards(*m_panel, c, s.view3D->world));
+            if (!passed.isEmpty())
+                t += dot + passed;
+        }
+    } else {
+        // The panel has a layer off the picture plane (Phase 2B, Q4)...
+        if (m_panel && m_panel->hasDepth())
+            t += dot + QStringLiteral("DEPTH");
+        // ...and the layers the camera has passed (Phase 2C, D10 / Q1).
+        if (m_panel) {
+            const QString passed = shotcam::passedText(shotcam::passedLayers(*m_panel, s));
+            if (!passed.isEmpty())
+                t += dot + passed;
+        }
     }
     // With Animate on the frame a drag writes is always named; past the
     // sharp limit "Soft" is ADDED after it (the user's rule, 2026-10-26: the
@@ -2236,12 +2294,12 @@ QString DrawingCanvas::shotCameraChipText(const ShotCameraView &v,
     return t;
 }
 
-void DrawingCanvas::shotCameraPress(const QPointF &widgetPos)
+void DrawingCanvas::shotCameraPress(const QPointF &widgetPos, Qt::KeyboardModifiers mods)
 {
     const ShotCameraView v = shotCameraView();
     if (!v.valid)
         return;
-    const int hit = shotCameraHitTest(widgetPos);
+    const int hit = shotCameraHitTest(widgetPos, mods);
     if (hit < 0)
         return; // outside the frame and its zones: nothing
     if (!v.editable) {
@@ -2258,7 +2316,13 @@ void DrawingCanvas::shotCameraPress(const QPointF &widgetPos)
     m_camPressCanvas = toCanvasF(widgetPos);
     m_camPressWidget = widgetPos;
     m_camPointer = widgetPos;
+    // A 3D scene's blue circle (round 4B): where round it the pointer went down (counter-clockwise from the right, as
+    // the 3C gizmo's), so the picture turns by the angle it goes round.
+    m_camRollRaw = 0.0;
+    const QPointF c = stage().frameCentre();
+    m_camRollLast = std::atan2(-(m_camPressCanvas.y() - c.y()), m_camPressCanvas.x() - c.x());
     update();
+    queueNoteBarSync();
 }
 
 void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
@@ -2275,10 +2339,16 @@ void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
             return;
         m_camShift = mods & Qt::ShiftModifier;
         m_camPointer = widgetPos;
+        if (m_camDrag == kCamRoll) { // how far round the blue circle, whatever the turns
+            const QPointF p = toCanvasF(widgetPos), c = stage().frameCentre();
+            const double at = std::atan2(-(p.y() - c.y()), p.x() - c.x());
+            m_camRollRaw += std::remainder(at - m_camRollLast, 2.0 * M_PI);
+            m_camRollLast = at;
+        }
         m_camLive = shotCameraDragState(widgetPos, m_camShift, &m_camStoppedBy);
         // A TURNING DRAG: the curved arrow follows the corner it took round as the frame rolls. A corner's arrow
         // and the body's stay as they were at the press.
-        if (m_camDrag >= 5) {
+        if (m_camDrag >= 5 && m_camDrag <= 8) { // (a 3D scene's rings keep the tool's pointer)
             const QPolygonF quad = shotCameraWidgetQuad(m_camLive);
             if (quad.size() >= 4) {
                 setCursor(turnCursorTowards(cornerOutOnScreen(quad, (m_camDrag - 5) % 4)));
@@ -2301,7 +2371,8 @@ void DrawingCanvas::shotCameraFinishDrag()
     if (m_camDrag < 0)
         return;
     const int kind = m_camDrag == 0 ? ShotCameraMove
-        : (m_camDrag <= 4 ? ShotCameraZoom : ShotCameraRotate);
+        : (m_camDrag <= 4 ? ShotCameraZoom : (m_camDrag >= kCamPan ? ShotCameraTurn : ShotCameraRotate));
+    queueNoteBarSync(); // a ring's note gives way to the tool's own
     const bool moved = m_camPointer != m_camPressWidget;
     const shotcam::CameraState state = m_camLive;
     const shotcam::CameraState start = m_camStart;
@@ -2355,6 +2426,7 @@ void DrawingCanvas::paintShotCameraGuides(QPainter &painter, const shotcam::Stag
 // Widget space, after the canvas: the frame, its handles and chips.
 void DrawingCanvas::paintShotCamera(QPainter &painter)
 {
+    m_cam3DRingsPainted = false;
     const ShotCameraView v = shotCameraView();
     if (m_stageMode) {
         paintStageMode(painter, v);
@@ -2459,7 +2531,9 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
         // Quick Move's, on its END, shows a move not yet made and stays.
         bool onEnd = false;
         const shotcam::Motion motion = shotCameraGlyphMotion(v, &onEnd);
-        if (!m_glyphsHiddenForTest && (m_moveArrowsShown || onEnd))
+        // (Not in a 3D scene with the Camera tool, round 4B: the frame holds still - the 2D glyphs would say the
+        // wrong move.)
+        if (!m_glyphsHiddenForTest && !shotCamera3D(v) && (m_moveArrowsShown || onEnd))
             paintMotionGlyphs(painter, onEnd ? shotCameraWidgetQuad(v.previewEnd) : quad, motion,
                               tool || onEnd);
     }
@@ -2479,8 +2553,8 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
             painter.setBrush(i == active ? accent : QColor(Qt::white));
             painter.drawRect(r);
         }
-        const int ringAt = m_camDrag >= 5 ? m_camDrag - 5
-            : (m_camDrag < 0 && m_camHover >= 5 ? m_camHover - 5 : -1);
+        const int ringAt = m_camDrag >= 5 && m_camDrag <= 8 ? m_camDrag - 5
+            : (m_camDrag < 0 && m_camHover >= 5 && m_camHover <= 8 ? m_camHover - 5 : -1);
         if (ringAt >= 0 && ringAt < h.size()) {
             QPen ring(accent, 1.0);
             ring.setStyle(Qt::DashLine);
@@ -2489,10 +2563,24 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
             painter.drawEllipse(h.at(ringAt), kCamRotateZone, kCamRotateZone);
         }
 
+        // A 3D SCENE (round 4B): the gizmo's rings round the held frame's centre (hidden while the frame's own handles
+        // are dragged), and the readout of the number that is changing.
+        const bool threeD = shotCamera3D(v);
+        if (threeD && (m_camDrag < 0 || m_camDrag >= kCamPan))
+            paintCamera3DRings(painter, s);
         painter.setFont(camChipFont(font()));
         const QFontMetricsF fm(painter.font());
-        // The drag chip, at the pointer: the zoom or the angle.
-        if (m_camDrag >= 1) {
+        if (threeD) {
+            if (const QString t = shotCamera3DReadout(); !t.isEmpty()) {
+                const double w = qCeil(fm.horizontalAdvance(t) + 20.0);
+                QRectF r(m_camPointer + QPointF(14, 10), QSizeF(w, 24));
+                r.moveLeft(qBound(4.0, r.left(), width() - w - 4.0));
+                r.moveTop(qBound(4.0, r.top(), height() - 28.0));
+                paintCamChip(painter, r, t, QColor(0x16, 0x16, 0x16), QColor(0x2a, 0x2a, 0x2a),
+                             QColor(0xdd, 0xdd, 0xdd), false);
+            }
+        } else if (m_camDrag >= 1) {
+            // The drag chip, at the pointer: the zoom or the angle.
             QString t = m_camDrag <= 4
                 ? QString::number(s.zoom, 'f', 2) + QChar(0x00D7)
                 : QString::number(s.rotation, 'f', 1) + QChar(0x00B0);
@@ -3621,14 +3709,16 @@ void DrawingCanvas::setGizmoSize(int px)
 
 bool DrawingCanvas::gizmoResizeMode() const
 {
-    if (m_gizmoResize && !modelMode())
+    // (The Camera tool in a 3D scene has the gizmo too, round 4B.)
+    if (m_gizmoResize && !modelMode() && !shotCamera3D(shotCameraView()))
         m_gizmoResize = false; // another tool, another layer: the mode is left
     return m_gizmoResize;
 }
 
 bool DrawingCanvas::toggleGizmoResize()
 {
-    if (!modelMode() || m_modelDrag != ModelNone)
+    const bool camera = shotCamera3D(shotCameraView());
+    if ((!modelMode() && !camera) || m_modelDrag != ModelNone || (camera && m_camDrag >= 0))
         return false;
     m_gizmoResize = !m_gizmoResize;
     update();
@@ -3878,7 +3968,7 @@ void DrawingCanvas::paintModelGizmo(QPainter &painter) const
         ring(rings.greenBack, kRingGreen, widthOf(ModelOrbit), strengthOf(ModelOrbit) * 0.4);
         ring(rings.greenFront, kRingGreen, widthOf(ModelOrbit), strengthOf(ModelOrbit));
         ring(rings.red, kRingRed, widthOf(ModelTilt), strengthOf(ModelTilt));
-        m_modelRingsPainted = true;
+        m_modelRingsPainted = true; // (3C's: the camera's own rings are paintCamera3DRings)
         // The readout at the pointer: the number that is changing.
         if (const QString text = modelReadoutText(); !text.isEmpty()) {
             painter.setFont(camChipFont(font()));
@@ -3891,6 +3981,273 @@ void DrawingCanvas::paintModelGizmo(QPainter &painter) const
         }
     }
     painter.restore();
+}
+
+// --- The Camera tool in a 3D scene (Camera Phase 4, round 4B) -----------------------------------------------------
+// Figma C4-1 section 2 and the user's answers 1 and 2. The canvas looks through the camera: the frame holds still at the
+// base framing and the set moves under it (paintCamera3DView). The 3C gizmo is reused to aim the camera: its rings stand
+// round the frame's centre as a model's would there - the green ring level with the set as the camera sees it (it opens
+// as the camera tilts), all three turned with the picture by the roll - and here they turn the camera, not the set.
+
+Layer::Model3D DrawingCanvas::camera3DRingsAs(const shotcam::CameraState &s) const
+{
+    Layer::Model3D m; // at the frame's centre (x, y 0): modelGizmoPoint's place for it
+    if (s.view3D) {
+        m.tilt = -s.view3D->camera.tilt; // aimed down, the camera sees its level ring from above, as an eye above a model
+        m.roll = s.view3D->camera.roll;  // the picture turns the other way from the frame, as a model's picture by its roll
+    }
+    return m;
+}
+
+int DrawingCanvas::camera3DRingHit(const QPointF &widgetPos, Qt::KeyboardModifiers mods) const
+{
+    const ShotCameraView v = shotCameraView();
+    if (!shotCamera3D(v))
+        return -1;
+    const ModelRings rings = modelRings(camera3DRingsAs(shotCameraShownState(v)), true);
+    if ((mods & Qt::AltModifier) && QLineF(rings.centre, widgetPos).length() <= rings.radius)
+        return kCamFree;
+    const double toGreen = qMin(distanceToLines(rings.greenFront, widgetPos), distanceToLines(rings.greenBack, widgetPos));
+    const double toRed = distanceToLines(rings.red, widgetPos), toBlue = distanceToLines(rings.blue, widgetPos);
+    const double nearest = qMin(toGreen, qMin(toRed, toBlue));
+    if (nearest > kRingGrab)
+        return -1; // inside the circle off the rings: the frame's own (a slide)
+    return nearest == toGreen ? kCamPan : (nearest == toRed ? kCamTilt : kCamRoll);
+}
+
+shotcam::CameraState DrawingCanvas::shotCamera3DDragState(const QPointF &widgetPos, bool shift, int *stoppedBy) const
+{
+    if (stoppedBy)
+        *stoppedBy = -1;
+    shotcam::CameraState s = m_camStart;
+    if (!m_camStart.view3D || !m_panel)
+        return s;
+    const shotcam::World &world = m_camStart.view3D->world;
+    const shotcam::CameraState3D start = m_camStart.view3D->camera;
+    shotcam::CameraState3D cam = start;
+    const QPointF cp = toCanvasF(widgetPos), d = cp - m_camPressCanvas; // the held frame's pixels are the stage's
+    const QPointF c = stage().frameCentre();
+    auto stepped = [shift](double degrees) {
+        return shift ? layer3d::steppedAngle(degrees, 15.0) : std::round(degrees * 10.0) / 10.0;
+    };
+    // The gizmo's radius in the stage's pixels, and the picture's level and up on the canvas (y down), turned by the roll.
+    const QTransform t = viewTransform();
+    const double k = std::sqrt(std::abs(t.determinant()));
+    const double radius = k > 1e-9 ? m_gizmoSize * 0.5 / k : m_gizmoSize * 0.5;
+    const double roll = qDegreesToRadians(start.roll);
+    const QPointF level(std::cos(roll), -std::sin(roll)), up(-std::sin(roll), -std::cos(roll));
+    if (m_camDrag == 0) {
+        // SLIDE (Truck and Crane): THE ROOM FOLLOWS THE PEN - what is under the pen moves with it, so the camera goes the
+        // opposite way (the user's answer 5 to Figma C4-3, 2026-12-15; until then the camera went the pointer's way).
+        cam = shotcam::slidCamera(start, world, d);
+    } else if (m_camDrag >= 1 && m_camDrag <= 4) {
+        // PUSH IN OR PULL OUT: as a 2D corner - the frame's corner out from its centre is a wider shot.
+        const double d0 = QLineF(c, m_camPressCanvas).length(), d1 = QLineF(c, cp).length();
+        if (d0 > 1e-6 && d1 > 1e-6)
+            cam = shotcam::pushedCamera(start, world, shotcam::planeZoom(start, world) * d0 / d1);
+    } else if (m_camDrag >= 5 && m_camDrag <= 8) {
+        // ROLL, outside a corner: as a 2D frame turned round its centre that way.
+        const double a0 = std::atan2(m_camPressCanvas.y() - c.y(), m_camPressCanvas.x() - c.x());
+        const double a1 = std::atan2(cp.y() - c.y(), cp.x() - c.x());
+        double r = start.roll + qRadiansToDegrees(a1 - a0);
+        if (shift)
+            r = std::round(r / 15.0) * 15.0;
+        cam.roll = shotcam::normalisedAngle(r);
+    } else if (m_camDrag == kCamPan) {
+        // THE GREEN RING: dragged right, the camera turns right. One radius of the ring is one radian.
+        cam.pan = layer3d::wrappedAngle(stepped(start.pan + qRadiansToDegrees(QPointF::dotProduct(d, level) / radius)));
+    } else if (m_camDrag == kCamTilt) {
+        // THE RED BAND: dragged up, the camera aims higher.
+        cam.tilt = layer3d::boundedTilt(stepped(start.tilt + qRadiansToDegrees(QPointF::dotProduct(d, up) / radius)));
+    } else if (m_camDrag == kCamRoll) {
+        // THE BLUE CIRCLE: the picture turns by the angle the pointer has gone round.
+        cam.roll = stepped(start.roll + qRadiansToDegrees(m_camRollRaw));
+    } else if (m_camDrag == kCamFree) {
+        // ALT INSIDE THE BLUE CIRCLE: left and right pan, up and down tilt; the roll is left alone.
+        cam.pan = layer3d::wrappedAngle(stepped(start.pan + qRadiansToDegrees(QPointF::dotProduct(d, level) / radius)));
+        cam.tilt = layer3d::boundedTilt(stepped(start.tilt + qRadiansToDegrees(QPointF::dotProduct(d, up) / radius)));
+    }
+    // STAY INSIDE ARTWORK (Figma C4-1 section 2): kept while the camera only slides, travels and rolls - Phase 2C's
+    // limits on its 2D twin (the page greys the switch, and sends it off, once a key turns the camera).
+    shotcam::CameraState twin;
+    double lensTimes = 0.0;
+    if (shotCameraView().stayInside && shotcam::to2D(cam, world, &twin, &lensTimes) && lensTimes == 1.0) {
+        twin.cx += m_panel->keyShift.x();
+        twin.cy += m_panel->keyShift.y();
+        const shotcam::CameraState held = shotcam::clampInside(twin, stage(), m_camEdges, stoppedBy);
+        if (!(held == twin)) {
+            shotcam::CameraState back = held;
+            back.cx -= m_panel->keyShift.x();
+            back.cy -= m_panel->keyShift.y();
+            const double lens = cam.lens;
+            cam = shotcam::from2D(back, world);
+            cam.lens = lens;
+        }
+    }
+    if (cam == start)
+        return s;
+    auto view = std::make_shared<shotcam::View3D>(*m_camStart.view3D);
+    view->camera = cam;
+    view->exact2D = false; // drawn through the 3D drawing while it moves
+    const shotcam::CameraState near2D = shotcam::nearest2D(cam, world); // the keys' space...
+    s.cx = near2D.cx + m_panel->keyShift.x();                            // ...on this panel's stage
+    s.cy = near2D.cy + m_panel->keyShift.y();
+    s.zoom = near2D.zoom;
+    s.rotation = near2D.rotation;
+    s.view3D = view;
+    return s;
+}
+
+QString DrawingCanvas::shotCamera3DReadout() const
+{
+    if (m_camDrag < 1 || !m_camLive.view3D)
+        return QString();
+    const shotcam::CameraState3D &c = m_camLive.view3D->camera;
+    const QString dot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
+    if (m_camDrag <= 4) // a corner: the picture plane's zoom, as a 2D corner's "1.25x"
+        return QString::number(shotcam::planeZoom(c, m_camLive.view3D->world), 'f', 2) + QChar(0x00D7);
+    if (m_camDrag <= 8) // outside a corner: the roll's angle, as a 2D turn's
+        return QString::number(c.roll, 'f', 1) + QChar(0x00B0);
+    switch (m_camDrag) {
+    case kCamPan:
+        return QStringLiteral("pan ") + degreesText(c.pan);
+    case kCamTilt:
+        return QStringLiteral("tilt ") + degreesText(c.tilt);
+    case kCamRoll:
+        return QStringLiteral("roll ") + degreesText(c.roll);
+    case kCamFree:
+        return QStringLiteral("pan ") + degreesText(c.pan) + dot + QStringLiteral("tilt ") + degreesText(c.tilt);
+    default:
+        return QString();
+    }
+}
+
+void DrawingCanvas::shotCameraCancelDrag()
+{
+    // Esc (round 4B, Figma C4-1 section 2: "Esc puts the camera back"): the drag ends with nothing written.
+    if (m_camDrag < 0)
+        return;
+    m_camDrag = -1;
+    m_camLive = m_camStart;
+    update();
+    queueNoteBarSync();
+    shotCameraUpdateCursor(shotCameraHitTest(m_pointerPos));
+}
+
+bool DrawingCanvas::paintCamera3DView(QPainter &painter, const ShotCameraView &v, double at)
+{
+    // THE SET THROUGH THE CAMERA, the frame at the base framing: the frame's own picture in the middle, and round it, as
+    // far as the canvas shows (up to three frames across), what the same camera sees with a lens that much shorter.
+    // Painted in the stage's pixels (the painter's world is the view). Half size while a drag is under way.
+    const shotcam::CameraState s = shotCameraShownState(v);
+    if (!s.view3D || !m_panel)
+        return false;
+    const shotcam::Stage st = stage();
+    const QSizeF fs(st.frame);
+    if (fs.isEmpty())
+        return false;
+    const QPointF c = st.frameCentre();
+    const QTransform t = viewTransform();
+    double times = 1.0;
+    const QPolygonF seen = t.inverted().map(QPolygonF(QRectF(rect())));
+    for (const QPointF &p : seen)
+        times = qMax(times, qMax(2.0 * std::abs(p.x() - c.x()) / fs.width(), 2.0 * std::abs(p.y() - c.y()) / fs.height()));
+    times = qMin(times, 3.0);
+    const QRectF area(c.x() - fs.width() * times / 2.0, c.y() - fs.height() * times / 2.0, fs.width() * times,
+                      fs.height() * times);
+    double scale = std::sqrt(std::abs(t.determinant())) * devicePixelRatioF();
+    if (m_camDrag >= 0)
+        scale /= 2.0;
+    QSizeF px = area.size() * scale;
+    const double most = 4096.0;
+    if (px.width() > most || px.height() > most)
+        px *= most / qMax(px.width(), px.height());
+    const QSize out(qMax(2, qRound(px.width())), qMax(2, qRound(px.height())));
+    const QImage picture = shotcam::viewThrough3D(*m_panel, st, s, times, out, at);
+    if (picture.isNull())
+        return false;
+    painter.drawImage(area, picture);
+    m_cam3DViewPainted = true;
+    return true;
+}
+
+void DrawingCanvas::paintCamera3DRings(QPainter &painter, const shotcam::CameraState &s)
+{
+    // The 3C gizmo's look: each ring over a dark edge, the one in hand or under the pointer 3 px at full strength and the
+    // others fainter; only the ring in hand while it turns (the green and the red together for the free turn). The
+    // readout at the pointer names the number that is changing.
+    const bool turning = m_camDrag >= kCamPan;
+    const ModelRings rings = modelRings(camera3DRingsAs(s), !turning);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    auto ring = [&](const QVector<QPolygonF> &lines, const QColor &colour, double width, double strength) {
+        if (lines.isEmpty() || strength <= 0.0)
+            return;
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor(0, 0, 0, qRound(115 * strength)), width + 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        for (const QPolygonF &line : lines)
+            painter.drawPolyline(line);
+        QColor ink = colour;
+        ink.setAlphaF(strength);
+        painter.setPen(QPen(ink, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        for (const QPolygonF &line : lines)
+            painter.drawPolyline(line);
+    };
+    const int lit = turning ? m_camDrag : (m_camDrag < 0 && m_camHover >= kCamPan ? m_camHover : -1);
+    auto widthOf = [&](int part) { return lit == part ? 3.0 : 2.0; };
+    auto strengthOf = [&](int part) {
+        if (turning)
+            return m_camDrag == part || (m_camDrag == kCamFree && part != kCamRoll) ? 1.0 : 0.0;
+        return lit >= kCamPan && lit <= kCamRoll ? (lit == part ? 1.0 : 0.35) : 0.92;
+    };
+    ring(rings.blue, kRingBlue, widthOf(kCamRoll), strengthOf(kCamRoll));
+    ring(rings.greenBack, kRingGreen, widthOf(kCamPan), strengthOf(kCamPan) * 0.4);
+    ring(rings.greenFront, kRingGreen, widthOf(kCamPan), strengthOf(kCamPan));
+    ring(rings.red, kRingRed, widthOf(kCamTilt), strengthOf(kCamTilt));
+    m_cam3DRingsPainted = true;
+    painter.restore();
+}
+
+bool DrawingCanvas::shotCamera3DForTest() const
+{
+    return shotCamera3D(shotCameraView());
+}
+
+QPointF DrawingCanvas::camera3DCentreForTest() const
+{
+    const ShotCameraView v = shotCameraView();
+    return shotCamera3D(v) ? modelGizmoPoint(camera3DRingsAs(shotCameraShownState(v)), 0.0, 0.0) : QPointF();
+}
+
+QPointF DrawingCanvas::camera3DRingPointForTest(int ring, double along) const
+{
+    const ShotCameraView v = shotCameraView();
+    if (!shotCamera3D(v))
+        return QPointF();
+    const Layer::Model3D m = camera3DRingsAs(shotCameraShownState(v));
+    const double tilt = qDegreesToRadians(m.tilt), roll = qDegreesToRadians(m.roll);
+    const double cr = std::cos(roll), sr = std::sin(roll);
+    auto at = [&](double x, double y) { return modelGizmoPoint(m, x * cr - y * sr, x * sr + y * cr); };
+    if (ring == kCamPan) {
+        const double a = qDegreesToRadians(along);
+        return at(std::cos(a), -std::sin(a) * std::sin(tilt));
+    }
+    if (ring == kCamTilt)
+        return at(0.0, along);
+    const double a = qDegreesToRadians(along);
+    return modelGizmoPoint(m, std::cos(a), std::sin(a));
+}
+
+QString DrawingCanvas::shotCameraReadoutForTest() const
+{
+    if (m_camDrag < 0)
+        return QString();
+    if (m_camLive.view3D && shotcam::hasDraw3D())
+        return shotCamera3DReadout();
+    if (m_camDrag == 0)
+        return QString();
+    return m_camDrag <= 4 ? QString::number(m_camLive.zoom, 'f', 2) + QChar(0x00D7)
+                          : QString::number(m_camLive.rotation, 'f', 1) + QChar(0x00B0);
 }
 
 bool DrawingCanvas::shotCameraDrawingViewChip() const
@@ -3937,9 +4294,9 @@ QPolygonF DrawingCanvas::shotCameraQuadForTest() const
     return shotCameraWidgetQuad(shotCameraShownState(v));
 }
 
-int DrawingCanvas::shotCameraHitForTest(const QPointF &widgetPos) const
+int DrawingCanvas::shotCameraHitForTest(const QPointF &widgetPos, Qt::KeyboardModifiers mods) const
 {
-    return shotCameraHitTest(widgetPos);
+    return shotCameraHitTest(widgetPos, mods);
 }
 
 QVector<QPointF> DrawingCanvas::shotCameraHandlesForTest() const
@@ -10444,7 +10801,14 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         && shotcam::layeredPaint(*m_panel, shotCameraShownState(depthCam), stage());
     const bool poseView = !depthView && poseMode();
     const int activeIdx = m_panel->activeLayerIndex;
-    if (depthView || poseView) {
+    // THE CAMERA TOOL IN A 3D SCENE (Camera Phase 4, round 4B; Figma C4-1 section 2, the user's answer 1): the canvas
+    // looks through the camera - the frame holds still at the base framing and the set moves under it; round the frame,
+    // what a wider lens shows, under the frame's 40 % dim (paintShotCamera). Without the 3D drawing (the lock targets),
+    // the stage as below.
+    m_cam3DViewPainted = false;
+    if (shotCamera3D(depthCam) && paintCamera3DView(painter, depthCam, motionAt)) {
+        // (drawn)
+    } else if (depthView || poseView) {
         painter.save();
         painter.setClipRect(canvasR);
         shotcam::PoseOverride override;
@@ -10512,7 +10876,8 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     // The onion skin: on a layer with a run of drawings, its drawings before and after the one
     // under the playhead (batch I-2), in the order the page gave them. (The previous panel's
     // ghost that was painted here first went with OS-1, 2026-11-27: the Light Table's now.)
-    if (m_onionSkin && !m_drawingGhosts.isEmpty() && !poseMode()) {
+    // (Not over the set seen through a 3D camera, round 4B: the ghosts are the stage's, not the camera's.)
+    if (m_onionSkin && !m_drawingGhosts.isEmpty() && !poseMode() && !m_cam3DViewPainted) {
         painter.save();
         painter.setClipRect(canvasRi, Qt::IntersectClip);
         for (const OnionGhost &ghost : std::as_const(m_drawingGhosts)) {
@@ -10574,7 +10939,8 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     const ShotCameraView guideCam = (m_safeArea || m_titleSafe)
         ? shotCameraView() : ShotCameraView();
     const shotcam::Stage guideStage = stage();
-    const shotcam::CameraState guideState = guideCam.valid
+    // (A 3D scene with the Camera tool, round 4B: inset from the held frame, the base framing.)
+    const shotcam::CameraState guideState = guideCam.valid && !shotCamera3D(guideCam)
         ? shotCameraShownState(guideCam) : shotcam::neutral(guideStage);
     const bool guidesFromCamera = (guideCam.valid && !shotcam::isNeutral(guideState, guideStage))
         || ((m_safeArea || m_titleSafe) && guideStage.hasMargin());
@@ -11323,6 +11689,11 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
         modelRelease(true);
         return;
     }
+    // Esc: a 3D scene's camera drag puts the camera back (round 4B; Figma C4-1 section 2).
+    if (event->key() == Qt::Key_Escape && m_camDrag >= 0 && m_camStart.view3D) {
+        shotCameraCancelDrag();
+        return;
+    }
     // Esc: the Move box's drag on an animated layer goes back where it was (batch I-1).
     if (event->key() == Qt::Key_Escape && m_poseDrag != PoseNone) {
         m_poseDrag = PoseNone;
@@ -11725,7 +12096,7 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         if (m_stageMode)
             stagePress(event->position());
         else
-            shotCameraPress(event->position());
+            shotCameraPress(event->position(), event->modifiers()); // (Alt: a 3D scene's free turn)
         return;
     }
 

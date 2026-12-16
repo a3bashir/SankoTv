@@ -138,6 +138,13 @@ qt_add_executable(SankoTV
     src/LayerTiles.h
     src/camera/ShotCamera.cpp
     src/camera/ShotCamera.h
+    # Camera Phase 4, round 4B: the 3D shot camera in the application - the camera in the set and its keys
+    # (Camera3D; the lock families compile it beside ShotCamera, which evaluates a 3D scene with it) and a panel
+    # drawn through it (Shot3D, with SankoScene3D's renderer).
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
+    src/camera/Shot3D.cpp
+    src/camera/Shot3D.h
     src/DrawingCanvas.cpp
     src/DrawingCanvas.h
     src/SankoPaintHostAdapter.cpp
@@ -309,6 +316,8 @@ qt_add_executable(SankoCanvasBrushLock
     src/LayerTiles.h
     src/camera/ShotCamera.cpp
     src/camera/ShotCamera.h
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
     src/PerspectiveTool.cpp
     src/PerspectiveTool.h
     src/SankoPaintHostAdapter.cpp
@@ -333,6 +342,8 @@ qt_add_executable(SankoQuickShapeGeometryLock
     src/LayerTiles.h
     src/camera/ShotCamera.cpp
     src/camera/ShotCamera.h
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
     src/PerspectiveTool.cpp
     src/PerspectiveTool.h
     src/SankoPaintHostAdapter.cpp
@@ -357,6 +368,8 @@ qt_add_executable(SankoCanvasEdgeLock
     src/LayerTiles.h
     src/camera/ShotCamera.cpp
     src/camera/ShotCamera.h
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
     src/PerspectiveTool.cpp
     src/PerspectiveTool.h
     src/SankoPaintHostAdapter.cpp
@@ -416,6 +429,8 @@ qt_add_executable(SankoCanvasSizeLock
     src/LayerTiles.h
     src/camera/ShotCamera.cpp
     src/camera/ShotCamera.h
+    src/camera/Camera3D.cpp
+    src/camera/Camera3D.h
 )
 target_include_directories(SankoCanvasSizeLock PRIVATE src)
 target_link_libraries(SankoCanvasSizeLock PRIVATE Qt6::Widgets Qt6::Svg
@@ -523,14 +538,10 @@ target_sources(SankoCameraTest PRIVATE
     tests/Model3DChecks.h)
 # CAMERA PHASE 4, ROUND 4A (2026-12-12): THE 3D SHOT CAMERA'S ENGINE, NO UI YET - the camera in the set, its keys and
 # evaluation (src/camera/Camera3D), a panel drawn through it with cards, models, Layer Order and Depth-Tested
-# (src/camera/Shot3D; the set's pictures in src/scene3d/ModelRenderer). As round 3A's engine was, NOT YET IN
-# SankoTV.exe: the Camera family's (c4a) checks and its measurement slice (c4m) build it; round 4B links it into the
-# application. No new library: OpenGL through Qt GUI, the camera's maths in SankoTV's own code.
+# (src/camera/Shot3D; the set's pictures in src/scene3d/ModelRenderer). Round 4B (2026-12-14) linked both into
+# SankoTV.exe (its source list, above, which the Camera family takes whole); the Camera family's (c4a) checks and its
+# measurement slice (c4m) are here. No new library: OpenGL through Qt GUI, the camera's maths in SankoTV's own code.
 target_sources(SankoCameraTest PRIVATE
-    src/camera/Camera3D.cpp
-    src/camera/Camera3D.h
-    src/camera/Shot3D.cpp
-    src/camera/Shot3D.h
     tests/Camera3DChecks.cpp
     tests/Camera3DChecks.h)
 # The (c4m) measurements draw the sample room (made for SankoTV, as the lifecycle family's (l3) checks import it).

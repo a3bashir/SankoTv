@@ -257,7 +257,8 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
         } else {
             paintLayersPlaced(p, panel, neutral(stage), stage, QTransform(), target, options.at, placer, true);
         }
-        fillOutsideFrame(p, stage, frame.rect());
+        if (!options.cover) // a covering frame has nothing outside it in the target (the 2D drawShot's way)
+            fillOutsideFrame(p, stage, frame.rect());
     }
     st.cardsMs = clock.nsecsElapsed() / 1e6;
     if (straight) {

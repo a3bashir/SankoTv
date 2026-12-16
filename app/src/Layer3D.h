@@ -200,6 +200,16 @@ public:
     // The project has been closed: all of that, what was known of its models, and OpenGL off.
     void close();
 
+    // A 3D SCENE'S FRAME (Camera Phase 4, round 4B): the panel through the scene's 3D camera at `view`, `out` pixels,
+    // the frame fitted (or covering) and black outside it - its 3D layers drawn live as models in the set (decision 7),
+    // its drawings as cards at their Depth, the white backdrop (camera/Shot3D.h). Without OpenGL 3.3 (answer 10) or
+    // for a model that cannot be read, a 3D layer's last picture stands as a card. The models stay held until rest().
+    QImage shot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
+                  bool cover, double at, QString *error = nullptr);
+    // THE DRIVER CHECK (answer 10): whether this computer's graphics driver draws OpenGL 3.3 - asked once a run; a
+    // renderer made only to ask is let go again. `*why`, when it does not: the greyed 3D switch's tooltip.
+    bool canDraw3D(QString *why = nullptr);
+    int shots3DForTest() const;
     // True while the renderer and its OpenGL context exist.
     bool openGlOn() const;
     // What draws, as OpenGL names it; empty while OpenGL is off.
@@ -223,5 +233,9 @@ private:
     struct Private;
     std::unique_ptr<Private> d;
 };
+
+// The 3D camera's drawing as ShotCamera asks for it (shotcam::setDraw3D): Host::instance().shot3D.
+QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
+                  bool cover, double at);
 
 } // namespace layer3d

@@ -1,5 +1,6 @@
 #include "camera/ShotCamera.h"
 
+#include "camera/Camera3D.h"
 #include "StoryboardModel.h"
 
 #include <QCoreApplication>
@@ -34,9 +35,35 @@ CameraState neutral(const QSize &canvas)
     return s;
 }
 
+namespace {
+// The 2D framing alone (a 3D scene's frame that its 2D framing draws exactly is that framing to every 2D path).
+bool same2D(const CameraState &a, const CameraState &b)
+{
+    return a.cx == b.cx && a.cy == b.cy && a.zoom == b.zoom && a.rotation == b.rotation;
+}
+Draw3D g_draw3D = nullptr;
+} // namespace
+
+bool needs3D(const CameraState &state)
+{
+    return state.view3D && !state.view3D->exact2D;
+}
+
+void setDraw3D(Draw3D draw)
+{
+    g_draw3D = draw;
+}
+
+bool hasDraw3D()
+{
+    return g_draw3D != nullptr;
+}
+
 bool isNeutral(const CameraState &state, const QSize &canvas)
 {
-    return state == neutral(canvas);
+    if (needs3D(state) && g_draw3D)
+        return false;
+    return same2D(state, neutral(canvas));
 }
 
 CameraState neutral(const Stage &stage)
@@ -51,7 +78,9 @@ CameraState neutral(const Stage &stage)
 
 bool isNeutral(const CameraState &state, const Stage &stage)
 {
-    return state == neutral(stage);
+    if (needs3D(state) && g_draw3D)
+        return false;
+    return same2D(state, neutral(stage));
 }
 
 bool takesOldPath(const CameraState &state, const Stage &stage)
@@ -280,7 +309,13 @@ double keyFrame(const Scene &scene, const CameraKey &key, int fps, int filmStart
 
 QVector<CameraKey> keysKeepingFrames(const Scene &scene, int fps, const QVector<PanelSpan> &after)
 {
-    QVector<CameraKey> out = scene.camera.keys;
+    return keysKeepingFrames(scene, scene.camera.keys, fps, after);
+}
+
+QVector<CameraKey> keysKeepingFrames(const Scene &scene, const QVector<CameraKey> &keys, int fps,
+                                     const QVector<PanelSpan> &after)
+{
+    QVector<CameraKey> out = keys;
     if (after.isEmpty())
         return out;
     QVector<int> starts;
@@ -338,8 +373,22 @@ CameraKey makePinnedKey(double filmFrame, int fps, const CameraState &state, Eas
     CameraKey key;
     key.pinned = true;
     key.time = filmFrame / qMax(1, fps);
-    key.state = state;
     key.ease = e;
+    setKeyState(key, state); // an evaluated 3D scene's camera (round 4B): its 3D framing is the key's
+    return key;
+}
+
+CameraKey makePinnedKeyLike(double filmFrame, int fps, const CameraKey &like)
+{
+    CameraKey key = makePinnedKey(filmFrame, fps, like.state, like.ease);
+    key.state3D = like.state3D;
+    return key;
+}
+
+CameraKey makeKeyLike(const Scene &scene, int panelIndex, int frameInPanel, int fps, const CameraKey &like)
+{
+    CameraKey key = makeKey(scene, panelIndex, frameInPanel, fps, like.state, like.ease);
+    key.state3D = like.state3D;
     return key;
 }
 
@@ -370,8 +419,8 @@ CameraKey makeKey(const Scene &scene, int panelIndex, int frameInPanel,
                   int fps, const CameraState &state, Ease e)
 {
     CameraKey key;
-    key.state = state;
     key.ease = e;
+    setKeyState(key, state); // an evaluated 3D scene's camera (round 4B): its 3D framing is the key's
     if (panelIndex < 0 || panelIndex >= scene.panels.size())
         return key;
     const Panel *panel = scene.panels.at(panelIndex);
@@ -384,6 +433,15 @@ CameraKey makeKey(const Scene &scene, int panelIndex, int frameInPanel,
 CameraState evaluate(const Scene &scene, double sceneFrame, int fps,
                      const QSize &canvas, int filmStart)
 {
+    if (scene.camera.is3D) {
+        // A 3D SCENE (round 4B): its 3D camera, beside the nearest 2D framing (keys' space).
+        auto view = std::make_shared<View3D>();
+        view->world = sceneWorld(scene);
+        view->camera = evaluateScene3D(scene, sceneFrame, fps, filmStart);
+        CameraState s = nearest2D(view->camera, view->world);
+        s.view3D = view;
+        return s;
+    }
     struct Live
     {
         double frame;
@@ -452,8 +510,28 @@ CameraState evaluateAtPanel(const Scene &scene, int panelIndex,
     const QSize canvas = panel.cameraCanvas();
     if (scene.camera.isEmpty())
         return toPanelSpace(panel, neutral(canvas));
-    return toPanelSpace(panel, evaluate(scene, panelStartFrame(scene, panelIndex, fps) + frameInPanel,
-                                        fps, canvas, filmStart));
+    CameraState s = toPanelSpace(panel, evaluate(scene, panelStartFrame(scene, panelIndex, fps) + frameInPanel,
+                                                 fps, canvas, filmStart));
+    if (s.view3D) {
+        // WHETHER THE 2D FRAMING DRAWS THIS FRAME EXACTLY (View3D::exact2D): aimed straight ahead with the set's lens,
+        // short of the picture plane, its frame inside the stage (beyond it the 3D camera sees the white backdrop, the
+        // 2D one black), and no model in the panel (a 3D layer is drawn live in the set). Then a 2D scene switched to
+        // 3D is drawn by exactly the paths it was drawn by before.
+        auto view = std::make_shared<View3D>(*s.view3D);
+        CameraState twin;
+        double lensTimes = 0.0;
+        bool exact = to2D(view->camera, view->world, &twin, &lensTimes) && lensTimes == 1.0 && !panelHasModels(panel);
+        if (exact) {
+            const Stage stage = panel.stage();
+            const QRectF stageRect(QPointF(0, 0), QSizeF(stage.canvas));
+            for (const QPointF &corner : frameQuad(s, stage))
+                if (!stageRect.adjusted(-1e-6, -1e-6, 1e-6, 1e-6).contains(corner))
+                    exact = false;
+        }
+        view->exact2D = exact;
+        s.view3D = view;
+    }
+    return s;
 }
 
 QPolygonF frameQuad(const CameraState &state, const Stage &stage)
@@ -620,6 +698,8 @@ bool offBaseFraming(const CameraState &state, const Stage &stage)
 
 bool layeredShot(const Panel &panel, const CameraState &state, const Stage &stage)
 {
+    if (needs3D(state) && g_draw3D)
+        return true; // the 3D camera's own drawing (round 4B), through the layered functions
     return offBaseFraming(state, stage) && panel.hasDepth();
 }
 
@@ -1244,6 +1324,15 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
         << quint64(stage.origin.x()) << quint64(stage.origin.y())
         << quint64(size.width()) << quint64(size.height()) << quint64(kind)
         << panel.uid.value();
+    // A frame the 3D camera draws (round 4B): its camera and its set, every number of them.
+    if (needs3D(state)) {
+        const CameraState3D &c = state.view3D->camera;
+        const World &w = state.view3D->world;
+        key << quint64(0x3344ull) << bits(c.place.x) << bits(c.place.y) << bits(c.place.z) << bits(c.pan)
+            << bits(c.tilt) << bits(c.roll) << bits(c.lens) << quint64(c.hasTarget ? 1 : 0) << bits(c.target.x)
+            << bits(c.target.y) << bits(c.target.z) << bits(w.plane) << bits(w.lens) << bits(w.frame.width())
+            << bits(w.frame.height()) << bits(w.centre.x()) << bits(w.centre.y());
+    }
     // The keys themselves are in the fingerprint (Panel::appendMotion); the time only
     // where a layer moves, so a still panel's pictures are one entry whatever `at`.
     if (panel.hasMotion())
@@ -1304,6 +1393,8 @@ QImage renderShot(const Panel &panel, const CameraState &state, const Stage &sta
     frame.fill(Qt::black);
     if (out.isEmpty() || stage.canvas.isEmpty())
         return frame;
+    if (needs3D(state) && g_draw3D) // the 3D camera's frame (round 4B): black outside the frame, as below
+        return g_draw3D(panel, stage, *state.view3D, out, false, at).convertToFormat(QImage::Format_RGBX8888);
     const QRectF target(QPointF(0, 0), out);
     QPainter p(&frame);
     paintLayers(p, panel, state, stage, shotTransform(state, stage, target), target, QColor(), at);
@@ -1318,6 +1409,15 @@ void drawShot(QPainter &painter, const Panel &panel, const Stage &stage,
 {
     if (stage.canvas.isEmpty())
         return;
+    if (needs3D(state) && g_draw3D) {
+        // The 3D camera's frame (round 4B), drawn at the device's own pixels into the target.
+        const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+        const QSize out(qMax(1, qRound(target.width() * dpr)), qMax(1, qRound(target.height() * dpr)));
+        QImage picture = g_draw3D(panel, stage, *state.view3D, out, cover, at);
+        picture.setDevicePixelRatio(dpr);
+        painter.drawImage(target, picture);
+        return;
+    }
     QRectF visible = target;
     if (painter.hasClipping())
         visible &= painter.clipBoundingRect();
@@ -1333,6 +1433,24 @@ QImage stageImage(const Panel &panel, const CameraState &state, const Stage &sta
     if (target.isEmpty() || stage.canvas.isEmpty())
         return image;
     QPainter p(&image);
+    if (needs3D(state) && g_draw3D && !stage.frame.isEmpty()) {
+        // A 3D CAMERA (round 4B; phase4-plan.md, "same picture everywhere"): the whole stage as the canvas shows it -
+        // the frame held still at its place, the camera's picture in it, and round it what the same camera sees with
+        // a lens as much shorter as the stage reaches past the frame. Without a margin it is the shot.
+        const QPointF c = stage.frameCentre();
+        const double halfW = stage.frame.width() / 2.0, halfH = stage.frame.height() / 2.0;
+        const double times = qMax(1.0, qMax(qMax(c.x(), stage.canvas.width() - c.x()) / halfW,
+                                            qMax(c.y(), stage.canvas.height() - c.y()) / halfH));
+        const double k = target.width() / double(stage.canvas.width()); // target px per stage px
+        const QRectF area((c.x() - halfW * times) * k, (c.y() - halfH * times) * k, 2.0 * halfW * times * k,
+                          2.0 * halfH * times * k);
+        View3D view = *state.view3D;
+        view.camera.lens = view.camera.lens / times;
+        const QSize out(qMax(1, qRound(area.width())), qMax(1, qRound(area.height())));
+        p.drawImage(area, g_draw3D(panel, stage, view, out, true, at));
+        p.end();
+        return image;
+    }
     paintLayers(p, panel, state, stage,
                 QTransform::fromScale(target.width() / double(stage.canvas.width()),
                                       target.height() / double(stage.canvas.height())),
@@ -1368,6 +1486,36 @@ QImage stageThumb(const Panel &panel, const CameraState &state, const Stage &sta
 {
     return cachedThumb(depthKey(panel, state, stage, size, 2, at),
                        [&] { return stageImage(panel, state, stage, size, at); });
+}
+
+QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &state, double times, const QSize &out,
+                     double at)
+{
+    if (!state.view3D || !g_draw3D || out.isEmpty() || stage.canvas.isEmpty() || !(times >= 1.0))
+        return QImage();
+    // One picture kept (the canvas asks at every paint): drawn again when the panel, the camera, the size or the
+    // place in the panel changes.
+    static QVector<quint64> keptKey;
+    static QImage kept;
+    QVector<quint64> key = depthKey(panel, state, stage, out, 7, at);
+    const CameraState3D &c = state.view3D->camera;
+    for (double v : {times, c.place.x, c.place.y, c.place.z, c.pan, c.tilt, c.roll, c.lens,
+                     state.view3D->world.lens, state.view3D->world.frame.width()}) {
+        quint64 b = 0;
+        memcpy(&b, &v, sizeof(b));
+        key << b;
+    }
+    if (key == keptKey && !kept.isNull())
+        return kept;
+    // `times` the frame each way, about its centre: the same camera with a lens `times` shorter (a pinhole camera's
+    // picture only widens), so the frame's part of the picture is the shot exactly.
+    View3D view = *state.view3D;
+    view.camera.lens = view.camera.lens / times;
+    // Covering `out` (not fitted in it): `out` is the frame's shape to a pixel's rounding, and a fitted picture would
+    // leave a band of that pixel unpainted at an edge.
+    kept = g_draw3D(panel, stage, view, out, true, at);
+    keptKey = key;
+    return kept;
 }
 
 void warmShot(const Panel &panel, const Stage &stage, const CameraState &state, const QRectF &target,
@@ -2028,10 +2176,28 @@ QString timecodeText(int filmFrame, int fps)
 
 namespace {
 
-QJsonObject keysJson(const Scene &scene, const QPointF &frameOrigin)
+QJsonArray vec3Json(const Vec3 &v)
+{
+    return QJsonArray{v.x, v.y, v.z};
+}
+
+bool vec3FromJson(const QJsonValue &value, Vec3 *out)
+{
+    const QJsonArray a = value.toArray();
+    if (a.size() != 3)
+        return false;
+    const Vec3 v(a.at(0).toDouble(qQNaN()), a.at(1).toDouble(qQNaN()), a.at(2).toDouble(qQNaN()));
+    if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+        return false;
+    *out = v;
+    return true;
+}
+
+// One list of keys: the 2D camera's framing (x, y, zoom, rotation), or with `with3D` the 3D camera's (round 4B).
+QJsonArray keyListJson(const Scene &scene, const QVector<CameraKey> &list, const QPointF &frameOrigin, bool with3D)
 {
     QJsonArray keys;
-    for (const CameraKey &key : scene.camera.keys) {
+    for (const CameraKey &key : list) {
         QJsonObject k;
         if (key.pinned) { // Phase 2E: its time, stranded or not
             k[QStringLiteral("pinned")] = true;
@@ -2043,17 +2209,48 @@ QJsonObject keysJson(const Scene &scene, const QPointF &frameOrigin)
             k[QStringLiteral("panel")] = index;
             k[QStringLiteral("at")] = key.at;
         }
-        k[QStringLiteral("x")] = key.state.cx - frameOrigin.x();
-        k[QStringLiteral("y")] = key.state.cy - frameOrigin.y();
-        k[QStringLiteral("zoom")] = key.state.zoom;
-        k[QStringLiteral("rotation")] = key.state.rotation;
+        if (with3D) {
+            const CameraState3D &s = key.state3D;
+            k[QStringLiteral("place")] = vec3Json(s.place);
+            k[QStringLiteral("pan")] = s.pan;
+            k[QStringLiteral("tilt")] = s.tilt;
+            k[QStringLiteral("roll")] = s.roll;
+            k[QStringLiteral("lens")] = s.lens;
+            if (s.hasTarget)
+                k[QStringLiteral("target")] = vec3Json(s.target);
+        } else {
+            k[QStringLiteral("x")] = key.state.cx - frameOrigin.x();
+            k[QStringLiteral("y")] = key.state.cy - frameOrigin.y();
+            k[QStringLiteral("zoom")] = key.state.zoom;
+            k[QStringLiteral("rotation")] = key.state.rotation;
+        }
         k[QStringLiteral("ease")] = easeName(key.ease);
         keys.append(k);
     }
-    if (keys.isEmpty())
-        return QJsonObject();
+    return keys;
+}
+
+QJsonObject keysJson(const Scene &scene, const QPointF &frameOrigin)
+{
+    const SceneCamera &camera = scene.camera;
+    const QJsonArray keys = keyListJson(scene, camera.keys2D(), frameOrigin, false);
+    if (!camera.made3D) {
+        // A scene never switched to 3D writes exactly what it wrote before round 4B.
+        if (keys.isEmpty())
+            return QJsonObject();
+        QJsonObject root;
+        root[QStringLiteral("keys")] = keys;
+        return root;
+    }
+    // VERSION 11: the scene's 3D camera - whether it is in use, its lens, its own keys, and the 2D keys' print when it
+    // last went back to 2D (answer 2) - beside the 2D keys, which stay "keys".
     QJsonObject root;
     root[QStringLiteral("keys")] = keys;
+    root[QStringLiteral("is3D")] = camera.is3D;
+    root[QStringLiteral("lens3D")] = camera.lens3D;
+    root[QStringLiteral("keys3D")] = keyListJson(scene, camera.keys3D(), frameOrigin, true);
+    if (camera.print2D != 0)
+        root[QStringLiteral("print2D")] = QString::number(camera.print2D);
     return root;
 }
 
@@ -2071,38 +2268,57 @@ QJsonObject toFrameSpaceJson(const Scene &scene, const QPointF &frameOrigin)
 
 void keysToStage(Scene &scene, const QPointF &frameOrigin)
 {
-    for (CameraKey &key : scene.camera.keys) {
+    // The 2D keys, whichever list holds them (round 4B). A 3D key's framing is in metres: its 2D one is made again
+    // from it (refreshNearest2D).
+    for (CameraKey &key : scene.camera.is3D ? scene.camera.other : scene.camera.keys) {
         key.state.cx += frameOrigin.x();
         key.state.cy += frameOrigin.y();
     }
+    refreshNearest2D(scene);
 }
 
-void fromJson(const QJsonObject &obj, Scene &scene, int *dropped)
+namespace {
+// A list of keys from the file; a key out of range is dropped and counted.
+QVector<CameraKey> keyListFromJson(const QJsonArray &keys, const Scene &scene, bool with3D, int *bad)
 {
-    scene.camera.keys.clear();
-    int bad = 0;
-    const QJsonArray keys = obj.value(QStringLiteral("keys")).toArray();
+    QVector<CameraKey> out;
     for (const QJsonValue &v : keys) {
         const QJsonObject k = v.toObject();
         const bool pinned = k.value(QStringLiteral("pinned")).toBool(false);
         const double time = k.value(QStringLiteral("time")).toDouble(-1.0);
         const int index = k.value(QStringLiteral("panel")).toInt(-1);
         const double at = k.value(QStringLiteral("at")).toDouble(-1.0);
-        CameraState s;
-        s.cx = k.value(QStringLiteral("x")).toDouble(qQNaN());
-        s.cy = k.value(QStringLiteral("y")).toDouble(qQNaN());
-        s.zoom = k.value(QStringLiteral("zoom")).toDouble(qQNaN());
-        s.rotation = k.value(QStringLiteral("rotation")).toDouble(qQNaN());
         const bool where = pinned
             ? std::isfinite(time) && time >= 0.0
             : index >= 0 && index < scene.panels.size() && std::isfinite(at) && at >= 0.0
                 && at <= 1.0;
-        const bool ok = where
-            && std::isfinite(s.cx) && std::isfinite(s.cy)
-            && std::isfinite(s.zoom) && s.zoom >= 0.01 && s.zoom <= 100.0
-            && std::isfinite(s.rotation);
+        CameraState s;
+        CameraState3D s3;
+        bool ok = where;
+        if (with3D) {
+            ok = ok && vec3FromJson(k.value(QStringLiteral("place")), &s3.place);
+            s3.pan = k.value(QStringLiteral("pan")).toDouble(qQNaN());
+            s3.tilt = k.value(QStringLiteral("tilt")).toDouble(qQNaN());
+            s3.roll = k.value(QStringLiteral("roll")).toDouble(qQNaN());
+            s3.lens = k.value(QStringLiteral("lens")).toDouble(qQNaN());
+            ok = ok && std::isfinite(s3.pan) && std::isfinite(s3.tilt) && s3.tilt >= -90.0 && s3.tilt <= 90.0
+                && std::isfinite(s3.roll) && std::isfinite(s3.lens) && s3.lens >= kLens3DLeast
+                && s3.lens <= kLens3DMost;
+            if (k.contains(QStringLiteral("target"))) {
+                s3.hasTarget = true;
+                ok = ok && vec3FromJson(k.value(QStringLiteral("target")), &s3.target);
+            }
+        } else {
+            s.cx = k.value(QStringLiteral("x")).toDouble(qQNaN());
+            s.cy = k.value(QStringLiteral("y")).toDouble(qQNaN());
+            s.zoom = k.value(QStringLiteral("zoom")).toDouble(qQNaN());
+            s.rotation = k.value(QStringLiteral("rotation")).toDouble(qQNaN());
+            ok = ok && std::isfinite(s.cx) && std::isfinite(s.cy)
+                && std::isfinite(s.zoom) && s.zoom >= 0.01 && s.zoom <= 100.0
+                && std::isfinite(s.rotation);
+        }
         if (!ok) {
-            ++bad;
+            ++*bad;
             continue;
         }
         CameraKey key;
@@ -2114,8 +2330,34 @@ void fromJson(const QJsonObject &obj, Scene &scene, int *dropped)
             key.at = at;
         }
         key.state = s;
+        key.state3D = s3;
         key.ease = easeFromName(k.value(QStringLiteral("ease")).toString());
-        scene.camera.keys.append(key);
+        out.append(key);
+    }
+    return out;
+}
+} // namespace
+
+void fromJson(const QJsonObject &obj, Scene &scene, int *dropped)
+{
+    scene.camera = SceneCamera();
+    int bad = 0;
+    scene.camera.keys = keyListFromJson(obj.value(QStringLiteral("keys")).toArray(), scene, false, &bad);
+    if (obj.contains(QStringLiteral("keys3D"))) {
+        // VERSION 11 (round 4B): the scene's 3D camera. Its lens within the 3D camera's range; its keys' 2D framings
+        // are the nearest ones (nearest2D), in the keys' space - keysToStage moves them with the 2D keys.
+        SceneCamera &camera = scene.camera;
+        camera.made3D = true;
+        camera.lens3D = qBound(kLens3DLeast, obj.value(QStringLiteral("lens3D")).toDouble(kSwitchLensMm), kLens3DMost);
+        if (!std::isfinite(camera.lens3D))
+            camera.lens3D = kSwitchLensMm;
+        camera.print2D = obj.value(QStringLiteral("print2D")).toString().toULongLong();
+        camera.other = keyListFromJson(obj.value(QStringLiteral("keys3D")).toArray(), scene, true, &bad);
+        if (obj.value(QStringLiteral("is3D")).toBool(false)) {
+            camera.keys.swap(camera.other);
+            camera.is3D = true;
+        }
+        refreshNearest2D(scene); // the 3D keys' 2D framings, in the keys' space
     }
     if (dropped)
         *dropped = bad;
@@ -2126,11 +2368,28 @@ void remapForResize(SceneCamera &camera, const Stage &oldStage,
 {
     if (oldStage.frame.isEmpty() || newStage.frame.isEmpty())
         return;
-    for (CameraKey &key : camera.keys) {
-        key.state.cx += offset.x();
-        key.state.cy += offset.y();
-        key.state.zoom *= newStage.frame.width() / double(oldStage.frame.width());
-    }
+    const double k = newStage.frame.width() / double(oldStage.frame.width());
+    // Both lists' 2D framings (round 4B: a 3D key's is its nearest one, which moves the same way).
+    for (QVector<CameraKey> *list : {&camera.keys, &camera.other})
+        for (CameraKey &key : *list) {
+            key.state.cx += offset.x();
+            key.state.cy += offset.y();
+            key.state.zoom *= k;
+        }
+    // A 3D key's place: the set's metres across are the frame's pixels over k (the frame centre-anchored, as the art
+    // is), its distance to the picture plane over k as the zoom is - exactly the 2D keys' change for a camera aimed
+    // straight ahead. A target is a point of the set: across over k, its depth as it was.
+    if (k != 1.0)
+        for (CameraKey &key : camera.is3D ? camera.keys : camera.other) {
+            CameraState3D &s = key.state3D;
+            s.place.x /= k;
+            s.place.y /= k;
+            s.place.z = (kPlaneMetres + s.place.z) / k - kPlaneMetres;
+            if (s.hasTarget) {
+                s.target.x /= k;
+                s.target.y /= k;
+            }
+        }
 }
 
 // --- The quick moves (Phase 1D) ----------------------------------------------

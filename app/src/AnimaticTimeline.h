@@ -275,6 +275,7 @@ public:
     QVariantList cameraKeysForTest() const;
     QVariantList cameraSegmentsForTest() const;
     double cameraRowOpacityForTest() const;
+    QVector<QRectF> camera3DMarksForTest() const { return camera3DMarkRects(); } // (round 4B: the "3D" marks)
 
     // THE LAYER ROW (batch I-1, 2026-11-24; Figma I-1 693:755, option A, approved): a 28 px
     // row under CAMERA, there while any layer of the project has motion kept (no project
@@ -494,6 +495,9 @@ private:
         bool stranded = false; // ...and outside its scene (hollow grey; strandedMarks)
     };
     QVector<CameraMark> cameraMarks() const;
+    // THE "3D" MARK (round 4B; Figma C4-1 section 2): where each scene that uses the 3D camera shows it, at its start
+    // on the CAMERA row (screen px); none in a project without one.
+    QVector<QRectF> camera3DMarkRects() const;
     // The STRANDED pinned keys (Phase 2E, D17): drawn hollow at their time,
     // never a segment, never numbered among the live keys, never dragged.
     QVector<CameraMark> strandedMarks() const;

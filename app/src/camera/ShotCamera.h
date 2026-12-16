@@ -119,13 +119,18 @@ int strandedCount(const Scene &scene, int fps, int filmStart);
 double keyFilmFrame(const CameraKey &key, int fps);
 int liveKeyCount(const Scene &scene, int fps = 24, int filmStart = 0);
 int liveKeysOnPanel(const Scene &scene, const Panel *panel);
-// A key set at frame `frameInPanel` of panel `panelIndex`.
+// A key set at frame `frameInPanel` of panel `panelIndex`. A state evaluated in a 3D scene (round 4B: its view3D)
+// gives the key its 3D framing too; the key's own state never holds a view3D.
 CameraKey makeKey(const Scene &scene, int panelIndex, int frameInPanel,
                   int fps, const CameraState &state,
                   Ease ease = Ease::EaseInOut);
 // A key PINNED at film frame `filmFrame` (Phase 2E).
 CameraKey makePinnedKey(double filmFrame, int fps, const CameraState &state,
                         Ease ease = Ease::EaseInOut);
+// The same key - its framing (2D and 3D) and ease - set at another place, or pinned at another time (round 4B: a key
+// moved, pinned or copied keeps its 3D framing).
+CameraKey makeKeyLike(const Scene &scene, int panelIndex, int frameInPanel, int fps, const CameraKey &like);
+CameraKey makePinnedKeyLike(double filmFrame, int fps, const CameraKey &like);
 // THE LOCKED SCENE'S KEYS (batch F1, 2026-11-12; the user's decision 4): `scene`'s
 // keys once its panels are `after` - each panel's uid and frames at `fps`, in order -
 // with every anchored key kept on the scene frame it has now: on its own panel while
@@ -134,6 +139,10 @@ CameraKey makePinnedKey(double filmFrame, int fps, const CameraState &state,
 // length does not change) leaves the camera move playing as before. A pinned key, or
 // one whose panel is not in the scene, is kept as it is. (PanelSpan: CameraModel.h.)
 QVector<CameraKey> keysKeepingFrames(const Scene &scene, int fps, const QVector<PanelSpan> &after);
+// The same for another list of the scene's keys (round 4B: the kept list of a scene with a 2D and a 3D one,
+// SceneCamera::other) - each key timed in `scene` as it is now.
+QVector<CameraKey> keysKeepingFrames(const Scene &scene, const QVector<CameraKey> &keys, int fps,
+                                     const QVector<PanelSpan> &after);
 // The words an edit that strands or un-strands pinned keys adds to its
 // undo text: " (1 pinned camera key now outside scene 2)", " (2 pinned
 // camera keys back inside scene 2)"; empty when the count is unchanged.
@@ -150,6 +159,24 @@ CameraState evaluate(const Scene &scene, double sceneFrame, int fps,
 // The camera at frame `frameInPanel` of a panel, in that panel's stage px.
 CameraState evaluateAtPanel(const Scene &scene, int panelIndex,
                             int frameInPanel, int fps, int filmStart = 0);
+// A 3D SCENE (round 4B): both return its 3D camera at that frame in the state's view3D, beside the nearest 2D framing
+// (Camera3D.h, nearest2D); evaluateAtPanel also says whether that 2D framing draws the panel exactly (View3D::exact2D).
+// A frame that needs the 3D camera (needs3D) is drawn by the drawing installed with setDraw3D - the set's models
+// live, the cards at their Depth, the white backdrop - through the same functions every consumer calls (renderShot,
+// drawShot, shotThumb): isNeutral is false for it and layeredShot / layeredPaint true. With nothing installed (a
+// program without the 3D engine) its 2D framing is drawn.
+bool needs3D(const CameraState &state);
+using Draw3D = QImage (*)(const Panel &panel, const Stage &stage, const View3D &view, const QSize &out, bool cover,
+                          double at);
+void setDraw3D(Draw3D draw);
+bool hasDraw3D();
+// THE CAMERA TOOL'S VIEW IN A 3D SCENE (round 4B; Figma C4-1 section 2, the user's answer 1: "the canvas looks through
+// the camera; the frame holds still and the set moves under it"). The 3D camera of `state` seen over the stage's frame
+// at its base place grown `times` each way about its centre (`times` >= 1), as a picture of `out` pixels: its middle
+// 1/times each way is the shot exactly, the rest what a wider lens shows round it. Null without a 3D camera or the 3D
+// drawing. One picture is kept, drawn again only when the panel, the camera, the size or `at` changes.
+QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &state, double times, const QSize &out,
+                     double at = 0.0);
 
 // The frame as a quad in canvas px (rotated about its centre). Its size is
 // the stage's FRAME over the zoom (Phase 2A); without a margin, the canvas.

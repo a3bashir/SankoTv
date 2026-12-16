@@ -1,6 +1,8 @@
 #include "Layer3D.h"
 
 #include "ModelRenderer.h"
+#include "camera/Camera3D.h"
+#include "camera/Shot3D.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -48,6 +50,9 @@ struct Host::Private
     int liveSlow = -1; // the checks': 1 always slow, 0 never, -1 as timed
     int halfPictures = 0;
     int sharpPictures = 0; // round 3D: sharp pictures drawn (refreshSharp)
+    int shots3D = 0;       // round 4B: frames drawn through a 3D scene's camera (shot3D)
+    int driverChecked = 0; // round 4B: 0 not asked yet, 1 OpenGL 3.3 draws, -1 it does not (canDraw3D)
+    int driverProbes = 0;  // renderers made only to ask the driver (canDraw3D), let go again
 
     // One name for a file however it is spelt (Windows compares names without case).
     static QString key(const QString &file)
@@ -505,6 +510,77 @@ void Host::close()
     rest();
     d->facts.clear();
     d->renderer.reset();
+}
+
+QImage Host::shot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
+                    bool cover, double at, QString *error)
+{
+    // THE SET: each 3D layer of the panel as a model where decision 7 stands it - when OpenGL can draw it. Without
+    // (answer 10), or for a model that cannot be read, the layer's last picture stands as a card.
+    QVector<shotcam::SetLayer> set;
+    sanko3d::ModelRenderer *renderer = nullptr;
+    if (!d->noOpenGl && shotcam::panelHasModels(panel)) {
+        if (!d->renderer) {
+            d->renderer = std::make_unique<sanko3d::ModelRenderer>();
+            ++d->renderersMade;
+        }
+        QString why;
+        if (d->renderer->ready(&why)) {
+            renderer = d->renderer.get();
+            for (int i = 0; i < panel.layers.size(); ++i) {
+                const Layer &layer = panel.layers.at(i);
+                if (!layer.is3D())
+                    continue;
+                if (const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr))
+                    set.append(shotcam::setLayerFromPhase3(layer, i, *model, view.world, stage.frame));
+            }
+        } else {
+            d->renderer.reset();
+            if (error)
+                *error = why;
+        }
+    }
+    shotcam::Shot3DOptions options;
+    options.at = at;
+    options.cover = cover;
+    ++d->shots3D;
+    return shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, nullptr, error);
+}
+
+bool Host::canDraw3D(QString *why)
+{
+    // THE DRIVER CHECK (answer 10; Figma C4-1 section 1): asked once a run, the first time the Camera bar shows. A
+    // renderer made only to ask is let go again, so a project without a 3D layer keeps OpenGL off (answer A).
+    if (d->noOpenGl) {
+        if (why)
+            *why = QStringLiteral("This computer's graphics driver has no OpenGL 3.3");
+        return false;
+    }
+    if (d->driverChecked == 0) {
+        const bool had = d->renderer != nullptr;
+        if (!had) { // (not counted with the renderers made to draw: renderersMadeForTest counts those)
+            d->renderer = std::make_unique<sanko3d::ModelRenderer>();
+            ++d->driverProbes;
+        }
+        QString reason;
+        d->driverChecked = d->renderer->ready(&reason) ? 1 : -1;
+        if (!had || d->driverChecked < 0)
+            d->renderer.reset();
+    }
+    if (d->driverChecked < 0 && why)
+        *why = QStringLiteral("This computer's graphics driver has no OpenGL 3.3");
+    return d->driverChecked > 0;
+}
+
+int Host::shots3DForTest() const
+{
+    return d->shots3D;
+}
+
+QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
+                  bool cover, double at)
+{
+    return Host::instance().shot3D(panel, stage, view, out, cover, at);
 }
 
 bool Host::openGlOn() const

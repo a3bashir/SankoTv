@@ -36,6 +36,7 @@
 #include "MediaCopyProgress.h" // its files copied into the project
 #include "ProjectMedia.h"
 #include "camera/ShotCamera.h"
+#include "camera/Camera3D.h" // the 3D shot camera's keys and switch (Camera Phase 4, round 4B)
 #include "ProjectResize.h"
 #include "StageMarginDialog.h"
 
@@ -2417,6 +2418,43 @@ private:
     bool m_on = false;
 };
 
+// THE SMALL MENU BUTTON RIGHT AFTER A SWITCH (round 4B2; Figma C4-3 section 1, approved 2026-12-14): the Ease field's
+// own chevron (8 x 4 px, 1.4 px, round ends, #dddddd) on a flat button 24 px high; under the pointer, and while its menu
+// is up, the frame's ground - the accent at 14 %, corners of 4. The frame draws it 7 px wide, the width of its
+// character; here it is 16, so that the drawn chevron has its 4 px either side and a pen can land on it.
+class CamMenuButton : public QAbstractButton
+{
+public:
+    explicit CamMenuButton(QWidget *parent) : QAbstractButton(parent)
+    {
+        setFixedSize(16, 24);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+    }
+    QSize sizeHint() const override { return size(); }
+    bool menuOpen = false;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        if (isEnabled() && (underMouse() || menuOpen)) {
+            QColor ground = SankoTheme::kPurple;
+            ground.setAlphaF(0.14);
+            p.setPen(Qt::NoPen);
+            p.setBrush(ground);
+            p.drawRoundedRect(QRectF(rect()), 4, 4);
+        }
+        QPen pen(isEnabled() ? QColor(0xdd, 0xdd, 0xdd) : QColor(0x66, 0x66, 0x66), 1.4);
+        pen.setCapStyle(Qt::RoundCap);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        const double cx = width() / 2.0, cy = height() / 2.0;
+        p.drawPolyline(QPolygonF({QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2), QPointF(cx + 4, cy - 2)}));
+    }
+};
+
 // A flat bar button with a drawn glyph: the key diamond, the delete cross,
 // or the previous / next key arrows (an arrowhead beside a small diamond).
 class CamBarButton : public QAbstractButton
@@ -2770,6 +2808,9 @@ private:
 StoryboardPage::StoryboardPage(QWidget *parent)
     : QWidget(parent)
 {
+    // A 3D scene's frames (Camera Phase 4, round 4B) are drawn through its camera by the 3D layers' host, wherever a
+    // shot is drawn: the canvas, the preview, the clips, the strip and the exports.
+    shotcam::setDraw3D(&layer3d::drawShot3D);
     m_layerFolder = new LayerFolder(this);
     m_layerFolder->setScenes(&m_scenes);
     setAttribute(Qt::WA_StyledBackground, true);
@@ -3498,6 +3539,7 @@ QWidget *StoryboardPage::createCenterColumn()
     createCameraPanel();     // floating over the canvas, shown with the Camera tool
     createStagePanel();      // in its place during Stage mode (batch 6c)
     createModel3DBar();      // in the Move bar's place while a 3D layer is the active one (round 3C)
+    createCamera3DBar();     // just above the Camera bar with the Camera tool in a 3D scene (round 4B)
     createPerspectiveModifier(); // shown with the Perspective tool
     createShapesPanel();     // floating over the canvas, shown with the Shapes tool
 
@@ -4568,6 +4610,8 @@ void StoryboardPage::createFloatingToolbar()
             m_cameraPanel->setVisible(on && !m_stageModeOn);
         if (on && m_syncCameraBar)
             m_syncCameraBar();
+        else if (m_syncCamera3DBar) // the 3D camera's bar goes with the Camera bar (round 4B)
+            m_syncCamera3DBar();
         if (m_canvas)
             m_canvas->update(); // the frame, its handles and the dim
     });
@@ -5294,14 +5338,71 @@ QWidget *StoryboardPage::createCameraPanel()
         d->setStyleSheet(QStringLiteral("background:#4d4d4d;border:none;"));
         row->addWidget(d, 0, Qt::AlignVCenter);
     };
-    auto addSwitch = [bar, row, &label](const QString &text, const QString &name) {
-        row->addWidget(label(text), 0, Qt::AlignVCenter);
+    auto addSwitch = [bar, row, &label](const QString &text, const QString &name, QLabel **labelOut = nullptr) {
+        QLabel *l = label(text);
+        row->addWidget(l, 0, Qt::AlignVCenter);
+        if (labelOut) { // a label greyed with its switch (#666666, the UI skill's section 10)
+            l->setStyleSheet(
+                QStringLiteral("QLabel{color:#cccccc;background:transparent;}QLabel:disabled{color:#666666;}"));
+            *labelOut = l;
+        }
         auto *s = new CamSwitch(bar);
         s->setObjectName(name);
         row->addWidget(s, 0, Qt::AlignVCenter);
         return s;
     };
 
+    // THE 3D SWITCH (Camera Phase 4, round 4B; Figma C4-1 section 1, decision 1): first, because it is the scene's own
+    // choice - it shows the scene at the playhead. One undo step; greyed, saying why, without OpenGL 3.3 (answer 10).
+    QLabel *label3D = nullptr;
+    CamSwitch *switch3D = addSwitch(QStringLiteral("3D"), QStringLiteral("cam3D"), &label3D);
+    label3D->setObjectName(QStringLiteral("cam3DLabel"));
+    switch3D->setToolTip(QStringLiteral("3D Camera"));
+    switch3D->onToggled = [this](bool on) { setScene3D(on); };
+    // THE 3D SWITCH'S MENU (round 4B2; Figma C4-3 section 1, the user's answer 1 of 2026-12-15): a small button right
+    // after the switch, and a right-click on the switch or on its label. It opens ABOVE the bar (aboveBar:
+    // sankopop::fromBar), never over the timeline, in the Ease menu's look to the number. Its one entry, Convert Again
+    // from 2D, is greyed in a scene never switched to 3D, its tooltip saying why. Not exec(): the menu is left to
+    // itself, as the 3D bar's Look menu is.
+    auto *menu3D = new CamMenuButton(bar);
+    menu3D->setObjectName(QStringLiteral("cam3DMenuButton"));
+    menu3D->setToolTip(QStringLiteral("3D Camera Menu"));
+    row->addWidget(menu3D, 0, Qt::AlignVCenter);
+    auto open3DMenu = [this, bar, menu3D] {
+        afterKeyboardBack([this, bar, menu3D] {
+            if (cameraCovered() || !menu3D->isEnabled())
+                return; // the preview is over the canvas: nothing in the bar edits a camera the artist cannot see
+            auto *menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("cam3DMenu"));
+            menu->setAttribute(Qt::WA_DeleteOnClose, true);
+            menu->setStyleSheet(QStringLiteral(
+                "QMenu{background:#212121;border:1px solid #2a2a2a;border-radius:6px;"
+                "padding:4px;color:#dddddd;}"
+                "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
+                "QMenu::item:selected{background:#333333;}"
+                "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+                "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"));
+            menu->setFont(cameraBarFont());
+            QAction *again = menu->addAction(QStringLiteral("Convert Again from 2D"));
+            again->setObjectName(QStringLiteral("cam3DConvertAgain"));
+            const QString off = convertAgainOffNote();
+            sankoGreyWithReason(menu, again, off, !off.isEmpty());
+            connect(again, &QAction::triggered, this, [this] { convertAgainFrom2D(); });
+            menu3D->menuOpen = true;
+            menu3D->update();
+            connect(menu, &QMenu::aboutToHide, menu3D, [menu3D] {
+                menu3D->menuOpen = false;
+                menu3D->update();
+            });
+            menu->popup(aboveBar(bar, menu3D, menu->sizeHint()));
+        });
+    };
+    connect(menu3D, &QAbstractButton::clicked, this, open3DMenu);
+    for (QWidget *w : {static_cast<QWidget *>(switch3D), static_cast<QWidget *>(label3D)}) {
+        w->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(w, &QWidget::customContextMenuRequested, this, open3DMenu);
+    }
+    divider();
     CamSwitch *animate = addSwitch(QStringLiteral("Animate"), QStringLiteral("camAnimate"));
     divider();
     auto *prev = new CamBarButton(CamBarButton::PrevKey, QString(), bar);
@@ -5369,16 +5470,24 @@ QWidget *StoryboardPage::createCameraPanel()
     ease->setObjectName(QStringLiteral("camEase"));
     row->addWidget(ease, 0, Qt::AlignVCenter);
     divider();
+    QLabel *insideLabel = nullptr; // greyed with it once a key turns a 3D camera (round 4B)
     CamSwitch *inside = addSwitch(QStringLiteral("Stay inside artwork"),
-                                  QStringLiteral("camStayInside"));
+                                  QStringLiteral("camStayInside"), &insideLabel);
+    insideLabel->setObjectName(QStringLiteral("camStayInsideLabel"));
     divider();
     CamSwitch *safe = addSwitch(QStringLiteral("Safe Area"), QStringLiteral("camSafeArea"));
     CamSwitch *title = addSwitch(QStringLiteral("Title Safe"), QStringLiteral("camTitleSafe"));
     // ITS WIDTH (batch 6c): Figma's spacing when the canvas has the room; tighter when
     // not, so the bar with its Stage button still fits the narrowest window (pf).
+    // ROUND 4B2: a fourth, tightest step. With the 3D switch's menu button the third (8, 5) came to 1164 px against a
+    // canvas of 1154 at the 1366 px window with every dock open - 14 px past its right edge, (pf) red in the first
+    // quick check. A spacing of 4 over the row's 25 gaps gives 1139 px, inside that canvas with 7 px either side.
+    // STILL OPEN, the user's to decide (HANDOFF 2026-12-15): that canvas is the one with the Layers panel dragged to
+    // its narrowest. With the docks at their first width the canvas at 1366 px is 1103 px, which the bar fitted until
+    // round 4B (1087 px); since 4B's 3D switch it is wider than that canvas (1143 px then, 1139 px now).
     bar->onFit = [this, bar, row] {
         int w = 0;
-        for (const QPoint &step : {QPoint(14, 10), QPoint(10, 7), QPoint(8, 5)}) { // edge, spacing
+        for (const QPoint &step : {QPoint(14, 10), QPoint(10, 7), QPoint(8, 5), QPoint(8, 4)}) { // edge, spacing
             row->setContentsMargins(step.x(), 11, step.x(), 11);
             row->setSpacing(step.y());
             w = row->sizeHint().width();
@@ -5621,21 +5730,38 @@ QWidget *StoryboardPage::createCameraPanel()
 
     // The hover notes: each control's own tooltip is kept in "camTip" so a
     // note can stand in for it and the original come back.
-    const QList<QWidget *> controls{animate, prev, addKey, delKey, pinKey, next, quick, stageMode, ease,
+    const QList<QWidget *> controls{switch3D, menu3D, animate, prev, addKey, delKey, pinKey, next, quick, stageMode, ease,
                                     inside, safe, title};
     for (QWidget *w : controls)
         w->setProperty("camTip", w->toolTip());
 
     // Bar <- the scene, the playhead and the preview.
-    m_syncCameraBar = [this, bar, animate, inside, safe, title, prev, addKey, delKey, pinKey,
-                       next, quick, ease, easeLabelW, menu, controls] {
+    m_syncCameraBar = [this, bar, switch3D, menu3D, label3D, animate, inside, insideLabel, safe, title, prev, addKey,
+                       delKey, pinKey, next, quick, ease, easeLabelW, menu, controls] {
         animate->setOn(m_cameraAnimate);
-        inside->setOn(m_cameraStayInside);
         safe->setOn(m_canvas->isSafeAreaEnabled());
         title->setOn(m_canvas->isTitleSafeEnabled());
         Scene *scene = nullptr;
         int pi = 0, frame = 0;
         const bool valid = cameraTarget(&scene, &pi, &frame);
+        // THE 3D SWITCH (round 4B): the scene at the playhead's. THE DRIVER CHECK (answer 10) is asked the first time
+        // the bar shows - never at start-up - and greys the switch, its tooltip saying why; a 3D scene on such a
+        // computer says so once (amber): its cards are still drawn through the camera, its models as their pictures.
+        const bool scene3D = valid && scene->camera.is3D;
+        QString noOpenGl;
+        const bool openGl = !bar->isVisible() || layer3d::Host::instance().canDraw3D(&noOpenGl);
+        switch3D->setOn(scene3D);
+        if (scene3D && !openGl && !m_noOpenGlSaid.contains(scene)) {
+            m_noOpenGlSaid.insert(scene);
+            sayWarning(QStringLiteral("Scene %1 uses the 3D camera, which this computer's graphics driver cannot draw: "
+                                      "its 3D models show their last pictures")
+                           .arg(scene->number));
+        }
+        // STAY INSIDE ARTWORK (C4-1 section 2): kept while a 3D camera only slides, travels and rolls; greyed - and off -
+        // once a key turns it.
+        const bool turns = scene3D && shotcam::sceneCameraTurns(*scene);
+        inside->setOn(m_cameraStayInside && !turns);
+        insideLabel->setEnabled(!turns);
         const int fps = cameraFps();
         const double at = valid ? cameraSceneFrame(scene, pi, frame) : 0.0;
         const QVector<double> frames =
@@ -5662,7 +5788,16 @@ QWidget *StoryboardPage::createCameraPanel()
             w->setToolTip(covered ? cameraPreviewNote()
                                   : w->property("camTip").toString());
         animate->setEnabled(!covered);
-        inside->setEnabled(!covered);
+        inside->setEnabled(!covered && !turns);
+        if (!covered && turns) // (Figma C4-3 section 3, approved 2026-12-14: the user's answer 4)
+            inside->setToolTip(QStringLiteral("Not for a camera that turns"));
+        switch3D->setEnabled(!covered && valid && openGl);
+        label3D->setEnabled(valid && openGl);
+        if (!covered && !openGl)
+            switch3D->setToolTip(noOpenGl);
+        // The switch's menu button (round 4B2): live wherever there is a scene - its entry says why when it is off.
+        // (Convert Again from 2D is arithmetic on the keys: it needs no OpenGL.)
+        menu3D->setEnabled(!covered && valid);
         safe->setEnabled(!covered);
         title->setEnabled(!covered);
         prev->setEnabled(!covered && before);
@@ -5682,7 +5817,11 @@ QWidget *StoryboardPage::createCameraPanel()
                 keyHere < 0 ? QStringLiteral("Put the playhead on a key to pin it")
                 : keyPinned ? QStringLiteral("Unpin")
                             : QStringLiteral("Pin"));
-        quick->setEnabled(!covered && valid);
+        // Quick Move: not in a 3D scene until round 4C (Figma C4-3 section 3; the user's answer 3 of 2026-12-15: "as
+        // built").
+        quick->setEnabled(!covered && valid && !scene3D);
+        if (!covered && scene3D)
+            quick->setToolTip(quick3DNote());
         ease->setEnabled(!covered && segment >= 0 && !lastKey);
         easeLabelW->setEnabled(!covered && segment >= 0 && !lastKey);
         if (!covered && lastKey)
@@ -5698,6 +5837,10 @@ QWidget *StoryboardPage::createCameraPanel()
         pinKey->update();
         next->update();
         ease->update();
+        switch3D->update();
+        // The 3D camera's own bar, above this one, with the Camera tool in a 3D scene (round 4B).
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
     };
 
     bar->setDefaultOffsetProvider([this, bar] {
@@ -6039,7 +6182,8 @@ DrawingCanvas::ShotCameraView StoryboardPage::shotCameraView() const
     // A locked CAMERA track (Phase 1C): the frame cannot be dragged at all;
     // a press says why (shotCameraEditRefused).
     v.editable = !cameraLocked() && (m_cameraAnimate || live <= 1);
-    v.stayInside = m_cameraStayInside;
+    // (Off once a key turns a 3D scene's camera, round 4B: "inside the art" has no simple edge then - the switch greys.)
+    v.stayInside = m_cameraStayInside && !(scene->camera.is3D && shotcam::sceneCameraTurns(*scene));
     v.sharpLimit = shotcam::sharpLimit(stageFor(panel));
     // The segment's move, for the frame's glyphs (2026-11-06, Figma CAM-2).
     v.motion = shotcam::segmentMotion(*scene, at, fps, stageFor(panel), filmStartOf(scene));
@@ -6536,6 +6680,8 @@ void StoryboardPage::enterStageMode()
         }
     if (m_cameraPanel)
         m_cameraPanel->setVisible(false);
+    if (m_syncCamera3DBar) // ...and the 3D camera's bar with it (round 4B)
+        m_syncCamera3DBar();
     m_stagePanel->setVisible(true);
     if (m_syncStageBar)
         m_syncStageBar();
@@ -6905,7 +7051,7 @@ void StoryboardPage::startMoveHere(int sceneIndex, int panelIndex)
     Scene *scene = m_scenes.at(sceneIndex);
     const shotcam::CameraKey &from = scene->camera.keys.at(m.fromKey);
     shotcam::SceneCamera after = scene->camera;
-    after.keys.append(shotcam::makeKey(*scene, n, 0, cameraFps(), from.state, from.ease));
+    after.keys.append(shotcam::makeKeyLike(*scene, n, 0, cameraFps(), from));
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Start Move at Panel %1").arg(n + 1));
 }
 
@@ -6972,9 +7118,28 @@ void StoryboardPage::projectMarginMoved(const QSize &newSize, const QPoint &offs
 void StoryboardPage::onShotCameraEdit(const shotcam::CameraState &state, int kind)
 {
     Scene *scene = nullptr;
+    shotcam::SceneCamera after;
+    if (!cameraEditAfter(state, &scene, &after))
+        return;
+    const shotcam::SceneCamera before = scene->camera;
+    // (A 3D scene's drags keep today's Undo names - C4-1 shows no new ones: a slide is "Move Camera", a push "Zoom
+    // Camera", a roll and a turn of the gizmo's rings "Rotate Camera".)
+    const QString text = kind == DrawingCanvas::ShotCameraZoom
+        ? QStringLiteral("Zoom Camera")
+        : (kind == DrawingCanvas::ShotCameraRotate || kind == DrawingCanvas::ShotCameraTurn
+               ? QStringLiteral("Rotate Camera")
+               : QStringLiteral("Move Camera"));
+    pushCameraEdit(scene, before, after, text);
+}
+
+// The scene's camera with `state` written at the playhead - the key there, a new key (Animate on) or the scene's one
+// framing (Animate off) - as a drag of the frame writes it; false, and why said, when it may not be changed.
+bool StoryboardPage::cameraEditAfter(const shotcam::CameraState &state, Scene **sceneOut, shotcam::SceneCamera *afterOut)
+{
+    Scene *scene = nullptr;
     int pi = 0, frame = 0;
     if (!cameraTarget(&scene, &pi, &frame) || !m_undoStack || refuseCameraEdit())
-        return;
+        return false;
     const int fps = cameraFps();
     const int live = shotcam::liveKeyCount(*scene, cameraFps(), filmStartOf(scene));
     const shotcam::SceneCamera before = scene->camera;
@@ -6984,7 +7149,7 @@ void StoryboardPage::onShotCameraEdit(const shotcam::CameraState &state, int kin
     if (!m_cameraAnimate) {
         if (live >= 2) { // the canvas refuses first; this is the backstop
             sayWarning(QStringLiteral("Turn on Animate to change the camera at this point."));
-            return;
+            return false;
         }
         // THE SCENE'S SINGLE FRAMING: one key, on its first frame. Inert keys
         // (a deleted panel's, its delete still in the history) are kept.
@@ -7001,15 +7166,13 @@ void StoryboardPage::onShotCameraEdit(const shotcam::CameraState &state, int kin
         const int at = shotcam::keyIndexAtFrame(
             *scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene));
         if (at >= 0)
-            after.keys[at].state = keyState;
+            shotcam::setKeyState(after.keys[at], keyState); // a 3D scene's key: its 3D framing too (round 4B)
         else
             after.keys.append(shotcam::makeKey(*scene, pi, frame, fps, keyState));
     }
-    const QString text = kind == DrawingCanvas::ShotCameraZoom
-        ? QStringLiteral("Zoom Camera")
-        : (kind == DrawingCanvas::ShotCameraRotate ? QStringLiteral("Rotate Camera")
-                                                   : QStringLiteral("Move Camera"));
-    pushCameraEdit(scene, before, after, text);
+    *sceneOut = scene;
+    *afterOut = after;
+    return true;
 }
 
 void StoryboardPage::pushCameraEdit(Scene *scene, const shotcam::SceneCamera &before,
@@ -7093,6 +7256,101 @@ void StoryboardPage::setCameraStayInside(bool on)
     m_cameraStayInside = on;
     if (m_syncCameraBar)
         m_syncCameraBar();
+}
+
+void StoryboardPage::setScene3D(bool on)
+{
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (cameraCovered() || !cameraTarget(&scene, &pi, &frame) || !m_undoStack || on == scene->camera.is3D
+        || refuseCameraEdit()) {
+        if (m_syncCameraBar) // a refusal puts the switch back as it was
+            m_syncCameraBar();
+        return;
+    }
+    if (on && !layer3d::Host::instance().canDraw3D()) { // greyed; the backstop
+        if (m_syncCameraBar)
+            m_syncCameraBar();
+        return;
+    }
+    // ONE UNDO STEP (Figma C4-1 section 1): the scene's whole camera, both key lists kept (C4-2, the user's answer 1:
+    // independent - keys edited in 2D never change the kept 3D keys).
+    bool first = false, edited2D = false;
+    const shotcam::SceneCamera after = shotcam::cameraSwitched(*scene, on, &first, &edited2D);
+    pushCameraEdit(scene, scene->camera, after, on ? QStringLiteral("Use the 3D Camera") : QStringLiteral("Use the 2D Camera"));
+    // THE NOTES, grey (Figma C4-3 section 2, approved 2026-12-14 - the user's answer 2: "as drawn"; C4-2 answer 2).
+    if (!on) {
+        // (C4-1's "... every frame shows as it did" was written when switching back converted the 3D keys: with two
+        // lists the 2D keys come back as they were, which is not what a turning 3D camera showed.)
+        sayNote(QStringLiteral("Scene %1 uses the 2D camera again: its 3D keys are kept").arg(scene->number));
+    } else if (first) {
+        // ANSWER 7'S LENS NOTE: each 3D layer whose own lens is not the camera's - its perspective changes at the
+        // switch. When they share one lens the camera took it (switchLens) and the first note says it all.
+        const QStringList apart = shotcam::lensesApart(*scene, after.lens3D);
+        if (apart.isEmpty()) {
+            sayNote(QStringLiteral("Scene %1 uses the 3D camera: every frame shows as it did").arg(scene->number));
+        } else {
+            const QString names = apart.size() == 1
+                ? apart.first()
+                : QStringList(apart.mid(0, apart.size() - 1)).join(QStringLiteral(", ")) + QStringLiteral(" and ")
+                      + apart.last();
+            const QString lensWords = QString::number(after.lens3D, 'g', 4);
+            sayNote(QStringLiteral("Scene %1 uses the 3D camera at %2 mm: ").arg(scene->number).arg(lensWords) + names
+                    + (apart.size() == 1 ? QStringLiteral(" changes its perspective")
+                                         : QStringLiteral(" change their perspective")));
+        }
+    } else if (edited2D) {
+        sayNote(QStringLiteral("3D camera keys back as they were - 2D edits kept for 2D"));
+    } else {
+        sayNote(QStringLiteral("Scene %1 uses the 3D camera again: its 3D keys are back").arg(scene->number));
+    }
+}
+
+QString StoryboardPage::convertAgainOffNote() const
+{
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (!cameraTarget(&scene, &pi, &frame))
+        return QString(); // (no scene: the menu's button is off, and the menu does not open)
+    if (cameraLocked())
+        return QStringLiteral("The CAMERA track is locked.");
+    if (!scene->camera.made3D) // never switched to 3D: there is nothing to replace (Figma C4-3 section 1)
+        return QStringLiteral("Scene %1 has no 3D keys yet").arg(scene->number);
+    return QString();
+}
+
+void StoryboardPage::convertAgainFrom2D()
+{
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (cameraCovered() || !cameraTarget(&scene, &pi, &frame) || !m_undoStack || !scene->camera.made3D
+        || refuseCameraEdit())
+        return;
+    // ONE UNDO STEP (Figma C4-3 section 1; C4-2 answer 3): the whole camera before and after. In a 3D scene the picture
+    // changes at once; in a 2D scene only the kept 3D keys change. Already its 2D keys' twins (straight after the first
+    // switch, or chosen twice): there is nothing to undo, so no step that changes nothing is made - the note is as true.
+    const shotcam::SceneCamera after = shotcam::cameraConvertedAgain(*scene);
+    // (The 3D keys alone are compared, by what makes a 3D key: its anchor or pin, its ease and its 3D framing. The 2D
+    // keys are never touched, and a 3D key's 2D framing is only its nearest 2D one, worked out from the 3D.)
+    auto same3D = [](const QVector<shotcam::CameraKey> &a, const QVector<shotcam::CameraKey> &b) {
+        if (a.size() != b.size())
+            return false;
+        for (int i = 0; i < a.size(); ++i) {
+            const shotcam::CameraKey &x = a.at(i), &y = b.at(i);
+            if (x.panelUid != y.panelUid || x.at != y.at || x.pinned != y.pinned || x.time != y.time || x.ease != y.ease
+                || !(x.state3D == y.state3D))
+                return false;
+        }
+        return true;
+    };
+    if (!same3D(after.keys3D(), scene->camera.keys3D()) || after.print2D != scene->camera.print2D)
+        pushCameraEdit(scene, scene->camera, after, QStringLiteral("Convert Again from 2D"));
+    sayNote(QStringLiteral("Scene %1's 3D keys made again from its 2D keys").arg(scene->number));
+}
+
+QString StoryboardPage::camera3DBarTextForTest() const
+{
+    return m_camera3DBarText ? m_camera3DBarText() : QString();
 }
 
 void StoryboardPage::setCameraGuides(bool safeArea, bool titleSafe)
@@ -7299,8 +7557,7 @@ void StoryboardPage::cameraMoveKey(int sceneIndex, int keyIndex, int sceneFrame)
         cameraGoToKey(sceneIndex, keyIndex);
         return;
     }
-    const shotcam::CameraKey moved =
-        shotcam::makeKey(*scene, panelIndex, inPanel, fps, key.state, key.ease);
+    const shotcam::CameraKey moved = shotcam::makeKeyLike(*scene, panelIndex, inPanel, fps, key);
     if (moved.panelUid == key.panelUid && moved.at == key.at)
         return;
     after.keys[keyIndex] = moved;
@@ -7346,10 +7603,49 @@ void StoryboardPage::cameraCopyFraming(int sceneIndex, int keyIndex)
     if (!cameraKeyLive(sceneIndex, keyIndex))
         return;
     bool last = false;
-    m_cameraFraming = m_scenes.at(sceneIndex)->camera.keys.at(keyIndex).state;
+    const Scene *from = m_scenes.at(sceneIndex);
+    m_cameraFraming = from->camera.keys.at(keyIndex).state;
+    m_cameraFraming3D = from->camera.is3D;
+    m_cameraFramingState3D = from->camera.keys.at(keyIndex).state3D;
+    // For a 2D scene (round 4B2; Figma C4-3 section 3): a 3D framing's 2D twin, worked out in the set it is copied from -
+    // or that it turns the camera, and has none.
+    m_cameraFramingTurns = false;
+    m_cameraFramingAs2D = m_cameraFraming;
+    if (m_cameraFraming3D)
+        m_cameraFramingTurns =
+            !shotcam::framingAs2D(m_cameraFramingState3D, shotcam::sceneWorld(*from), &m_cameraFramingAs2D);
     m_hasCameraFraming = true;
     const QString header = cameraKeyHeader(sceneIndex, keyIndex, &last);
     m_cameraFramingSource = header.section(QString::fromUtf8(" \xC2\xB7 "), 0, 0).toLower();
+}
+
+// THE COPIED FRAMING AS A KEY OF `scene` (round 4B2; Figma C4-3 section 3, approved 2026-12-14 - the user's answer 4).
+// Between scenes of one kind: as it was copied. A 2D framing into a 3D scene: converted, the same picture (from2D,
+// the first switch's conversion, in this scene's set). A 3D framing into a 2D scene: only when it does not turn the
+// camera - its 2D twin; when it turns it there is no such framing, and the entry is greyed saying so.
+bool StoryboardPage::cameraFramingFor(const Scene *scene, shotcam::CameraState *state, shotcam::CameraState3D *state3D,
+                                      QString *why) const
+{
+    if (!scene || !m_hasCameraFraming)
+        return false;
+    shotcam::CameraState s = m_cameraFraming;
+    shotcam::CameraState3D s3 = m_cameraFramingState3D;
+    if (scene->camera.is3D && !m_cameraFraming3D) {
+        s3 = shotcam::from2D(s, shotcam::sceneWorld(*scene));
+    } else if (!scene->camera.is3D && m_cameraFraming3D) {
+        if (m_cameraFramingTurns) {
+            if (why)
+                *why = QStringLiteral("The copied framing turns the camera");
+            return false;
+        }
+        s = m_cameraFramingAs2D;
+        s3 = shotcam::CameraState3D(); // a 2D key's is not read
+    }
+    if (state)
+        *state = s;
+    if (state3D)
+        *state3D = s3;
+    return true;
 }
 
 void StoryboardPage::cameraPasteFraming(int sceneIndex, int keyIndex)
@@ -7358,10 +7654,16 @@ void StoryboardPage::cameraPasteFraming(int sceneIndex, int keyIndex)
         || refuseCameraEdit())
         return;
     Scene *scene = m_scenes.at(sceneIndex);
-    if (scene->camera.keys.at(keyIndex).state == m_cameraFraming)
+    shotcam::CameraState pasted;
+    shotcam::CameraState3D pasted3D;
+    if (!cameraFramingFor(scene, &pasted, &pasted3D))
+        return; // a 3D framing that turns the camera, into a 2D scene (the menu greys it, saying so)
+    if (scene->camera.keys.at(keyIndex).state == pasted
+        && (!scene->camera.is3D || scene->camera.keys.at(keyIndex).state3D == pasted3D))
         return;
     shotcam::SceneCamera after = scene->camera;
-    after.keys[keyIndex].state = m_cameraFraming;
+    after.keys[keyIndex].state = pasted;
+    after.keys[keyIndex].state3D = pasted3D;
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Paste Camera Framing"));
 }
 
@@ -7383,17 +7685,29 @@ void StoryboardPage::cameraAddKeyAtPlayhead(bool paste)
         const int at = shotcam::keyIndexAtFrame(
             *scene, shotcam::panelStartFrame(*scene, pi, fps) + frame, fps, filmStartOf(scene));
         shotcam::SceneCamera after = scene->camera;
+        // The copied framing as this scene's kind of key (round 4B2; Figma C4-3 section 3: a 2D framing in a 3D scene
+        // converted, a 3D one in a 2D scene only when it does not turn the camera - the menu greys it otherwise).
+        shotcam::CameraState pasted;
+        shotcam::CameraState3D pasted3D;
+        if (paste && !cameraFramingFor(scene, &pasted, &pasted3D))
+            return;
         if (at >= 0) {
-            if (!paste || after.keys.at(at).state == m_cameraFraming)
+            if (!paste
+                || (after.keys.at(at).state == pasted
+                    && (!scene->camera.is3D || after.keys.at(at).state3D == pasted3D)))
                 return; // Add: the key is already there
-            after.keys[at].state = m_cameraFraming;
+            after.keys[at].state = pasted;
+            after.keys[at].state3D = pasted3D;
         } else {
-            after.keys.append(shotcam::makeKey(
+            shotcam::CameraKey key = shotcam::makeKey(
                 *scene, pi, frame, fps,
-                paste ? m_cameraFraming
+                paste ? pasted
                       : shotcam::toCameraSpace(*scene->panels.at(pi),
                                                shotcam::evaluateAtPanel(*scene, pi, frame, fps,
-                                                                        filmStartOf(scene)))));
+                                                                        filmStartOf(scene))));
+            if (paste)
+                key.state3D = pasted3D;
+            after.keys.append(key);
         }
         pushCameraEdit(scene, scene->camera, after,
                        paste ? QStringLiteral("Paste Camera Framing")
@@ -7595,6 +7909,8 @@ void StoryboardPage::cameraQuickMove(shotcam::QuickMove move)
     int pi = 0, frame = 0;
     if (!cameraTarget(&scene, &pi, &frame) || !m_undoStack || refuseCameraEdit())
         return;
+    if (scene->camera.is3D)
+        return; // the 2D camera's moves (round 4B: greyed in a 3D scene until round 4C)
     QuickPlan plan;
     QString why;
     if (quickMovePlan(move, m_currentScene, pi, m_quickSpan, &plan, &why)) {
@@ -7614,6 +7930,8 @@ void StoryboardPage::cameraQuickMoveOnPanel(shotcam::QuickMove move, int flatPan
     int si = -1, pi = -1;
     if (!flatToScenePanel(flatPanel, &si, &pi) || !m_undoStack || refuseCameraEdit())
         return;
+    if (m_scenes.at(si)->camera.is3D)
+        return; // the 2D camera's moves (round 4B: greyed in a 3D scene until round 4C)
     QuickPlan plan;
     QString why;
     if (quickMovePlan(move, si, pi, QuickSpan::ThisPanel, &plan, &why)) {
@@ -7727,6 +8045,16 @@ void StoryboardPage::addQuickMoveEntries(QMenu *menu, const QString &title, int 
                 [this, move, flatPanel] { cameraQuickMoveOnPanel(move, flatPanel); });
     }
     sub->menuAction()->setEnabled(!cameraLocked() && flatPanel >= 0);
+    // Round 4B: the quick moves are the 2D camera's until round 4C (Figma C4-3 section 3; the user's answer 3 of
+    // 2026-12-15: greyed in a 3D scene until round 4C, as built).
+    int si = -1, pi = -1;
+    if (sub->menuAction()->isEnabled() && flatToScenePanel(flatPanel, &si, &pi) && m_scenes.at(si)->camera.is3D)
+        sankoGreyWithReason(menu, sub->menuAction(), quick3DNote());
+}
+
+QString StoryboardPage::quick3DNote()
+{
+    return QStringLiteral("Not yet for the 3D camera");
 }
 
 // The previous scene's camera at its last frame - or the whole canvas when it
@@ -7749,31 +8077,68 @@ shotcam::CameraState StoryboardPage::lastFramingOf(int sceneIndex, bool *whole) 
                                  fps, sceneFilmStart(sceneIndex)));
 }
 
+// THE PREVIOUS SCENE'S LAST FRAMING FOR THIS SCENE (round 4B2; Figma C4-3 section 3, approved 2026-12-14 - the user's
+// answer 4). A 3D scene's last framing goes into a 2D scene only when it does not turn the camera - then as its 2D twin
+// (framingAs2D, in the set it comes from); otherwise Use Last Framing and Continue Camera are greyed: "Scene 1's last
+// framing turns the camera". Every other way round it is lastFramingOf's (a 2D scene's framing in a 3D scene is
+// converted where the key is made: from2D, the same picture).
+bool StoryboardPage::lastFramingFor(int sceneIndex, shotcam::CameraState *framing, bool *whole, QString *why) const
+{
+    const Scene *scene = m_scenes.value(sceneIndex);
+    const Scene *before = m_scenes.value(sceneIndex - 1);
+    if (!scene || !before)
+        return false;
+    bool all = true;
+    shotcam::CameraState last = lastFramingOf(sceneIndex - 1, &all);
+    if (whole)
+        *whole = all;
+    if (!all && before->camera.is3D && !scene->camera.is3D && last.view3D) {
+        shotcam::CameraState flat;
+        if (!shotcam::framingAs2D(last.view3D->camera, last.view3D->world, &flat)) {
+            if (why)
+                *why = QStringLiteral("Scene %1's last framing turns the camera").arg(before->number);
+            return false;
+        }
+        last = flat; // a 2D framing, in the keys' space
+    }
+    if (framing)
+        *framing = last;
+    return true;
+}
+
 void StoryboardPage::cameraUseLastFraming(int sceneIndex)
 {
     if (sceneIndex <= 0 || sceneIndex >= m_scenes.size() || !m_undoStack || refuseCameraEdit())
         return;
     Scene *scene = m_scenes.at(sceneIndex);
     bool whole = true;
-    shotcam::CameraState framing = lastFramingOf(sceneIndex - 1, &whole);
+    shotcam::CameraState framing;
+    if (!lastFramingFor(sceneIndex, &framing, &whole))
+        return; // a 3D scene's last framing that turns the camera, into a 2D scene (the menu greys it, saying so)
     QString heldNote;
     if (!whole)
         framing = heldOnFirstPanel(sceneIndex, framing, &heldNote);
     const int fps = cameraFps();
-    shotcam::SceneCamera after;
+    shotcam::SceneCamera after = scene->camera; // its 3D switch, lens and kept keys too (round 4B)
+    after.keys.clear();
     for (const shotcam::CameraKey &key : scene->camera.keys)
         if (shotcam::keyFrame(*scene, key, fps, filmStartOf(scene)) < 0.0)
             after.keys.append(key); // inert keys stay, as with the single framing
     if (!whole) {
-        const shotcam::CameraKey key = shotcam::makeKey(*scene, 0, 0, fps, framing);
+        shotcam::CameraKey key = shotcam::makeKey(*scene, 0, 0, fps, framing);
+        // A 2D scene's framing in a 3D scene: converted, the same picture (round 4B2; Figma C4-3 section 3).
+        if (scene->camera.is3D && !framing.view3D)
+            key.state3D = shotcam::from2D(key.state, shotcam::sceneWorld(*scene));
         after.keys.append(key);
         // Already holds it - its one live key is that very key: no Undo step
-        // that changes nothing (the clean-up hand test ran it three times).
+        // that changes nothing (the clean-up hand test ran it three times). (A 3D key is its 3D framing: two that
+        // stand in one place and aim differently are not the same key.)
         if (shotcam::liveKeyCount(*scene, fps, filmStartOf(scene)) == 1) {
             for (const shotcam::CameraKey &k : scene->camera.keys)
                 if (shotcam::keyFrame(*scene, k, fps, filmStartOf(scene)) >= 0.0
                     && k.panelUid == key.panelUid
-                    && k.at == key.at && k.state == key.state && k.ease == key.ease) {
+                    && k.at == key.at && k.state == key.state && k.ease == key.ease
+                    && (!scene->camera.is3D || k.state3D == key.state3D)) {
                     sayWarning(QStringLiteral("Scene %1 already holds Scene %2's last framing.")
                                 .arg(scene->number).arg(m_scenes.at(sceneIndex - 1)->number));
                     return;
@@ -7803,21 +8168,30 @@ void StoryboardPage::cameraContinue(int sceneIndex)
     Scene *scene = m_scenes.at(sceneIndex);
     bool whole = true;
     QString heldNote;
-    const shotcam::CameraState framing =
-        heldOnFirstPanel(sceneIndex, lastFramingOf(sceneIndex - 1, &whole), &heldNote);
+    shotcam::CameraState last;
+    if (!lastFramingFor(sceneIndex, &last, &whole))
+        return; // a 3D scene's last framing that turns the camera, into a 2D scene (the menu greys it, saying so)
+    shotcam::CameraState framing = heldOnFirstPanel(sceneIndex, last, &heldNote);
     const int fps = cameraFps();
     shotcam::SceneCamera after = scene->camera;
+    // The framing as a key: a 3D scene's carries its 3D camera (round 4B; the whole canvas: the base camera).
+    shotcam::CameraKey made = shotcam::makeKey(*scene, 0, 0, fps, framing);
+    if (scene->camera.is3D && !framing.view3D)
+        made.state3D = shotcam::from2D(made.state, shotcam::sceneWorld(*scene));
+    framing.view3D.reset();
     const int first = shotcam::keyIndexAtFrame(*scene, 0, fps, filmStartOf(scene));
     if (first >= 0) {
-        if (after.keys.at(first).state == framing) {
+        if (after.keys.at(first).state == framing
+            && (!scene->camera.is3D || after.keys.at(first).state3D == made.state3D)) {
             // Already starts there (the round-2 hand test's silent no-op).
             sayWarning(QStringLiteral("Scene %1 already starts on Scene %2's last framing.")
                         .arg(scene->number).arg(m_scenes.at(sceneIndex - 1)->number));
             return;
         }
         after.keys[first].state = framing;
+        after.keys[first].state3D = made.state3D;
     } else {
-        after.keys.append(shotcam::makeKey(*scene, 0, 0, fps, framing));
+        after.keys.append(made);
     }
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Continue Camera"));
     if (!heldNote.isEmpty())
@@ -7894,6 +8268,14 @@ void StoryboardPage::addSceneCameraEntries(QMenu *menu, int sceneIndex)
         cont = menu->addAction(contText);
         use->setEnabled(!cameraLocked());
         cont->setEnabled(!cameraLocked());
+        // BETWEEN A 2D AND A 3D SCENE (round 4B2; Figma C4-3 section 3, approved 2026-12-14): a 2D scene's last framing
+        // in a 3D scene is converted; a 3D scene's in a 2D scene only when it does not turn the camera - otherwise
+        // both entries are greyed, saying so.
+        QString whyNot;
+        if (!cameraLocked() && !lastFramingFor(sceneIndex, nullptr, nullptr, &whyNot) && !whyNot.isEmpty()) {
+            sankoGreyWithReason(menu, use, whyNot);
+            sankoGreyWithReason(menu, cont, whyNot);
+        }
         connect(use, &QAction::triggered, this, [this, sceneIndex] { cameraUseLastFraming(sceneIndex); });
         connect(cont, &QAction::triggered, this, [this, sceneIndex] { cameraContinue(sceneIndex); });
     }
@@ -8116,12 +8498,11 @@ void StoryboardPage::cameraPinKey(int sceneIndex, int keyIndex, bool pin)
     }
     shotcam::CameraKey changed;
     if (pin) {
-        changed = shotcam::makePinnedKey(filmStartOf(scene) + f, fps, key.state, key.ease);
+        changed = shotcam::makePinnedKeyLike(filmStartOf(scene) + f, fps, key);
     } else {
         const int panelIndex = panelAtSceneFrame(*scene, f, fps);
-        changed = shotcam::makeKey(*scene, panelIndex,
-                                   f - shotcam::panelStartFrame(*scene, panelIndex, fps), fps,
-                                   key.state, key.ease);
+        changed = shotcam::makeKeyLike(*scene, panelIndex, f - shotcam::panelStartFrame(*scene, panelIndex, fps), fps,
+                                       key);
     }
     shotcam::SceneCamera after = scene->camera;
     after.keys[keyIndex] = changed;
@@ -8232,7 +8613,7 @@ void StoryboardPage::cameraUnpinStranded(int sceneIndex, int keyIndex)
         return;
     }
     shotcam::SceneCamera after = scene->camera;
-    after.keys[keyIndex] = shotcam::makeKey(*scene, panelIndex, inPanel, fps, key.state, key.ease);
+    after.keys[keyIndex] = shotcam::makeKeyLike(*scene, panelIndex, inPanel, fps, key);
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Unpin Camera Key"));
 }
 
@@ -8420,8 +8801,16 @@ shotcam::SceneCamera StoryboardPage::lockedSceneCamera(const Scene *scene,
                                                        const QVector<shotcam::PanelSpan> &after) const
 {
     shotcam::SceneCamera camera;
-    if (scene)
+    if (scene) {
+        // The whole camera as it is (round 4B: a 3D scene's switch, lens and kept list too), each list of keys kept
+        // on the frames it has now.
+        camera = scene->camera;
         camera.keys = shotcam::keysKeepingFrames(*scene, cameraFps(), after);
+        camera.other = shotcam::keysKeepingFrames(*scene, scene->camera.other, cameraFps(), after);
+        // Kept 2D keys moved only to stay on their frames were not edited (answer 2's note says nothing of them).
+        if (camera.is3D && camera.print2D != 0 && shotcam::keysPrint(scene->camera.other) == camera.print2D)
+            camera.print2D = shotcam::keysPrint(camera.other);
+    }
     return camera;
 }
 
@@ -8791,6 +9180,12 @@ void StoryboardPage::onCameraKeyMenu(int sceneIndex, int keyIndex, const QPoint 
                                         : QStringLiteral("Paste Framing"));
     paste->setObjectName(QStringLiteral("cameraPasteFraming"));
     paste->setEnabled(m_hasCameraFraming && !locked);
+    // BETWEEN A 2D AND A 3D SCENE (round 4B2; Figma C4-3 section 3, approved 2026-12-14): a 2D framing pasted into a 3D
+    // scene is converted; a 3D framing goes into a 2D scene only when it does not turn the camera - otherwise the
+    // entry is greyed: "The copied framing turns the camera".
+    QString pasteOff;
+    if (m_hasCameraFraming && !locked && !cameraFramingFor(scene, nullptr, nullptr, &pasteOff) && !pasteOff.isEmpty())
+        sankoGreyWithReason(&menu, paste, pasteOff);
     connect(paste, &QAction::triggered, this,
             [this, sceneIndex, keyIndex] { cameraPasteFraming(sceneIndex, keyIndex); });
     // PIN TO SOUND / UNPIN (Phase 2E, Figma 2E-2): the key's film time, or
@@ -8853,6 +9248,15 @@ void StoryboardPage::onCameraRowMenu(int flatPanel, const QPoint &globalPos)
     QAction *paste = menu.addAction(QStringLiteral("Paste Framing at Playhead"));
     paste->setObjectName(QStringLiteral("cameraPasteFramingAtPlayhead"));
     paste->setEnabled(!locked && m_hasCameraFraming && m_animatic && m_animatic->playheadPanel());
+    // BETWEEN A 2D AND A 3D SCENE (round 4B2; Figma C4-3 section 3): as Paste Framing on a key - greyed only for a 3D
+    // framing that turns the camera, into a 2D scene.
+    if (paste->isEnabled())
+        for (const Scene *s : std::as_const(m_scenes)) {
+            QString pasteOff;
+            if (s && s->panels.contains(const_cast<Panel *>(m_animatic->playheadPanel()))
+                && !cameraFramingFor(s, nullptr, nullptr, &pasteOff) && !pasteOff.isEmpty())
+                sankoGreyWithReason(&menu, paste, pasteOff);
+        }
     connect(paste, &QAction::triggered, this, [this] { cameraAddKeyAtPlayhead(true); });
     // Phase 1D: a Quick Move on the panel under the click, and the scene's
     // framing entries (Figma 1D-3).
@@ -8893,8 +9297,16 @@ QVariantMap StoryboardPage::cameraBarStateForTest() const
             m.insert(b->objectName() + QStringLiteral(".on"), cb->isOn());
     }
     for (QWidget *w : m_cameraPanel->findChildren<QWidget *>())
-        if (auto *s = dynamic_cast<CamSwitch *>(w))
+        if (auto *s = dynamic_cast<CamSwitch *>(w)) {
             m.insert(s->objectName() + QStringLiteral(".on"), s->isOn());
+            // (Round 4B: greyed or not, and its tooltip - the 3D switch without OpenGL 3.3, Stay inside once a 3D
+            // camera turns.)
+            m.insert(s->objectName() + QStringLiteral(".enabled"), s->isEnabled());
+            m.insert(s->objectName() + QStringLiteral(".tip"), s->toolTip());
+        }
+    for (QLabel *l : m_cameraPanel->findChildren<QLabel *>())
+        if (!l->objectName().isEmpty())
+            m.insert(l->objectName() + QStringLiteral(".enabled"), l->isEnabled());
     m.insert(QStringLiteral("visible"), m_cameraPanel->isVisible());
     return m;
 }
@@ -9311,7 +9723,9 @@ QPixmap StoryboardPage::stripThumbPixmap(Panel *panel, qreal dprOverride) const
                 else
                     p.drawImage(at.toPoint(), shotcam::stageThumb(*panel, state, stage, fit));
             }
-            const QPolygonF quad = t.map(shotcam::frameQuad(state, stage));
+            // (A 3D camera's frame is held still, as on the canvas (round 4B): the camera's view is drawn round it.)
+            const QPolygonF quad = t.map(shotcam::frameQuad(
+                shotcam::needs3D(state) && shotcam::hasDraw3D() ? shotcam::neutral(stage) : state, stage));
             if (stage.hasMargin()) {
                 // The margin veiled, as far as the well shows it.
                 QPainterPath outside;
@@ -14076,6 +14490,13 @@ bool StoryboardPage::importModelFile(const QString &path)
     Layer layer = makeRasterLayer(facts.name.isEmpty() ? QStringLiteral("3D model") : facts.name, panel->canvasSize());
     layer.type = layer3d::typeName();
     layer.model.file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    // A MODEL IMPORTED INTO A 3D SCENE (Camera Phase 4, round 4B; Figma C4-1, the user's answer 7) comes in at its real
+    // size, not fitted to the frame: its units are the set's metres, its centre at the picture plane (5 m) in the middle
+    // of the frame, seen with the set's lens - so the 3D camera sees it as large as it is.
+    if (const Scene *scene = currentScene(); scene && scene->camera.is3D) {
+        layer.model.lens = qBound(layer3d::kLensLeast, scene->camera.lens3D, layer3d::kLensMost);
+        layer.model.distance = shotcam::kPlaneMetres;
+    }
     QString why;
     if (!host.draw(&layer, *panel, &why)) {
         sayWarning(QStringLiteral("%1 was not imported: %2").arg(QFileInfo(path).fileName(), why));
@@ -14552,14 +14973,28 @@ protected:
 class Model3DSlideBox : public QFrame
 {
 public:
-    Model3DSlideBox(const QString &title, int least, int most, const QString &suffix, QWidget *parent)
+    // `caption`: a line of words under the slider and its field (the 3D camera's Lens box, Figma C4-1 section 2; round
+    // 4B) in the popover's label grey; none for the 3D layer's boxes, laid out as they always were.
+    Model3DSlideBox(const QString &title, int least, int most, const QString &suffix, QWidget *parent,
+                    const QString &caption = QString())
         : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint)
     {
         setObjectName(QStringLiteral("model3DSlideBox"));
         setStyleSheet(QStringLiteral(
             "QFrame#model3DSlideBox { background: #161616; border: 1px solid #2a2a2a; border-radius: 8px; }"));
-        auto *row = new QHBoxLayout(this);
-        row->setContentsMargins(12, 8, 12, 9);
+        QHBoxLayout *row = nullptr;
+        QVBoxLayout *column = nullptr;
+        if (caption.isEmpty()) {
+            row = new QHBoxLayout(this);
+            row->setContentsMargins(12, 8, 12, 9);
+        } else {
+            column = new QVBoxLayout(this);
+            column->setContentsMargins(12, 8, 12, 9);
+            column->setSpacing(8);
+            row = new QHBoxLayout;
+            row->setContentsMargins(0, 0, 0, 0);
+            column->addLayout(row);
+        }
         row->setSpacing(10);
         slider = new SankoStandardSlider(title, SankoStandardSlider::Kind::Value, this);
         slider->setObjectName(QStringLiteral("model3DSlider"));
@@ -14595,6 +15030,17 @@ public:
         field->onEscape = [this] { closeNow(); };
         field->onFocus = [this] { QTimer::singleShot(0, field, &QLineEdit::selectAll); };
         field->onUndoRedo = [this](bool redo) { leaveAndUndo(redo); };
+        if (column) {
+            auto *words = new QLabel(caption, this);
+            words->setObjectName(QStringLiteral("model3DSlideCaption"));
+            words->setWordWrap(true);
+            words->setFixedWidth(kSliderWidth + 10 + 54);
+            QFont f = cameraBarFont();
+            f.setPixelSize(11);
+            words->setFont(f);
+            words->setStyleSheet(QStringLiteral("color:#9a9aa2;background:transparent;"));
+            column->addWidget(words);
+        }
         adjustSize();
     }
     static constexpr int kSliderWidth = 240; // wider than the toolbar's 160: Distance runs 20 to 400 %
@@ -16048,6 +16494,331 @@ void StoryboardPage::createModel3DBar()
 
     m_syncModel3DBar();
     bar->setVisible(false); // shown with the Move tool on a 3D layer (refreshMoveBar)
+}
+
+// THE 3D CAMERA'S BAR (Camera Phase 4, round 4B; Figma C4-1 section 2, fix F5): just above the Camera bar, with the
+// Camera tool in a 3D scene. Round 4B builds only its first part: PAN, TILT and ROLL to type, each with its ring's
+// colour, and LENS, whose box opens above the bar and never over the timeline (later rounds add Look At, Drawings,
+// Explore and Top View). It is the 3D bar's make: the same floating bar that takes the keyboard for its fields, the
+// same fields, the same Lens box with the standard slider - its numbers to one decimal, as C4-1 shows them. A number
+// typed or slid is the camera at the playhead, written as a drag writes it: a key with Animate on (one undo step), or
+// the scene's one framing.
+void StoryboardPage::createCamera3DBar()
+{
+    auto *bar = new Model3DBar(m_canvas, this); // it takes the keyboard for its fields, as the 3D bar does
+    bar->setObjectName(QStringLiteral("camera3DBar"));
+    m_camera3DBar = bar;
+    auto *row = new QHBoxLayout(bar);
+    row->setContentsMargins(14, 11, 14, 11);
+    row->setSpacing(8);
+    auto label = [bar](const QString &text) {
+        auto *l = new QLabel(text, bar);
+        l->setFont(cameraBarFont());
+        l->setStyleSheet(QStringLiteral("color:#cccccc;background:transparent;"));
+        return l;
+    };
+    auto backToCanvas = [this] {
+        if (m_canvas) {
+            m_canvas->window()->activateWindow();
+            m_canvas->setFocus();
+        }
+    };
+    bar->onPlainPress = backToCanvas;
+    // The camera at the playhead, as the canvas shows it (its 3D framing), or none.
+    auto cameraNow = [this]() -> std::optional<shotcam::CameraState3D> {
+        const DrawingCanvas::ShotCameraView v = shotCameraView();
+        if (!v.valid || !v.state.view3D)
+            return std::nullopt;
+        return v.state.view3D->camera;
+    };
+    auto degrees = [](double v) {
+        v = std::round(v * 10.0) / 10.0;
+        if (v == 0.0)
+            v = 0.0;
+        return QString::number(v, 'f', 1) + QChar(0x00B0); // "-15.0°" (C4-1)
+    };
+    auto valueOf = [cameraNow](int which) {
+        const std::optional<shotcam::CameraState3D> c = cameraNow();
+        if (!c)
+            return 0.0;
+        return which == 0 ? c->pan : which == 1 ? c->tilt : which == 2 ? c->roll : c->lens;
+    };
+    const QString fieldStyle = QStringLiteral("QLineEdit{color:#dddddd;background:#111111;border:1px solid #2a2a2a;"
+                                              "border-radius:3px;}");
+    const struct
+    {
+        int which;
+        const char *name, *colour, *object;
+    } angles[] = {
+        {0, "Pan", "#5fcf6f", "camera3DPan"},
+        {1, "Tilt", "#ef5350", "camera3DTilt"},
+        {2, "Roll", "#4aa3ff", "camera3DRoll"},
+    };
+    auto fields = std::make_shared<QHash<int, StageField *>>();
+    for (const auto &a : angles) {
+        auto *dot = new QFrame(bar);
+        dot->setFixedSize(8, 8);
+        dot->setStyleSheet(QStringLiteral("background:%1;border:none;border-radius:4px;").arg(QLatin1String(a.colour)));
+        row->addWidget(dot, 0, Qt::AlignVCenter);
+        row->addWidget(label(QLatin1String(a.name)), 0, Qt::AlignVCenter);
+        auto *field = new StageField(bar);
+        field->setObjectName(QLatin1String(a.object));
+        field->setFixedSize(54, 22);
+        field->setAlignment(Qt::AlignCenter);
+        field->setFont(cameraBarFont());
+        field->setStyleSheet(fieldStyle);
+        field->setToolTip(QLatin1String(a.name));
+        row->addWidget(field, 0, Qt::AlignVCenter);
+        fields->insert(a.which, field);
+        const int which = a.which;
+        field->onFocus = [field] {
+            QTimer::singleShot(0, field, [field] {
+                if (field->hasFocus())
+                    field->selectAll();
+            });
+        };
+        field->selectsOnPress = true;
+        field->onUndoRedo = [this, field, which, valueOf, degrees, backToCanvas](bool redo) {
+            field->setText(degrees(valueOf(which)));
+            backToCanvas();
+            if (redo)
+                editRedo();
+            else
+                editUndo();
+            field->setText(degrees(valueOf(which)));
+        };
+        field->onEnter = [this, field, which, valueOf, degrees, backToCanvas] {
+            double value = 0.0;
+            if (model3DNumberOf(field->text(), &value))
+                setCamera3DNumber(which, value, QStringLiteral("Rotate Camera"));
+            else
+                sayWarning(QStringLiteral("\"%1\" is not a number of degrees").arg(field->text().trimmed()));
+            field->setText(degrees(valueOf(which)));
+            backToCanvas();
+        };
+        field->onEscape = [field, which, valueOf, degrees, backToCanvas] {
+            field->setText(degrees(valueOf(which)));
+            backToCanvas();
+        };
+        connect(field, &QLineEdit::editingFinished, this, [field, which, valueOf, degrees] {
+            if (!field->hasFocus()) // left by a click elsewhere: what was typed is not kept (Enter keeps it)
+                field->setText(degrees(valueOf(which)));
+        });
+    }
+    auto *divider = new QFrame(bar);
+    divider->setFixedSize(1, 24);
+    divider->setStyleSheet(QStringLiteral("background:#4d4d4d;border:none;"));
+    row->addWidget(divider, 0, Qt::AlignVCenter);
+    // LENS: the 3D bar's button and box, 18 to 135 mm, with C4-1's words under the slider.
+    auto *lens = new QToolButton(bar);
+    lens->setObjectName(QStringLiteral("camera3DLens"));
+    {
+        QFont f = cameraBarFont();
+        f.setPointSizeF(9.0); // a tool button's font must have a point size (see PresetPill)
+        lens->setFont(f);
+    }
+    lens->setCursor(Qt::PointingHandCursor);
+    lens->setFixedHeight(30);
+    lens->setFixedWidth(96);
+    lens->setToolTip(QStringLiteral("Lens"));
+    lens->setStyleSheet(QStringLiteral(
+        "QToolButton{color:#dddddd;background:transparent;border:none;border-radius:6px;padding:0 8px;}"
+        "QToolButton:hover{background:rgba(124,110,246,0.14);color:#7c6ef6;}"
+        "QToolButton:pressed{background:rgba(124,110,246,0.26);color:#7c6ef6;}"
+        "QToolButton:disabled{color:#666666;}"));
+    row->addWidget(lens, 0, Qt::AlignVCenter);
+    auto lensWords = [valueOf](bool withName) {
+        const double mm = std::round(valueOf(3) * 10.0) / 10.0;
+        const QString n = (mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1))
+            + QStringLiteral(" mm");
+        return withName ? QStringLiteral("Lens ") + n : n;
+    };
+
+    // THE LENS BOX. Its slider moves the camera's lens live; the pen leaving it, a number entered or the box closing is
+    // ONE undo step for what changed since ("Zoom Camera", as a corner's push).
+    auto box = std::make_shared<QPointer<Model3DSlideBox>>();
+    struct Slide
+    {
+        Scene *scene = nullptr;
+        bool open = false;
+        shotcam::SceneCamera before;
+    };
+    auto slide = std::make_shared<Slide>();
+    auto letGo = [this, slide] {
+        if (!slide->open)
+            return;
+        slide->open = false;
+        Scene *scene = slide->scene;
+        if (!scene || !m_scenes.contains(scene))
+            return;
+        const shotcam::SceneCamera made = scene->camera;
+        scene->camera = slide->before; // the step's redo puts it back as it was slid
+        bool changed = made.keys.size() != slide->before.keys.size();
+        for (int i = 0; !changed && i < made.keys.size(); ++i)
+            changed = made.keys.at(i).state3D != slide->before.keys.at(i).state3D
+                || made.keys.at(i).state != slide->before.keys.at(i).state;
+        if (changed)
+            pushCameraEdit(scene, slide->before, made, QStringLiteral("Zoom Camera"));
+        refreshCameraViews(scene);
+    };
+    auto slideTo = [this, slide](double mm) {
+        const DrawingCanvas::ShotCameraView v = shotCameraView();
+        if (!v.valid || !v.state.view3D)
+            return;
+        shotcam::CameraState state = v.state;
+        auto view = std::make_shared<shotcam::View3D>(*state.view3D);
+        view->camera.lens = qBound(shotcam::kLens3DLeast, mm, shotcam::kLens3DMost);
+        view->exact2D = false;
+        state.view3D = view;
+        Scene *scene = nullptr;
+        shotcam::SceneCamera after;
+        const shotcam::SceneCamera now = currentScene() ? currentScene()->camera : shotcam::SceneCamera();
+        if (!cameraEditAfter(state, &scene, &after))
+            return;
+        if (!slide->open) {
+            slide->open = true;
+            slide->scene = scene;
+            slide->before = now;
+        }
+        scene->camera = after; // live, not yet a step
+        if (m_canvas)
+            m_canvas->refreshShotCamera();
+        if (m_animatic)
+            m_animatic->refreshCamera();
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+    };
+    auto openBox = [this, bar, box, slide, letGo, slideTo, lens, lensWords, valueOf] {
+        if (!shotCameraView().state.view3D)
+            return;
+        if (*box)
+            (*box)->closeNow();
+        auto *b = new Model3DSlideBox(
+            QStringLiteral("Lens"), int(shotcam::kLens3DLeast), int(shotcam::kLens3DMost), QStringLiteral(" mm"), this,
+            QStringLiteral("18 mm wide and strong ") + QChar(0x00B7)
+                + QStringLiteral(" 135 mm long and flat. With Animate on, a lens change is a key: the zoom of a 3D scene."));
+        b->setAttribute(Qt::WA_DeleteOnClose, true);
+        *box = b;
+        b->showValue(qRound(valueOf(3)), lensWords(false));
+        b->onSlide = [slideTo](int v) { slideTo(double(v)); };
+        b->onLetGo = letGo;
+        b->onTyped = [this, b, letGo, lensWords, valueOf](const QString &typed) {
+            letGo(); // a slide not yet kept is kept first
+            double value = 0.0;
+            if (model3DNumberOf(typed, &value))
+                setCamera3DNumber(3, value, QStringLiteral("Zoom Camera"));
+            else
+                sayWarning(QStringLiteral("\"%1\" is not a number").arg(typed.trimmed()));
+            b->field->setText(lensWords(false));
+            b->showValue(qRound(valueOf(3)), lensWords(false));
+            b->field->selectAll();
+        };
+        b->onClosed = [letGo] { letGo(); };
+        b->onUndoRedo = [this](bool redo) {
+            if (redo)
+                editRedo();
+            else
+                editUndo();
+        };
+        // ABOVE THE BAR, never over the timeline (sankopop::fromBar through aboveBar).
+        b->move(aboveBar(bar, lens, b->size()));
+        b->show();
+        b->takeKeyboard();
+    };
+    connect(lens, &QToolButton::clicked, this, [this, openBox] { afterKeyboardBack([openBox] { openBox(); }); });
+
+    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box] {
+        Scene *scene = nullptr;
+        int pi = 0, frame = 0;
+        const bool scene3D = cameraTarget(&scene, &pi, &frame) && scene->camera.is3D;
+        const auto *cameraBar = static_cast<FloatingToolWindow *>(m_cameraPanel);
+        const bool shown = scene3D && cameraBar && cameraBar->visibleIntent() && !m_stageModeOn;
+        const bool covered = m_animatic && m_animatic->previewVisible();
+        for (auto it = fields->constBegin(); it != fields->constEnd(); ++it) {
+            StageField *field = it.value();
+            field->setEnabled(scene3D && !covered);
+            if (!field->hasFocus() || !field->isModified()) {
+                const QString text = scene3D ? degrees(valueOf(it.key())) : QString();
+                if (field->text() != text) {
+                    field->setText(text);
+                    if (field->hasFocus())
+                        field->selectAll();
+                }
+            }
+        }
+        lens->setText(lensWords(true));
+        lens->setEnabled(scene3D && !covered);
+        if (*box && scene3D)
+            (*box)->showValue(qRound(valueOf(3)), lensWords(false));
+        if (!shown && *box)
+            (*box)->closeNow();
+        if (shown != bar->visibleIntent())
+            bar->setVisible(shown);
+        if (shown)
+            placeCamera3DBar();
+    };
+    m_camera3DBarText = [fields, lens] {
+        QStringList parts;
+        for (int which : {0, 1, 2})
+            if (StageField *field = fields->value(which))
+                parts << field->toolTip() + QStringLiteral(" ") + field->text();
+        parts << lens->text();
+        return parts.join(QStringLiteral(", ")); // "Pan -15.0°, Tilt -5.0°, Roll 0.0°, Lens 35 mm"
+    };
+    bar->setFixedSize(bar->sizeHint());
+    // JUST ABOVE THE CAMERA BAR (C4-1 section 2), centred over it, 8 px clear of it.
+    bar->setDefaultOffsetProvider([this, bar] {
+        if (!m_cameraPanel)
+            return QPoint(6, 6);
+        const QPoint at = m_canvas->mapFromGlobal(m_cameraPanel->mapToGlobal(QPoint(0, 0)));
+        return QPoint(qMax(6, at.x() + (m_cameraPanel->width() - bar->width()) / 2),
+                      qMax(6, at.y() - bar->height() - 8));
+    });
+    bar->setVisible(false); // shown with the Camera tool in a 3D scene (m_syncCamera3DBar)
+}
+
+void StoryboardPage::placeCamera3DBar()
+{
+    if (auto *bar = static_cast<FloatingToolWindow *>(m_camera3DBar))
+        bar->reposition();
+}
+
+void StoryboardPage::setCamera3DNumber(int which, double value, const QString &undoText)
+{
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    if (cameraCovered() || !v.valid || !v.state.view3D)
+        return;
+    if (!v.editable && !cameraLocked()) { // Animate off and two keys or more: as a press on the frame
+        sayWarning(QStringLiteral("Turn on Animate to change the camera at this point."));
+        return;
+    }
+    shotcam::CameraState state = v.state;
+    shotcam::CameraState3D cam = state.view3D->camera;
+    switch (which) {
+    case 0:
+        cam.pan = layer3d::wrappedAngle(value);
+        break;
+    case 1:
+        cam.tilt = layer3d::boundedTilt(value);
+        break;
+    case 2:
+        cam.roll = value; // as typed (F2)
+        break;
+    default:
+        cam.lens = qBound(shotcam::kLens3DLeast, value, shotcam::kLens3DMost);
+        break;
+    }
+    if (cam == state.view3D->camera)
+        return;
+    auto view = std::make_shared<shotcam::View3D>(*state.view3D);
+    view->camera = cam;
+    view->exact2D = false;
+    state.view3D = view;
+    Scene *scene = nullptr;
+    shotcam::SceneCamera after;
+    if (!cameraEditAfter(state, &scene, &after))
+        return;
+    pushCameraEdit(scene, scene->camera, after, undoText);
 }
 
 QHash<QString, QStringList> StoryboardPage::modelSetsForSave(const QString &projectFile) const

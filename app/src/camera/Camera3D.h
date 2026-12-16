@@ -38,29 +38,8 @@ namespace shotcam {
 struct Stage;
 struct CameraState;
 
-// The plan's numbers: the picture plane's distance (answer 8), the lens's range (as the 3D bar's), the frame's width
-// the lens is measured on (View3D.h's kFrameWidthMm), and the lens a scene is switched with when its 3D layers do not
-// share one (answer 7).
-inline constexpr double kPlaneMetres = 5.0;
-inline constexpr double kLens3DLeast = 18.0, kLens3DMost = 135.0;
-inline constexpr double kFrameWidth3DMm = 36.0;
-inline constexpr double kSwitchLensMm = 35.0;
-
-// A point or a way in the set, in doubles (the camera's maths is done in doubles; the graphics card gets floats).
-struct Vec3
-{
-    double x = 0.0, y = 0.0, z = 0.0;
-    Vec3() = default;
-    Vec3(double ax, double ay, double az) : x(ax), y(ay), z(az) {}
-    Vec3 operator+(const Vec3 &o) const { return Vec3(x + o.x, y + o.y, z + o.z); }
-    Vec3 operator-(const Vec3 &o) const { return Vec3(x - o.x, y - o.y, z - o.z); }
-    Vec3 operator*(double k) const { return Vec3(x * k, y * k, z * k); }
-    double dot(const Vec3 &o) const { return x * o.x + y * o.y + z * o.z; }
-    Vec3 cross(const Vec3 &o) const { return Vec3(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x); }
-    double length() const { return std::sqrt(x * x + y * y + z * z); }
-    bool operator==(const Vec3 &o) const { return x == o.x && y == o.y && z == o.z; }
-    bool operator!=(const Vec3 &o) const { return !(*this == o); }
-};
+// The plan's numbers (kPlaneMetres, kLens3DLeast / kLens3DMost, kFrameWidth3DMm, kSwitchLensMm), Vec3, CameraState3D
+// and World are in CameraModel.h since round 4B (a scene holds them by value).
 
 // A turn, as a unit quaternion in doubles (QQuaternion is floats).
 struct Turn
@@ -74,41 +53,8 @@ struct Turn
     Turn slerp(const Turn &to, double w) const;
 };
 
-// THE SET'S SCALE for a scene (answers 7 and 8): the picture plane `plane` metres in front of the base camera, the
-// lens the scene was switched with, the frame's pixels and the base framing's centre in the keys' space (the camera
-// canvas's centre: Panel::cameraCanvas, as shotcam::neutral). One pixel of the picture plane is metresPerPixel().
-struct World
-{
-    double plane = kPlaneMetres;
-    double lens = kSwitchLensMm;
-    QSizeF frame;
-    QPointF centre;
-    double metresPerPixel() const
-    {
-        return frame.width() > 0.0 && lens > 0.0 ? plane * kFrameWidth3DMm / (lens * frame.width()) : 0.0;
-    }
-};
 // The world of a scene whose keys live on a camera canvas of `cameraCanvas` px with frames of `frame` px.
 World worldFor(const QSize &cameraCanvas, const QSize &frame, double lens = kSwitchLensMm);
-
-// ONE FRAMING OF THE 3D CAMERA (the plan, section 5): where it stands, where it aims (pan and tilt), its roll and its
-// lens; optionally a target, which it aims at from wherever it stands (pan and tilt are then worked out).
-struct CameraState3D
-{
-    Vec3 place;           // metres
-    double pan = 0.0;     // degrees; + turns the camera to its right, about the set's up
-    double tilt = 0.0;    // degrees, -90 (straight down) .. 90 (straight up); + aims up
-    double roll = 0.0;    // degrees, clockwise as the 2D camera's rotation (the picture turns the other way); as typed
-    double lens = kSwitchLensMm; // mm on a frame 36 mm wide
-    bool hasTarget = false;
-    Vec3 target;
-    bool operator==(const CameraState3D &o) const
-    {
-        return place == o.place && pan == o.pan && tilt == o.tilt && roll == o.roll && lens == o.lens
-            && hasTarget == o.hasTarget && (!hasTarget || target == o.target);
-    }
-    bool operator!=(const CameraState3D &o) const { return !(*this == o); }
-};
 
 // A KEY OF THE 3D CAMERA: a 2D key's anchor and ease (CameraKey: panelUid and at, or pinned and time; its ease - its
 // 2D state is not used) with the 3D camera's state.
@@ -156,6 +102,78 @@ Turn aimTurn(const CameraState3D &state);
 Turn cameraTurn(const CameraState3D &state);
 // Pan and tilt that aim from `from` at `at` (degrees); the camera's own pan and tilt when they are the same point.
 void aimAt(const Vec3 &from, const Vec3 &at, double *pan, double *tilt);
+// Aimed straight ahead: pan and tilt 0 and no target - the 2D camera's way (it may still roll).
+bool aimsStraight(const CameraState3D &state);
+
+// --- A scene's 3D camera (round 4B: the switch, Figma C4-1 section 1 and C4-2 with the user's answers) ---------------
+// THE SCENE'S SET: the world of its first panel's camera canvas and frame, at `lens` (the scene's, SceneCamera::lens3D).
+World sceneWorld(const Scene &scene, double lens);
+World sceneWorld(const Scene &scene);
+// The 3D camera of a 3D scene at `sceneFrame` (its keys in use; the base camera when it has none). A 2D scene: the
+// base camera.
+CameraState3D evaluateScene3D(const Scene &scene, double sceneFrame, int fps, int filmStart = 0);
+// THE FIRST SWITCH'S CONVERSION: each 2D key as a 3D key - its anchor, pin and ease as they are, its framing
+// from2D's (the same picture, round 4A's (c4a-7)).
+QVector<CameraKey> keysMade3D(const QVector<CameraKey> &keys2D, const World &world);
+// A fingerprint of 2D keys (their anchors, pins, eases and framings): what answer 2's note compares.
+quint64 keysPrint(const QVector<CameraKey> &keys2D);
+// ANSWER 7: the lens a scene is switched with - the one its 3D layers share, or kSwitchLensMm when they differ (or it
+// has none). `*otherLenses`: each 3D layer whose own lens is not the one chosen, as "'Name' (50 mm)", once per name.
+double switchLens(const Scene &scene, QStringList *otherLenses = nullptr);
+// Each 3D layer of the scene whose own lens is not `lens`, as "'Name' (50 mm)", once per name and lens, in the panels'
+// and layers' order: what answer 7's note names (Figma C4-3 section 2, approved 2026-12-14).
+QStringList lensesApart(const Scene &scene, double lens);
+// THE SWITCH (one Undo step: the whole SceneCamera before and after). To 3D the first time: the 3D keys made from the
+// 2D ones at switchLens; after that the kept 3D keys come back as they were (answer 1) - `*edited2D` says whether the
+// 2D keys changed since the scene last went back to 2D (answer 2's note). Back to 2D: the 2D keys come back, the 3D
+// keys are kept. `*first`: this was the first switch to 3D.
+SceneCamera cameraSwitched(const Scene &scene, bool to3D, bool *first = nullptr, bool *edited2D = nullptr);
+// CONVERT AGAIN FROM 2D (Figma C4-2 answer 3; C4-3 section 1, approved 2026-12-14): the scene's 3D keys - in use, or
+// kept while it is 2D - replaced by keys made from its 2D keys as they are now: the first switch's conversion
+// (keysMade3D, the same picture), in the set the scene already has (its lens3D stays, so its cards and models stand
+// where they stood). The 2D keys are not touched. In a 2D scene the kept 3D keys are then its 2D keys' twins, so the
+// next switch to 3D has nothing to say about 2D edits (print2D is the 2D keys' print as they are now). A scene never
+// switched to 3D has no 3D keys to replace: returned as it is.
+SceneCamera cameraConvertedAgain(const Scene &scene);
+// Whether a key of the scene's 3D camera turns it (pans, tilts or has a target): Stay inside artwork has no simple edge
+// then (C4-1 section 2) - greyed.
+bool sceneCameraTurns(const Scene &scene);
+// Whether a panel holds a 3D layer (a model in the set: drawn live from the camera, so never the 2D path).
+bool panelHasModels(const Panel &panel);
+// The 2D framing nearest a 3D camera, in the keys' space: its 2D twin when it aims straight ahead short of the picture
+// plane (to2D); otherwise its place on the picture plane's scale and its roll (what the 2D parts that need a framing -
+// the strip's outline, a key's readout - show).
+CameraState nearest2D(const CameraState3D &state, const World &world);
+// Every 3D key's 2D framing (CameraKey::state) made again from its 3D one: after the keys are read, the lens changes or
+// a key is edited. A scene never switched to 3D is left as it is.
+void refreshNearest2D(Scene &scene);
+
+// --- The Camera tool's drags in a 3D scene (round 4B) ---------------------------------------------------------
+// Figma C4-1 section 2 and the user's answers 1 and 2: the frame holds still in the middle of the canvas and the camera
+// moves. The same handles mean what they mean in 2D: inside the frame the camera slides (Truck and Crane), a corner
+// pushes it in or pulls it out, outside a corner it rolls. The gizmo's rings turn it (pan, tilt, roll).
+// How far the picture plane is along the camera's line of sight (the base camera's 5 m; a camera that looks away from it
+// or stands past it: the base's 5 m).
+double planeDistance(const CameraState3D &state, const World &world);
+// The zoom the picture plane is seen at: its distance from the base camera over its distance now (a 2D camera's zoom
+// when the 3D one aims straight ahead).
+double planeZoom(const CameraState3D &state, const World &world);
+// SLIDE: sideways and up or down along the camera's own right and up. THE ROOM FOLLOWS THE PEN (the user's answer 5 to
+// Figma C4-3, 2026-12-15, after hand test 4B's step 6): what is under the pen at the picture plane's distance moves
+// with it by `frame` of the frame's pixels (x right, y down, as the canvas shows the held frame), so the camera goes
+// the OPPOSITE way to the pointer. (Until then the camera went the pointer's way, as a 2D frame dragged that way.)
+CameraState3D slidCamera(const CameraState3D &start, const World &world, const QPointF &frame);
+// PUSH IN OR PULL OUT: along the line of sight until the picture plane is seen at `zoom` (bounded as a 2D zoom).
+CameraState3D pushedCamera(const CameraState3D &start, const World &world, double zoom);
+// A key of either kind given a framing: a 3D scene's evaluated camera (with its view3D) gives the key its 3D framing
+// and the nearest 2D one; a 2D framing is the key's as it is.
+void setKeyState(CameraKey &key, const CameraState &state);
+// A 3D FRAMING IN A 2D SCENE (Figma C4-3 section 3, approved 2026-12-14: Paste Framing, Use Last Framing and Continue
+// Camera between a 3D and a 2D scene): only when it does not turn the camera (aimsStraight) - then its 2D twin
+// (nearest2D), a lens that is not the set's as that much zoom, so that the picture plane shows the same. False when it
+// turns the camera: no 2D framing shows that, and the entry is greyed. (The other way - a 2D framing in a 3D scene -
+// is from2D, the first switch's conversion.)
+bool framingAs2D(const CameraState3D &state, const World &world, CameraState *out);
 
 // --- Seeing the set -------------------------------------------------------------------------------------------
 // THE PICTURE (keys' space): where the camera sees a set point, in the target's pixels - the frame fitted (or covering,

@@ -4093,6 +4093,23 @@ QString AnimaticTimeline::cameraKeyTip(const CameraMark &mark) const
             .arg(timecode(frame))
             .arg(number == inScene ? QStringLiteral("last key")
                                    : shotcam::easeLabel(shotcam::Ease(mark.ease)));
+    // A 3D SCENE'S KEY (round 4B; Figma C4-1 section 2): its aim, roll and lens - "Key 4 · pan -15°, tilt -5°, roll 0°,
+    // lens 35 mm".
+    if (mark.sceneIndex >= 0 && mark.sceneIndex < m_scenes.size() && m_scenes.at(mark.sceneIndex)->camera.is3D
+        && mark.keyIndex >= 0 && mark.keyIndex < m_scenes.at(mark.sceneIndex)->camera.keys.size()) {
+        const shotcam::CameraState3D &c = m_scenes.at(mark.sceneIndex)->camera.keys.at(mark.keyIndex).state3D;
+        auto degrees = [](double v) {
+            v = std::round(v * 10.0) / 10.0;
+            if (v == 0.0)
+                v = 0.0;
+            return (v == std::round(v) ? QString::number(qRound(v)) : QString::number(v, 'f', 1)) + QChar(0x00B0);
+        };
+        const double mm = std::round(c.lens * 10.0) / 10.0;
+        return QString::fromUtf8("Key %1 \xC2\xB7 pan %2, tilt %3, roll %4, lens %5 mm")
+            .arg(number)
+            .arg(degrees(c.pan), degrees(c.tilt), degrees(c.roll),
+                 mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1));
+    }
     const int clip = blockAtFrame(frame);
     return QString::fromUtf8("Key %1 \xC2\xB7 %2 \xC2\xB7 panel %3 \xC2\xB7 %4")
         .arg(number)
@@ -4269,11 +4286,30 @@ double AnimaticTimeline::cameraRowOpacityForTest() const
     return (!m_tracks.cameraVisible || m_tracks.cameraLocked) ? 0.4 : 1.0;
 }
 
+QVector<QRectF> AnimaticTimeline::camera3DMarkRects() const
+{
+    QVector<QRectF> rects;
+    if (!m_canvas)
+        return rects;
+    const double ppf = pxPerFrame();
+    const qreal cy = cameraTrackY() + kCameraH / 2.0;
+    QFont mf(QStringLiteral("Segoe UI"));
+    mf.setPixelSize(9);
+    mf.setWeight(QFont::DemiBold);
+    const qreal w = QFontMetrics(mf).horizontalAdvance(QStringLiteral("3D")) + 12; // the Layers badge's width
+    for (const Block &b : m_blocks)
+        if (b.sceneStart && b.sceneIndex >= 0 && b.sceneIndex < m_scenes.size()
+            && m_scenes.at(b.sceneIndex)->camera.is3D)
+            rects.append(QRectF(contentXToScreen(b.startFrame * ppf) + 4.0, cy - 8.0, w, 16.0));
+    return rects;
+}
+
 void AnimaticTimeline::paintCameraRow(QPainter &p)
 {
     using namespace SankoTimelineTheme;
     const QVector<CameraMark> marks = cameraMarks();
-    if ((marks.isEmpty() && !m_camPreview) || !m_canvas)
+    const QVector<QRectF> marks3D = camera3DMarkRects(); // (none in a project without a 3D scene)
+    if ((marks.isEmpty() && !m_camPreview && marks3D.isEmpty()) || !m_canvas)
         return;
     const int y0 = cameraTrackY();
     const qreal cy = y0 + kCameraH / 2.0;
@@ -4283,6 +4319,22 @@ void AnimaticTimeline::paintCameraRow(QPainter &p)
     // Locked or hidden: the whole row at 40 % (Figma 1C-1, 1C-3).
     p.setOpacity(cameraRowOpacityForTest());
     p.setRenderHint(QPainter::Antialiasing, true);
+
+    // THE "3D" MARK (Camera Phase 4, round 4B; Figma C4-1 section 2): at the start of each scene that uses the 3D
+    // camera, in the Layers panel's 3D badge's look (its ground, edge, ink and font); under the keys.
+    if (!marks3D.isEmpty()) {
+        QFont mf(QStringLiteral("Segoe UI"));
+        mf.setPixelSize(9);
+        mf.setWeight(QFont::DemiBold);
+        p.setFont(mf);
+        for (const QRectF &r : marks3D) {
+            p.setPen(QPen(QColor(0x44, 0x44, 0x5a), 1.0));
+            p.setBrush(QColor(0x20, 0x20, 0x2a));
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+            p.setPen(QColor(0xb8, 0xb8, 0xcc));
+            p.drawText(r, Qt::AlignCenter, QStringLiteral("3D"));
+        }
+    }
 
     // THE PART OFF A PANEL'S ART (batch 6d, Figma MARGIN-2): the frames of each clip
     // whose shot leaves its stage, amber under the move, the move dashed amber there.

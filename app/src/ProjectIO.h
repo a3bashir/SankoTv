@@ -258,8 +258,16 @@ inline constexpr int kFileVersion3DLayers = 9;
 // the Move box turns and sizes its keys, the cross Pivot Point moves. No new version: it changes no frame, and an
 // older build that drops it shows the cross at the motion centre, as a file without it opens here.)
 inline constexpr int kFileVersionGroupMotion = 10;
+//
+// VERSION 11 (Camera Phase 4, round 4B, 2026-12-14; Figma C4-1 834:757 and C4-2 849:757, the user's answers): a
+// scene's "camera" may say "is3D" (the 3D camera in use), "lens3D", "keys3D" - the 3D camera's own keys, each with
+// "place": [x, y, z] in metres, "pan", "tilt", "roll", "lens", an optional "target", and the anchor and ease a 2D key
+// has - and "print2D", the 2D keys' fingerprint when the scene last went back to 2D (answer 2's note). "keys" are
+// always the 2D keys. Only a project with a scene that was ever switched to 3D is written so - an older build refuses
+// it rather than lose the 3D camera - and one without stays the version it was. Reads 1 to 11.
+inline constexpr int kFileVersionCamera3D = 11;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionGroupMotion;
+inline constexpr int kFileVersionNewest = kFileVersionCamera3D;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

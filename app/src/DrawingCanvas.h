@@ -292,7 +292,23 @@ public:
         QVector<shotcam::CameraState> panelKeys;
     };
     enum ShotCameraEditKind { ShotCameraMove = 0, ShotCameraZoom = 1,
-                              ShotCameraRotate = 2 };
+                              ShotCameraRotate = 2,
+                              ShotCameraTurn = 3 }; // a 3D scene's gizmo rings: pan, tilt, roll (round 4B)
+    // THE CAMERA TOOL IN A 3D SCENE (Camera Phase 4, round 4B; Figma C4-1 section 2, the user's answers 1 and 2): the
+    // canvas looks through the camera, the frame held still at the base framing and the set moving under it. The same
+    // hits as in 2D (0 inside: the camera slides; 1-4 a corner: it pushes in or pulls out; 5-8 outside a corner: it
+    // rolls) and the 3C gizmo's rings round the frame's centre, which turn it: the green ring pans, the red band tilts,
+    // the blue circle rolls, Alt inside the blue circle is the free turn. Shift: 15 degree steps; Esc puts the camera
+    // back; Insert, [ and ] size the gizmo as the 3C gizmo's.
+    static constexpr int kCamPan = 10, kCamTilt = 11, kCamRoll = 12, kCamFree = 13;
+    bool shotCamera3DForTest() const;
+    QPointF camera3DCentreForTest() const;                     // the gizmo's centre, widget px
+    QPointF camera3DRingPointForTest(int ring, double along) const; // pan: degrees round (0 right, 90 the near point);
+                                                               // tilt: -1..1 up the band; roll: degrees round
+    QString shotCameraReadoutForTest() const;                  // the readout at the pointer (empty: none)
+    bool camera3DViewPaintedForTest() const { return m_cam3DViewPainted; }
+    bool camera3DRingsPaintedForTest() const { return m_cam3DRingsPainted; }
+    void cancelShotCameraDragForTest() { shotCameraCancelDrag(); }
     void setShotCameraProvider(std::function<ShotCameraView()> provider);
     void refreshShotCamera() { update(); }
     // STAGE MODE (batch 6c, Figma MARGIN-1): the Camera tool's other mode, the
@@ -344,7 +360,7 @@ public:
     // Leaves the glyphs out of the paint (and only them), so the gate can
     // tell their pixels from everything else's.
     void setMotionGlyphsHiddenForTest(bool hidden) { m_glyphsHiddenForTest = hidden; update(); }
-    int shotCameraHitForTest(const QPointF &widgetPos) const;
+    int shotCameraHitForTest(const QPointF &widgetPos, Qt::KeyboardModifiers mods = Qt::NoModifier) const;
     QVector<QPointF> shotCameraHandlesForTest() const;
     QString shotCameraChipForTest() const;
     // DEPTH (Phase 2B): the drawing-view chip's text (empty: not drawn), and
@@ -2000,8 +2016,21 @@ private:
     void paintMotionGlyphs(QPainter &painter, const QPolygonF &quad,
                            const shotcam::Motion &motion, bool big) const;
     QVector<QPointF> shotCameraHandles(const QPolygonF &quad) const;
-    int shotCameraHitTest(const QPointF &widgetPos) const;
+    int shotCameraHitTest(const QPointF &widgetPos, Qt::KeyboardModifiers mods = Qt::NoModifier) const;
     void shotCameraUpdateCursor(int hit);
+    // The Camera tool in a 3D scene (round 4B): whether the canvas looks through the camera; the gizmo's rings over the
+    // held frame (the 3C gizmo's, as a model's at the frame's centre - its picture's tilt and turn); the drag's 3D
+    // framing; the readout at the pointer; the picture through the camera; Esc.
+    bool shotCamera3D(const ShotCameraView &v) const;
+    Layer::Model3D camera3DRingsAs(const shotcam::CameraState &s) const;
+    int camera3DRingHit(const QPointF &widgetPos, Qt::KeyboardModifiers mods) const;
+    shotcam::CameraState shotCamera3DDragState(const QPointF &widgetPos, bool shift, int *stoppedBy = nullptr) const;
+    QString shotCamera3DReadout() const;
+    bool paintCamera3DView(QPainter &painter, const ShotCameraView &v, double at);
+    void paintCamera3DRings(QPainter &painter, const shotcam::CameraState &s);
+    void shotCameraCancelDrag();
+    double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last
+    mutable bool m_cam3DViewPainted = false, m_cam3DRingsPainted = false;
     shotcam::CameraState shotCameraDragState(const QPointF &widgetPos,
                                              bool shift, int *stoppedBy = nullptr) const;
     bool shotCameraSoft(const ShotCameraView &v,
@@ -2040,7 +2069,7 @@ private:
     static QFont perspectivePromptFont();
     bool m_scrubbing = false;      // setScrubbing (batch I-1b)
     bool m_liftAfterScrub = false; // the Move tool's box waits for the drag's end
-    void shotCameraPress(const QPointF &widgetPos);
+    void shotCameraPress(const QPointF &widgetPos, Qt::KeyboardModifiers mods = Qt::NoModifier);
     void shotCameraMove(const QPointF &widgetPos, Qt::MouseButtons buttons,
                         Qt::KeyboardModifiers mods);
     void shotCameraFinishDrag(); // release, or an interruption: one request

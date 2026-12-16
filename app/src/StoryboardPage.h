@@ -299,6 +299,9 @@ public:
     // on (or past) the scene's last key.
     static QString cameraPreviewNote();
     static QString cameraLastKeyNote();
+    // Quick Move in a scene of the 3D camera (round 4B; Figma C4-3 section 3, the user's answer 3 of 2026-12-15:
+    // greyed until round 4C): greyed, and why.
+    static QString quick3DNote();
     bool cameraAnimate() const { return m_cameraAnimate; }
     void setCameraAnimate(bool on);
     bool cameraStayInside() const { return m_cameraStayInside; }
@@ -314,6 +317,23 @@ public:
     // they read ("addKey" "Add Key" / "Key set", "ease" text, ...).
     QVariantMap cameraBarStateForTest() const;
     QWidget *cameraBarForTest() const { return m_cameraPanel; }
+    // THE 3D SWITCH (Camera Phase 4, round 4B; Figma C4-1 section 1 and C4-2, the user's answers on C4-2): the scene at
+    // the playhead uses the 3D camera or the 2D one - one undo step ("Use the 3D Camera" / "Use the 2D Camera"), both
+    // key lists kept (shotcam::cameraSwitched). Greyed, its tooltip saying why, without OpenGL 3.3 (answer 10).
+    void setScene3D(bool on);
+    // CONVERT AGAIN FROM 2D (round 4B2; Figma C4-3 section 1, approved 2026-12-14): the one entry of the 3D switch's
+    // menu - the small button right after the switch, or a right-click on the switch or its label. The 3D keys of the
+    // scene at the playhead (in use, or kept while it is 2D) are made again from its 2D keys as they are now, in ONE
+    // undo step "Convert Again from 2D"; the grey note "Scene 2's 3D keys made again from its 2D keys". Nothing happens
+    // in a scene never switched to 3D (the entry is greyed there: "Scene 2 has no 3D keys yet").
+    void convertAgainFrom2D();
+    // Why the entry is off for the scene at the playhead ("Scene 2 has no 3D keys yet"; the lock's or the preview's
+    // own words); empty when it can be chosen.
+    QString convertAgainOffNote() const;
+    // THE 3D CAMERA'S BAR (round 4B; C4-1 section 2): just above the Camera bar with the Camera tool in a 3D scene -
+    // Pan, Tilt and Roll to type, Lens and its box. Its numbers, as shown ("Pan -15.0°", "Lens 35 mm").
+    QWidget *camera3DBarForTest() const { return m_camera3DBar; }
+    QString camera3DBarTextForTest() const;
     // STAGE MODE (batch 6c, Figma MARGIN-1): this panel's stage margin, edited on
     // the canvas. The Camera bar's Stage button enters it and the Stage bar stands
     // in for the Camera bar. Esc leaves and cancels; Enter or Apply commits ONE
@@ -1536,6 +1556,16 @@ private:
     std::function<void()> m_syncCameraBar; // bar controls <- scene / playhead
     bool m_cameraAnimate = false;    // session; off at every launch
     bool m_cameraStayInside = true;  // session; on at every launch
+    // Round 4B: the 3D camera's bar (createCamera3DBar), shown with the Camera tool in a 3D scene; the scenes whose
+    // "no OpenGL 3.3" amber note was said this run (once each).
+    QWidget *m_camera3DBar = nullptr;
+    std::function<void()> m_syncCamera3DBar;
+    std::function<QString()> m_camera3DBarText;
+    QSet<const Scene *> m_noOpenGlSaid;
+    void createCamera3DBar();
+    void placeCamera3DBar();
+    // The 3D camera at the playhead, edited from its bar: one key (Animate on) or the scene's one framing, as a drag.
+    void setCamera3DNumber(int which, double value, const QString &undoText); // 0 pan, 1 tilt, 2 roll, 3 lens
     // Where a camera edit lands: the canvas's panel, at the playhead's
     // frame when the playhead is in it (its first frame otherwise).
     bool cameraTarget(Scene **scene, int *panelIndex, int *frameInPanel) const;
@@ -1544,6 +1574,7 @@ private:
     int cameraFps() const;
     bool cameraCovered() const; // the preview is over the canvas
     void onShotCameraEdit(const shotcam::CameraState &state, int kind);
+    bool cameraEditAfter(const shotcam::CameraState &state, Scene **scene, shotcam::SceneCamera *after);
     void pushCameraEdit(Scene *scene, const shotcam::SceneCamera &before,
                         const shotcam::SceneCamera &after, const QString &text);
     // THE CAMERA ROW (Phase 1C). The CAMERA lock refuses every key edit
@@ -1664,6 +1695,22 @@ private:
     shotcam::CameraState m_quickPreviewStart, m_quickPreviewEnd;
     bool m_hasCameraFraming = false;   // Copy Framing's clipboard (session)
     shotcam::CameraState m_cameraFraming;
+    // Round 4B: copied from a 3D scene's key - its 3D framing. BETWEEN A 2D AND A 3D SCENE (round 4B2; Figma C4-3
+    // section 3, approved 2026-12-14): a 2D framing pasted into a 3D scene is converted (the same picture); a 3D
+    // framing goes into a 2D scene only when it does not turn the camera - as m_cameraFramingAs2D, its 2D twin worked
+    // out in the set it was copied from - otherwise the entry is greyed: "The copied framing turns the camera".
+    bool m_cameraFraming3D = false;
+    shotcam::CameraState3D m_cameraFramingState3D;
+    bool m_cameraFramingTurns = false;       // a 3D framing that pans, tilts or aims at a target
+    shotcam::CameraState m_cameraFramingAs2D; // a 3D framing that does not: what a 2D scene is given
+    // What Paste Framing would write on a key of `scene`: the copied framing as that scene's kind of key. False when
+    // there is none (a 3D framing that turns the camera, into a 2D scene) - `*why` then says so, the entry's tooltip.
+    bool cameraFramingFor(const Scene *scene, shotcam::CameraState *state, shotcam::CameraState3D *state3D,
+                          QString *why = nullptr) const;
+    // Use Last Framing and Continue Camera between a 3D and a 2D scene: the previous scene's last framing as a framing
+    // of `sceneIndex`'s scene (a 2D one for a 2D scene). False when it turns the camera and the scene is 2D - `*why`:
+    // "Scene 1's last framing turns the camera".
+    bool lastFramingFor(int sceneIndex, shotcam::CameraState *framing, bool *whole, QString *why = nullptr) const;
     QString m_cameraFramingSource;     // "key 3": named by Paste
     void refreshCameraViews(Scene *scene); // canvas, preview, clips, strip, bar
     void loadCameraGuides();               // the remembered setting

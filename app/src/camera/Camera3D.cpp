@@ -265,6 +265,268 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
     return s;
 }
 
+bool aimsStraight(const CameraState3D &state)
+{
+    return straightAhead(state);
+}
+
+// --- A scene's 3D camera (round 4B) -------------------------------------------------------------------------------
+
+World sceneWorld(const Scene &scene, double lens)
+{
+    for (const Panel *panel : scene.panels)
+        if (panel)
+            return worldFor(panel->cameraCanvas(), panel->stage().frame, lens);
+    return worldFor(QSize(1920, 1080), QSize(1920, 1080), lens);
+}
+
+World sceneWorld(const Scene &scene)
+{
+    return sceneWorld(scene, scene.camera.lens3D);
+}
+
+CameraState3D evaluateScene3D(const Scene &scene, double sceneFrame, int fps, int filmStart)
+{
+    SceneCamera3D camera;
+    camera.on = scene.camera.is3D;
+    camera.world = sceneWorld(scene);
+    if (scene.camera.is3D) {
+        camera.keys.reserve(scene.camera.keys.size());
+        for (const CameraKey &key : scene.camera.keys)
+            camera.keys.append(CameraKey3D{key, key.state3D});
+    }
+    return evaluate3D(scene, camera, sceneFrame, fps, filmStart);
+}
+
+QVector<CameraKey> keysMade3D(const QVector<CameraKey> &keys2D, const World &world)
+{
+    QVector<CameraKey> keys = keys2D; // the anchor (or the pinned time) and the ease, as they are
+    for (CameraKey &key : keys)
+        key.state3D = from2D(key.state, world);
+    return keys;
+}
+
+quint64 keysPrint(const QVector<CameraKey> &keys2D)
+{
+    // FNV-1a over the numbers that make a 2D key: two lists print alike only when every key is the same key.
+    quint64 h = 1469598103934665603ull;
+    auto mix = [&h](const void *data, size_t n) {
+        const unsigned char *b = static_cast<const unsigned char *>(data);
+        for (size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ull;
+        }
+    };
+    const int n = keys2D.size();
+    mix(&n, sizeof(n));
+    for (const CameraKey &k : keys2D) {
+        mix(&k.panelUid, sizeof(k.panelUid));
+        mix(&k.at, sizeof(k.at));
+        const double s[4] = {k.state.cx, k.state.cy, k.state.zoom, k.state.rotation};
+        mix(s, sizeof(s));
+        const int e = int(k.ease);
+        mix(&e, sizeof(e));
+        const int p = k.pinned ? 1 : 0;
+        mix(&p, sizeof(p));
+        if (k.pinned)
+            mix(&k.time, sizeof(k.time));
+    }
+    return h == 0 ? 1 : h; // 0 means "never printed"
+}
+
+double switchLens(const Scene &scene, QStringList *otherLenses)
+{
+    QVector<double> lenses;
+    for (const Panel *panel : scene.panels) {
+        if (!panel)
+            continue;
+        for (const Layer &layer : panel->layers)
+            if (layer.is3D())
+                lenses.append(qBound(kLens3DLeast, layer.model.lens, kLens3DMost));
+    }
+    double lens = kSwitchLensMm;
+    if (!lenses.isEmpty() && std::all_of(lenses.cbegin(), lenses.cend(), [&](double l) { return l == lenses.first(); }))
+        lens = lenses.first();
+    if (otherLenses)
+        *otherLenses = lensesApart(scene, lens);
+    return lens;
+}
+
+QStringList lensesApart(const Scene &scene, double lens)
+{
+    QStringList apart;
+    for (const Panel *panel : scene.panels) {
+        if (!panel)
+            continue;
+        for (const Layer &layer : panel->layers) {
+            if (!layer.is3D())
+                continue;
+            const double own = qBound(kLens3DLeast, layer.model.lens, kLens3DMost);
+            if (own == lens)
+                continue;
+            const QString entry = QStringLiteral("‘%1’ (%2 mm)").arg(layer.name).arg(own, 0, 'g', 4);
+            if (!apart.contains(entry))
+                apart.append(entry);
+        }
+    }
+    return apart;
+}
+
+SceneCamera cameraSwitched(const Scene &scene, bool to3D, bool *first, bool *edited2D)
+{
+    SceneCamera after = scene.camera;
+    if (first)
+        *first = false;
+    if (edited2D)
+        *edited2D = false;
+    if (to3D == after.is3D)
+        return after;
+    if (to3D) {
+        if (!after.made3D) {
+            // THE FIRST SWITCH: the 3D keys made from the 2D ones (the same picture), at answer 7's lens.
+            const double lens = switchLens(scene);
+            after.lens3D = lens;
+            after.other = after.keys;
+            after.keys = keysMade3D(after.other, sceneWorld(scene, lens));
+            after.made3D = true;
+            if (first)
+                *first = true;
+        } else {
+            // The kept 3D keys come back exactly as they were; the 2D keys, edited or not, are kept for 2D.
+            if (edited2D)
+                *edited2D = after.print2D != 0 && keysPrint(after.keys) != after.print2D;
+            after.keys.swap(after.other);
+        }
+        after.is3D = true;
+    } else {
+        after.keys.swap(after.other);
+        after.is3D = false;
+        after.print2D = keysPrint(after.keys);
+    }
+    return after;
+}
+
+SceneCamera cameraConvertedAgain(const Scene &scene)
+{
+    SceneCamera after = scene.camera;
+    if (!after.made3D)
+        return after; // never switched to 3D: no 3D keys to replace
+    const World world = sceneWorld(scene); // the set the scene has: its lens3D stays
+    if (after.is3D) {
+        after.keys = keysMade3D(after.other, world); // the picture changes at once; the kept 2D keys as they are
+    } else {
+        after.other = keysMade3D(after.keys, world); // only the kept 3D keys change
+        after.print2D = keysPrint(after.keys);       // they are the 2D keys' twins now: no "2D edits" to speak of
+    }
+    return after;
+}
+
+bool sceneCameraTurns(const Scene &scene)
+{
+    for (const CameraKey &key : scene.camera.keys3D())
+        if (!straightAhead(key.state3D))
+            return true;
+    return false;
+}
+
+bool panelHasModels(const Panel &panel)
+{
+    for (const Layer &layer : panel.layers)
+        if (layer.is3D())
+            return true;
+    return false;
+}
+
+CameraState nearest2D(const CameraState3D &state, const World &world)
+{
+    CameraState out;
+    if (to2D(state, world, &out))
+        return out;
+    const double m = world.metresPerPixel();
+    out.cx = world.centre.x() + (m > 0.0 ? state.place.x / m : 0.0);
+    out.cy = world.centre.y() - (m > 0.0 ? state.place.y / m : 0.0);
+    const double toPlane = world.plane + state.place.z;
+    out.zoom = toPlane > 0.0 ? qBound(0.05, world.plane / toPlane, 1000.0) : 1000.0;
+    out.rotation = state.roll;
+    return out;
+}
+
+void refreshNearest2D(Scene &scene)
+{
+    SceneCamera &camera = scene.camera;
+    if (!camera.made3D)
+        return;
+    const World world = sceneWorld(scene);
+    for (CameraKey &key : camera.is3D ? camera.keys : camera.other)
+        key.state = nearest2D(key.state3D, world);
+}
+
+// --- The Camera tool's drags in a 3D scene ------------------------------------------------------------------------
+
+double planeDistance(const CameraState3D &state, const World &world)
+{
+    const Vec3 ahead = cameraTurn(state).map(Vec3(0.0, 0.0, -1.0));
+    if (ahead.z < -1e-6) {
+        const double t = (-world.plane - state.place.z) / ahead.z;
+        if (t > 1e-3)
+            return t;
+    }
+    return world.plane;
+}
+
+double planeZoom(const CameraState3D &state, const World &world)
+{
+    const double d = planeDistance(state, world);
+    return d > 0.0 ? world.plane / d : 1.0;
+}
+
+CameraState3D slidCamera(const CameraState3D &start, const World &world, const QPointF &frame)
+{
+    CameraState3D s = start;
+    if (world.frame.width() <= 0.0 || start.lens <= 0.0)
+        return s;
+    // The frame's pixel at the picture plane, in metres, with the camera's own lens and distance.
+    const double m = planeDistance(start, world) * kFrameWidth3DMm / (start.lens * world.frame.width());
+    const Turn turn = cameraTurn(start);
+    const Vec3 right = turn.map(Vec3(1.0, 0.0, 0.0)), up = turn.map(Vec3(0.0, 1.0, 0.0));
+    // THE ROOM FOLLOWS THE PEN (the user's answer 5, 2026-12-15): the pen goes right, what is under it goes right with
+    // it, so the camera goes LEFT by as much; the pen goes down (y down), the camera goes UP.
+    s.place = start.place - right * (frame.x() * m) + up * (frame.y() * m);
+    return s;
+}
+
+CameraState3D pushedCamera(const CameraState3D &start, const World &world, double zoom)
+{
+    CameraState3D s = start;
+    const double from = planeDistance(start, world);
+    const double to = world.plane / qBound(kMinZoom, zoom, kMaxZoom);
+    const Vec3 ahead = cameraTurn(start).map(Vec3(0.0, 0.0, -1.0));
+    s.place = start.place + ahead * (from - to);
+    return s;
+}
+
+void setKeyState(CameraKey &key, const CameraState &state)
+{
+    key.state = state;
+    if (state.view3D) {
+        key.state3D = state.view3D->camera;
+        key.state = nearest2D(key.state3D, state.view3D->world);
+    }
+    key.state.view3D.reset();
+}
+
+bool framingAs2D(const CameraState3D &state, const World &world, CameraState *out)
+{
+    if (!straightAhead(state))
+        return false; // it turns the camera: no 2D framing shows that
+    CameraState s = nearest2D(state, world); // its twin short of the picture plane
+    if (state.lens > 0.0 && world.lens > 0.0 && state.lens != world.lens)
+        s.zoom = qBound(kMinZoom, s.zoom * state.lens / world.lens, kMaxZoom); // a longer lens: that much zoom
+    if (out)
+        *out = s;
+    return true;
+}
+
 // --- Seeing the set ----------------------------------------------------------------------------------------------
 
 double lensPixels(const CameraState3D &state, const World &world, const QRectF &target, bool cover)
