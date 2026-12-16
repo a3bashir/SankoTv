@@ -117,6 +117,11 @@ struct Vec3
     bool operator!=(const Vec3 &o) const { return !(*this == o); }
 };
 
+// WHAT A TARGET IS (round 4C, 2026-12-16; Figma C4-1 section 3, Look At): a place in the set (Point); a layer's centre
+// (Layer) or a place on a layer (LayerPoint), the layer held BY ITS NAME, so that the target follows the layer of that
+// name from panel to panel; or, only in an evaluated frame, a place on the way from one target to another (Between).
+enum class TargetKind { Point, Layer, LayerPoint, Between };
+
 // ONE FRAMING OF THE 3D CAMERA (the plan, section 5): where it stands, where it aims (pan and tilt), its roll and its
 // lens; optionally a target, which it aims at from wherever it stands (pan and tilt are then worked out).
 struct CameraState3D
@@ -127,11 +132,21 @@ struct CameraState3D
     double roll = 0.0;    // degrees, clockwise as the 2D camera's rotation (the picture turns the other way); as typed
     double lens = kSwitchLensMm; // mm on a frame 36 mm wide
     bool hasTarget = false;
+    // Where the target is in the set. For a Layer or a LayerPoint: where it was when the key was written - what the
+    // camera keeps aiming at where no panel has the layer (shotcam::targetPlace finds it anew at every frame).
     Vec3 target;
+    TargetKind targetKind = TargetKind::Point;
+    QString targetLayer; // Layer, LayerPoint: the layer's name
+    // LayerPoint: where on it - on a 3D model, from the model's centre in its own space; on a drawing, the drawing's own
+    // pixel (before its motion) from the frame's centre, so that neither a margin nor a canvas resize moves it.
+    Vec3 targetAt;
     bool operator==(const CameraState3D &o) const
     {
         return place == o.place && pan == o.pan && tilt == o.tilt && roll == o.roll && lens == o.lens
-            && hasTarget == o.hasTarget && (!hasTarget || target == o.target);
+            && hasTarget == o.hasTarget
+            && (!hasTarget
+                || (target == o.target && targetKind == o.targetKind && targetLayer == o.targetLayer
+                    && targetAt == o.targetAt));
     }
     bool operator!=(const CameraState3D &o) const { return !(*this == o); }
 };
@@ -249,6 +264,12 @@ struct CameraKey
     // A 3D KEY'S FRAMING (round 4B): in a 3D scene's list (SceneCamera::is3D) this is the key's camera and `state`
     // is not read; a 2D key's is not read. The anchor, the pin and the ease above are the same for both.
     CameraState3D state3D;
+    // AN ORBIT STARTS HERE (round 4C; Figma C4-1 section 3): the move to the next key goes round - by `orbit` degrees,
+    // + the way Orbit Left goes (the camera to its left, turning right) - about the target the two keys share, or about
+    // `pivot` when they share none. 0: a straight move, as every key before round 4C. The move's, as the ease is, so it
+    // is not part of the framing: a copied framing carries no orbit.
+    double orbit = 0.0;
+    Vec3 pivot;
 };
 
 // A SCENE'S CAMERA. `keys` is the list IN USE. A scene switched to the 3D camera (round 4B; Figma C4-1 section 1,
@@ -354,12 +375,16 @@ struct PanelSpan
 // THE QUICK MOVES (Phase 1D): the data; shotcam::quickMove (ShotCamera.h)
 // works them out.
 enum class QuickMove { PushIn, PullOut, PanLeft, PanRight, TiltUp, TiltDown,
-                       RotateLeft, RotateRight };
+                       RotateLeft, RotateRight,
+                       // A 3D SCENE'S OWN (round 4C; Figma C4-1 section 3): there Pan and Tilt turn the camera, as on a
+                       // film set, and the slides are Truck and Crane; Orbit goes round a place (Camera3D.h, quickMove3D).
+                       TruckLeft, TruckRight, CraneUp, CraneDown, OrbitLeft, OrbitRight };
 struct QuickAmounts
 {
     double zoom = 1.25; // Push In multiplies, Pull Out divides
-    double move = 0.25; // of the frame's width (Pan) or height (Tilt)
-    double turn = 10.0; // degrees
+    double move = 0.25; // of the frame's width (Pan; 3D: Truck) or height (Tilt; 3D: Crane)
+    double turn = 10.0; // degrees (Rotate; 3D: Pan and Tilt too)
+    double orbit = 90.0; // degrees, 5 to 180 (3D: Orbit)
 };
 // A layer whose art reaches an edge of the stage, off the picture plane:
 // what Stay inside with depth holds the frame in by (Phase 2C;

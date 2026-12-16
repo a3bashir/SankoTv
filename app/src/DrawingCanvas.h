@@ -294,6 +294,7 @@ public:
     enum ShotCameraEditKind { ShotCameraMove = 0, ShotCameraZoom = 1,
                               ShotCameraRotate = 2,
                               ShotCameraTurn = 3 }; // a 3D scene's gizmo rings: pan, tilt, roll (round 4B)
+    // (With a target a pan or a tilt lets go of it; a slide, a push and a roll keep it: round 4C.)
     // THE CAMERA TOOL IN A 3D SCENE (Camera Phase 4, round 4B; Figma C4-1 section 2, the user's answers 1 and 2): the
     // canvas looks through the camera, the frame held still at the base framing and the set moving under it. The same
     // hits as in 2D (0 inside: the camera slides; 1-4 a corner: it pushes in or pulls out; 5-8 outside a corner: it
@@ -301,6 +302,14 @@ public:
     // the blue circle rolls, Alt inside the blue circle is the free turn. Shift: 15 degree steps; Esc puts the camera
     // back; Insert, [ and ] size the gizmo as the 3C gizmo's.
     static constexpr int kCamPan = 10, kCamTilt = 11, kCamRoll = 12, kCamFree = 13;
+    // LOOK AT (round 4C; Figma C4-1 section 3): what the camera looks at is a small purple ring with a cross at its
+    // place, a handle: dragged onto another 3D model, drawing or point, the camera looks at that. While the page picks
+    // (its Look At button), a press anywhere on the picture says where (shotCameraLookAtPicked) and drags nothing; Esc or
+    // another tool stops it (shotCameraPickingStopped).
+    static constexpr int kCamTarget = 14;
+    void setShotCameraPicking(bool on);
+    bool shotCameraPicking() const { return m_camPicking; }
+    QPointF shotCameraTargetForTest() const; // the ring's centre as drawn, widget px (null: not drawn)
     bool shotCamera3DForTest() const;
     QPointF camera3DCentreForTest() const;                     // the gizmo's centre, widget px
     QPointF camera3DRingPointForTest(int ring, double along) const; // pan: degrees round (0 right, 90 the near point);
@@ -1122,6 +1131,10 @@ signals:
     // A Camera-tool press the view says is not editable (Animate off with
     // two or more keys): nothing moves; the workspace says why.
     void shotCameraEditRefused();
+    // LOOK AT (round 4C): the place the artist picked - the frame's pixels from the frame's centre, y down, as the canvas
+    // shows the held frame; and the picking stopped from here (Esc, another tool).
+    void shotCameraLookAtPicked(const QPointF &fromCentre);
+    void shotCameraPickingStopped();
     // A move or a paste landed past the 8,192 px a layer may hold (batch B1):
     // the part past it is not kept; the workspace says so at the pointer.
     void keptArtLimitReached();
@@ -2029,6 +2042,15 @@ private:
     bool paintCamera3DView(QPainter &painter, const ShotCameraView &v, double at);
     void paintCamera3DRings(QPainter &painter, const shotcam::CameraState &s);
     void shotCameraCancelDrag();
+    // Round 4C: a Quick Move's START or END as the canvas shows it - in a 3D scene that camera's frame seen from the one
+    // the canvas looks through (shotcam::frameSeenFrom), `*centre` its middle when it is in sight; the target's ring
+    // (widget px; none: false); the place of a press in the held frame.
+    QPolygonF shotCameraPreviewQuad(const ShotCameraView &v, const shotcam::CameraState &s, QPointF *centre = nullptr,
+                                    bool *centreSeen = nullptr) const;
+    bool shotCameraTargetAt(const ShotCameraView &v, QPointF *at) const;
+    void paintCamera3DTarget(QPainter &painter, const QPointF &at) const;
+    QPointF fromFrameCentre(const QPointF &widgetPos) const;
+    bool m_camPicking = false; // Look At: the next press picks
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last
     mutable bool m_cam3DViewPainted = false, m_cam3DRingsPainted = false;
     shotcam::CameraState shotCameraDragState(const QPointF &widgetPos,

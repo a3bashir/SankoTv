@@ -266,8 +266,16 @@ inline constexpr int kFileVersionGroupMotion = 10;
 // always the 2D keys. Only a project with a scene that was ever switched to 3D is written so - an older build refuses
 // it rather than lose the 3D camera - and one without stays the version it was. Reads 1 to 11.
 inline constexpr int kFileVersionCamera3D = 11;
+//
+// VERSION 12 (Camera Phase 4, round 4C, 2026-12-16; Figma C4-1 section 3): a key of "keys3D" with a "target" may
+// say "targetLayer" - the name of the layer it is on, found in each panel - and "targetAt": [x, y, z], where on that
+// layer (without: its centre); and a key that starts an orbit says "orbit" (degrees, + as Orbit Left goes) and "pivot":
+// [x, y, z]. "target" is then where it was when the key was written. Only a project with a key that looks at a target or
+// starts an orbit is written so - an older build refuses it rather than lose the aim - and one without stays the version
+// it was. Reads 1 to 12.
+inline constexpr int kFileVersionCameraTarget = 12;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionCamera3D;
+inline constexpr int kFileVersionNewest = kFileVersionCameraTarget;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

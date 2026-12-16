@@ -3,6 +3,11 @@
 #include "camera/ShotCamera.h"
 #include "StoryboardModel.h"
 
+#include <QHash>
+#include <QImage>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QPolygonF>
 #include <QtMath>
 
 #include <algorithm>
@@ -42,7 +47,161 @@ bool straightAhead(const CameraState3D &s)
     return s.pan == 0.0 && s.tilt == 0.0 && !s.hasTarget;
 }
 
+ModelEyes g_modelEyes;
+
+// THE ART'S BOX of one drawing, in its stage's pixels: what is at least a tenth solid, as the Ctrl+click pick and the
+// edge marks see it. Kept by the drawing's identity (it changes with every edit); any thread.
+QMutex g_artMutex;
+QHash<qint64, QRect> g_artBoxes;
+
+QRect artBoxOf(const LayerPixels &px)
+{
+    if (!px.hasPixels())
+        return QRect();
+    const qint64 key = px.placedKey();
+    {
+        QMutexLocker lock(&g_artMutex);
+        const auto it = g_artBoxes.constFind(key);
+        if (it != g_artBoxes.constEnd())
+            return it.value();
+    }
+    const QImage image = px.pixels();
+    const QImage img = image.format() == QImage::Format_ARGB32_Premultiplied || image.format() == QImage::Format_ARGB32
+        ? image
+        : image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int left = img.width(), top = -1, right = -1, bottom = -1;
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        int first = -1, last = -1;
+        for (int x = 0; x < img.width(); ++x)
+            if (qAlpha(line[x]) > 25) {
+                if (first < 0)
+                    first = x;
+                last = x;
+            }
+        if (first < 0)
+            continue;
+        if (top < 0)
+            top = y;
+        bottom = y;
+        left = qMin(left, first);
+        right = qMax(right, last);
+    }
+    const QRect box = top < 0 ? QRect() : QRect(QPoint(left, top), QPoint(right, bottom));
+    QMutexLocker lock(&g_artMutex);
+    if (g_artBoxes.size() > 1024)
+        g_artBoxes.clear(); // keys of drawings long since edited
+    g_artBoxes.insert(key, box);
+    return box;
+}
+
+// A layer's art: its one drawing's, or a run's first drawing that has any (steady while the drawings change).
+QRect artBoxOf(const Layer &layer)
+{
+    const int n = layer.hasRun() ? int(layer.drawings.size()) : 1;
+    for (int i = 0; i < n; ++i)
+        if (const QRect box = artBoxOf(layer.pixelsOf(i)); !box.isEmpty())
+            return box;
+    return QRect();
+}
+
+// Where a 3D layer's model stands, when its distance is known (its own, or the one it is fitted with).
+bool standsAt(const Layer &layer, const World &world, ModelPlacement *out)
+{
+    if (!layer.is3D() || !g_modelEyes.distance)
+        return false;
+    const double distance = g_modelEyes.distance(layer, world.frame.toSize());
+    if (!(distance > 0.0))
+        return false;
+    const Layer::Model3D &m = layer.model;
+    *out = placementFromPhase3(m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale, Vec3(), world);
+    return true;
+}
+
+// The panel a scene's frame is in, and the place in it (0 its first frame, 1 its end).
+void placeInScene(const Scene &scene, double sceneFrame, int fps, int *panel, double *at)
+{
+    double start = 0.0;
+    *panel = -1;
+    *at = 0.0;
+    for (int i = 0; i < scene.panels.size(); ++i) {
+        const double n = panelFrames(*scene.panels.at(i), fps);
+        if (sceneFrame < start + n || i == scene.panels.size() - 1) {
+            *panel = i;
+            *at = n > 0.0 ? qBound(0.0, (sceneFrame - start) / n, 1.0) : 0.0;
+            return;
+        }
+        start += n;
+    }
+}
+
+double onRatio(double a, double b, double w)
+{
+    return a == b ? a : std::exp(std::log(a) + (std::log(b) - std::log(a)) * w);
+}
+
+// `turn` the same way round as `like`: the whole turn added or taken away that brings it nearest.
+double sameWayRound(double turn, double like)
+{
+    double best = turn;
+    for (const double t : {turn - 360.0, turn + 360.0})
+        if (std::abs(t - like) < std::abs(best - like) - 1e-6)
+            best = t;
+    return best;
+}
+
+// AN ORBIT'S PLACE (CameraKey::orbit): round `centre`, from `a` to `b`. The bearing is the pan that would aim at the
+// centre, so Orbit Left is +. False when a key stands straight above or below the centre: no way round.
+bool orbitPlace(const Vec3 &a, const Vec3 &b, const Vec3 &centre, double orbit, double w, Vec3 *place, double *turned)
+{
+    const Vec3 oa = a - centre, ob = b - centre;
+    const double ra = std::hypot(oa.x, oa.z), rb = std::hypot(ob.x, ob.z);
+    if (ra < 1e-6 || rb < 1e-6)
+        return false;
+    const double from = std::atan2(-oa.x, oa.z);
+    const double turn =
+        sameWayRound(std::remainder(qRadiansToDegrees(std::atan2(-ob.x, ob.z) - from), 360.0), orbit);
+    const double bearing = from + radians(turn * w), r = onRatio(ra, rb, w);
+    *place = centre + Vec3(-r * std::sin(bearing), oa.y + (ob.y - oa.y) * w, r * std::cos(bearing));
+    *turned = turn;
+    return true;
+}
+
+// A PUSH ALONG THE LINE OF SIGHT (round 4C; Camera3D.h, evaluate3D): both keys on one line through the target they
+// share - where it stood when they were written, so the way never jumps when the target moves - or on the line a turned
+// camera looks along. False: another move.
+bool pushPlace(const CameraState3D &a, const CameraState3D &b, const World &world, double w, Vec3 *place)
+{
+    const Vec3 way = b.place - a.place;
+    const double length = way.length();
+    if (length < 1e-9)
+        return false;
+    if (sameTarget(a, b)) {
+        const Vec3 da = a.target - a.place, db = b.target - b.place;
+        const double la = da.length(), lb = db.length();
+        if ((a.target - b.target).length() > 1e-6 || la < 1e-9 || lb < 1e-9 || da.dot(db) <= 0.0
+            || da.cross(db).length() > 1e-6 * la * lb)
+            return false;
+        *place = a.target - da * (onRatio(la, lb, w) / la);
+        return true;
+    }
+    if (a.hasTarget || b.hasTarget || straightAhead(a) || a.pan != b.pan || a.tilt != b.tilt)
+        return false;
+    const Vec3 ahead = aimTurn(a).map(Vec3(0.0, 0.0, -1.0));
+    if (way.cross(ahead).length() > 1e-6 * length)
+        return false;
+    const double da = planeDistance(a, world), db = planeDistance(b, world), along = way.dot(ahead);
+    const bool seesPlane = da > 1e-6 && db > 1e-6 && std::abs((da - db) - along) < 1e-6 * qMax(1.0, length);
+    *place = a.place + ahead * (seesPlane ? da - onRatio(da, db, w) : along * w);
+    return true;
+}
+
 } // namespace
+
+void setModelEyes(const ModelEyes &eyes)
+{
+    g_modelEyes = eyes;
+}
 
 // --- Turn --------------------------------------------------------------------------------------------------------
 
@@ -207,14 +366,25 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
             return a.frame < b.frame;
         return !a.key->timing.pinned && b.key->timing.pinned;
     });
+    // WHERE THE TARGETS ARE NOW (round 4C): each key's target looked up in the panel this frame is in, at this place in
+    // it - a target on a layer goes where the layer goes. A key without one is as it is.
+    int panelNow = -1;
+    double atNow = 0.0;
+    placeInScene(scene, sceneFrame, fps, &panelNow, &atNow);
+    auto now = [&](const CameraState3D &key) {
+        CameraState3D s = key;
+        if (s.hasTarget)
+            s.target = targetPlace(scene, key, panelNow, atNow, camera.world).at;
+        return s;
+    };
     if (sceneFrame <= live.first().frame) {
         int j = 0;
         while (j + 1 < live.size() && live.at(j + 1).frame == live.first().frame)
             ++j;
-        return live.at(j).key->state;
+        return withAim(now(live.at(j).key->state));
     }
     if (sceneFrame >= live.last().frame)
-        return live.last().key->state;
+        return withAim(now(live.last().key->state));
     int i = live.size() - 2;
     while (i > 0 && live.at(i).frame > sceneFrame)
         --i;
@@ -222,31 +392,54 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
     const Live &b = live.at(i + 1);
     const double span = b.frame - a.frame;
     if (span <= 0.0)
-        return b.key->state;
+        return withAim(now(b.key->state));
     const double w = ease(a.key->timing.ease, (sceneFrame - a.frame) / span);
-    const CameraState3D &sa = a.key->state;
-    const CameraState3D &sb = b.key->state;
+    const CameraState3D sa = now(a.key->state);
+    const CameraState3D sb = now(b.key->state);
+    const bool together = sameTarget(sa, sb);
+    const double orbit = a.key->timing.orbit;
+    if ((sa.hasTarget || sb.hasTarget || orbit != 0.0) && (w <= 0.0 || w >= 1.0))
+        return withAim(w <= 0.0 ? sa : sb); // exactly the key (a 4A move keeps its own rounding)
     CameraState3D s;
-    // THE SLIDE in a straight line; THE TRAVEL TOWARDS THE PICTURE PLANE on a ratio scale (F1): the distance to the
-    // plane is what the 2D zoom divides, so its log in a straight line is the 2D zoom's log curve.
-    s.place.x = sa.place.x + (sb.place.x - sa.place.x) * w;
-    s.place.y = sa.place.y + (sb.place.y - sa.place.y) * w;
-    const double planeA = camera.world.plane + sa.place.z, planeB = camera.world.plane + sb.place.z;
-    if (sa.place.z == sb.place.z)
-        s.place.z = sa.place.z;
-    else if (planeA > 0.0 && planeB > 0.0)
-        s.place.z = std::exp(std::log(planeA) + (std::log(planeB) - std::log(planeA)) * w) - camera.world.plane;
-    else
-        s.place.z = sa.place.z + (sb.place.z - sa.place.z) * w;
+    double turned = 0.0;
+    const bool circles = orbit != 0.0
+        && orbitPlace(sa.place, sb.place, together ? sa.target : a.key->timing.pivot, orbit, w, &s.place, &turned);
+    if (!circles && !pushPlace(a.key->state, b.key->state, camera.world, w, &s.place)) {
+        // THE SLIDE in a straight line; THE TRAVEL TOWARDS THE PICTURE PLANE on a ratio scale (F1): the distance to the
+        // plane is what the 2D zoom divides, so its log in a straight line is the 2D zoom's log curve.
+        s.place.x = sa.place.x + (sb.place.x - sa.place.x) * w;
+        s.place.y = sa.place.y + (sb.place.y - sa.place.y) * w;
+        const double planeA = camera.world.plane + sa.place.z, planeB = camera.world.plane + sb.place.z;
+        if (sa.place.z == sb.place.z)
+            s.place.z = sa.place.z;
+        else if (planeA > 0.0 && planeB > 0.0)
+            s.place.z = std::exp(std::log(planeA) + (std::log(planeB) - std::log(planeA)) * w) - camera.world.plane;
+        else
+            s.place.z = sa.place.z + (sb.place.z - sa.place.z) * w;
+    }
     // THE ROLL as typed (F2).
     s.roll = sa.roll + (sb.roll - sa.roll) * w;
     // THE LENS on a ratio scale.
     s.lens = sa.lens == sb.lens ? sa.lens : std::exp(std::log(sa.lens) + (std::log(sb.lens) - std::log(sa.lens)) * w);
-    // THE AIM: both keys aimed straight ahead stay so (exactly: the 2D camera's case); a target on both keys is
-    // followed; anything else turns the shortest way.
+    // THE AIM: both keys aimed straight ahead stay so (exactly: the 2D camera's case); the target both keys share is
+    // held, one on each is followed from the one to the other; an orbit round a pivot turns with it; anything else turns
+    // the shortest way.
     if (sa.hasTarget && sb.hasTarget) {
         s.hasTarget = true;
-        s.target = sa.target + (sb.target - sa.target) * w;
+        if (together) {
+            s.target = sa.target;
+            s.targetKind = sa.targetKind;
+            s.targetLayer = sa.targetLayer;
+            s.targetAt = sa.targetAt;
+        } else {
+            s.target = sa.target + (sb.target - sa.target) * w;
+            s.targetKind = TargetKind::Between;
+        }
+        s.pan = w < 0.5 ? sa.pan : sb.pan; // (only for a camera straight above or below its target)
+        s = withAim(s);
+    } else if (circles && !sa.hasTarget && !sb.hasTarget) {
+        s.pan = normalisedAngle(sa.pan + sameWayRound(std::remainder(sb.pan - sa.pan, 360.0), turned) * w);
+        s.tilt = sa.tilt + (sb.tilt - sa.tilt) * w;
     } else if (!(straightAhead(sa) && straightAhead(sb))) {
         const Turn aim = aimTurn(sa).slerp(aimTurn(sb), w);
         // Back to pan and tilt: the line of sight (-Z turned) gives both; past straight up or down the pan is the
@@ -268,6 +461,285 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
 bool aimsStraight(const CameraState3D &state)
 {
     return straightAhead(state);
+}
+
+// --- Look At (round 4C) -------------------------------------------------------------------------------------------
+
+bool sameTarget(const CameraState3D &a, const CameraState3D &b)
+{
+    if (!a.hasTarget || !b.hasTarget || a.targetKind != b.targetKind)
+        return false;
+    switch (a.targetKind) {
+    case TargetKind::Layer:
+        return a.targetLayer == b.targetLayer;
+    case TargetKind::LayerPoint:
+        return a.targetLayer == b.targetLayer && a.targetAt == b.targetAt;
+    case TargetKind::Point:
+    case TargetKind::Between:
+        break;
+    }
+    return a.target == b.target;
+}
+
+bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &world, bool centre, const Vec3 &on,
+                Vec3 *place)
+{
+    if (layer.type == QLatin1String("group") || layer.type == QLatin1String("background"))
+        return false;
+    ModelPlacement stands;
+    if (standsAt(layer, world, &stands)) {
+        *place = centre ? stands.centre : stands.centre + stands.turn.map(on) * stands.scale;
+        return true;
+    }
+    // A drawing on its card (or a 3D layer whose model is not to be had: its picture's card, as the shot draws it).
+    const double a = panel.effectiveParallax(layer);
+    if (!(a > 0.0))
+        return false; // the horizon
+    const QPointF c0 = panel.stage().frameCentre();
+    QPointF p = c0 + QPointF(on.x, on.y);
+    if (centre) {
+        const QRect art = artBoxOf(layer);
+        if (art.isEmpty())
+            return false;
+        p = QRectF(art).center();
+    }
+    *place = cardPoint(a, panel.motionAt(layer, at).map(p), world, c0);
+    return true;
+}
+
+TargetPlace targetPlace(const Scene &scene, const CameraState3D &state, int panelIndex, double at, const World &world)
+{
+    TargetPlace found;
+    found.at = state.target;
+    if (!state.hasTarget || state.targetKind == TargetKind::Point || state.targetKind == TargetKind::Between)
+        return found;
+    for (int i = qMin(panelIndex, int(scene.panels.size()) - 1); i >= 0; --i) {
+        const Panel *panel = scene.panels.at(i);
+        for (int l = panel ? int(panel->layers.size()) - 1 : -1; l >= 0; --l) {
+            const Layer &layer = panel->layers.at(l);
+            if (layer.name != state.targetLayer)
+                continue;
+            Vec3 where;
+            if (layerPlace(*panel, layer, i == panelIndex ? at : 1.0, world, state.targetKind == TargetKind::Layer,
+                           state.targetAt, &where)) {
+                found.at = where;
+                found.here = i == panelIndex;
+                found.panel = i;
+                found.layer = l;
+                return found;
+            }
+            if (i == panelIndex && !layer.is3D() && layer.type != QLatin1String("group")
+                && layer.type != QLatin1String("background") && !(panel->effectiveParallax(layer) > 0.0))
+                found.atHorizon = true;
+        }
+    }
+    found.here = false;
+    return found;
+}
+
+CameraState3D withAim(const CameraState3D &state)
+{
+    CameraState3D s = state;
+    if (s.hasTarget)
+        aimAt(s.place, s.target, &s.pan, &s.tilt);
+    return s;
+}
+
+CameraState3D withoutTarget(const CameraState3D &state)
+{
+    CameraState3D s = withAim(state);
+    s.hasTarget = false;
+    s.target = Vec3();
+    s.targetKind = TargetKind::Point;
+    s.targetLayer.clear();
+    s.targetAt = Vec3();
+    return s;
+}
+
+QString targetText(const CameraState3D &state)
+{
+    if (!state.hasTarget)
+        return QString();
+    if (state.targetKind == TargetKind::Layer)
+        return QStringLiteral("‘%1’").arg(state.targetLayer);
+    if (state.targetKind == TargetKind::LayerPoint)
+        return QStringLiteral("a point on ‘%1’").arg(state.targetLayer);
+    return QStringLiteral("a point");
+}
+
+namespace {
+
+// Whether the picture of a box of the set (its corners) covers half of the frame or more: what of it is in the frame,
+// by the rectangle round it. A corner behind the camera: the camera is in it or beside it - large.
+bool coversHalf(const QVector<Vec3> &corners, const CameraState3D &state, const World &world)
+{
+    const QRectF frame(QPointF(0, 0), world.frame);
+    QPolygonF seen;
+    for (const Vec3 &corner : corners) {
+        double ahead = 0.0;
+        const QPointF p = projectPoint(state, world, corner, frame, false, &ahead);
+        if (!(ahead > kCardNearClip))
+            return true;
+        seen.append(p);
+    }
+    const QRectF in = seen.boundingRect().intersected(frame);
+    return !in.isEmpty() && in.width() * in.height() >= 0.5 * frame.width() * frame.height();
+}
+
+} // namespace
+
+SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const World &world, const QPointF &fromCentre)
+{
+    SetHit hit;
+    const double f = world.frame.width() * state.lens / kFrameWidth3DMm, m = world.metresPerPixel();
+    if (!(f > 0.0) || !(m > 0.0))
+        return hit;
+    const Vec3 from = state.place;
+    const Vec3 way = cameraTurn(state).map(Vec3(fromCentre.x() / f, -fromCentre.y() / f, -1.0)); // 1 along it: 1 m ahead
+    const QPointF c0 = panel.stage().frameCentre();
+    // THE MODELS FIRST: they hide each other by how near they are (F7), so only the nearest one is seen here.
+    int nearestModel = -1;
+    double modelAlong = 0.0;
+    Vec3 modelOn, modelHalf;
+    QVector<bool> asCard(panel.layers.size(), true);
+    for (int i = 0; i < panel.layers.size(); ++i) {
+        const Layer &layer = panel.layers.at(i);
+        ModelPlacement stands;
+        if (!layer.is3D() || !panel.layerDrawn(layer) || !g_modelEyes.meets || !standsAt(layer, world, &stands))
+            continue;
+        asCard[i] = false;
+        double along = 0.0;
+        Vec3 on, half;
+        if (g_modelEyes.meets(layer, world, from, way, &along, &on, &half)
+            && (nearestModel < 0 || along < modelAlong)) {
+            nearestModel = i;
+            modelAlong = along;
+            modelOn = on;
+            modelHalf = half;
+        }
+    }
+    // Then the layers from the top, as the shot lays them down (Layer Order).
+    for (int i = int(panel.layers.size()) - 1; i >= 0; --i) {
+        const Layer &layer = panel.layers.at(i);
+        if (i == nearestModel) {
+            ModelPlacement stands;
+            standsAt(layer, world, &stands);
+            hit.layer = i;
+            hit.ahead = modelAlong;
+            hit.place = from + way * modelAlong;
+            hit.on = modelOn;
+            QVector<Vec3> corners;
+            for (int k = 0; k < 8; ++k)
+                corners.append(stands.centre
+                               + stands.turn.map(Vec3(k & 1 ? modelHalf.x : -modelHalf.x, k & 2 ? modelHalf.y : -modelHalf.y,
+                                                      k & 4 ? modelHalf.z : -modelHalf.z))
+                                   * stands.scale);
+            hit.large = coversHalf(corners, state, world);
+            return hit;
+        }
+        if (!asCard.at(i) || layer.type == QLatin1String("group") || layer.type == QLatin1String("background")
+            || !panel.layerDrawn(layer) || !(panel.layerOpacityAt(layer, at) > 0.0))
+            continue;
+        const double a = panel.effectiveParallax(layer);
+        if (cardPassed(a, state, world) || !(way.z < -1e-12))
+            continue; // behind the camera, or never met (every card stands across -Z)
+        const double along = a > 0.0 ? (-world.plane / a - from.z) / way.z : 1.0;
+        if (!(along > kCardNearClip))
+            continue;
+        // The card's pixel there (cardPoint undone; the horizon's by the way alone, cardWay), then the drawing's own.
+        const Vec3 there = a > 0.0 ? from + way * along : way * (world.plane / -way.z);
+        const QPointF posed = c0 + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m);
+        bool undone = false;
+        const QTransform back = panel.motionAt(layer, at).inverted(&undone);
+        if (!undone)
+            continue;
+        const QPointF p = back.map(posed);
+        const QImage image = layer.pixelsOf(panel.drawingAtPlace(layer, at)).pixels();
+        bool solid = false; // within 3 px, so that a thin line can be clicked
+        for (int dy = -3; dy <= 3 && !solid; ++dy)
+            for (int dx = -3; dx <= 3 && !solid; ++dx) {
+                const QPoint q(qFloor(p.x()) + dx, qFloor(p.y()) + dy);
+                solid = image.rect().contains(q) && qAlpha(image.pixel(q)) > 25;
+            }
+        if (!solid)
+            continue;
+        hit.layer = i;
+        hit.atHorizon = !(a > 0.0);
+        if (hit.atHorizon)
+            return hit;
+        hit.ahead = along;
+        hit.place = there;
+        hit.on = Vec3(p.x() - c0.x(), p.y() - c0.y(), 0.0);
+        const QPolygonF art = panel.motionAt(layer, at).map(QPolygonF(QRectF(artBoxOf(layer))));
+        QVector<Vec3> corners;
+        for (const QPointF &corner : art)
+            corners.append(cardPoint(a, corner, world, c0));
+        hit.large = !corners.isEmpty() && coversHalf(corners, state, world);
+        return hit;
+    }
+    return hit;
+}
+
+bool lookAtHit(CameraState3D *state, const Panel &panel, double at, const World &world, const SetHit &hit)
+{
+    if (hit.layer < 0 || hit.layer >= panel.layers.size() || hit.atHorizon)
+        return false;
+    const Layer &layer = panel.layers.at(hit.layer);
+    Vec3 centre;
+    const bool whole = !hit.large && layerPlace(panel, layer, at, world, true, Vec3(), &centre);
+    state->hasTarget = true;
+    state->targetKind = whole ? TargetKind::Layer : TargetKind::LayerPoint;
+    state->targetLayer = layer.name;
+    state->targetAt = whole ? Vec3() : hit.on;
+    state->target = whole ? centre : hit.place;
+    *state = withAim(*state);
+    return true;
+}
+
+int lookAtFrom(const Scene &scene, QVector<CameraKey> *keys, int from, const CameraState3D &was, const CameraState3D &to,
+               int fps, int filmStart)
+{
+    if (!keys || from < 0 || from >= keys->size())
+        return 0;
+    const World world = sceneWorld(scene);
+    const double first = keyFrame(scene, keys->at(from), fps, filmStart);
+    QVector<QPair<double, int>> later; // the live keys from it on, in the film's order
+    for (int i = 0; i < keys->size(); ++i) {
+        const double f = keyFrame(scene, keys->at(i), fps, filmStart);
+        if (f >= 0.0 && (i == from || f > first + 0.5))
+            later.append({f, i});
+    }
+    std::stable_sort(later.begin(), later.end(),
+                     [](const QPair<double, int> &a, const QPair<double, int> &b) { return a.first < b.first; });
+    int given = 0;
+    for (const auto &[frame, i] : std::as_const(later)) {
+        CameraKey &key = (*keys)[i];
+        CameraState3D s = key.state3D;
+        if (i != from && !(s.hasTarget == was.hasTarget && (!s.hasTarget || sameTarget(s, was))))
+            break;
+        int panel = -1;
+        double at = 0.0;
+        placeInScene(scene, frame, fps, &panel, &at);
+        if (s.hasTarget) // aimed where it aims now, whatever its target has done since the key was written
+            s.target = targetPlace(scene, s, panel, at, world).at;
+        if (to.hasTarget) {
+            s.hasTarget = true;
+            s.targetKind = to.targetKind;
+            s.targetLayer = to.targetLayer;
+            s.targetAt = to.targetAt;
+            s.target = to.target;
+            s.target = targetPlace(scene, s, panel, at, world).at;
+            s = withAim(s);
+        } else {
+            if (key.orbit != 0.0 && s.hasTarget)
+                key.pivot = s.target;
+            s = withoutTarget(s);
+        }
+        key.state3D = s;
+        key.state = nearest2D(s, world);
+        ++given;
+    }
+    return given;
 }
 
 // --- A scene's 3D camera (round 4B) -------------------------------------------------------------------------------
@@ -465,6 +937,10 @@ void refreshNearest2D(Scene &scene)
 
 double planeDistance(const CameraState3D &state, const World &world)
 {
+    if (state.hasTarget) { // what it looks at (round 4C)
+        const double d = (state.target - state.place).length();
+        return d > 1e-6 ? d : world.plane;
+    }
     const Vec3 ahead = cameraTurn(state).map(Vec3(0.0, 0.0, -1.0));
     if (ahead.z < -1e-6) {
         const double t = (-world.plane - state.place.z) / ahead.z;
@@ -492,17 +968,96 @@ CameraState3D slidCamera(const CameraState3D &start, const World &world, const Q
     // THE ROOM FOLLOWS THE PEN (the user's answer 5, 2026-12-15): the pen goes right, what is under it goes right with
     // it, so the camera goes LEFT by as much; the pen goes down (y down), the camera goes UP.
     s.place = start.place - right * (frame.x() * m) + up * (frame.y() * m);
-    return s;
+    return withAim(s); // a target stays in the middle (round 4C)
 }
 
 CameraState3D pushedCamera(const CameraState3D &start, const World &world, double zoom)
 {
     CameraState3D s = start;
     const double from = planeDistance(start, world);
+    if (start.hasTarget) { // towards what it looks at, along the line to it, never past it (round 4C)
+        const double to = world.plane / qBound(1e-3, zoom, 1e3);
+        s.place = start.target - (start.target - start.place) * (to / from);
+        return withAim(s);
+    }
     const double to = world.plane / qBound(kMinZoom, zoom, kMaxZoom);
     const Vec3 ahead = cameraTurn(start).map(Vec3(0.0, 0.0, -1.0));
     s.place = start.place + ahead * (from - to);
     return s;
+}
+
+QuickFrames3D quickMove3D(QuickMove move, const CameraState3D &start, const QuickAmounts &amounts, const World &world,
+                          const Vec3 *pivot)
+{
+    QuickFrames3D r;
+    r.start = withAim(start);
+    r.end = r.start;
+    const double zoom = amounts.zoom > 0.0 ? amounts.zoom : 1.0;
+    // A slide by a share of the frame, as a drag of the room the other way (slidCamera).
+    const QPointF slide(amounts.move * world.frame.width(), amounts.move * world.frame.height());
+    auto turnedBy = [&](double pan, double tilt) {
+        r.end = withoutTarget(r.start); // its END looks where it is turned to
+        r.end.pan = normalisedAngle(r.start.pan + pan);
+        r.end.tilt = qBound(-90.0, r.start.tilt + tilt, 90.0);
+    };
+    switch (move) {
+    case QuickMove::PushIn:
+        r.end = pushedCamera(r.start, world, planeZoom(r.start, world) * zoom);
+        break;
+    case QuickMove::PullOut:
+        r.end = pushedCamera(r.start, world, planeZoom(r.start, world) / zoom);
+        break;
+    case QuickMove::PanLeft:
+        turnedBy(-amounts.turn, 0.0);
+        break;
+    case QuickMove::PanRight:
+        turnedBy(amounts.turn, 0.0);
+        break;
+    case QuickMove::TiltUp:
+        turnedBy(0.0, amounts.turn);
+        break;
+    case QuickMove::TiltDown:
+        turnedBy(0.0, -amounts.turn);
+        break;
+    case QuickMove::TruckLeft:
+        r.end = slidCamera(r.start, world, QPointF(slide.x(), 0.0));
+        break;
+    case QuickMove::TruckRight:
+        r.end = slidCamera(r.start, world, QPointF(-slide.x(), 0.0));
+        break;
+    case QuickMove::CraneUp:
+        r.end = slidCamera(r.start, world, QPointF(0.0, slide.y()));
+        break;
+    case QuickMove::CraneDown:
+        r.end = slidCamera(r.start, world, QPointF(0.0, -slide.y()));
+        break;
+    case QuickMove::RotateLeft:
+        r.end.roll = r.start.roll - amounts.turn;
+        break;
+    case QuickMove::RotateRight:
+        r.end.roll = r.start.roll + amounts.turn;
+        break;
+    case QuickMove::OrbitLeft:
+    case QuickMove::OrbitRight: {
+        if (!r.start.hasTarget && !pivot)
+            return r; // nothing to go round
+        const Vec3 centre = r.start.hasTarget ? r.start.target : *pivot;
+        const Vec3 off = r.start.place - centre;
+        if (std::hypot(off.x, off.z) < 1e-6)
+            return r; // straight above or below it: no way round
+        const double turn = move == QuickMove::OrbitLeft ? amounts.orbit : -amounts.orbit;
+        r.orbit = turn;
+        r.pivot = centre;
+        r.end.place = centre + Turn::about(Vec3(0.0, 1.0, 0.0), -turn).map(off);
+        r.end.pan = normalisedAngle(r.start.pan + turn); // turned with it: the pivot stays where it was in the picture
+        r.end = withAim(r.end);
+        break;
+    }
+    }
+    const bool still = (r.end.place - r.start.place).length() < 1e-9 && r.end.roll == r.start.roll
+        && r.end.pan == r.start.pan && r.end.tilt == r.start.tilt;
+    r.moves = !still;
+    return r;
 }
 
 void setKeyState(CameraKey &key, const CameraState &state)
@@ -510,6 +1065,8 @@ void setKeyState(CameraKey &key, const CameraState &state)
     key.state = state;
     if (state.view3D) {
         key.state3D = state.view3D->camera;
+        if (key.state3D.hasTarget && key.state3D.targetKind == TargetKind::Between)
+            key.state3D = withoutTarget(key.state3D); // on the way between two targets: aimed there, at neither
         key.state = nearest2D(key.state3D, state.view3D->world);
     }
     key.state.view3D.reset();
@@ -545,6 +1102,40 @@ QPointF projectPoint(const CameraState3D &state, const World &world, const Vec3 
         return target.center();
     const double f = lensPixels(state, world, target, cover);
     return target.center() + QPointF(f * e.x / ahead, -f * e.y / ahead);
+}
+
+QPolygonF frameSeenFrom(const CameraState3D &eye, const CameraState3D &other, const World &world, const QRectF &target,
+                        QPointF *centre, bool *centreSeen)
+{
+    const double f = lensPixels(eye, world, target);
+    const double d = planeDistance(other, world);
+    if (centreSeen)
+        *centreSeen = false;
+    if (!(f > 0.0) || !(other.lens > 0.0) || world.frame.isEmpty())
+        return QPolygonF();
+    const Turn looks = cameraTurn(other), back = cameraTurn(eye).conjugated();
+    const double w = d * kFrameWidth3DMm / other.lens / 2.0, h = w * world.frame.height() / world.frame.width();
+    auto inEye = [&](double x, double y) { return back.map(other.place + looks.map(Vec3(x, y, -d)) - eye.place); };
+    auto onTarget = [&](const Vec3 &e) { return target.center() + QPointF(f * e.x / -e.z, -f * e.y / -e.z); };
+    const double nearest = 0.05 * world.plane; // a corner less than this in front is cut off: 0.25 m
+    const Vec3 middle = inEye(0.0, 0.0);
+    if (-middle.z >= nearest) {
+        if (centre)
+            *centre = onTarget(middle);
+        if (centreSeen)
+            *centreSeen = true;
+    }
+    const QVector<Vec3> corners = {inEye(-w, h), inEye(w, h), inEye(w, -h), inEye(-w, -h)};
+    QPolygonF seen;
+    for (int i = 0; i < corners.size(); ++i) {
+        const Vec3 &a = corners.at(i), &b = corners.at((i + 1) % corners.size());
+        const double da = -a.z - nearest, db = -b.z - nearest;
+        if (da >= 0.0)
+            seen << onTarget(a);
+        if ((da >= 0.0) != (db >= 0.0))
+            seen << onTarget(a + (b - a) * (da / (da - db)));
+    }
+    return seen;
 }
 
 Vec3 cardPoint(double a, const QPointF &p, const World &world, const QPointF &c0)

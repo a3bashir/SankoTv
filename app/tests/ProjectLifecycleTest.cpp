@@ -48798,10 +48798,11 @@ void run3bPass(const QString &scratch)
                              "(\"Room_assets/models/sanko_room/sanko_room.glb\") and its angle (orbit 0, tilt 0, roll 0, "
                              "lens 35, distance 0); its picture is a file like any layer's"),
               // (The newest is group animation's 10 since round GA-a, 2026-12-04 - the user's answer 5 to GA-1 - and the
-              // 3D camera's 11 since round 4B, 2026-12-14; a project with a 3D layer, no group's motion and no 3D
-              // scene stays 9.)
+              // 3D camera's 11 since round 4B, 2026-12-14, and Look At's 12 since round 4C, 2026-12-16 - until then
+              // this line read kFileVersionNewest == kFileVersionCamera3D; a project with a 3D layer, no group's motion
+              // and no 3D scene stays 9.)
               saved && root.value(QStringLiteral("version")).toInt() == 9 && ProjectIO::kFileVersion3DLayers == 9
-                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCamera3D && ProjectIO::kFileVersionCycles == 8
+                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraTarget && ProjectIO::kFileVersionCycles == 8
                   && entry.value(QStringLiteral("type")).toString() == QLatin1String("model3d")
                   && model.value(QStringLiteral("file")).toString() == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
                   && model.value(QStringLiteral("orbit")).toDouble(-1) == 0.0 && model.value(QStringLiteral("tilt")).toDouble(-1) == 0.0
@@ -59565,7 +59566,8 @@ void runGroupAnimPass(const QString &scratch)
     backTo(steps0);
 
     // (ga-9) THE FILE: version 10 only with a group's motion (the user's answer 5); it opens again with the same keys.
-    // (Since round 4B the newest is the 3D camera's 11, written only with a 3D scene: this project has none, so 10.)
+    // (Since round 4B there is the 3D camera's 11, written only with a 3D scene, and since round 4C Look At's 12, the
+    // newest - until then the line below read kFileVersionNewest == kFileVersionCamera3D: this project has neither, so 10.)
     {
         const QString saved = dir + QStringLiteral("/Saved.sankotv");
         const bool ok = rp->window.saveProjectForTest(saved);
@@ -59574,8 +59576,8 @@ void runGroupAnimPass(const QString &scratch)
         const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
         const QJsonObject motion = objects.value(QStringLiteral("Ball")).value(QStringLiteral("motion")).toObject();
         const bool written = ok && root.value(QStringLiteral("version")).toInt() == 10
-            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCamera3D
-            && ProjectIO::kFileVersionCamera3D == 11
+            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraTarget
+            && ProjectIO::kFileVersionCamera3D == 11 && ProjectIO::kFileVersionCameraTarget == 12
             && ProjectIO::kFileVersionGroupMotion > ProjectIO::kFileVersion3DLayers
             && motion.value(QStringLiteral("animate")).toBool() && motion.value(QStringLiteral("keys")).toArray().size() == 2
             && !objects.value(QStringLiteral("Kite")).contains(QStringLiteral("motion"));
@@ -65212,7 +65214,7 @@ void runFreezeRoundPass(const QString &scratch)
 // Pan, Tilt and Roll typed with real keys, the Lens box above it, never over the timeline; the Camera tool in 3D,
 // looking through the camera with the frame held still - the slide, the push, the roll, the gizmo's three rings and
 // Alt's free turn, Shift's 15 degree steps and Esc, every drag the pen's through the window system; Stay inside
-// artwork and Quick Move greyed; the CAMERA row's "3D" mark and its key tip; THE SAME PICTURE in the canvas, the
+// artwork greyed (Quick Move too, until round 4C); the CAMERA row's "3D" mark and its key tip; THE SAME PICTURE in the canvas, the
 // preview, the SHOTS clip, the panel strip, the PNG, the PDF page and the MP4's frames; a model imported into a 3D
 // scene at its real size (answer 7); file version 11; the switch greyed without OpenGL 3.3 (answer 10).
 // SANKO_LIFECYCLE_ONLY=l4b runs it alone.
@@ -65556,20 +65558,24 @@ void run4bPass(const QString &scratch)
         && qAbs(barG.center().x() - camG.center().x()) <= 2;
     const int marks = int(rp->timeline->camera3DMarksForTest().size());
     const bool insideOnBefore = inside->isEnabled() && insideLabel->isEnabled(); // not yet turned: as in 2D
-    const bool quickGreyed = !quick->isEnabled() && quick->toolTip() == QLatin1String("Not yet for the 3D camera");
+    // Changed in round 4C (2026-12-16; the user's word: "Quick Move is no longer greyed in a 3D scene"). Until then the
+    // check asked for the opposite: !quick->isEnabled() && quick->toolTip() == "Not yet for the 3D camera", its words
+    // "Quick Move greyed, saying "Not yet for the 3D camera"". What it opens now is (l4c-4)'s; the control that the
+    // button is still greyed where it must be, with the preview over the canvas, is (qm.4)'s.
+    const bool quickOn = quick->isEnabled() && quick->toolTip() == QLatin1String("Quick Move");
     check(QStringLiteral("(l4b-1) THE 3D SWITCH, FIRST IN THE CAMERA BAR, PRESSED THE USER'S WAY: the \"3D\" switch sits "
                          "before Animate, its tooltip \"3D Camera\"; a press turns the scene to the 3D camera in ONE undo "
                          "step \"Use the 3D Camera\"; the grey note \"Scene 1 uses the 3D camera: every frame shows as it "
                          "did\" - and so it does: four frames of both panels, pixel for pixel; the CAMERA row's \"3D\" "
-                         "mark; the 3D camera's bar just above the Camera bar, centred over it; Quick Move greyed, "
-                         "saying \"Not yet for the 3D camera\""),
+                         "mark; the 3D camera's bar just above the Camera bar, centred over it; Quick Move still "
+                         "pressable, its tooltip its name"),
           firstInBar && offBefore && on && onNote == QLatin1String("Scene 1 uses the 3D camera: every frame shows as it did")
-              && onNoteGrey && asItWas && barAbove && marks == 1 && quickGreyed,
+              && onNoteGrey && asItWas && barAbove && marks == 1 && quickOn,
           QStringLiteral("first %1, off before %2, on %3 (%4 step(s) '%5'), note '%6' (grey %17), frames as they were %7, "
-                         "bar above %8 (bar %9,%10 %11x%12; Camera bar top %13), marks %14, Quick Move greyed %15 ('%16')")
+                         "bar above %8 (bar %9,%10 %11x%12; Camera bar top %13), marks %14, Quick Move on %15 ('%16')")
               .arg(firstInBar).arg(offBefore).arg(on).arg(stack->index() - steps0).arg(stack->undoText()).arg(onNote)
               .arg(asItWas).arg(barAbove).arg(barG.x()).arg(barG.y()).arg(barG.width()).arg(barG.height()).arg(camG.top())
-              .arg(marks).arg(quickGreyed).arg(quick->toolTip()).arg(onNoteGrey));
+              .arg(marks).arg(quickOn).arg(quick->toolTip()).arg(onNoteGrey));
     stack->undo();
     settle();
     const bool undone = !scene->camera.is3D && !bar3D->isVisible() && rp->timeline->camera3DMarksForTest().isEmpty()
@@ -67181,6 +67187,928 @@ void run4b2Pass(const QString &scratch)
     l4b2::lensNote(scratch + QStringLiteral("/l4b2/lens"));
 }
 
+// ---- (l4c) CAMERA PHASE 4, ROUND 4C (2026-12-16; phase4-plan.md, Figma C4-1 section 3 and the user's answers): LOOK AT
+// in the 3D camera's bar - pressed, picked on the canvas with the pen, let go, held by the keys, following the layer of
+// the same name from panel to panel - and THE 3D QUICK MOVES in their popover, each tile pressed. ACCEPTANCE TEST 5: Look
+// At a figure, Orbit 90 degrees over a panel, the figure in the middle in every frame. SANKO_LIFECYCLE_ONLY=l4c.
+namespace l4c {
+// A solid figure to look at: a box 0.6 m wide, 1.8 m tall and 0.4 m deep, standing on its ground. An OBJ file.
+bool writeFigure(const QString &path)
+{
+    QByteArray obj = "o Statue\n";
+    for (double z : {0.2, -0.2})
+        for (const char *xy : {"-0.3 0.0", "0.3 0.0", "0.3 1.8", "-0.3 1.8"})
+            obj += "v " + QByteArray(xy) + ' ' + QByteArray::number(z) + '\n';
+    obj += "vn 0 0 1\nvn 0 0 -1\nvn 1 0 0\nvn -1 0 0\nvn 0 1 0\nvn 0 -1 0\n"
+           "f 1//1 2//1 3//1 4//1\nf 6//2 5//2 8//2 7//2\nf 2//3 6//3 7//3 3//3\n"
+           "f 5//4 1//4 4//4 8//4\nf 4//5 3//5 7//5 8//5\nf 5//6 6//6 2//6 1//6\n";
+    return l3::writeBytes(path, obj);
+}
+
+// Scene 1, ROOM: three panels of 24 frames at 1280 x 720, each the paper and Hero, an orange card left of the middle.
+QString writeSet(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/LookAt.sankotv");
+    Scene *room = new Scene;
+    room->number = 1;
+    room->location = QStringLiteral("ROOM");
+    for (int i = 0; i < 3; ++i) {
+        Panel *panel = makeBlankPanel(l3::kFrame);
+        panel->layers.removeLast();
+        Layer hero = makeRasterLayer(QStringLiteral("Hero"), l3::kFrame);
+        QPainter p(&hero.image);
+        p.fillRect(QRect(240, 260, 120, 200), QColor(240, 150, 60));
+        p.end();
+        panel->layers << hero;
+        panel->activeLayerIndex = 1;
+        panel->setLength(24, 24);
+        room->panels << panel;
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("LookAt");
+    data.fps = 24;
+    data.canvasSize = l3::kFrame;
+    data.scenes = {room};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete room;
+    return path;
+}
+
+// The box round the pixels two same-sized pictures do not share.
+QRect apartBox(const QImage &one, const QImage &two, int by)
+{
+    if (one.size() != two.size() || one.isNull())
+        return QRect();
+    const QImage a = one.convertToFormat(QImage::Format_RGB32), b = two.convertToFormat(QImage::Format_RGB32);
+    QRect box;
+    for (int y = 0; y < a.height(); ++y) {
+        const QRgb *pa = reinterpret_cast<const QRgb *>(a.constScanLine(y));
+        const QRgb *pb = reinterpret_cast<const QRgb *>(b.constScanLine(y));
+        for (int x = 0; x < a.width(); ++x)
+            if (qAbs(qRed(pa[x]) - qRed(pb[x])) > by || qAbs(qGreen(pa[x]) - qGreen(pb[x])) > by
+                || qAbs(qBlue(pa[x]) - qBlue(pb[x])) > by)
+                box |= QRect(x, y, 1, 1);
+    }
+    return box;
+}
+} // namespace l4c
+
+void run4cPass(const QString &scratch)
+{
+    using namespace workspace;
+    using shotcam::QuickMove;
+    out() << "--- (l4c) round 4C: Look At and the 3D Quick Moves ---" << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4c");
+    const QString project = l4c::writeSet(dir);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *brushBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *bar3D = rp->ok ? rp->storyboard->camera3DBarForTest() : nullptr;
+    QWidget *pop3D = rp->ok ? rp->storyboard->cameraQuickPopover3DForTest() : nullptr;
+    QWidget *pop2D = rp->ok ? rp->storyboard->cameraQuickPopoverForTest() : nullptr;
+    auto barChild = [&](const char *name) { return camBar ? camBar->findChild<QWidget *>(QLatin1String(name)) : nullptr; };
+    QWidget *switch3D = barChild("cam3D"), *animate = barChild("camAnimate"), *addKey = barChild("camAddKey");
+    auto *quick = qobject_cast<QToolButton *>(barChild("camQuickMove"));
+    auto *lookAt = bar3D ? bar3D->findChild<QToolButton *>(QStringLiteral("camera3DLookAt")) : nullptr;
+    auto *lensB = bar3D ? bar3D->findChild<QToolButton *>(QStringLiteral("camera3DLens")) : nullptr;
+    QLineEdit *panF = bar3D ? bar3D->findChild<QLineEdit *>(QStringLiteral("camera3DPan")) : nullptr;
+    if (!wrote || !stack || !scene || scene->panels.size() != 3 || !win || !camBtn || !brushBtn || !pop3D || !pop2D
+        || !switch3D || !animate || !addKey || !quick || !lookAt || !lensB || !panF) {
+        check(QStringLiteral("(l4c) the fixture opens: three panels, the Camera bar, the 3D camera's bar with Look At, the "
+                             "3D Quick Move popover"),
+              false,
+              QStringLiteral("figure %1, rig %2, scene %3, popovers %4 %5, Look At %6, Quick Move %7, Add Key %8")
+                  .arg(wrote).arg(rp->ok).arg(scene != nullptr).arg(pop2D != nullptr).arg(pop3D != nullptr)
+                  .arg(lookAt != nullptr).arg(quick != nullptr).arg(addKey != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const int fps = 24;
+    const QString open = QString(QChar(0x2018)), shut = QString(QChar(0x2019)), deg = QString(QChar(0x00B0));
+    const QString statueName = open + QStringLiteral("Statue") + shut;
+    QWindow *mainHandle = rp->window.windowHandle();
+    auto canvasHasKeys = [&] {
+        return QGuiApplication::focusWindow() == mainHandle && QApplication::focusWidget() == rp->canvas;
+    };
+    auto settle = [&] {
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto note = [&] { return rp->canvas->noteBarText(); };
+    auto clearNote = [&] {
+        rp->canvas->expireNoteForTest();
+        pump(30);
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+    };
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = rp->canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto penTap = [&](const QPointF &at) {
+        pen(at, Qt::NoButton);
+        pen(at, Qt::LeftButton);
+        pen(at, Qt::NoButton);
+        settle();
+    };
+    auto penDrag = [&](const QPointF &from, const QPointF &to) {
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            pen(from + (to - from) * (i / 6.0), Qt::LeftButton);
+        pen(to, Qt::NoButton);
+        settle();
+    };
+    auto camAt = [&](int panelIndex, int frame) {
+        const shotcam::CameraState s = shotcam::evaluateAtPanel(*scene, panelIndex, frame, fps, 0);
+        return s.view3D ? s.view3D->camera : shotcam::CameraState3D();
+    };
+    auto worldOf = [&] {
+        const shotcam::CameraState s = shotcam::evaluateAtPanel(*scene, 0, 0, fps, 0);
+        return s.view3D ? s.view3D->world : shotcam::World();
+    };
+    auto layerCalled = [&](int panelIndex, const QString &name) -> const Layer * {
+        for (const Layer &l : scene->panels.at(panelIndex)->layers)
+            if (l.name == name)
+                return &l;
+        return nullptr;
+    };
+    auto placeOf = [&](int panelIndex, const QString &name) {
+        shotcam::Vec3 at;
+        if (const Layer *l = layerCalled(panelIndex, name))
+            shotcam::layerPlace(*scene->panels.at(panelIndex), *l, 0.0, worldOf(), true, shotcam::Vec3(), &at);
+        return at;
+    };
+    const QRectF frameRect(-l3::kFrame.width() / 2.0, -l3::kFrame.height() / 2.0, l3::kFrame.width(), l3::kFrame.height());
+    // Where `camera` sees `place`, in the frame's pixels from the frame's centre.
+    auto seen = [&](const shotcam::CameraState3D &camera, const shotcam::Vec3 &place) {
+        return shotcam::projectPoint(camera, worldOf(), place, frameRect);
+    };
+    // That place on the canvas, in the canvas's pixels.
+    auto onCanvas = [&](const QPointF &fromCentre) {
+        const QPolygonF q = rp->canvas->shotCameraQuadForTest();
+        if (q.size() < 4)
+            return QPointF();
+        const QPointF centre = (q.at(0) + q.at(1) + q.at(2) + q.at(3)) / 4.0;
+        return centre + (q.at(1) - q.at(0)) * (fromCentre.x() / l3::kFrame.width())
+            + (q.at(3) - q.at(0)) * (fromCentre.y() / l3::kFrame.height());
+    };
+    auto lengthOf = [](const QPointF &p) { return std::hypot(p.x(), p.y()); };
+    auto shot = [&](int panelIndex, int frame) {
+        const Panel *p = scene->panels.at(panelIndex);
+        return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, panelIndex, frame, fps, 0), p->stage(),
+                                   p->stage().frame, 0.0);
+    };
+    auto setHidden = [&](int panelIndex, const QString &name, bool hidden) {
+        for (Layer &l : scene->panels[panelIndex]->layers)
+            if (l.name == name)
+                l.visible = !hidden;
+    };
+    auto keyFrames = [&] {
+        QStringList f;
+        for (double k : shotcam::liveKeyFrames(*scene, fps, 0))
+            f << QString::number(k);
+        return f.join(QLatin1Char(','));
+    };
+    auto openPopover = [&] {
+        press(quick);
+        return l3k::until([&] { return pop3D->isVisible(); }, 60);
+    };
+    auto tile = [&](const char *name) {
+        return pop3D->findChild<QToolButton *>(QStringLiteral("camQuick3D") + QLatin1String(name));
+    };
+    auto globalRect = [](const QWidget *w) { return QRect(w->mapToGlobal(QPoint(0, 0)), w->size()); };
+    // PICTURES, only when asked for (they judge nothing): SANKO_4C_PICTURES names a folder.
+    const QString pictures = qEnvironmentVariable("SANKO_4C_PICTURES");
+    auto picture = [&](QWidget *w, const QString &name) {
+        if (!pictures.isEmpty())
+            w->grab().save(pictures + QLatin1Char('/') + name + QStringLiteral(".png"));
+    };
+
+    // THE SET: the Camera tool, the 3D camera, the figure imported into panels 1 and 2 (at its real size, 5 m away); in
+    // panel 2 it stands 200 px to the right. Panel 3 has none.
+    press(camBtn);
+    {
+        const QSize fr = scene->panels.at(0)->stage().frame;
+        const double scale = qMin(0.6 * rp->canvas->width() / fr.width(), 0.7 * rp->canvas->height() / fr.height());
+        rp->canvas->placeViewForTest(scale, scene->panels.at(0)->stage().frameCentre(),
+                                     QPointF(rp->canvas->width() / 2.0, rp->canvas->height() / 2.0));
+    }
+    press(switch3D);
+    bool set = scene->camera.is3D;
+    for (int i = 1; i >= 0; --i) {
+        emit rp->animatic->panelSelectRequested(i);
+        pump(300);
+        set = rp->storyboard->importModelFile(figure) && set;
+        pump(300);
+        Panel *panel = scene->panels.at(i);
+        Layer &statue = panel->layers[panel->activeLayerIndex];
+        statue.name = QStringLiteral("Statue");
+        if (i == 1) {
+            statue.model.x = 200.0;
+            QString why;
+            set = host.draw(&statue, *panel, &why) && set;
+        }
+    }
+    press(camBtn);
+    const shotcam::Vec3 statue1 = placeOf(0, QStringLiteral("Statue")), statue2 = placeOf(1, QStringLiteral("Statue"));
+    const int base = stack->index();
+    set = set && bar3D->isVisible() && lookAt->isVisible() && (statue2 - statue1).length() > 0.3
+        && lengthOf(seen(camAt(0, 0), statue1)) < 1.0;
+    check(QStringLiteral("(l4c) the set is made: a 3D scene, the figure 5 m away in the middle of panel 1, to the right of "
+                         "it in panel 2, none in panel 3"),
+          set, QStringLiteral("at %1,%2,%3 and %4,%5,%6; bar %7").arg(statue1.x).arg(statue1.y).arg(statue1.z)
+                   .arg(statue2.x).arg(statue2.y).arg(statue2.z).arg(bar3D->isVisible()));
+    if (!set) {
+        finish();
+        return;
+    }
+
+    // ---- (l4c-1) THE LOOK AT BUTTON: pressed, it picks; Esc, or a second press, stops.
+    // First the camera is turned 12 degrees, typed the user's way: the figure is off the middle.
+    l3k::penClick(panF, QPointF(panF->rect().center()));
+    l3k::until([&] { return QApplication::focusWidget() == panF; }, 60);
+    l3k::until([&] { return panF->selectedText() == panF->text(); }, 60);
+    l3k::type(QStringLiteral("12"));
+    l3k::key(Qt::Key_Return);
+    settle();
+    const QPointF turnedAt = seen(camAt(0, 0), statue1);
+    const int turned = stack->index();
+    {
+        const bool offFirst = !lookAt->isChecked() && lookAt->text() == QLatin1String("Look At")
+            && lookAt->toolTip() == QLatin1String("Look At");
+        const bool afterLens = globalRect(lookAt).left() > globalRect(lensB).right();
+        picture(bar3D, QStringLiteral("bar_off"));
+        clearNote();
+        press(lookAt);
+        const bool picking = rp->canvas->shotCameraPicking() && lookAt->isChecked();
+        const QString said = note();
+        const bool keys = l3k::until(canvasHasKeys);
+        l3k::key(Qt::Key_Escape);
+        settle();
+        const bool stopped = !rp->canvas->shotCameraPicking() && !lookAt->isChecked();
+        press(lookAt);
+        const bool again = rp->canvas->shotCameraPicking();
+        press(lookAt);
+        const bool second = !rp->canvas->shotCameraPicking() && !lookAt->isChecked();
+        press(lookAt);
+        press(brushBtn);
+        const bool tool = !rp->canvas->shotCameraPicking();
+        press(camBtn);
+        check(QStringLiteral("(l4c-1) LOOK AT, IN THE 3D CAMERA'S BAR AFTER LENS, PRESSED THE USER'S WAY: off it reads \"Look "
+                             "At\", its tooltip its name; a press turns it on and the status bar says what to click and that "
+                             "Esc stops; the canvas has the keyboard, and Esc stops it; so does a second press, and so does "
+                             "another tool; nothing is changed"),
+              offFirst && afterLens && picking
+                  && said == QLatin1String("Look At: click a 3D model, a drawing or a point in the set - Esc to stop") && keys
+                  && stopped && again && second && tool && stack->index() == turned,
+              QStringLiteral("off %1, after Lens %2, picking %3, note '%4', keys %5, Esc %6, again %7, second press %8, tool "
+                             "%9, steps %10")
+                  .arg(offFirst).arg(afterLens).arg(picking).arg(said).arg(keys).arg(stopped).arg(again).arg(second)
+                  .arg(tool).arg(stack->index() - turned));
+    }
+
+    // ---- (l4c-2) THE PICK: nothing there - it goes on picking; the figure - it is in the middle, in one undo step.
+    {
+        press(lookAt);
+        clearNote();
+        penTap(onCanvas(QPointF(-600, -330))); // the paper alone
+        const bool goesOn = rp->canvas->shotCameraPicking() && stack->index() == turned && barWarns(*rp);
+        const QString nothing = note();
+        clearNote();
+        penTap(onCanvas(turnedAt + QPointF(20, 60))); // on the figure, not at its middle
+        const shotcam::CameraState3D now = camAt(0, 0);
+        const QString said = note();
+        const bool grey = !barWarns(*rp);
+        const double off = lengthOf(seen(now, statue1));
+        const QPointF ring = rp->canvas->shotCameraTargetForTest();
+        const double ringOff = lengthOf(ring - onCanvas(QPointF(0, 0)));
+        const QImage drawn = rp->canvas->grab().toImage();
+        const double dpr = drawn.devicePixelRatio();
+        // ITS LINE ALL THE WAY ROUND: in each of 24 directions, a purple pixel between 8 and 10 px out. (One pixel read at
+        // 9 px, as the check's first run did, lands on the line's soft edge when the middle is at half a pixel.) And the
+        // control: between 12 and 14 px out, none.
+        auto purpleRound = [&](double from, double to) {
+            int found = 0;
+            for (int i = 0; i < 24; ++i) {
+                const double a = i * 3.14159265358979323846 / 12.0;
+                bool here = false;
+                for (double r = from; r <= to + 1e-9; r += 0.25) {
+                    const QPointF at = (ring + QPointF(std::cos(a) * r, std::sin(a) * r)) * dpr;
+                    here = here || l3::alike(drawn.pixelColor(QPoint(qFloor(at.x()), qFloor(at.y()))), QColor(124, 110, 246), 24);
+                }
+                found += here ? 1 : 0;
+            }
+            return found;
+        };
+        const int onLine = purpleRound(8.0, 10.0), outside = purpleRound(12.0, 14.0);
+        int amberInside = 0; // the frame's own centre cross, amber here: not drawn under the ring's
+        for (int y = -7; y <= 7; ++y)
+            for (int x = -7; x <= 7; ++x) {
+                const QColor p = drawn.pixelColor(((ring + QPointF(x, y)) * dpr).toPoint());
+                amberInside += p.red() > p.blue() + 40 ? 1 : 0;
+            }
+        picture(rp->canvas, QStringLiteral("canvas_target"));
+        picture(bar3D, QStringLiteral("bar_on"));
+        check(QStringLiteral("(l4c-2) THE PICK, THE PEN'S WAY: a tap where only the paper is says so in amber and goes on "
+                             "picking; a tap on the figure - not at its middle - looks at its centre: one undo step \"Look "
+                             "At\", the figure's centre in the middle of the frame, the button on and reading its name, the "
+                             "grey note, the purple ring drawn there"),
+              goesOn && nothing == QLatin1String("Look At: nothing is there - pick a 3D model, a drawing or a point")
+                  && now.hasTarget && now.targetLayer == QLatin1String("Statue") && off < 1e-6 && now.place == camAt(0, 23).place
+                  && stack->index() == turned + 1 && stack->undoText() == QLatin1String("Look At")
+                  && !rp->canvas->shotCameraPicking() && lookAt->isChecked()
+                  && lookAt->text() == QStringLiteral("Look At ") + statueName
+                  && said == QStringLiteral("The camera looks at ") + statueName + QStringLiteral(" from key 1") && grey
+                  && ringOff < 1.0 && onLine == 24 && outside == 0 && amberInside == 0,
+              QStringLiteral("goes on %1 ('%2'); target '%3', off %4 px; %5 step(s) '%6'; button %7 '%8'; note '%9' grey %10; "
+                             "ring off %11, purple in %12 of 24 directions (outside it %13), the frame's cross %14 px")
+                  .arg(goesOn).arg(nothing, now.targetLayer).arg(off).arg(stack->index() - turned).arg(stack->undoText())
+                  .arg(lookAt->isChecked()).arg(lookAt->text(), said).arg(grey).arg(ringOff).arg(onLine).arg(outside)
+                  .arg(amberInside));
+        check(QStringLiteral("(l4c-2) control: before the pick the figure was far from the middle (more than 150 px)"),
+              lengthOf(turnedAt) > 150.0, QStringLiteral("%1 px").arg(lengthOf(turnedAt)));
+    }
+    const int looking = stack->index();
+
+    // ---- (l4c-3) LET GO: a press on the button that is on; the camera stays aimed where it was.
+    {
+        const shotcam::CameraState3D was = camAt(0, 0);
+        clearNote();
+        press(lookAt);
+        const shotcam::CameraState3D now = camAt(0, 0);
+        const bool let = !now.hasTarget && qAbs(now.pan - was.pan) < 1e-9 && qAbs(now.tilt - was.tilt) < 1e-9
+            && now.place == was.place && stack->index() == looking + 1
+            && stack->undoText() == QLatin1String("Stop Look At") && !lookAt->isChecked()
+            && lookAt->text() == QLatin1String("Look At") && rp->canvas->shotCameraTargetForTest().isNull();
+        const QString said = note();
+        backTo(looking);
+        check(QStringLiteral("(l4c-3) LET GO: a press on the button that is on - the camera stands and aims where it did, with "
+                             "no target, no ring, the button off; one undo step \"Stop Look At\", a grey note; Undo looks at "
+                             "the figure again"),
+              let && said == QLatin1String("The camera no longer looks at a target from key 1") && camAt(0, 0).hasTarget
+                  && lookAt->isChecked(),
+              QStringLiteral("let go %1, note '%2', pan %3 was %4").arg(let).arg(said).arg(now.pan).arg(was.pan));
+    }
+
+    // ---- (l4c-4) THE 3D QUICK MOVE POPOVER.
+    const bool opened = openPopover();
+    {
+        const struct
+        {
+            const char *name, *text;
+        } tiles[] = {{"PushIn", "Push In"}, {"PullOut", "Pull Out"}, {"PanLeft", "Pan Left"}, {"PanRight", "Pan Right"},
+                     {"TiltUp", "Tilt Up"}, {"TiltDown", "Tilt Down"}, {"TruckLeft", "Truck Left"},
+                     {"TruckRight", "Truck Right"}, {"CraneUp", "Crane Up"}, {"CraneDown", "Crane Down"},
+                     {"OrbitLeft", "Orbit Left"}, {"OrbitRight", "Orbit Right"}, {"RotateLeft", "Rotate Left"},
+                     {"RotateRight", "Rotate Right"}};
+        int right = 0, column = 0;
+        QStringList wrong;
+        for (int i = 0; i < 14; ++i) {
+            auto *t = tile(tiles[i].name);
+            const QPoint at = t ? t->pos() : QPoint();
+            const auto *above = i % 2 ? tile(tiles[i - 1].name) : nullptr;
+            const bool placed = i % 2 == 0 ? at.x() > column || i == 0 : above && at.x() == above->x() && at.y() > above->y();
+            if (i % 2 == 0)
+                column = at.x();
+            if (t && placed && t->text() == QLatin1String(tiles[i].text) && t->toolTip().isEmpty() && !t->icon().isNull())
+                ++right;
+            else
+                wrong << QLatin1String(tiles[i].name);
+        }
+        const int all = int(pop3D->findChildren<QToolButton *>(QRegularExpression(QStringLiteral("^camQuick3D"))).size());
+        auto *zoomS = pop3D->findChild<QDoubleSpinBox *>(QStringLiteral("camQuick3DZoom"));
+        auto spin = [&](const char *name) {
+            auto *s = pop3D->findChild<QSpinBox *>(QLatin1String(name));
+            return s ? s->text() : QString();
+        };
+        auto *around = pop3D->findChild<QLabel *>(QStringLiteral("camQuick3DAround"));
+        auto *span = pop3D->findChild<QLabel *>(QStringLiteral("camQuick3DSpanText"));
+        const bool amounts = zoomS && zoomS->value() == 1.25 && spin("camQuick3DMove") == QLatin1String("25 %")
+            && spin("camQuick3DTurn") == QStringLiteral("10") + deg && spin("camQuick3DOrbit") == QStringLiteral("90") + deg;
+        const bool above = globalRect(pop3D).bottom() < globalRect(camBar).top();
+        picture(pop3D, QStringLiteral("popover"));
+        check(QStringLiteral("(l4c-4) QUICK MOVE IN A 3D SCENE IS NO LONGER GREYED: its button, its tooltip its name, opens the "
+                             "3D camera's popover - not the 2D one - above the bar: fourteen moves in pairs, each its name "
+                             "and its icon, no tooltip; Zoom 1.25, Move 25 %, Turn 10 and Orbit 90 degrees; Around says the "
+                             "target; the title's line names the span"),
+              opened && !pop2D->isVisible() && quick->toolTip() == QLatin1String("Quick Move") && right == 14 && all == 14
+                  && amounts && above && around && around->text() == statueName + QStringLiteral(" (the target)") && span
+                  && span->text().startsWith(QLatin1String("over panel 1")),
+              QStringLiteral("open %1, 2D open %2, tip '%3', tiles %4 of %5 (wrong: %6), amounts %7, above %8, around '%9', "
+                             "span '%10'")
+                  .arg(opened).arg(pop2D->isVisible()).arg(quick->toolTip()).arg(right).arg(all).arg(wrong.join(QLatin1Char(',')))
+                  .arg(amounts).arg(above).arg(around ? around->text() : QString(), span ? span->text() : QString()));
+    }
+
+    // ---- (l4c-5) ACCEPTANCE TEST 5: LOOK AT, THEN ORBIT 90 DEGREES OVER THE PANEL - in the middle in EVERY frame.
+    {
+        clearNote();
+        if (auto *t = tile("OrbitLeft"))
+            press(t);
+        const QString said = note();
+        const bool applied = !pop3D->isVisible() && stack->index() == looking + 1
+            && stack->undoText() == QLatin1String("Quick Camera Move") && scene->camera.keys.size() == 2
+            && keyFrames() == QLatin1String("0,24");
+        double worst = 0.0, worstRadius = 0.0, worstUnaimed = 0.0, worstPicture = 0.0;
+        QStringList lines;
+        const double radius = (camAt(0, 0).place - statue1).length();
+        const shotcam::CameraState3D first = camAt(0, 0);
+        bool drawnAll = true;
+        for (int f = 0; f < 24; ++f) {
+            const shotcam::CameraState3D now = camAt(0, f);
+            worst = qMax(worst, lengthOf(seen(now, statue1)));
+            worstRadius = qMax(worstRadius, qAbs((now.place - statue1).length() - radius));
+            shotcam::CameraState3D unaimed = shotcam::withoutTarget(now); // the same road, aimed as at its start
+            unaimed.pan = first.pan;
+            unaimed.tilt = first.tilt;
+            const QPointF u = seen(unaimed, statue1);
+            worstUnaimed = qMax(worstUnaimed, lengthOf(u));
+            // THE PICTURE: the pixels the figure draws in this frame - the shot with it and without it.
+            const QImage with = shot(0, f);
+            setHidden(0, QStringLiteral("Statue"), true);
+            const QImage without = shot(0, f);
+            setHidden(0, QStringLiteral("Statue"), false);
+            const QRect box = l4c::apartBox(with, without, 12);
+            drawnAll = drawnAll && box.height() > 200;
+            const QPointF middle = QRectF(box).center() - QPointF(with.width() / 2.0, with.height() / 2.0);
+            worstPicture = qMax(worstPicture, qMax(qAbs(middle.x()), qAbs(middle.y())));
+            if (f % 6 == 0)
+                lines << QStringLiteral("%1: box %2,%3 %4x%5").arg(f).arg(box.x()).arg(box.y()).arg(box.width()).arg(box.height());
+        }
+        // All the way round: 90 degrees between the first key's place and the last's, seen from the figure.
+        const shotcam::Vec3 a = scene->camera.keys.at(0).state3D.place - statue1, b = scene->camera.keys.at(1).state3D.place - statue1;
+        const double round = std::atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z) * 180.0 / 3.14159265358979323846;
+        check(QStringLiteral("(l4c-5) ACCEPTANCE TEST 5 - LOOK AT A FIGURE, THEN ORBIT 90 DEGREES OVER A PANEL: a press on Orbit "
+                             "Left makes two keys, at the panel's start and end, in one undo step \"Quick Camera Move\"; the "
+                             "grey note says it goes 90 degrees around the figure over panel 1; and IN EVERY ONE OF THE 24 "
+                             "FRAMES the figure's centre is in the middle of the frame (a millionth of a pixel), the camera "
+                             "as far from it as at the start, and the figure's own pixels in the shot are centred within 6 "
+                             "px"),
+              applied && said == QStringLiteral("Orbit Left: the camera goes 90") + deg + QStringLiteral(" around ") + statueName
+                          + QStringLiteral(" over panel 1")
+                  && worst < 1e-6 && worstRadius < 1e-9 && qAbs(qAbs(round) - 90.0) < 1e-6 && drawnAll && worstPicture <= 6.0,
+              QStringLiteral("applied %1 (keys %2), note '%3'; worst %4 px, radius off by %5 m, round %6; the picture: drawn "
+                             "in all %7, worst %8 px; %9")
+                  .arg(applied).arg(keyFrames(), said).arg(worst).arg(worstRadius).arg(round).arg(drawnAll).arg(worstPicture)
+                  .arg(lines.join(QStringLiteral("; "))));
+        const QVector<shotcam::CameraKey> kept = scene->camera.keys; // (the same two keys without the orbit)
+        scene->camera.keys[0].orbit = 0.0;
+        const double chord = (camAt(0, 12).place - statue1).length();
+        scene->camera.keys = kept;
+        check(QStringLiteral("(l4c-5) controls: the same road aimed as at its start loses the figure (more than 300 px away); "
+                             "the same two keys without the orbit go straight across, a fifth nearer halfway"),
+              worstUnaimed > 300.0 && chord < radius * 0.8,
+              QStringLiteral("unaimed %1 px; halfway %2 m, the circle %3 m").arg(worstUnaimed).arg(chord).arg(radius));
+    }
+
+    // ---- (l4c-6) A KEY PUT INTO THE ORBIT: the camera still goes round; a pan typed there lets go at that key only.
+    {
+        press(animate);
+        const bool animating = rp->storyboard->cameraBarStateForTest().value(QStringLiteral("camAnimate.on")).toBool();
+        rp->animatic->setPlayheadForTest(0, 500); // frame 12
+        settle();
+        const shotcam::CameraState3D was = camAt(0, 12);
+        const int steps = stack->index();
+        press(addKey);
+        const shotcam::CameraState3D now = camAt(0, 12);
+        const double radius = (camAt(0, 0).place - statue1).length();
+        double worst = 0.0, worstRadius = 0.0;
+        for (int f = 0; f < 24; ++f) {
+            worst = qMax(worst, lengthOf(seen(camAt(0, f), statue1)));
+            worstRadius = qMax(worstRadius, qAbs((camAt(0, f).place - statue1).length() - radius));
+        }
+        const bool added = stack->index() == steps + 1 && keyFrames() == QLatin1String("0,12,24")
+            && (now.place - was.place).length() < 1e-9;
+        check(QStringLiteral("(l4c-6) A KEY ADDED INSIDE AN ORBIT (the Camera bar's diamond): the camera is where it was there, "
+                             "and goes on round - as far from the figure and aimed at it in every frame"),
+              animating && added && worst < 1e-6 && worstRadius < 1e-9,
+              QStringLiteral("Animate %1, added %2 (%3), worst %4 px, radius off by %5 m").arg(animating).arg(added)
+                  .arg(keyFrames()).arg(worst).arg(worstRadius));
+        clearNote();
+        const int before = stack->index();
+        pump(QApplication::doubleClickInterval() + 50);
+        l3k::penClick(panF, QPointF(panF->rect().center()));
+        l3k::until([&] { return QApplication::focusWidget() == panF && panF->selectedText() == panF->text(); }, 60);
+        l3k::type(QStringLiteral("5"));
+        l3k::key(Qt::Key_Return);
+        settle();
+        const QString said = note();
+        const int at = shotcam::keyIndexAtFrame(*scene, 12, fps, 0);
+        const bool onlyIt = at >= 0 && !scene->camera.keys.at(at).state3D.hasTarget && camAt(0, 12).pan == 5.0
+            && camAt(0, 0).hasTarget && scene->camera.keys.at(shotcam::keyIndexAtFrame(*scene, 24, fps, 0)).state3D.hasTarget;
+        check(QStringLiteral("(l4c-6) TURNED BY HAND, A KEY LETS GO: \"5\" typed into Pan at key 2 aims it there and lets go at "
+                             "that key only - the keys before and after still look at the figure - and the grey note says "
+                             "so"),
+              onlyIt && stack->index() == before + 1 && !lookAt->isChecked()
+                  && said == QStringLiteral("The camera no longer looks at ") + statueName + QStringLiteral(" at key 2"),
+              QStringLiteral("only it %1, pan %2, note '%3'").arg(onlyIt).arg(camAt(0, 12).pan).arg(said));
+        rp->animatic->setPlayheadForTest(0, 0);
+        backTo(looking);
+        press(animate);
+    }
+
+    // ---- (l4c-7) THE TARGET FOLLOWS THE LAYER OF ITS NAME FROM PANEL TO PANEL; a panel without one says so.
+    {
+        double worst = 0.0;
+        for (int f = 0; f < 24; ++f)
+            worst = qMax(worst, lengthOf(seen(camAt(1, f), statue2)));
+        const shotcam::CameraState3D inTwo = camAt(1, 23), inThree = camAt(2, 12);
+        const bool keepsAiming = qAbs(inTwo.pan - inThree.pan) < 1e-9 && qAbs(inTwo.tilt - inThree.tilt) < 1e-9;
+        clearNote();
+        emit rp->animatic->panelSelectRequested(1);
+        settle();
+        const QString atTwo = note();
+        clearNote();
+        emit rp->animatic->panelSelectRequested(2);
+        settle();
+        const QString atThree = note();
+        const bool grey = !barWarns(*rp);
+        emit rp->animatic->panelSelectRequested(0);
+        settle();
+        check(QStringLiteral("(l4c-7) THE TARGET FOLLOWS THE LAYER OF ITS NAME: in panel 2, where the figure stands elsewhere, "
+                             "it is in the middle in every frame; panel 3 has none - the camera keeps aiming where it last "
+                             "was, and the grey note says so on coming there (and not on panel 2)"),
+              worst < 1e-6 && keepsAiming && grey
+                  && atThree == QStringLiteral("Panel 3 has no ") + statueName + QStringLiteral(": the camera keeps aiming where it last was")
+                  && !atTwo.contains(QLatin1String("has no")),
+              QStringLiteral("worst %1 px, keeps aiming %2, panel 2 '%3', panel 3 '%4'").arg(worst).arg(keepsAiming)
+                  .arg(atTwo, atThree));
+        check(QStringLiteral("(l4c-7) control: the camera turns from panel 1 to panel 2 (more than 3 degrees)"),
+              qAbs(camAt(0, 0).pan - inTwo.pan) > 3.0,
+              QStringLiteral("pan %1 and %2").arg(camAt(0, 0).pan).arg(inTwo.pan));
+    }
+
+    // ---- (l4c-8) THE RING IS A HANDLE: dragged onto the drawing, the camera looks at the drawing.
+    {
+        const shotcam::Vec3 hero = placeOf(0, QStringLiteral("Hero"));
+        penDrag(onCanvas(QPointF(0, 0)), onCanvas(seen(camAt(0, 0), hero)));
+        const shotcam::CameraState3D now = camAt(0, 0);
+        check(QStringLiteral("(l4c-8) THE RING IS A HANDLE: dragged with the pen onto the drawing, the camera looks at the "
+                             "drawing - its art's centre in the middle - in one undo step, the button reading its name"),
+              now.targetLayer == QLatin1String("Hero") && lengthOf(seen(now, hero)) < 1e-6 && stack->index() == looking + 1
+                  && lookAt->text() == QStringLiteral("Look At ") + open + QStringLiteral("Hero") + shut,
+              QStringLiteral("target '%1', off %2 px, %3 step(s), '%4'").arg(now.targetLayer).arg(lengthOf(seen(now, hero)))
+                  .arg(stack->index() - looking).arg(lookAt->text()));
+        backTo(looking);
+    }
+
+    // ---- (l4c-9) EACH OF THE FOURTEEN TILES, PRESSED: what its name says, from a camera straight ahead.
+    backTo(base);
+    {
+        const shotcam::CameraState3D start = camAt(0, 0);
+        const double away = (start.place - statue1).length();
+        const shotcam::QuickFrames flat = shotcam::quickMove(QuickMove::RotateRight, shotcam::neutral(scene->panels.at(0)->stage()),
+                                                             shotcam::QuickAmounts(), scene->panels.at(0)->stage(), false);
+        const struct
+        {
+            const char *name;
+            std::function<bool(const shotcam::CameraState3D &, const QPointF &)> right;
+        } moves[] = {
+            {"PushIn", [&](const auto &e, const QPointF &) { return qAbs(e.place.z + 1.0) < 1e-9 && e.place.x == 0.0; }},
+            {"PullOut", [&](const auto &e, const QPointF &) { return qAbs(e.place.z - 1.25) < 1e-9 && e.place.x == 0.0; }},
+            {"PanLeft", [&](const auto &e, const QPointF &s) { return e.place == start.place && s.x() > 100 && qAbs(qAbs(e.pan) - 10) < 1e-9; }},
+            {"PanRight", [&](const auto &e, const QPointF &s) { return e.place == start.place && s.x() < -100 && qAbs(qAbs(e.pan) - 10) < 1e-9; }},
+            {"TiltUp", [&](const auto &e, const QPointF &s) { return e.place == start.place && s.y() > 100 && qAbs(qAbs(e.tilt) - 10) < 1e-9; }},
+            {"TiltDown", [&](const auto &e, const QPointF &s) { return e.place == start.place && s.y() < -100 && qAbs(qAbs(e.tilt) - 10) < 1e-9; }},
+            {"TruckLeft", [&](const auto &e, const QPointF &s) { return qAbs(s.x() - 320.0) < 1e-6 && e.place.x < 0 && e.pan == start.pan; }},
+            {"TruckRight", [&](const auto &e, const QPointF &s) { return qAbs(s.x() + 320.0) < 1e-6 && e.place.x > 0 && e.pan == start.pan; }},
+            {"CraneUp", [&](const auto &e, const QPointF &s) { return qAbs(s.y() - 180.0) < 1e-6 && e.place.y > 0 && e.tilt == start.tilt; }},
+            {"CraneDown", [&](const auto &e, const QPointF &s) { return qAbs(s.y() + 180.0) < 1e-6 && e.place.y < 0 && e.tilt == start.tilt; }},
+            {"OrbitLeft", [&](const auto &e, const QPointF &) { return e.place.x < -1.0; }},
+            {"OrbitRight", [&](const auto &e, const QPointF &) { return e.place.x > 1.0; }},
+            {"RotateLeft", [&](const auto &e, const QPointF &) { return e.place == start.place && qAbs(qAbs(e.roll) - 10) < 1e-9; }},
+            {"RotateRight", [&](const auto &e, const QPointF &) { return e.place == start.place && qAbs(qAbs(e.roll) - 10) < 1e-9; }},
+        };
+        int good = 0;
+        double rollLeft = 0.0, rollRight = 0.0, flatRight = 0.0;
+        QStringList wrong;
+        for (const auto &m : moves) {
+            const bool up = openPopover();
+            auto *t = tile(m.name);
+            if (up && t)
+                press(t);
+            const bool one = stack->index() == base + 1 && scene->camera.keys.size() == 2 && keyFrames() == QLatin1String("0,24");
+            const shotcam::CameraKey last = scene->camera.keys.isEmpty() ? shotcam::CameraKey() : scene->camera.keys.constLast();
+            const QPointF at = seen(last.state3D, statue1);
+            const bool startKept = !scene->camera.keys.isEmpty() && scene->camera.keys.constFirst().state3D.place == start.place;
+            if (up && one && startKept && m.right(last.state3D, at))
+                ++good;
+            else
+                wrong << QStringLiteral("%1 (open %2, one %3, start %4, place %5,%6,%7 pan %8 tilt %9 roll %10, sees it at %11,%12)")
+                             .arg(QLatin1String(m.name)).arg(up).arg(one).arg(startKept).arg(last.state3D.place.x)
+                             .arg(last.state3D.place.y).arg(last.state3D.place.z).arg(last.state3D.pan).arg(last.state3D.tilt)
+                             .arg(last.state3D.roll).arg(at.x()).arg(at.y());
+            if (qstrcmp(m.name, "RotateLeft") == 0)
+                rollLeft = last.state3D.roll;
+            if (qstrcmp(m.name, "RotateRight") == 0) {
+                rollRight = last.state3D.roll;
+                flatRight = last.state.rotation;
+            }
+            backTo(base);
+        }
+        const bool rolls = rollLeft * rollRight < 0.0 && flatRight * flat.end.rotation > 0.0;
+        check(QStringLiteral("(l4c-9) THE FOURTEEN MOVES, EACH TILE PRESSED: from a camera straight ahead each makes a start and "
+                             "an end key in one undo step - Push In 1.25 times goes 1 m nearer and Pull Out 1.25 m back; Pan "
+                             "and Tilt turn it 10 degrees where it stands; Truck slides it a quarter of the frame's width and "
+                             "Crane a quarter of its height, the aim kept; Orbit takes it to its left or right; Rotate rolls "
+                             "it, the same way as the 2D camera's"),
+              good == 14 && rolls && qAbs(away - 5.0) < 0.05,
+              QStringLiteral("%1 of 14, rolls %2 (%3 and %4; 2D %5 and %6); wrong: %7").arg(good).arg(rolls).arg(rollLeft)
+                  .arg(rollRight).arg(flatRight).arg(flat.end.rotation).arg(wrong.join(QStringLiteral("; "))));
+    }
+
+    // ---- (l4c-10) AN ORBIT WITHOUT A TARGET: round what is at the frame's centre; nothing there, it is refused.
+    {
+        clearNote();
+        bool up = openPopover();
+        auto *around = pop3D->findChild<QLabel *>(QStringLiteral("camQuick3DAround"));
+        const QString on = around ? around->text() : QString();
+        if (up && tile("OrbitRight"))
+            press(tile("OrbitRight"));
+        const QString said = note();
+        const bool grey = !barWarns(*rp);
+        const shotcam::Vec3 front = scene->camera.keys.constFirst().pivot; // the figure's near face, 4.8 m away
+        double worst = 0.0;
+        for (int f = 0; f < 24; ++f)
+            worst = qMax(worst, lengthOf(seen(camAt(0, f), front)));
+        const bool round = stack->index() == base + 1 && worst < 1e-6 && qAbs(front.z + 4.8) < 1e-3;
+        backTo(base);
+        pump(QApplication::doubleClickInterval() + 50);
+        l3k::penClick(panF, QPointF(panF->rect().center()));
+        l3k::until([&] { return QApplication::focusWidget() == panF && panF->selectedText() == panF->text(); }, 60);
+        l3k::type(QStringLiteral("-60"));
+        l3k::key(Qt::Key_Return);
+        settle();
+        const int away = stack->index();
+        up = openPopover() && up;
+        const QString off = around ? around->text() : QString();
+        clearNote();
+        if (tile("OrbitRight"))
+            press(tile("OrbitRight"));
+        const QString refused = note();
+        const bool amber = barWarns(*rp);
+        const bool none = stack->index() == away;
+        backTo(base);
+        check(QStringLiteral("(l4c-10) AN ORBIT WITHOUT A TARGET goes round the point at the frame's centre - on the figure's "
+                             "near face, in the middle in every frame - with the grey note saying where; Around says it "
+                             "before the press. With nothing at the frame's centre it is refused in amber and no step is "
+                             "made"),
+              up && round && grey && on == statueName + QStringLiteral(" (the frame's centre)")
+                  && said == QStringLiteral("Orbit Right: around the point at the frame's centre, on ") + statueName
+                  && off == QLatin1String("Nothing at the frame's centre") && none && amber
+                  && refused == QLatin1String("Orbit Right: nothing is at the frame's centre to go around - pick a target with Look At"),
+              QStringLiteral("round %1 (worst %2 px, pivot z %3), around '%4', note '%5' grey %6; nothing: '%7', none %8, "
+                             "'%9' amber %10")
+                  .arg(round).arg(worst).arg(front.z).arg(on, said).arg(grey).arg(off).arg(none).arg(refused).arg(amber));
+    }
+
+    // ---- (l4c-11) THE MENUS: the CAMERA row's and the SHOTS clip's list the same fourteen for a 3D scene.
+    {
+        QStringList rowNames, clipNames;
+        auto read = [](QStringList *into) {
+            return [into](QMenu *m) {
+                if (QMenu *q = m->findChild<QMenu *>(QStringLiteral("cameraQuickMenu")))
+                    if (q->menuAction()->isEnabled())
+                        for (QAction *a : q->actions())
+                            *into << a->objectName().mid(5);
+            };
+        };
+        const QRect clip = rp->timeline->clipRectForTest(0);
+        auto menuAt = [&](const QPoint &at, QStringList *into) {
+            rp->storyboard->setClipMenuHookForTest(read(into));
+            QContextMenuEvent ev(QContextMenuEvent::Mouse, at, rp->surface->mapToGlobal(at));
+            QCoreApplication::sendEvent(rp->surface, &ev);
+            rp->storyboard->setClipMenuHookForTest({});
+            pump(60);
+        };
+        menuAt(QPoint(clip.center().x(), rp->timeline->cameraRowForTest().y() + 14), &rowNames);
+        menuAt(clip.center(), &clipNames);
+        const QString want = QStringLiteral("PushIn,PullOut,PanLeft,PanRight,TiltUp,TiltDown,TruckLeft,TruckRight,CraneUp,"
+                                            "CraneDown,OrbitLeft,OrbitRight,RotateLeft,RotateRight");
+        check(QStringLiteral("(l4c-11) THE CAMERA ROW'S AND THE SHOTS CLIP'S MENUS list the 3D camera's fourteen moves for a 3D "
+                             "scene, pressable"),
+              rowNames.join(QLatin1Char(',')) == want && clipNames == rowNames,
+              QStringLiteral("row: %1; clip: %2").arg(rowNames.join(QLatin1Char(',')), clipNames.join(QLatin1Char(','))));
+    }
+
+    // ---- (l4c-15) THE POPOVER'S PREVIEW, AND WAYS OUT OF IT.
+    {
+        press(lookAt);
+        penTap(onCanvas(seen(camAt(0, 0), statue1) + QPointF(10, 10)));
+        const int steps = stack->index();
+        const QJsonObject before = shotcam::toJson(*scene);
+        openPopover();
+        auto *t = tile("PushIn");
+        libbox::pointerTo(t, QPointF(t->rect().center()), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        settle();
+        const QRectF startBox = rp->canvas->shotCameraPreviewStartForTest().boundingRect();
+        const QRectF endBox = rp->canvas->shotCameraPreviewEndForTest().boundingRect();
+        const QRectF held = rp->canvas->shotCameraQuadForTest().boundingRect();
+        const QVariantMap row = rp->timeline->cameraPreviewForTest();
+        picture(rp->canvas, QStringLiteral("preview_push"));
+        const bool previews = qAbs(startBox.width() - held.width()) < 1.0 && qAbs(endBox.width() - held.width() / 1.25) < 1.0
+            && std::hypot(endBox.center().x() - held.center().x(), endBox.center().y() - held.center().y()) < 1.0
+            && row.value(QStringLiteral("shown")).toBool();
+        auto *round = tile("OrbitLeft");
+        libbox::pointerTo(round, QPointF(round->rect().center()), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        settle();
+        picture(rp->canvas, QStringLiteral("preview_orbit"));
+        const bool changedNothing = stack->index() == steps && shotcam::toJson(*scene) == before;
+        l3k::key(Qt::Key_Escape);
+        settle();
+        const bool escaped = !pop3D->isVisible() && rp->canvas->shotCameraPreviewEndForTest().isEmpty()
+            && stack->index() == steps && l3k::until(canvasHasKeys);
+        check(QStringLiteral("(l4c-15) THE HOVER PREVIEW IN 3D: the pointer on Push In shows its start - the frame - and its end, "
+                             "the frame over 1.25 in its middle, and the span on the CAMERA row; nothing is changed; Esc "
+                             "closes the popover, the preview goes and the canvas has the keyboard"),
+              previews && changedNothing && escaped,
+              QStringLiteral("start %1 wide, end %2, the frame %3; row %4; unchanged %5; Esc %6").arg(startBox.width())
+                  .arg(endBox.width()).arg(held.width()).arg(row.value(QStringLiteral("shown")).toBool()).arg(changedNothing)
+                  .arg(escaped));
+        // A press on the canvas closes it and does nothing else there.
+        openPopover();
+        const bool upFirst = pop3D->isVisible();
+        l3k::penClick(rp->canvas, onCanvas(QPointF(-300, 200)));
+        settle();
+        const bool closedOnly = upFirst && !pop3D->isVisible() && stack->index() == steps && rp->canvas->shotCameraPreviewEndForTest().isEmpty()
+            && shotcam::toJson(*scene) == before;
+        // Ctrl+Z with it open: it closes, and the last step - the Look At - is undone.
+        openPopover();
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        settle();
+        const bool undid = !pop3D->isVisible() && stack->index() == steps - 1 && !camAt(0, 0).hasTarget;
+        check(QStringLiteral("(l4c-15) A PRESS ON THE CANVAS CLOSES THE POPOVER and does nothing there; Ctrl+Z with it open closes "
+                             "it and undoes the last step"),
+              closedOnly && undid, QStringLiteral("closed only %1, undone %2").arg(closedOnly).arg(undid));
+        backTo(base);
+    }
+
+    // ---- (l4c-16) THE HORIZON, AND THE CAMERA LOCK.
+    {
+        double was = 1.0;
+        for (Layer &l : scene->panels[0]->layers)
+            if (l.name == QLatin1String("Hero")) {
+                was = l.parallax;
+                l.parallax = 0.0;
+            }
+        press(lookAt);
+        clearNote();
+        penTap(onCanvas(QPointF(300 - 640, 360 - 360)));
+        const QString horizon = note();
+        const bool goesOn = barWarns(*rp) && rp->canvas->shotCameraPicking() && stack->index() == base;
+        l3k::key(Qt::Key_Escape);
+        settle();
+        for (Layer &l : scene->panels[0]->layers)
+            if (l.name == QLatin1String("Hero"))
+                l.parallax = was;
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, true);
+        rp->storyboard->clearLockRefusalForTest();
+        press(lookAt);
+        const bool locked = !rp->canvas->shotCameraPicking() && !lookAt->isChecked() && stack->index() == base
+            && rp->storyboard->lastLockRefusalForTest() == QLatin1String("CAMERA track is locked");
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, false);
+        press(lookAt);
+        const bool unlocked = rp->canvas->shotCameraPicking();
+        l3k::key(Qt::Key_Escape);
+        settle();
+        check(QStringLiteral("(l4c-16) REFUSED WITH THE REASON: a drawing at Depth 0 % is at the horizon - said in amber, and it "
+                             "goes on picking; with the CAMERA track locked the button does not pick and the lock says so; "
+                             "control: unlocked, it picks"),
+              goesOn && horizon == QStringLiteral("Look At: ") + open + QStringLiteral("Hero") + shut
+                              + QStringLiteral(" is at the horizon - pick a 3D model, a drawing or a point")
+                  && locked && unlocked,
+              QStringLiteral("horizon '%1' goes on %2, locked %3, unlocked %4").arg(horizon).arg(goesOn).arg(locked).arg(unlocked));
+    }
+
+    // ---- (l4c-12) REFUSED: Animate off with two keys.
+    {
+        openPopover();
+        if (tile("PushIn"))
+            press(tile("PushIn"));
+        rp->animatic->setPlayheadForTest(0, 500);
+        settle();
+        const int two = stack->index();
+        clearNote();
+        press(lookAt);
+        const QString said = note();
+        const bool refused = !rp->canvas->shotCameraPicking() && !lookAt->isChecked() && barWarns(*rp) && stack->index() == two;
+        rp->animatic->setPlayheadForTest(0, 0);
+        backTo(base);
+        check(QStringLiteral("(l4c-12) ANIMATE OFF WITH TWO KEYS: a press on Look At is refused as a drag is, in amber, and the "
+                             "button stays off"),
+              refused && said == QLatin1String("Turn on Animate to change the camera at this point."),
+              QStringLiteral("refused %1, '%2'").arg(refused).arg(said));
+    }
+
+    // ---- (l4c-13) BACK IN 2D: today's popover; AND A QUICK MOVE THERE KEEPS THE 3D KEYS (it dropped them before 4C).
+    {
+        pump(QApplication::doubleClickInterval() + 50);
+        l3k::penClick(panF, QPointF(panF->rect().center()));
+        l3k::until([&] { return QApplication::focusWidget() == panF && panF->selectedText() == panF->text(); }, 60);
+        l3k::type(QStringLiteral("9"));
+        l3k::key(Qt::Key_Return);
+        settle();
+        const QVector<shotcam::CameraKey> keys3D = scene->camera.keys;
+        press(switch3D);
+        const bool flat = !scene->camera.is3D && scene->camera.made3D && scene->camera.other.size() == keys3D.size();
+        press(quick);
+        const bool its2D = l3k::until([&] { return pop2D->isVisible(); }, 60) && !pop3D->isVisible();
+        int tiles = 0;
+        for (auto *t : pop2D->findChildren<QToolButton *>())
+            tiles += t->objectName().startsWith(QLatin1String("camQuick")) ? 1 : 0;
+        if (auto *t = pop2D->findChild<QToolButton *>(QStringLiteral("camQuickPushIn")))
+            press(t);
+        const bool moved = scene->camera.keys.size() == 2 && !scene->camera.is3D;
+        const bool kept = scene->camera.made3D && scene->camera.other.size() == keys3D.size() && !keys3D.isEmpty()
+            && scene->camera.other.constFirst().state3D == keys3D.constFirst().state3D;
+        press(switch3D);
+        const bool back = scene->camera.is3D && camAt(0, 0).pan == 9.0;
+        check(QStringLiteral("(l4c-13) BACK IN 2D: Quick Move opens the 2D popover with its eight moves, as before; and a 2D Quick "
+                             "Move KEEPS THE SCENE'S 3D KEYS: switched to 3D again, the camera is panned 9 degrees as it "
+                             "was"),
+              flat && its2D && tiles == 8 && moved && kept && back,
+              QStringLiteral("in 2D %1, its popover %2, tiles %3, moved %4, 3D keys kept %5, back %6 (pan %7)").arg(flat)
+                  .arg(its2D).arg(tiles).arg(moved).arg(kept).arg(back).arg(camAt(0, 0).pan));
+        backTo(base);
+    }
+
+    // ---- (l4c-14) FILE VERSION 12, only with a target or an orbit; opened again, the same camera.
+    {
+        const QString plain = dir + QStringLiteral("/Plain3D.sankotv"), aimed = dir + QStringLiteral("/Aimed3D.sankotv");
+        const bool savedPlain = rp->window.saveProjectForTest(plain);
+        pump(200);
+        const int versionPlain = l3::readJson(plain).value(QStringLiteral("version")).toInt();
+        press(lookAt);
+        penTap(onCanvas(seen(camAt(0, 0), statue1)));
+        openPopover();
+        if (tile("OrbitLeft"))
+            press(tile("OrbitLeft"));
+        QVector<shotcam::CameraState3D> was;
+        for (int f = 0; f < 24; ++f)
+            was << camAt(0, f);
+        const bool savedAimed = rp->window.saveProjectForTest(aimed);
+        pump(200);
+        const int versionAimed = l3::readJson(aimed).value(QStringLiteral("version")).toInt();
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(aimed);
+        pump(500);
+        scene = rp->window.scenesForTest().value(0);
+        bool same = reopened && scene && scene->camera.is3D && scene->panels.size() == 3;
+        double worst = 0.0;
+        for (int f = 0; same && f < 24; ++f) {
+            worst = qMax(worst, (camAt(0, f).place - was.at(f).place).length());
+            worst = qMax(worst, qAbs(camAt(0, f).pan - was.at(f).pan));
+            same = camAt(0, f).hasTarget && camAt(0, f).targetLayer == QLatin1String("Statue");
+        }
+        check(QStringLiteral("(l4c-14) FILE VERSION 12 only where it is needed: a 3D scene without a target is saved as version "
+                             "11, as before; with a target and an orbit as 12, and opened again the camera goes the same way "
+                             "in every frame, looking at the figure"),
+              savedPlain && versionPlain == 11 && savedAimed && versionAimed == 12 && same && was.at(12).hasTarget && worst < 1e-9,
+              QStringLiteral("plain %1 version %2; aimed %3 version %4; reopened %5, same %6, worst %7").arg(savedPlain)
+                  .arg(versionPlain).arg(savedAimed).arg(versionAimed).arg(reopened).arg(same).arg(worst));
+    }
+    finish();
+}
+
 // ---- (make4b) THE HAND TEST'S COPY FOR ROUND 4B. Not a check: it judges nothing, counts no check, and runs only when
 // asked for by name:  SANKO_LIFECYCLE_ONLY=make4b  SANKO_MAKE4B_OUT=<the copy's .sankotv path, in a folder of its own>
 // Two scenes at 1920 x 1080, 24 fps, two panels of 48 frames each. Scene 1, ROOM: drawing cards (Window at Depth 70 %,
@@ -67189,6 +68117,59 @@ void run4b2Pass(const QString &scratch)
 // STREET: a 2D scene as any before round 4B - cards at Depth 50 %, 100 % and 160 % and a camera push-in across the cut.
 // ROUND 4B2: with SANKO_MAKE4B_LENSES=1 a third scene too, STUDIO - 2D, never switched to 3D, the sample room in each
 // of its two panels with lenses of 50 mm ("Studio") and 24 mm ("Hall"): its first switch says the lens note.
+// ROUND 4C: with SANKO_MAKE4C_CHARACTER=1 the room has a 3D CHARACTER in it, for Look At and the Orbit (acceptance test
+// 5): a figure 1.7 m tall made here - a face in front, a red pack on its back - standing on the floor left of the table in
+// panel 1, right of the middle in panel 2, and not there at all in a third panel; of the drawn cards only the Lamp is
+// there then.
+// With SANKO_MAKE4C_PICTURES naming a folder, the copy saved is also tried - Look At, Orbit Left over panel 1 - and some
+// of its shots saved there as pictures; that is never saved into the copy.
+bool writeCharacter(const QString &path)
+{
+    const struct
+    {
+        const char *name, *colour;
+    } inks[] = {{"skin", "0.93 0.74 0.60"}, {"shirt", "0.25 0.52 0.78"}, {"trousers", "0.28 0.30 0.42"},
+                {"hair", "0.30 0.20 0.14"}, {"pack", "0.82 0.22 0.18"}, {"dark", "0.10 0.10 0.12"}};
+    QByteArray mtl = "# The test copy's character, made for SankoTV (2026): no third-party content.\n";
+    for (const auto &k : inks)
+        mtl += QByteArray("newmtl ") + k.name + "\nKd " + k.colour + "\n";
+    QByteArray obj = "# The test copy's character, made for SankoTV (2026): no third-party content.\nmtllib Character.mtl\no Character\n"
+                     "vn 0 0 1\nvn 0 0 -1\nvn 1 0 0\nvn -1 0 0\nvn 0 1 0\nvn 0 -1 0\n";
+    int made = 0;
+    auto box = [&](const char *ink, double x0, double x1, double y0, double y1, double z0, double z1) {
+        obj += QByteArray("usemtl ") + ink + '\n';
+        for (double z : {z1, z0})
+            for (const QPointF &p : {QPointF(x0, y0), QPointF(x1, y0), QPointF(x1, y1), QPointF(x0, y1)})
+                obj += "v " + QByteArray::number(p.x(), 'f', 4) + ' ' + QByteArray::number(p.y(), 'f', 4) + ' '
+                    + QByteArray::number(z, 'f', 4) + '\n';
+        const int faces[6][4] = {{1, 2, 3, 4}, {6, 5, 8, 7}, {2, 6, 7, 3}, {5, 1, 4, 8}, {4, 3, 7, 8}, {5, 6, 2, 1}};
+        for (int f = 0; f < 6; ++f) {
+            obj += 'f';
+            for (int v : faces[f])
+                obj += ' ' + QByteArray::number(made + v) + "//" + QByteArray::number(f + 1);
+            obj += '\n';
+        }
+        made += 8;
+    };
+    box("trousers", -0.17, -0.02, 0.00, 0.80, -0.08, 0.08); // legs
+    box("trousers", 0.02, 0.17, 0.00, 0.80, -0.08, 0.08);
+    box("dark", -0.18, -0.01, 0.00, 0.08, -0.08, 0.15); // shoes
+    box("dark", 0.01, 0.18, 0.00, 0.08, -0.08, 0.15);
+    box("shirt", -0.22, 0.22, 0.80, 1.36, -0.12, 0.12); // body
+    box("shirt", -0.32, -0.22, 0.95, 1.34, -0.07, 0.07); // arms
+    box("shirt", 0.22, 0.32, 0.95, 1.34, -0.07, 0.07);
+    box("skin", -0.31, -0.23, 0.72, 0.95, -0.05, 0.05); // hands
+    box("skin", 0.23, 0.31, 0.72, 0.95, -0.05, 0.05);
+    box("skin", -0.13, 0.13, 1.36, 1.64, -0.12, 0.12); // head
+    box("hair", -0.14, 0.14, 1.60, 1.70, -0.13, 0.13);
+    box("hair", -0.14, 0.14, 1.42, 1.60, -0.15, -0.12);
+    box("dark", -0.08, -0.04, 1.50, 1.55, 0.12, 0.13); // the face
+    box("dark", 0.04, 0.08, 1.50, 1.55, 0.12, 0.13);
+    box("dark", -0.05, 0.05, 1.42, 1.44, 0.12, 0.13);
+    box("pack", -0.17, 0.17, 0.90, 1.32, -0.30, -0.12); // the pack on its back
+    return l3::writeBytes(path, obj) && l3::writeBytes(QFileInfo(path).absolutePath() + QStringLiteral("/Character.mtl"), mtl);
+}
+
 void runMake4bCopy()
 {
     using namespace workspace; // (the Rig)
@@ -67266,7 +68247,13 @@ void runMake4bCopy()
     Scene *room = new Scene;
     room->number = 1;
     room->location = QStringLiteral("ROOM");
-    room->panels << panelWith(roomCards) << panelWith(roomCards);
+    const bool character = !qEnvironmentVariable("SANKO_MAKE4C_CHARACTER").isEmpty(); // (round 4C)
+    if (character) {
+        const QVector<Layer> cards = {roomCards.at(2)}; // the Lamp alone: the Window's card came before the figure's face
+        room->panels << panelWith(cards) << panelWith(cards) << panelWith(cards);
+    } else {
+        room->panels << panelWith(roomCards) << panelWith(roomCards);
+    }
     Scene *street = new Scene;
     street->number = 2;
     street->location = QStringLiteral("STREET");
@@ -67335,6 +68322,20 @@ void runMake4bCopy()
             ok = rp->storyboard->importModelFile(roomGlb);
             pump(300);
             ok = ok && panel->layers.value(1).is3D() && panel->layers.value(1).model.distance == shotcam::kPlaneMetres;
+            if (ok && character && i < 2) { // (round 4C) the character, just above the room, on its floor (1.4 m down)
+                const QString figure = QFileInfo(path).absolutePath() + QStringLiteral("/character model/Character.obj");
+                panel->activeLayerIndex = 1;
+                ok = writeCharacter(figure) && rp->storyboard->importModelFile(figure);
+                pump(300);
+                Layer &layer = panel->layers[2];
+                ok = ok && layer.is3D();
+                layer.name = QStringLiteral("Character");
+                const double metre = size.width() * layer.model.lens / 36.0 / shotcam::kPlaneMetres; // px at 5 m
+                layer.model.x = (i == 0 ? -1.0 : 0.9) * metre;
+                layer.model.y = (1.4 - 0.85) * metre; // its middle 0.85 m above the floor
+                QString why;
+                ok = ok && layer3d::Host::instance().draw(&layer, *panel, &why);
+            }
         }
         // (Round 4B2) The third scene's rooms, when it was asked for: flat panels 4 and 5 of a 2D scene - fitted to the
         // frame - each given its lens with the 3D bar's own setter, and its layer's name.
@@ -67360,6 +68361,30 @@ void runMake4bCopy()
         pump(300);
         ok = ok && rp->window.saveProjectForTest(path);
         pump(300);
+        // (Round 4C) TRIED, for pictures only, after the save: Look At the character, Orbit Left over panel 1.
+        const QString pictures = qEnvironmentVariable("SANKO_MAKE4C_PICTURES");
+        if (ok && character && !pictures.isEmpty()) {
+            const shotcam::CameraState s = shotcam::evaluateAtPanel(*scene, 0, 0, 24, 0);
+            shotcam::Vec3 place;
+            const Panel &first = *scene->panels.at(0);
+            shotcam::layerPlace(first, first.layers.at(2), 0.0, s.view3D->world, true, shotcam::Vec3(), &place);
+            const QSizeF frame = s.view3D->world.frame;
+            const QPointF at = shotcam::projectPoint(s.view3D->camera, s.view3D->world, place,
+                                                     QRectF(QPointF(-frame.width() / 2.0, -frame.height() / 2.0), frame));
+            rp->storyboard->cameraLookAtPicked(at);
+            pump(200);
+            auto save = [&](const QString &name, int panel, int f) {
+                const Panel *p = scene->panels.at(panel);
+                shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, panel, f, 24, 0), p->stage(), QSize(960, 540), 0.0)
+                    .save(pictures + QLatin1Char('/') + name + QStringLiteral(".png"));
+            };
+            save(QStringLiteral("copy_p2_lookat"), 1, 0);
+            rp->storyboard->cameraQuickMove(shotcam::QuickMove::OrbitLeft);
+            pump(200);
+            out() << "MAKE4B: tried: '" << rp->canvas->noteBarText() << "'" << Qt::endl;
+            for (int f : {0, 16, 24, 32, 47})
+                save(QStringLiteral("copy_p1_f%1").arg(f, 2, 10, QLatin1Char('0')), 0, f);
+        }
     }
     out() << "MAKE4B: " << (ok ? "made " : "NOT made ") << path << " (scene 1 3D: " << (scene && scene->camera.is3D)
           << ", file version " << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
@@ -70732,6 +71757,14 @@ int main(int argc, char **argv)
         runMake4bCopy(); // the hand test's copy for round 4B: not a check
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4c")) {
+        run4cPass(scratch); // Camera Phase 4, round 4C: Look At and the 3D Quick Moves
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4b")) {
         run4bPass(scratch); // Camera Phase 4, round 4B: the 3D camera on the canvas
         run4b2Pass(scratch); // round 4B2: Figma C4-3's menu, notes and copy-and-paste rule
@@ -71320,6 +72353,7 @@ int main(int argc, char **argv)
     runFreezeRoundPass(scratch);  // round FR: the copies trimmed as Play ends, and saved again after Undo
     run4bPass(scratch);           // Camera Phase 4, round 4B: the 3D camera on the canvas (2026-12-14)
     run4b2Pass(scratch);          // round 4B2: Figma C4-3's menu, notes and copy-and-paste rule (2026-12-15)
+    run4cPass(scratch);           // round 4C: Look At and the 3D Quick Moves (2026-12-16)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

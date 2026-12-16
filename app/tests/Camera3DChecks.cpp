@@ -1008,6 +1008,259 @@ void runCamera3DChecks(const QString &scratch, const Camera3DCheck &check, const
         }
     }
     // (sceneA and sceneB delete their panels)
+
+    // ---- (c4c) ROUND 4C (2026-12-16): LOOK AT, AND WHAT THE QUICK MOVES STAND ON --------------------------------
+    // Two panels of the depth scene, 72 frames each, seen by the 3D camera; a key's target held by its layer's name.
+    {
+        Panel *one = depthPanel();
+        Panel *two = depthPanel();
+        Scene scene;
+        scene.panels << one << two;
+        scene.camera.is3D = scene.camera.made3D = true;
+        const World set = sceneWorld(scene);
+        const QRectF frame(-set.frame.width() / 2.0, -set.frame.height() / 2.0, set.frame.width(), set.frame.height());
+        auto looksAt = [&](const QString &name, const Vec3 &from) {
+            CameraState3D s;
+            s.place = from;
+            s.hasTarget = true;
+            s.targetKind = TargetKind::Layer;
+            s.targetLayer = name;
+            return s;
+        };
+        auto key = [&](const Panel &panel, double at, const CameraState3D &state, Ease ease = Ease::Linear) {
+            CameraKey k;
+            k.panelUid = panel.uid.value();
+            k.at = at;
+            k.state3D = state;
+            k.ease = ease;
+            return k;
+        };
+        auto layerOf = [](Panel *panel, const char *name) -> Layer & {
+            for (Layer &l : panel->layers)
+                if (l.name == QLatin1String(name))
+                    return l;
+            return panel->layers.first();
+        };
+        auto centreOf = [&](const Panel &panel, const char *name, double at) {
+            Vec3 place;
+            for (const Layer &l : panel.layers)
+                if (l.name == QLatin1String(name))
+                    layerPlace(panel, l, at, set, true, Vec3(), &place);
+            return place;
+        };
+        auto off = [&](const CameraState3D &s, const Vec3 &place) {
+            const QPointF at = projectPoint(s, set, place, frame);
+            return std::hypot(at.x(), at.y());
+        };
+
+        // (c4c-1) THE TARGET IN THE MIDDLE IN EVERY FRAME, the camera sliding, the layer itself moving.
+        Layer &house = layerOf(one, "House");
+        house.animate = true;
+        LayerKey from, to;
+        from.at = 0.0;
+        to.at = 1.0;
+        to.pose.dx = 240.0;
+        to.pose.dy = -90.0;
+        house.keys << from << to;
+        scene.camera.keys = {key(*one, 0.0, looksAt(QStringLiteral("House"), Vec3(-1.0, 0.2, 0.0)), Ease::EaseInOut),
+                             key(*one, 1.0, looksAt(QStringLiteral("House"), Vec3(1.2, 0.6, -1.0)))};
+        double worst = 0.0, still = 0.0;
+        const Vec3 atStart = centreOf(*one, "House", 0.0);
+        for (int f = 0; f < 72; ++f) {
+            const CameraState3D s = evaluateScene3D(scene, f, fps);
+            worst = qMax(worst, off(s, centreOf(*one, "House", f / 72.0)));
+            still = qMax(still, off(s, atStart));
+        }
+        check(QStringLiteral("(c4c-1) A TARGET IS IN THE MIDDLE IN EVERY FRAME: between two keys that look at the House the "
+                             "camera slides past it while the House itself moves by its own keys - its art's centre within "
+                             "a millionth of a pixel of the middle in all 72 frames; control: the place it had at the start "
+                             "goes more than 100 px away"),
+              worst < 1e-6 && still > 100.0, QStringLiteral("worst %1 px; the start's place %2 px").arg(num(worst)).arg(num(still)));
+        house.animate = false;
+        house.keys.clear();
+
+        // (c4c-2) BETWEEN TWO TARGETS THE AIM SWINGS from one to the other.
+        scene.camera.keys = {key(*one, 0.0, looksAt(QStringLiteral("Mountains"), Vec3())),
+                             key(*one, 1.0, looksAt(QStringLiteral("House"), Vec3()))};
+        const Vec3 hills = centreOf(*one, "Mountains", 0.0), home = centreOf(*one, "House", 0.0);
+        double last = 1e9;
+        bool nearing = true;
+        for (int f = 0; f <= 71; ++f) {
+            const double now = off(evaluateScene3D(scene, f, fps), home);
+            nearing = nearing && now < last + 1e-9;
+            last = now;
+        }
+        const CameraState3D mid = evaluateScene3D(scene, 36, fps);
+        check(QStringLiteral("(c4c-2) BETWEEN DIFFERENT TARGETS THE AIM SWINGS from the Mountains to the House with the move: at "
+                             "the first key the one is in the middle, the House comes nearer it in every frame, and halfway "
+                             "neither is there"),
+              off(evaluateScene3D(scene, 0, fps), hills) < 1e-6 && nearing && last < 20.0 && off(mid, hills) > 20.0
+                  && off(mid, home) > 20.0 && mid.targetKind == TargetKind::Between,
+              QStringLiteral("at the end %1 px from the House; halfway %2 and %3 px").arg(num(last)).arg(num(off(mid, hills)))
+                  .arg(num(off(mid, home))));
+
+        // (c4c-3) FROM PANEL TO PANEL, BY NAME: the House elsewhere in panel 2; then no House there.
+        scene.camera.keys = {key(*one, 0.0, looksAt(QStringLiteral("House"), Vec3()))};
+        {
+            Layer &other = layerOf(two, "House");
+            QImage moved(other.image.size(), other.image.format());
+            moved.fill(Qt::transparent);
+            QPainter p(&moved);
+            p.drawImage(QPointF(-500, 100), other.image);
+            p.end();
+            other.image = moved;
+        }
+        const Vec3 homeTwo = centreOf(*two, "House", 0.0);
+        const double followed = off(evaluateScene3D(scene, 100, fps), homeTwo);
+        const double apart = (homeTwo - home).length();
+        layerOf(two, "House").name = QStringLiteral("Barn");
+        const CameraState3D kept = evaluateScene3D(scene, 100, fps);
+        const TargetPlace gone = targetPlace(scene, kept, 1, 0.5, set);
+        check(QStringLiteral("(c4c-3) THE TARGET FOLLOWS THE LAYER OF THE SAME NAME: in panel 2, where the House stands more than "
+                             "a metre away, the camera looks at it there; with no House in panel 2 it keeps aiming where "
+                             "panel 1 had it, and the place says it is not the panel's own"),
+              followed < 1e-6 && apart > 1.0 && off(kept, home) < 1e-6 && !gone.here && gone.panel == 0,
+              QStringLiteral("followed %1 px, %2 m apart; without it %3 px from panel 1's, here %4, panel %5").arg(num(followed))
+                  .arg(num(apart)).arg(num(off(kept, home))).arg(gone.here).arg(gone.panel));
+        layerOf(two, "Barn").name = QStringLiteral("House");
+
+        // (c4c-4) LOOK AT ON THE KEYS: this one and the later ones that held the same, up to one that holds another.
+        {
+            CameraState3D none;
+            none.pan = 4.0;
+            const CameraState3D sees = looksAt(QStringLiteral("House"), Vec3()), other = looksAt(QStringLiteral("Bush"), Vec3());
+            scene.camera.keys = {key(*one, 0.0, none), key(*one, 0.5, none), key(*one, 1.0, other), key(*two, 0.5, none)};
+            QVector<CameraKey> keys = scene.camera.keys;
+            const int given = lookAtFrom(scene, &keys, 0, none, sees, fps);
+            const bool on = keys.at(0).state3D.targetLayer == QLatin1String("House")
+                && keys.at(1).state3D.targetLayer == QLatin1String("House") && keys.at(2).state3D.targetLayer == QLatin1String("Bush")
+                && !keys.at(3).state3D.hasTarget;
+            scene.camera.keys = keys;
+            const CameraState3D aimed = withAim(evaluateScene3D(scene, 36, fps));
+            const int let = lookAtFrom(scene, &keys, 1, keys.at(1).state3D, withoutTarget(aimed), fps);
+            const bool offAgain = keys.at(0).state3D.hasTarget && !keys.at(1).state3D.hasTarget && keys.at(2).state3D.hasTarget
+                && qAbs(keys.at(1).state3D.pan - aimed.pan) < 1e-9 && qAbs(keys.at(1).state3D.tilt - aimed.tilt) < 1e-9;
+            check(QStringLiteral("(c4c-4) LOOK AT ON THE KEYS: given at key 1, the House is held by keys 1 and 2 - key 3 looks at "
+                                 "the Bush and stops it, key 4 is left; let go at key 2, that key alone lets go, aimed where "
+                                 "it was, and key 1 still holds the House"),
+                  given == 2 && on && let == 1 && offAgain,
+                  QStringLiteral("given %1 (%2), let go %3 (%4), pan %5 was %6").arg(given).arg(on).arg(let).arg(offAgain)
+                      .arg(num(keys.at(1).state3D.pan)).arg(num(aimed.pan)));
+        }
+
+        // (c4c-5) WHAT IS UNDER A CLICK: the topmost drawing there, within 3 px of its ink; Depth 0 % is the horizon;
+        // where nothing is drawn, nothing; a large layer gives the very place, the others their centre.
+        {
+            const CameraState3D base;
+            const QPointF middle = one->stage().frameCentre();
+            auto name = [&](const QPointF &stagePoint, SetHit *hit) {
+                *hit = hitAt(*one, 0.0, base, set, stagePoint - middle);
+                return hit->layer >= 0 ? one->layers.at(hit->layer).name : QStringLiteral("nothing");
+            };
+            SetHit h, sky, empty;
+            const QString atHouse = name(kMarkers[2].centre, &h), atSky = name(kMarkers[0].centre, &sky);
+            const QString beside = name(kMarkers[2].centre + QPointF(22.0, 0.0), &empty);
+            const QString away = name(kMarkers[2].centre + QPointF(-60.0, 0.0), &empty);
+            CameraState3D looks = base, horizon = base;
+            const bool found = lookAtHit(&looks, *one, 0.0, set, h);
+            const bool none = lookAtHit(&horizon, *one, 0.0, set, sky);
+            Layer wide = makeRasterLayer(QStringLiteral("Wall"), one->canvasSize());
+            wide.image.fill(QColor(90, 90, 90));
+            one->layers << wide;
+            SetHit wall;
+            const QPointF spot = middle + QPointF(300, 120);
+            const QString atWall = name(spot, &wall);
+            CameraState3D point = base;
+            const bool onWall = lookAtHit(&point, *one, 0.0, set, wall);
+            const QPointF seenAt = projectPoint(base, set, wall.place, frame);
+            one->layers.removeLast();
+            check(QStringLiteral("(c4c-5) WHAT IS UNDER A CLICK: the House's marker gives the House and looks at its art's "
+                                 "centre, 2 px beside it still does, 60 px beside it nothing; the Sky at Depth 0 % is the "
+                                 "horizon and cannot be looked at; a wall over the whole frame, on top, gives the very point "
+                                 "clicked"),
+                  atHouse == QLatin1String("House") && found && looks.targetKind == TargetKind::Layer && off(looks, home) < 1e-6
+                      && beside == QLatin1String("House") && away == QLatin1String("nothing") && atSky == QLatin1String("Sky")
+                      && sky.atHorizon && !none && !horizon.hasTarget && atWall == QLatin1String("Wall") && wall.large && onWall
+                      && point.targetKind == TargetKind::LayerPoint && std::hypot(seenAt.x() - 300, seenAt.y() - 120) < 1e-6
+                      && off(point, wall.place) < 1e-6,
+                  QStringLiteral("'%1' found %2, beside '%3', away '%4'; '%5' horizon %6 looks %7; '%8' large %9 at %10,%11")
+                      .arg(atHouse).arg(found).arg(beside, away, atSky).arg(sky.atHorizon).arg(none).arg(atWall).arg(wall.large)
+                      .arg(num(seenAt.x())).arg(num(seenAt.y())));
+        }
+
+        // (c4c-7) AN ORBIT BETWEEN TWO KEYS: round the target they share, and round a pivot without one.
+        {
+            QuickAmounts amounts;
+            amounts.orbit = 120.0;
+            CameraState3D sees = looksAt(QStringLiteral("House"), Vec3(0.0, 0.5, 0.0));
+            sees.target = home;
+            CameraState3D free; // no target: the House's place is the pivot, off the middle of the frame
+            free.pan = 3.0;
+            QStringList lines;
+            bool all = true;
+            for (bool held : {true, false}) {
+                const CameraState3D start = held ? withAim(sees) : free;
+                const QuickFrames3D q = quickMove3D(QuickMove::OrbitRight, start, amounts, set, &home);
+                CameraKey first = key(*one, 0.0, q.start, Ease::EaseInOut), last = key(*one, 1.0, q.end);
+                first.orbit = q.orbit;
+                first.pivot = q.pivot;
+                scene.camera.keys = {first, last};
+                const QPointF was = projectPoint(withAim(start), set, home, frame);
+                const double radius = (start.place - home).length();
+                double worstAt = 0.0, worstFar = 0.0, turned = 0.0;
+                Vec3 before = start.place - home;
+                for (int f = 0; f < 72; ++f) {
+                    const CameraState3D s = evaluateScene3D(scene, f, fps);
+                    const QPointF at = projectPoint(s, set, home, frame);
+                    worstAt = qMax(worstAt, std::hypot(at.x() - was.x(), at.y() - was.y()));
+                    worstFar = qMax(worstFar, qAbs((s.place - home).length() - radius));
+                    const Vec3 now = s.place - home;
+                    turned += std::atan2(before.z * now.x - before.x * now.z, before.x * now.x + before.z * now.z);
+                    before = now;
+                }
+                const Vec3 end = q.end.place - home;
+                turned += std::atan2(before.z * end.x - before.x * end.z, before.x * end.x + before.z * end.z);
+                const double degrees = qAbs(turned) * 180.0 / 3.14159265358979323846;
+                all = all && q.moves && worstAt < 1e-6 && worstFar < 1e-9 && qAbs(degrees - 120.0) < 1e-6;
+                lines << QStringLiteral("%1: worst %2 px, radius %3 m, round %4").arg(held ? QStringLiteral("target") : QStringLiteral("pivot"))
+                             .arg(num(worstAt)).arg(num(worstFar)).arg(num(degrees));
+            }
+            for (CameraKey &k : scene.camera.keys)
+                k.orbit = 0.0;
+            const double across = (evaluateScene3D(scene, 36, fps).place - home).length() / (free.place - home).length();
+            check(QStringLiteral("(c4c-7) AN ORBIT goes round - 120 degrees over 72 frames: round the target both keys look at, "
+                                 "and without one round its pivot, which keeps its place in the picture; as far from it in "
+                                 "every frame; control: the same keys without the orbit go across, nearer than 0.6 of the "
+                                 "way at the middle"),
+                  all && across < 0.6, lines.join(QStringLiteral("; ")) + QStringLiteral("; across %1").arg(num(across)));
+        }
+
+        // (c4c-6) ANOTHER CAMERA'S FRAME AS THIS ONE SEES IT (the preview of a Quick Move's end).
+        {
+            const CameraState3D base;
+            const QPolygonF same = frameSeenFrom(base, base, set, frame);
+            const QPolygonF nearer = frameSeenFrom(base, quickMove3D(QuickMove::PushIn, base, QuickAmounts(), set).end, set, frame);
+            CameraState3D sees = looksAt(QStringLiteral("House"), Vec3());
+            sees.target = home;
+            QuickAmounts amounts;
+            amounts.orbit = 90.0;
+            const QuickFrames3D round = quickMove3D(QuickMove::OrbitLeft, withAim(sees), amounts, set);
+            QPointF middle;
+            bool seen = false;
+            const QRectF edgeOn = frameSeenFrom(withAim(sees), round.end, set, frame, &middle, &seen).boundingRect();
+            const QRectF s = same.boundingRect(), n = nearer.boundingRect();
+            check(QStringLiteral("(c4c-6) A CAMERA'S FRAME SEEN BY ANOTHER: by itself it is the frame, corner for corner; pushed in "
+                                 "1.25 times it is the frame over 1.25, in its middle; after a 90 degree orbit its middle is "
+                                 "still the target, seen from the side"),
+                  same.size() >= 4 && std::hypot(s.left() - frame.left(), s.top() - frame.top()) < 1e-6
+                      && qAbs(s.width() - frame.width()) < 1e-6 && qAbs(n.width() - frame.width() / 1.25) < 1e-6
+                      && qAbs(n.center().x()) < 1e-6 && round.moves && seen && std::hypot(middle.x(), middle.y()) < 1e-6
+                      && !edgeOn.isEmpty(),
+                  QStringLiteral("itself %1 x %2; nearer %3 x %4; after the orbit its middle at %5,%6 (seen %7)")
+                      .arg(num(s.width())).arg(num(s.height())).arg(num(n.width())).arg(num(n.height()))
+                      .arg(num(middle.x())).arg(num(middle.y())).arg(seen));
+        }
+    }
 }
 
 // ===================================================================================================================

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DrawingCanvas.h" // DrawingCanvas::Tool (persisted selection mode)
+#include "camera/Camera3D.h" // a 3D scene's Quick Move (QuickPlan holds its START and END, round 4C)
 
 #include <QHash>
 #include <functional>
@@ -37,6 +38,7 @@ class QPushButton;
 class QScrollArea;
 class QSlider;
 class QTimer;
+class QToolButton;
 class QUndoCommand;
 class QUndoStack;
 class QVBoxLayout;
@@ -299,9 +301,6 @@ public:
     // on (or past) the scene's last key.
     static QString cameraPreviewNote();
     static QString cameraLastKeyNote();
-    // Quick Move in a scene of the 3D camera (round 4B; Figma C4-3 section 3, the user's answer 3 of 2026-12-15:
-    // greyed until round 4C): greyed, and why.
-    static QString quick3DNote();
     bool cameraAnimate() const { return m_cameraAnimate; }
     void setCameraAnimate(bool on);
     bool cameraStayInside() const { return m_cameraStayInside; }
@@ -334,6 +333,13 @@ public:
     // Pan, Tilt and Roll to type, Lens and its box. Its numbers, as shown ("Pan -15.0°", "Lens 35 mm").
     QWidget *camera3DBarForTest() const { return m_camera3DBar; }
     QString camera3DBarTextForTest() const;
+    // LOOK AT (round 4C; Figma C4-1 section 3, approved 2026-12-08): the 3D camera's bar's button. Pressed, the next click
+    // on the canvas picks a 3D model, a drawing or a point of either (Esc, or the button again, stops); on, it reads
+    // "Look At 'Statue'", and pressed again the camera stops looking. The key at the playhead is given the target - a new
+    // one with Animate on, the scene's one framing without - and the keys after it that held what it held
+    // (shotcam::lookAtFrom): one undo step, "Look At".
+    void cameraLookAtButton();
+    void cameraLookAtPicked(const QPointF &fromCentre); // the frame's pixels from the frame's centre, y down
     // STAGE MODE (batch 6c, Figma MARGIN-1): this panel's stage margin, edited on
     // the canvas. The Camera bar's Stage button enters it and the Stage bar stands
     // in for the Camera bar. Esc leaves and cancels; Enter or Apply commits ONE
@@ -426,6 +432,7 @@ public:
     void showQuickPreview(shotcam::QuickMove move); // the popover's hover
     void clearQuickPreview();
     QWidget *cameraQuickPopoverForTest() const { return m_quickPopover; }
+    QWidget *cameraQuickPopover3DForTest() const { return m_quickPopover3D; } // a 3D scene's (round 4C)
     // USE LAST FRAMING / CONTINUE CAMERA (Figma 1D-4): the previous scene's
     // camera at its last frame as this scene's single framing (its own keys
     // replaced), or on a key at this scene's first frame (its keys kept).
@@ -1566,6 +1573,14 @@ private:
     void placeCamera3DBar();
     // The 3D camera at the playhead, edited from its bar: one key (Animate on) or the scene's one framing, as a drag.
     void setCamera3DNumber(int which, double value, const QString &undoText); // 0 pan, 1 tilt, 2 roll, 3 lens
+    // Round 4C: the target given to the keys, or let go (`to` without one), and said; what a camera turned by hand says
+    // when that let go of its target; the grey note of a panel without the target's layer, said once on coming to it.
+    void applyLookAt(const shotcam::CameraState3D &to);
+    void sayTargetLetGo(const Scene *scene, const shotcam::CameraState3D &was);
+    int cameraKeyNumber(const Scene *scene, int keyIndex) const; // "key 2": as the CAMERA row counts them
+    QString targetMissingText(const Scene *scene, int panelIndex, int frameInPanel) const; // empty: it has it
+    void sayTargetMissing(bool shown);
+    QString m_targetMissingSaid;
     // Where a camera edit lands: the canvas's panel, at the playhead's
     // frame when the playhead is in it (its first frame otherwise).
     bool cameraTarget(Scene **scene, int *panelIndex, int *frameInPanel) const;
@@ -1663,11 +1678,21 @@ private:
         shotcam::SceneCamera after;
         QVector<int> replaced;
         QString note; // Phase 2C (Q7): the START gave way - by how much, and why
+        // A 3D SCENE'S (round 4C; Figma C4-1 section 3): the 3D camera's START and END (`frames` holds the same two with
+        // their nearest 2D framings), what an Orbit says in the status bar, grey, and what it goes round as the popover's
+        // Around names it.
+        bool is3D = false;
+        shotcam::QuickFrames3D frames3D;
+        QString say;
+        QString around;
     };
     // *span*: the popover's Over; the CAMERA row's and the clip's menus act
     // on the panel they name, so they pass ThisPanel (the 1D hand test).
     bool quickMovePlan(shotcam::QuickMove move, int sceneIndex, int panelIndex, QuickSpan span,
                        QuickPlan *plan, QString *why) const;
+    bool quickFrames3D(shotcam::QuickMove move, QuickPlan *plan, QString *why) const; // a 3D scene's START and END
+    void quickPlanKeys(QuickPlan *plan) const; // the camera after the move: its two keys, those of the span replaced
+    QString quickPanelsText(const QuickPlan &plan) const; // "over panel 3", "over panels 2–4"
     void applyQuickPlan(const QuickPlan &plan);
     QString quickGiveWayNote(shotcam::QuickMove move, const shotcam::QuickFrames &f,
                              const shotcam::Stage &stage) const;
@@ -1690,6 +1715,12 @@ private:
     QuickSpan m_quickSpan = QuickSpan::ThisPanel;
     shotcam::Ease m_quickEase = shotcam::Ease::EaseInOut;
     QWidget *m_quickPopover = nullptr;
+    // The same button in a 3D scene (round 4C; Figma C4-1 836:763): seven columns of two, Orbit's amount, what an Orbit
+    // goes round. A popover of its own, so that a 2D scene's stays exactly as it was.
+    void createQuickPopover3D(QWidget *bar, QToolButton *quick);
+    QWidget *m_quickPopover3D = nullptr;
+    std::function<void()> m_openQuickPopover3D;
+    void setQuickSpanLine(const QString &text); // the line beside either popover's title
     bool m_quickPreviewValid = false; // the hover preview, for the canvas
     int m_quickPreviewScene = -1;
     shotcam::CameraState m_quickPreviewStart, m_quickPreviewEnd;

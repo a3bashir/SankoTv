@@ -10,6 +10,9 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
@@ -575,6 +578,90 @@ bool Host::canDraw3D(QString *why)
 int Host::shots3DForTest() const
 {
     return d->shots3D;
+}
+
+bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half)
+{
+    const double distance = modelDistance(layer, world.frame.toSize());
+    const sanko3d::Model *model = distance > 0.0 ? d->modelFor(layer.model.file, nullptr) : nullptr;
+    if (!model)
+        return false;
+    const QVector3D c = model->centre();
+    const Layer::Model3D &m = layer.model;
+    const shotcam::ModelPlacement stands = shotcam::placementFromPhase3(
+        m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale, shotcam::Vec3(c.x(), c.y(), c.z()), world);
+    // The ray in the model's own space, from its centre.
+    const shotcam::Turn back = stands.turn.conjugated();
+    const shotcam::Vec3 o = back.map(from - stands.centre) * (1.0 / stands.scale), w = back.map(way) * (1.0 / stands.scale);
+    auto corner = [&](quint32 i) {
+        const sanko3d::Vertex &v = model->vertices.at(int(i));
+        return shotcam::Vec3(double(v.px) - c.x(), double(v.py) - c.y(), double(v.pz) - c.z());
+    };
+    double nearestAlong = -1.0;
+    for (const sanko3d::Part &part : model->parts) {
+        const bool bothSides = part.material < 0 || part.material >= model->materials.size()
+            || model->materials.at(part.material).doubleSided;
+        for (quint32 k = part.first; k + 2 < part.first + part.count; k += 3) {
+            const shotcam::Vec3 a = corner(model->indices.at(int(k)));
+            const shotcam::Vec3 ab = corner(model->indices.at(int(k + 1))) - a, ac = corner(model->indices.at(int(k + 2))) - a;
+            const shotcam::Vec3 p = w.cross(ac);
+            const double det = ab.dot(p); // above 0: its front (counter-clockwise) faces the ray
+            if (bothSides ? det == 0.0 : !(det > 0.0))
+                continue;
+            const shotcam::Vec3 t = o - a;
+            const double u = t.dot(p) / det;
+            if (u < 0.0 || u > 1.0)
+                continue;
+            const shotcam::Vec3 q = t.cross(ab);
+            const double v = w.dot(q) / det;
+            if (v < 0.0 || u + v > 1.0)
+                continue;
+            const double s = ac.dot(q) / det;
+            if (s > double(sanko3d::kSetNear) && (nearestAlong < 0.0 || s < nearestAlong))
+                nearestAlong = s;
+        }
+    }
+    if (nearestAlong < 0.0)
+        return false;
+    *along = nearestAlong;
+    *on = o + w * nearestAlong;
+    const QVector3D size = (model->boundsMax - model->boundsMin) * 0.5f;
+    *half = shotcam::Vec3(size.x(), size.y(), size.z());
+    return true;
+}
+
+double modelDistance(const Layer &layer, const QSize &frame)
+{
+    if (!layer.is3D() || frame.isEmpty())
+        return 0.0;
+    if (layer.model.distance > 0.0)
+        return layer.model.distance;
+    // Fitted to the frame: worked out from the file's facts, on the app's own thread; another thread takes what that has
+    // worked out (none yet: its picture's card stands in for the model).
+    static QMutex mutex;
+    static QHash<QString, double> fitted;
+    const QString key = QStringLiteral("%1|%2|%3x%4")
+                            .arg(layer.model.file, QString::number(layer.model.lens, 'g', 17), QString::number(frame.width()),
+                                 QString::number(frame.height()));
+    const QCoreApplication *app = QCoreApplication::instance();
+    if (app && QThread::currentThread() != app->thread()) {
+        QMutexLocker lock(&mutex);
+        return fitted.value(key, 0.0);
+    }
+    Host &host = Host::instance();
+    const ModelFacts facts = host.known(layer.model.file);
+    // (A file that could not be read is not read again at every frame: its error is known.)
+    const double distance = facts.ok || facts.error.isEmpty() ? host.fittedDistance(layer.model, frame) : 0.0;
+    QMutexLocker lock(&mutex);
+    fitted.insert(key, distance);
+    return distance;
+}
+
+bool rayMeetsModel(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                   double *along, shotcam::Vec3 *on, shotcam::Vec3 *half)
+{
+    return Host::instance().rayMeets(layer, world, from, way, along, on, half);
 }
 
 QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,

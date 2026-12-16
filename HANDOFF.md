@@ -1,5 +1,130 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-16 (11:50): CAMERA PHASE 4 ROUND 4C COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("this time only"); handtest_4C.md AND ITS TEST COPY KEPT FOR A LATER CHECK; THE USER'S FIVE ANSWERS (FIGMA C4-4, MY DECISIONS IN 4C) RECORDED; NEXT: ROUND 4C2, THE FOUR PARTS OF C4-4
+ROUND 4C WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-16): "I'm skipping
+ the hand tests this time only. Commit round 4C on my word, without a hand test. Record in HANDOFF that 4C was
+ committed without my hand test, at my request, and keep handtest_4C.md and its TEST COPY for a later check."
+ So nothing of 4C has been tried by hand yet: what stands behind it is its checks, red runs 4C-1 to 4C-4, the quick
+ check and full gate 4C (the section below). KEPT FOR THE LATER CHECK, do not delete or overwrite:
+ C:\Users\User\Documents\SankoTV-Design\handtest_4C.md and C:\SankoTV-TestCopies\TEST COPY - character in the room, 4C.
+ Before the commit (11:46) the tree was still exactly what gate 4C built and tested: 23 of 23 files the same as
+ round4C_gate.sha, the exe still the gate's (488d9d16...).
+
+THE USER'S ANSWERS, VERBATIM (2026-12-16), 1 to 4 to Figma C4-4 (884:762, now APPROVED):
+ 1. "The "⋯" menu: Safe Area and Title Safe fold first, then Stay inside artwork, and only when the bar doesn't fit. At
+    a wider window the bar stays exactly as today, with no "⋯"."
+ 2. "The "3D" mark: in the SCENES row, at the left end of the scene's own block, beside its name (choice A)."
+ 3. "The amber off-the-art marks and "Grow Panel's margins to fit this move" in a 3D scene: worked out from the 3D camera
+    itself. When no margin could fill the frame, the entry is greyed with the tooltip "Not for a camera that turns"."
+ 4. ""Soft": worked out for each drawing from its own distance to the 3D camera, naming the softest ("Soft 1.40×
+    'Hero'"); 3D models are never soft; 2D scenes keep "Soft 1.43×" exactly as today. "Passed": kept as in C4-1, with
+    your two corrections (the hover list reads the 3D camera, and a drawing is not called passed when the camera has only
+    turned away from it)."
+ 5. "Your four decisions in round 4C where the design was silent stand."
+
+ROUND 4C2, THE USER'S SPEC (2026-12-16), VERBATIM:
+ "2. Then build round 4C2: the four parts of Figma C4-4 as answered above, following the UI skill. Keep every existing
+     check; if an older check must change on purpose, keep its old wording beside the new and tell me.
+     Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+     green in both builds), a fresh TEST COPY that shows all four parts (a 3D scene with keys near its start, a drawn
+     backdrop the camera turns past, a drawing enlarged past its pixels, a drawing the camera passes, and a 2D scene to
+     show nothing changed there), the exe stamp and a short hand-test list (handtest_4C2.md) that includes the Camera
+     bar at a 1366 px and a 1260 px window, for a later check.
+  3. If the full gate is green in both builds, commit and push round 4C2 without waiting for my hand test, matching its
+     hash list, git status clean. Record in HANDOFF that 4C2 was committed without my hand test, at my request. Mark
+     Figma C4-4 BUILT. Don't start round 4D yet.
+  No tool calls at all while a slice, a red run, the quick check or the gate is running. Don't use Figma or any other
+  window while the quick check or the gate runs.
+  If anything failed or the build is wrong, commit nothing and report."
+
+## STATUS 2026-12-16 (08:22, after the full gate): CAMERA PHASE 4 ROUND 4C BUILT - LOOK AT AND THE 3D QUICK MOVES; (l4c) 22/22 IN RELEASE AND DEBUG, ACCEPTANCE TEST 5 GREEN; RED RUNS 4C-1 TO 4C-4; QUICK CHECK AND FULL GATE 4C GREEN (EVERY FAMILY, BOTH BUILDS); FILE VERSION 12; EXE 06:46:15, git 63e5a0db8+dirty; TEST COPY "character in the room, 4C", handtest_4C.md; FIGMA C4-4 (884:762) WAITS FOR THE USER'S ANSWERS, ITS FOUR PARTS NOT BUILT; NOT COMMITTED - WAITS FOR HAND TEST 4C
+HEAD is 63e5a0db8 (round 4B with 4B2, pushed). Round 4C is in the working tree, uncommitted, nothing staged: 16 files
+ changed and 7 new icons, listed with their hashes in app/build/_probe/split/round4C_gate.sha (made before the gate,
+ checked again after it: 23 of 23 the same), plus this file. The user's word: "Don't commit 4C until my hand test
+ passes."
+
+BUILT, as C4-1 section 3 draws it and the user's a to c of 2026-12-16:
+ a. LOOK AT in the 3D camera's bar, after Lens (`camera3DLookAt`): press it, click a 3D model, a drawing or a point. The
+    target is held by the keys (CameraState3D::targetKind / targetLayer / targetAt) and followed by the LAYER'S NAME
+    from panel to panel (shotcam::targetPlace); between keys of one target the aim stays on it, between two targets it
+    swings. The purple ring (18 px, 2 px) is drawn at it and is a handle: dragged, the camera looks at what it is let go
+    on. A panel without the layer: "Panel 4 has no 'Statue': the camera keeps aiming where it last was".
+ b. THE FOURTEEN 3D QUICK MOVES (kQuickMoves3D) in a popover of the 2D one's make: Push In / Pull Out, Pan, Tilt (turn
+    the camera), Truck, Crane (slide it), Orbit, Rotate. START's key holds an Orbit (CameraKey::orbit, pivot); a key
+    added inside it goes on with it (shotcam::keepOrbit). Also in the CAMERA row's and the Camera menu's lists. The 2D
+    popover is the same code and look as before.
+ c. ACCEPTANCE TEST 5 = check (l4c-5): Look At the figure, Orbit Left 90 degrees over a panel of 24 frames: its centre
+    within 2.2e-13 px of the frame's middle in every frame, the radius constant, its drawn pixels centred within 3.5 px.
+ FILE VERSION 12 (kFileVersionCameraTarget), only when a 3D key holds a target or an orbit; any other project is saved
+  as before. No new library.
+
+A FAULT OF THE COMMITTED ROUND 4B, MENDED HERE: a Quick Move in a scene switched BACK TO 2D dropped its kept 3D keys
+ (Undo brought them back). quickPlanKeys began with an empty SceneCamera; it now starts from the scene's own. Check
+ (l4c-13), shown red in red run 4C-1.
+
+DECISIONS OF MINE (the design does not say; reported to the user):
+ 1. A click looks at the layer's CENTRE; on a layer that covers half of the frame or more, at the clicked point ("a
+    point on 'Room'"). A drawing is hit on its ink (alpha over 25, within 3 px).
+ 2. Nothing there, or the horizon: amber, and it goes on picking.
+ 3. Look At is given to the key at the playhead AND the later keys that held the same as it did, up to the first that
+    holds something else; one undo step ("Look At" / "Stop Look At"). Turning by hand lets go at that key only.
+ 4. Two layers of one name: the topmost. A renamed layer is "not there".
+ 5. The frame's own centre cross is not drawn under the ring.
+ 6. Stay inside artwork does not hold a 3D Quick Move back. "Around" in the popover only tells; Look At picks.
+ 7. Orbit is 5 to 180 degrees, 90 at first, kept with the other amounts. Orbit Left: the camera goes to its left.
+ 8. WORDINGS OF MINE: "Target: drag it onto another 3D model, drawing or point"; "Look At: nothing is there - pick a 3D
+    model, a drawing or a point"; "Look At: 'Sky' is at the horizon - pick ..."; "Orbit Left: the camera is straight
+    above or below 'Statue' - there is no way around it"; "Tilt Up: the camera already aims straight up"; "Panel 4's
+    'Sky' is at the horizon" and "... is empty: the camera keeps aiming where it last was"; "The camera no longer looks
+    at 'Statue' at key 2"; the two undo names.
+ 9. The icons: Crane moved 1.5 px right and Truck 0.6 px up in their 22 px box, so that nothing is cut.
+
+CHECKS. New: (c4c-1) to (c4c-7) in Camera3DChecks.cpp (engine section c4a, now 40 checks); slice l4c in ProjectLifecycleTest.cpp, 22 checks, (l4c) and (l4c-1) to (l4c-16). None is judged by the clock.
+ CHANGED, 3:
+  (l4b-1) old: `!quick->isEnabled() && quick->toolTip() == "Not yet for the 3D camera"`, words "Quick Move greyed,
+   saying "Not yet for the 3D camera""; new: `quick->isEnabled() && quick->toolTip() == "Quick Move"`, words "Quick Move
+   still pressable, its tooltip its name". Controls: (l4c-4) opens it; (qm.4) still greys it over the preview.
+  (l3l) and (ga-9) old: `kFileVersionNewest == kFileVersionCamera3D`; new: `== kFileVersionCameraTarget` ((ga-9) also asks
+   that it is 12).
+ ONE NEW CHECK CORRECTED BEFORE ITS FIRST GREEN: (l4c-2) read one pixel on the ring's soft edge; it now measures the
+  purple in 24 directions, 8 to 10 px out, with a control 12 to 14 px out.
+ RED RUNS (marked "RED RUN", restored with the Edit tool, sha256 against l4c_green.sha, each rebuilt; every new check
+  was red at least once but the two (l4c) lines, the set-up, and (l4c-2)'s own control):
+  4C-1 no orbit, the lost 3D keys put back: (l4c-5) (l4c-6) (l4c-10) (l4c-13). The engine stayed green: (c4c-7) added.
+  4C-2 the name not followed, keepOrbit off, Esc not stopping, the ring no handle: (c4c-1) (c4c-2) (c4c-3), (l4c-1)
+       (l4c-6) (l4c-7) and its control, (l4c-8) (l4c-12) (l4c-16).
+  4C-3 ink ignored, the later keys' stop rule off, Truck reversed, refusals off, the 2D list in the menus, the 2D
+       preview, version 12 always: (c4c-4) (c4c-5) and 15 of the slice, (l4c-2) (l4c-4) (l4c-9) (l4c-11) (l4c-12)
+       (l4c-14) (l4c-15) (l4c-16) among them.
+  4C-4 the engine's orbit off, a frame seen 1.1 times too far, letting go turning the camera 3 degrees: (c4c-6)
+       (c4c-7), (l4c-3) (l4c-5) (l4c-6) (l4c-10) (l4c-15).
+ GREEN AFTER THEM: l4c 22/22 and l4b 43/43 (06:03). QUICK CHECK (quick_4C.sh, 06:04 to 06:41): all nine families, 2225 s.
+ After it only the test copy's maker changed, in ProjectLifecycleTest.cpp. FULL GATE 4C (06:43 to 08:18, clean builds,
+  log build/_probe/split/fullgate_4C.log): 0 families failing in Release and Debug; Lifecycle 2620, Camera 464 in
+  each; 5728 s. No tool call and no Figma while a run was going.
+
+THE EXE: C:\SankoTV\app\build\Release\SankoTV.exe, gate 4C's clean build, written 2026-12-16 06:46:15, 31563264 bytes,
+ sha256 488d9d16..., its stamp "Dec 16 2026 06:45:52", git 63e5a0db8+dirty.
+THE TEST COPY: C:\SankoTV-TestCopies\TEST COPY - character in the room, 4C, made 08:19 by the gate's Lifecycle build:
+ SANKO_LIFECYCLE_ONLY=make4b with SANKO_MAKE4C_CHARACTER=1 (a 1.7 m figure of boxes, made here: no third-party content;
+ panels 1 and 2 of three) and SANKO_MAKE4C_PICTURES=<folder> (Look At and Orbit Left tried after the save, as pictures,
+ never saved into the copy: looked at, right). In an Orbit Left of 90 degrees the camera ends outside the room's left
+ wall, and the window's frame passes in front of the figure: the room's walls are drawn from inside only.
+
+FIGMA C4-4 (884:762, area 003, y 14663, bottom 16830), THE FOUR QUESTIONS (nothing of them built):
+ 1. The "⋯" menu: Safe Area and Title Safe fold first, then Stay inside artwork, only when the bar does not fit
+    (recommended) - or those two always in the menu.
+ 2. The "3D" mark in the SCENES row with the scene's name (recommended) - or in the CAMERA row, stepping past the keys.
+ 3. Off-the-art marks and Grow Panel's margins worked out from the 3D camera, the entry greyed "Not for a camera that
+    turns" when no margin could fill it (recommended) - or not shown once the camera turns. (Until then a 3D Quick Move
+    says nothing about leaving the art.)
+ 4. "Soft" worked out per drawing and naming it, "Passed" as in C4-1 with two corrections (recommended) - or neither
+    note in a 3D scene.
+
+NEXT: the user's hand test 4C (then commit and push 4C on their word, by round4C_gate.sha) and the answers to C4-4 (then
+ build its four parts). Then round 4D, with the user's answer 4 (dragging in Top View) in its Figma proposal, and round
+ 4E with answer 5 (drawing frames as cards); both are in phase4-plan.md's table.
+
 ## STATUS 2026-12-16 (05:11): HAND TEST 4B2 READ FROM ITS RECORDING (THE RIGHT BUILD AND COPY, NO STEP FAILED); CAMERA PHASE 4 ROUND 4B, WITH 4B2 INSIDE IT, COMMITTED (THIS COMMIT) AND PUSHED; THE USER'S FIVE ANSWERS RECORDED; NEXT: ROUND 4C
 THE USER'S WORD (2026-12-16): "Hand test 4B2 done: all steps looked right. ... If it ran the right build and nothing
  failed: 1. Commit and push round 4B, with 4B2 inside it, and its HANDOFF notes, matching its hash list, git status

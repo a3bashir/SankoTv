@@ -2615,6 +2615,24 @@ const QuickMoveInfo kQuickMoves[] = {
     {shotcam::QuickMove::RotateLeft, "quick_rotate_left", "RotateLeft"},
     {shotcam::QuickMove::RotateRight, "quick_rotate_right", "RotateRight"},
 };
+// THE 3D CAMERA'S FOURTEEN (Camera Phase 4, round 4C; Figma C4-1 section 3, 836:763): in pairs, as the popover's seven
+// columns stand - the first of a pair over the second - and as the menus list them.
+const QuickMoveInfo kQuickMoves3D[] = {
+    {shotcam::QuickMove::PushIn, "quick_push_in", "PushIn"},
+    {shotcam::QuickMove::PullOut, "quick_pull_out", "PullOut"},
+    {shotcam::QuickMove::PanLeft, "quick_pan_left", "PanLeft"},
+    {shotcam::QuickMove::PanRight, "quick_pan_right", "PanRight"},
+    {shotcam::QuickMove::TiltUp, "quick_tilt_up", "TiltUp"},
+    {shotcam::QuickMove::TiltDown, "quick_tilt_down", "TiltDown"},
+    {shotcam::QuickMove::TruckLeft, "quick_truck_left", "TruckLeft"},
+    {shotcam::QuickMove::TruckRight, "quick_truck_right", "TruckRight"},
+    {shotcam::QuickMove::CraneUp, "quick_crane_up", "CraneUp"},
+    {shotcam::QuickMove::CraneDown, "quick_crane_down", "CraneDown"},
+    {shotcam::QuickMove::OrbitLeft, "quick_orbit_left", "OrbitLeft"},
+    {shotcam::QuickMove::OrbitRight, "quick_orbit_right", "OrbitRight"},
+    {shotcam::QuickMove::RotateLeft, "quick_rotate_left", "RotateLeft"},
+    {shotcam::QuickMove::RotateRight, "quick_rotate_right", "RotateRight"},
+};
 
 QIcon quickMoveIcon(const QuickMoveInfo &info, int size, const QColor &tint)
 {
@@ -2622,9 +2640,12 @@ QIcon quickMoveIcon(const QuickMoveInfo &info, int size, const QColor &tint)
                             QSize(size, size), tint);
 }
 
-// "1.25x", "0.8x", "25 %", "10 deg": what a move does at these amounts.
-QString quickAmountText(shotcam::QuickMove move, const shotcam::QuickAmounts &a)
+// "1.25x", "0.8x", "25 %", "10 deg": what a move does at these amounts. (`in3D`: a 3D scene's Pan and Tilt turn the
+// camera, by Turn's degrees; its slides are Truck and Crane.)
+QString quickAmountText(shotcam::QuickMove move, const shotcam::QuickAmounts &a, bool in3D = false)
 {
+    if (in3D && move >= shotcam::QuickMove::PanLeft && move <= shotcam::QuickMove::TiltDown)
+        return QString::number(a.turn, 'g', 3) + QChar(0x00B0);
     switch (move) {
     case shotcam::QuickMove::PushIn:
         return QString::number(a.zoom, 'g', 3) + QChar(0x00D7);
@@ -2634,10 +2655,17 @@ QString quickAmountText(shotcam::QuickMove move, const shotcam::QuickAmounts &a)
     case shotcam::QuickMove::PanRight:
     case shotcam::QuickMove::TiltUp:
     case shotcam::QuickMove::TiltDown:
+    case shotcam::QuickMove::TruckLeft:
+    case shotcam::QuickMove::TruckRight:
+    case shotcam::QuickMove::CraneUp:
+    case shotcam::QuickMove::CraneDown:
         return QStringLiteral("%1 %").arg(qRound(a.move * 100.0));
     case shotcam::QuickMove::RotateLeft:
     case shotcam::QuickMove::RotateRight:
         return QString::number(a.turn, 'g', 3) + QChar(0x00B0);
+    case shotcam::QuickMove::OrbitLeft:
+    case shotcam::QuickMove::OrbitRight:
+        return QString::number(a.orbit, 'g', 4) + QChar(0x00B0);
     }
     return QString();
 }
@@ -2679,6 +2707,29 @@ protected:
             onHidden();
     }
 };
+
+// The Quick Move popovers' look (the 2D camera's and, since round 4C, the 3D camera's: one sheet), with the first part of
+// their objects' names.
+QString quickPopoverSheet(const QString &named)
+{
+    return QStringLiteral(
+               "QFrame#%1Popover{background:#161616;border:1px solid #2a2a2a;border-radius:8px;}"
+               "QLabel{color:#9a9aa2;background:transparent;font-size:11px;}"
+               "QLabel#%1Title{color:#e5e5ed;font-size:12px;}"
+               "QLabel#%1SpanText,QLabel[note=\"true\"]{color:#6f6f76;font-size:10px;}"
+               "QToolButton{background:#1f1f22;border:1px solid #2a2a2a;border-radius:6px;"
+               "color:#cccccc;font-size:8.25pt;padding:4px 0 2px 0;}" // points: see PresetPill
+               "QToolButton:hover{background:rgba(124,110,246,0.14);border-color:#7c6ef6;color:#ffffff;}"
+               "QToolButton:disabled{color:#555555;}"
+               // Points here too (the trial batch, 2026-11-10): the "Over" drop-down logged
+               // "QFont::setPointSize: Point size <= 0 (-1)" as its list opened - the same
+               // cause as the tool buttons', which (pz5) had not looked for on a drop-down.
+               "QDoubleSpinBox,QSpinBox,QComboBox{background:#333333;color:#e5e5ed;border:none;"
+               "border-radius:5px;padding:3px 6px;font-size:8.25pt;min-height:18px;}"
+               "QComboBox QAbstractItemView{background:#161616;color:#cccccc;"
+               "selection-background-color:#262626;border:1px solid #2a2a2a;}")
+        .arg(named);
+}
 
 // The popover's amounts take the mouse wheel only once clicked: a wheel
 // passing over a field stepped it, and the step is remembered between
@@ -2811,6 +2862,7 @@ StoryboardPage::StoryboardPage(QWidget *parent)
     // A 3D scene's frames (Camera Phase 4, round 4B) are drawn through its camera by the 3D layers' host, wherever a
     // shot is drawn: the canvas, the preview, the clips, the strip and the exports.
     shotcam::setDraw3D(&layer3d::drawShot3D);
+    shotcam::setModelEyes({&layer3d::modelDistance, &layer3d::rayMeetsModel}); // Look At (round 4C)
     m_layerFolder = new LayerFolder(this);
     m_layerFolder->setScenes(&m_scenes);
     setAttribute(Qt::WA_StyledBackground, true);
@@ -5566,6 +5618,7 @@ QWidget *StoryboardPage::createCameraPanel()
             a.zoom = qBound(1.05, sankoSettings().value(kCameraQuickKey + QStringLiteral("Zoom"), 1.25).toDouble(), 4.0);
             a.move = qBound(0.05, sankoSettings().value(kCameraQuickKey + QStringLiteral("Move"), 0.25).toDouble(), 0.9);
             a.turn = qBound(1.0, sankoSettings().value(kCameraQuickKey + QStringLiteral("Turn"), 10.0).toDouble(), 90.0);
+            a.orbit = qBound(5.0, sankoSettings().value(kCameraQuickKey + QStringLiteral("Orbit"), 90.0).toDouble(), 180.0);
             return a;
         }();
         m_quickAmounts = loaded;
@@ -5573,22 +5626,7 @@ QWidget *StoryboardPage::createCameraPanel()
     auto *pop = new QuickPopover(this);
     m_quickPopover = pop;
     pop->setObjectName(QStringLiteral("camQuickPopover"));
-    pop->setStyleSheet(QStringLiteral(
-        "QFrame#camQuickPopover{background:#161616;border:1px solid #2a2a2a;border-radius:8px;}"
-        "QLabel{color:#9a9aa2;background:transparent;font-size:11px;}"
-        "QLabel#camQuickTitle{color:#e5e5ed;font-size:12px;}"
-        "QLabel#camQuickSpanText,QLabel[note=\"true\"]{color:#6f6f76;font-size:10px;}"
-        "QToolButton{background:#1f1f22;border:1px solid #2a2a2a;border-radius:6px;"
-        "color:#cccccc;font-size:8.25pt;padding:4px 0 2px 0;}" // points: see PresetPill
-        "QToolButton:hover{background:rgba(124,110,246,0.14);border-color:#7c6ef6;color:#ffffff;}"
-        "QToolButton:disabled{color:#555555;}"
-        // Points here too (the trial batch, 2026-11-10): the "Over" drop-down logged
-        // "QFont::setPointSize: Point size <= 0 (-1)" as its list opened - the same
-        // cause as the tool buttons', which (pz5) had not looked for on a drop-down.
-        "QDoubleSpinBox,QSpinBox,QComboBox{background:#333333;color:#e5e5ed;border:none;"
-        "border-radius:5px;padding:3px 6px;font-size:8.25pt;min-height:18px;}"
-        "QComboBox QAbstractItemView{background:#161616;color:#cccccc;"
-        "selection-background-color:#262626;border:1px solid #2a2a2a;}"));
+    pop->setStyleSheet(quickPopoverSheet(QStringLiteral("camQuick")));
     auto *pv = new QVBoxLayout(pop);
     pv->setContentsMargins(16, 12, 16, 14);
     pv->setSpacing(10);
@@ -5696,7 +5734,7 @@ QWidget *StoryboardPage::createCameraPanel()
         spanL->setText(quickSpanText(m_currentScene, m_currentPanel));
     };
     auto amountsChanged = [this, zoomS, moveS, turnS, spanL] {
-        shotcam::QuickAmounts a;
+        shotcam::QuickAmounts a = m_quickAmounts; // (Orbit's is the 3D popover's: kept)
         a.zoom = zoomS->value();
         a.move = moveS->value() / 100.0;
         a.turn = turnS->value();
@@ -5719,7 +5757,12 @@ QWidget *StoryboardPage::createCameraPanel()
         WheelAfterClick::disarm(moveS);
         WheelAfterClick::disarm(turnS);
     };
+    createQuickPopover3D(bar, quick);
     connect(quick, &QToolButton::clicked, this, [this, quick, pop, syncPopover] {
+        if (const Scene *scene = currentScene(); scene && scene->camera.is3D && m_openQuickPopover3D) {
+            m_openQuickPopover3D(); // the 3D camera's fourteen (round 4C)
+            return;
+        }
         syncPopover();
         pop->adjustSize();
         const QPoint at = quick->mapToGlobal(QPoint(quick->width() / 2 - pop->width() / 2,
@@ -5817,11 +5860,7 @@ QWidget *StoryboardPage::createCameraPanel()
                 keyHere < 0 ? QStringLiteral("Put the playhead on a key to pin it")
                 : keyPinned ? QStringLiteral("Unpin")
                             : QStringLiteral("Pin"));
-        // Quick Move: not in a 3D scene until round 4C (Figma C4-3 section 3; the user's answer 3 of 2026-12-15: "as
-        // built").
-        quick->setEnabled(!covered && valid && !scene3D);
-        if (!covered && scene3D)
-            quick->setToolTip(quick3DNote());
+        quick->setEnabled(!covered && valid); // (a 3D scene's too since round 4C: the 3D camera's moves)
         ease->setEnabled(!covered && segment >= 0 && !lastKey);
         easeLabelW->setEnabled(!covered && segment >= 0 && !lastKey);
         if (!covered && lastKey)
@@ -5870,6 +5909,12 @@ QWidget *StoryboardPage::createCameraPanel()
     connect(m_canvas, &DrawingCanvas::layerPivotEdited, this, &StoryboardPage::setLayerPivot);
     connect(m_canvas, &DrawingCanvas::shotCameraEditRequested, this,
             &StoryboardPage::onShotCameraEdit);
+    // Look At (round 4C): what the artist clicked; and Esc, or another tool, while picking.
+    connect(m_canvas, &DrawingCanvas::shotCameraLookAtPicked, this, &StoryboardPage::cameraLookAtPicked);
+    connect(m_canvas, &DrawingCanvas::shotCameraPickingStopped, this, [this] {
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+    });
     connect(m_canvas, &DrawingCanvas::shotCameraEditRefused, this, [this] {
         if (refuseCameraEdit()) // the CAMERA lock (Phase 1C) is the reason first
             return;
@@ -5890,6 +5935,182 @@ QWidget *StoryboardPage::createCameraPanel()
     m_syncCameraBar();
     bar->setVisible(false); // shown while the Camera tool is active
     return bar;
+}
+
+// QUICK MOVE IN A 3D SCENE (Camera Phase 4, round 4C, 2026-12-16; Figma C4-1 section 3, 836:763, approved 2026-12-08):
+// the 2D popover's own make - its tiles, fields and look - with the 3D camera's fourteen moves in seven columns of two,
+// the four amounts on one line, and under them what an Orbit goes round, the span and the ease. "Around" only tells: the
+// target is Look At's, in the 3D camera's bar. The amounts, the span and the ease are the 2D popover's: one set.
+void StoryboardPage::createQuickPopover3D(QWidget *bar, QToolButton *quick)
+{
+    auto *pop = new QuickPopover(this);
+    m_quickPopover3D = pop;
+    pop->setObjectName(QStringLiteral("camQuick3DPopover"));
+    pop->setStyleSheet(quickPopoverSheet(QStringLiteral("camQuick3D")));
+    auto *pv = new QVBoxLayout(pop);
+    pv->setContentsMargins(16, 12, 16, 14);
+    pv->setSpacing(10);
+    auto *head = new QHBoxLayout;
+    auto *titleL = new QLabel(QStringLiteral("Quick Move"), pop);
+    titleL->setObjectName(QStringLiteral("camQuick3DTitle"));
+    auto *spanL = new QLabel(pop);
+    spanL->setObjectName(QStringLiteral("camQuick3DSpanText"));
+    head->addWidget(titleL);
+    head->addSpacing(8);
+    head->addWidget(spanL, 1);
+    pv->addLayout(head);
+    auto *grid = new QGridLayout;
+    grid->setSpacing(8);
+    int i = 0;
+    for (const QuickMoveInfo &info : kQuickMoves3D) {
+        auto *tile = new QuickTile(pop);
+        tile->setObjectName(QStringLiteral("camQuick3D") + QLatin1String(info.name));
+        tile->setText(shotcam::quickMoveLabel(info.move)); // its name, shown: no tooltip
+        tile->setIcon(quickMoveIcon(info, 20, QColor(0xe5, 0xe5, 0xed)));
+        tile->setIconSize(QSize(20, 20));
+        tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        tile->setFixedSize(74, 58);
+        tile->setCursor(Qt::PointingHandCursor);
+        const shotcam::QuickMove move = info.move;
+        tile->onEnter = [this, move] { showQuickPreview(move); };
+        tile->onLeave = [this] { clearQuickPreview(); };
+        connect(tile, &QToolButton::clicked, this, [this, move, pop] {
+            pop->hide();
+            cameraQuickMove(move);
+        });
+        grid->addWidget(tile, i % 2, i / 2);
+        ++i;
+    }
+    pv->addLayout(grid);
+
+    auto *amounts = new QHBoxLayout;
+    amounts->setSpacing(8);
+    auto field = [pop](QHBoxLayout *line, const QString &text, QWidget *w, int width) {
+        if (line->count() > 0)
+            line->addSpacing(10);
+        line->addWidget(new QLabel(text, pop));
+        w->setFixedWidth(width);
+        line->addWidget(w);
+    };
+    auto *zoomS = new QDoubleSpinBox(pop);
+    zoomS->setObjectName(QStringLiteral("camQuick3DZoom"));
+    zoomS->setRange(1.05, 4.0);
+    zoomS->setSingleStep(0.05);
+    zoomS->setDecimals(2);
+    zoomS->setSuffix(QString(QChar(0x00D7)));
+    auto *moveS = new QSpinBox(pop);
+    moveS->setObjectName(QStringLiteral("camQuick3DMove"));
+    moveS->setRange(5, 90);
+    moveS->setSingleStep(5);
+    moveS->setSuffix(QStringLiteral(" %"));
+    auto *turnS = new QSpinBox(pop);
+    turnS->setObjectName(QStringLiteral("camQuick3DTurn"));
+    turnS->setRange(1, 90);
+    turnS->setSuffix(QString(QChar(0x00B0)));
+    auto *orbitS = new QSpinBox(pop);
+    orbitS->setObjectName(QStringLiteral("camQuick3DOrbit"));
+    orbitS->setRange(5, 180);
+    orbitS->setSingleStep(5);
+    orbitS->setSuffix(QString(QChar(0x00B0)));
+    field(amounts, QStringLiteral("Zoom"), zoomS, 80);
+    field(amounts, QStringLiteral("Move"), moveS, 80);
+    field(amounts, QStringLiteral("Turn"), turnS, 80);
+    field(amounts, QStringLiteral("Orbit"), orbitS, 80);
+    amounts->addStretch(1);
+    pv->addLayout(amounts);
+
+    auto *span = new QHBoxLayout;
+    span->setSpacing(8);
+    auto *aroundL = new QLabel(pop);
+    aroundL->setObjectName(QStringLiteral("camQuick3DAround"));
+    aroundL->setAlignment(Qt::AlignCenter);
+    aroundL->setStyleSheet(QStringLiteral("QLabel{background:#333333;color:#e5e5ed;border-radius:5px;padding:3px 6px;"
+                                          "min-height:18px;}"));
+    auto *overC = new QComboBox(pop);
+    overC->setObjectName(QStringLiteral("camQuick3DOver"));
+    overC->addItems({QStringLiteral("This panel"), QStringLiteral("To the scene's end"),
+                     QStringLiteral("The loop region")});
+    auto *easeC = new QComboBox(pop);
+    easeC->setObjectName(QStringLiteral("camQuick3DEase"));
+    for (shotcam::Ease e : {shotcam::Ease::Linear, shotcam::Ease::EaseIn, shotcam::Ease::EaseOut,
+                            shotcam::Ease::EaseInOut, shotcam::Ease::Hold})
+        easeC->addItem(shotcam::easeLabel(e), int(e));
+    overC->ensurePolished();
+    easeC->ensurePolished();
+    field(span, QStringLiteral("Around"), aroundL, 190);
+    field(span, QStringLiteral("Over"), overC, overC->sizeHint().width() + 8); // as wide as its longest entry, with air
+    field(span, QStringLiteral("Ease"), easeC, easeC->sizeHint().width() + 8);
+    span->addStretch(1);
+    pv->addLayout(span);
+    auto *wheelGuard = new WheelAfterClick(pop);
+    for (QAbstractSpinBox *box : {static_cast<QAbstractSpinBox *>(zoomS), static_cast<QAbstractSpinBox *>(moveS),
+                                  static_cast<QAbstractSpinBox *>(turnS), static_cast<QAbstractSpinBox *>(orbitS)})
+        wheelGuard->guard(box);
+    // Ctrl+Z / Ctrl+Y: it closes and the page undoes or redoes (the amounts are settings, not steps).
+    sankopop::UndoKeys::watch(pop, [this](bool redo) { redo ? editRedo() : editUndo(); });
+
+    // The line beside the title, and what an Orbit goes round: both go with the span.
+    auto saySpan = [this, spanL, aroundL] {
+        spanL->setText(quickSpanText(m_currentScene, m_currentPanel));
+        QuickPlan plan;
+        QString why;
+        quickMovePlan(shotcam::QuickMove::OrbitLeft, m_currentScene, m_currentPanel, m_quickSpan, &plan, &why);
+        const QString shown = aroundL->fontMetrics().elidedText(plan.around, Qt::ElideRight, aroundL->width() - 14);
+        aroundL->setText(shown);
+        aroundL->setToolTip(shown == plan.around ? QString() : plan.around); // cut short: whole as its tip
+    };
+    auto syncPopover = [this, zoomS, moveS, turnS, orbitS, overC, easeC, saySpan] {
+        const QSignalBlocker b1(zoomS), b2(moveS), b3(turnS), b4(orbitS), b5(overC), b6(easeC);
+        zoomS->setValue(m_quickAmounts.zoom);
+        moveS->setValue(qRound(m_quickAmounts.move * 100.0));
+        turnS->setValue(qRound(m_quickAmounts.turn));
+        orbitS->setValue(qRound(m_quickAmounts.orbit));
+        overC->setCurrentIndex(int(m_quickSpan));
+        easeC->setCurrentIndex(easeC->findData(int(m_quickEase)));
+        // The loop region is offered only when it lies inside one scene.
+        int a = -1, b = -1, sa = -1, sb = -1, pa = -1, pb = -1;
+        const bool loopOk = m_animatic && m_animatic->loopRegion(&a, &b)
+            && flatToScenePanel(a, &sa, &pa) && flatToScenePanel(b, &sb, &pb) && sa == sb;
+        if (auto *model = qobject_cast<QStandardItemModel *>(overC->model()))
+            if (QStandardItem *item = model->item(int(QuickSpan::LoopRegion)))
+                item->setEnabled(loopOk);
+        saySpan();
+    };
+    auto amountsChanged = [this, zoomS, moveS, turnS, orbitS, saySpan] {
+        shotcam::QuickAmounts a;
+        a.zoom = zoomS->value();
+        a.move = moveS->value() / 100.0;
+        a.turn = turnS->value();
+        a.orbit = orbitS->value();
+        setQuickAmounts(a);
+        saySpan();
+    };
+    connect(zoomS, &QDoubleSpinBox::valueChanged, this, amountsChanged);
+    for (QSpinBox *box : {moveS, turnS, orbitS})
+        connect(box, &QSpinBox::valueChanged, this, amountsChanged);
+    connect(overC, &QComboBox::currentIndexChanged, this, [this, saySpan](int index) {
+        m_quickSpan = QuickSpan(qBound(0, index, 2));
+        saySpan();
+    });
+    connect(easeC, &QComboBox::currentIndexChanged, this, [this, easeC](int) {
+        m_quickEase = shotcam::Ease(easeC->currentData().toInt());
+    });
+    pop->onHidden = [this, zoomS, moveS, turnS, orbitS] {
+        clearQuickPreview();
+        WheelAfterClick::disarm(zoomS);
+        WheelAfterClick::disarm(moveS);
+        WheelAfterClick::disarm(turnS);
+        WheelAfterClick::disarm(orbitS);
+    };
+    m_openQuickPopover3D = [this, bar, quick, pop, syncPopover] {
+        // (The 3D camera's bar may have the keyboard, in a field: given back first, or the popover's keys would go there.)
+        afterKeyboardBack([this, bar, quick, pop, syncPopover] {
+            syncPopover();
+            pop->adjustSize();
+            pop->move(aboveBar(bar, quick, pop->size())); // above the bar, never over the timeline
+            pop->show();
+        });
+    };
 }
 
 // --- Clear the stage while the film plays ---------------------------------------
@@ -7122,6 +7343,8 @@ void StoryboardPage::onShotCameraEdit(const shotcam::CameraState &state, int kin
     if (!cameraEditAfter(state, &scene, &after))
         return;
     const shotcam::SceneCamera before = scene->camera;
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    const shotcam::CameraState3D was = v.state.view3D ? v.state.view3D->camera : shotcam::CameraState3D();
     // (A 3D scene's drags keep today's Undo names - C4-1 shows no new ones: a slide is "Move Camera", a push "Zoom
     // Camera", a roll and a turn of the gizmo's rings "Rotate Camera".)
     const QString text = kind == DrawingCanvas::ShotCameraZoom
@@ -7130,6 +7353,185 @@ void StoryboardPage::onShotCameraEdit(const shotcam::CameraState &state, int kin
                ? QStringLiteral("Rotate Camera")
                : QStringLiteral("Move Camera"));
     pushCameraEdit(scene, before, after, text);
+    if (state.view3D && !state.view3D->camera.hasTarget)
+        sayTargetLetGo(scene, was); // turned by hand: it looks at no target any more (round 4C)
+}
+
+// --- Look At (Camera Phase 4, round 4C, 2026-12-16; Figma C4-1 section 3, approved 2026-12-08) --------------------
+
+int StoryboardPage::cameraKeyNumber(const Scene *scene, int keyIndex) const
+{
+    const int fps = cameraFps(), film = filmStartOf(scene);
+    const double f = shotcam::keyFrame(*scene, scene->camera.keys.at(keyIndex), fps, film);
+    int number = 1; // as the CAMERA row's key menu counts them (cameraKeyHeader)
+    for (double g : shotcam::liveKeyFrames(*scene, fps, film))
+        if (g < f - 0.5)
+            ++number;
+    return number;
+}
+
+void StoryboardPage::sayTargetLetGo(const Scene *scene, const shotcam::CameraState3D &was)
+{
+    if (!was.hasTarget || was.targetKind == shotcam::TargetKind::Between)
+        return;
+    const int fps = cameraFps(), film = filmStartOf(scene);
+    Scene *here = nullptr;
+    int pi = 0, frame = 0;
+    if (!cameraTarget(&here, &pi, &frame) || here != scene)
+        return;
+    const double at = m_cameraAnimate ? cameraSceneFrame(scene, pi, frame) : 0.0; // (Animate off: the one framing)
+    const int key = shotcam::keyIndexAtFrame(*scene, at, fps, film);
+    if (key < 0)
+        return;
+    bool later = false; // a key after it still looks at it: only this one lets go
+    for (const shotcam::CameraKey &k : scene->camera.keys)
+        later = later || (shotcam::keyFrame(*scene, k, fps, film) > at + 0.5 && shotcam::sameTarget(k.state3D, was));
+    const int number = cameraKeyNumber(scene, key);
+    sayNote(later ? QStringLiteral("The camera no longer looks at ") + shotcam::targetText(was)
+                        + QStringLiteral(" at key %1").arg(number)
+                  : QStringLiteral("The camera no longer looks at a target from key %1").arg(number));
+}
+
+void StoryboardPage::cameraLookAtButton()
+{
+    auto sync = [this] {
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+    };
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    if (!m_canvas || cameraCovered() || !v.valid || !v.state.view3D) {
+        sync();
+        return;
+    }
+    if (m_canvas->shotCameraPicking()) { // pressed again while it picks: no more
+        m_canvas->setShotCameraPicking(false);
+        sync();
+        return;
+    }
+    if (!v.editable) { // as a press on the frame: the CAMERA lock first, then Animate off with two keys or more
+        if (!refuseCameraEdit())
+            sayWarning(QStringLiteral("Turn on Animate to change the camera at this point."));
+        sync();
+        return;
+    }
+    const shotcam::CameraState3D camera = v.state.view3D->camera;
+    if (camera.hasTarget && camera.targetKind != shotcam::TargetKind::Between) {
+        applyLookAt(shotcam::withoutTarget(camera));
+        sync();
+        return;
+    }
+    m_canvas->window()->activateWindow(); // Esc is the canvas's
+    m_canvas->setFocus();
+    m_canvas->setShotCameraPicking(true);
+    sync();
+}
+
+void StoryboardPage::cameraLookAtPicked(const QPointF &fromCentre)
+{
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (cameraCovered() || !v.valid || !v.state.view3D || !cameraTarget(&scene, &pi, &frame))
+        return;
+    const Panel &panel = *scene->panels.at(pi);
+    const double at = shotcam::panelAt(frame, shotcam::panelFrames(panel, cameraFps()));
+    const shotcam::World &world = v.state.view3D->world;
+    shotcam::CameraState3D camera = v.state.view3D->camera;
+    const shotcam::SetHit hit = shotcam::hitAt(panel, at, camera, world, fromCentre);
+    if (hit.layer >= 0 && hit.atHorizon) { // it goes on picking
+        sayWarning(QStringLiteral("Look At: ") + QChar(0x2018) + panel.layers.at(hit.layer).name + QChar(0x2019)
+                   + QStringLiteral(" is at the horizon - pick a 3D model, a drawing or a point"));
+        return;
+    }
+    if (!shotcam::lookAtHit(&camera, panel, at, world, hit)) {
+        sayWarning(QStringLiteral("Look At: nothing is there - pick a 3D model, a drawing or a point"));
+        return;
+    }
+    if (m_canvas)
+        m_canvas->setShotCameraPicking(false);
+    applyLookAt(camera);
+    if (m_syncCamera3DBar)
+        m_syncCamera3DBar();
+}
+
+void StoryboardPage::applyLookAt(const shotcam::CameraState3D &to)
+{
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (!v.valid || !v.state.view3D || !cameraTarget(&scene, &pi, &frame))
+        return;
+    const int fps = cameraFps(), film = filmStartOf(scene);
+    const double at = cameraSceneFrame(scene, pi, frame);
+    // What the key here holds now - or the key before it, whose move this one is put into (none before: the first).
+    const int here = shotcam::keyIndexAtFrame(*scene, at, fps, film);
+    int held = here >= 0 ? here : shotcam::segmentKeyIndex(*scene, at, fps, film);
+    for (int i = 0; held < 0 && i < scene->camera.keys.size(); ++i)
+        if (const double f = shotcam::keyFrame(*scene, scene->camera.keys.at(i), fps, film);
+            f >= 0.0 && qAbs(f - shotcam::liveKeyFrames(*scene, fps, film).value(0, -1.0)) < 0.5)
+            held = i;
+    const shotcam::CameraState3D was = held >= 0 ? scene->camera.keys.at(held).state3D : shotcam::CameraState3D();
+    shotcam::CameraState state = v.state;
+    auto view = std::make_shared<shotcam::View3D>(*state.view3D);
+    view->camera = to;
+    view->exact2D = false;
+    state.view3D = view;
+    shotcam::SceneCamera after;
+    if (!cameraEditAfter(state, &scene, &after))
+        return;
+    const int written = m_cameraAnimate && here >= 0 ? here : int(after.keys.size()) - 1; // the key there, or the new one
+    shotcam::lookAtFrom(*scene, &after.keys, written, was, to, fps, film);
+    pushCameraEdit(scene, scene->camera, after, to.hasTarget ? QStringLiteral("Look At") : QStringLiteral("Stop Look At"));
+    const int number = cameraKeyNumber(scene, written);
+    sayNote(to.hasTarget ? QStringLiteral("The camera looks at ") + shotcam::targetText(to)
+                               + QStringLiteral(" from key %1").arg(number)
+                         : QStringLiteral("The camera no longer looks at a target from key %1").arg(number));
+}
+
+// "Panel 4 has no 'Statue': the camera keeps aiming where it last was" (C4-1 section 7).
+QString StoryboardPage::targetMissingText(const Scene *scene, int panelIndex, int frameInPanel) const
+{
+    if (!scene || !scene->camera.is3D || panelIndex < 0 || panelIndex >= scene->panels.size())
+        return QString();
+    const int fps = cameraFps();
+    const shotcam::CameraState s = shotcam::evaluateAtPanel(*scene, panelIndex, frameInPanel, fps, filmStartOf(scene));
+    if (!s.view3D || !s.view3D->camera.hasTarget)
+        return QString();
+    const shotcam::CameraState3D &camera = s.view3D->camera;
+    const Panel &panel = *scene->panels.at(panelIndex);
+    const shotcam::TargetPlace place =
+        shotcam::targetPlace(*scene, camera, panelIndex, shotcam::panelAt(frameInPanel, shotcam::panelFrames(panel, fps)),
+                             s.view3D->world);
+    if (place.here)
+        return QString();
+    int number = panelIndex + 1;
+    for (const Scene *other : m_scenes) {
+        if (other == scene)
+            break;
+        number += other->panels.size();
+    }
+    bool there = false;
+    for (const Layer &layer : panel.layers)
+        there = there || layer.name == camera.targetLayer;
+    const QString name = QChar(0x2018) + camera.targetLayer + QChar(0x2019);
+    const QString what = !there     ? QStringLiteral("Panel %1 has no ").arg(number) + name
+        : place.atHorizon           ? QStringLiteral("Panel %1's ").arg(number) + name + QStringLiteral(" is at the horizon")
+                                    : QStringLiteral("Panel %1's ").arg(number) + name + QStringLiteral(" is empty");
+    return what + QStringLiteral(": the camera keeps aiming where it last was");
+}
+
+void StoryboardPage::sayTargetMissing(bool shown)
+{
+    if (m_animatic && m_animatic->isPlaying())
+        return; // said where the film stops
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    const QString text = shown && cameraTarget(&scene, &pi, &frame) ? targetMissingText(scene, pi, frame) : QString();
+    if (text == m_targetMissingSaid)
+        return;
+    m_targetMissingSaid = text;
+    if (!text.isEmpty())
+        sayNote(text);
 }
 
 // The scene's camera with `state` written at the playhead - the key there, a new key (Animate on) or the scene's one
@@ -7167,8 +7569,11 @@ bool StoryboardPage::cameraEditAfter(const shotcam::CameraState &state, Scene **
             *scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene));
         if (at >= 0)
             shotcam::setKeyState(after.keys[at], keyState); // a 3D scene's key: its 3D framing too (round 4B)
-        else
-            after.keys.append(shotcam::makeKey(*scene, pi, frame, fps, keyState));
+        else {
+            shotcam::CameraKey key = shotcam::makeKey(*scene, pi, frame, fps, keyState);
+            shotcam::keepOrbit(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key); // (round 4C)
+            after.keys.append(key);
+        }
     }
     *sceneOut = scene;
     *afterOut = after;
@@ -7387,10 +7792,12 @@ void StoryboardPage::cameraAddKey()
         return; // "Key set": the key is there
     shotcam::SceneCamera after = scene->camera;
     // The camera as it is at this frame: adding a key never moves the shot.
-    after.keys.append(shotcam::makeKey(
+    shotcam::CameraKey key = shotcam::makeKey(
         *scene, pi, frame, fps,
         shotcam::toCameraSpace(*scene->panels.at(pi),
-                               shotcam::evaluateAtPanel(*scene, pi, frame, fps, filmStartOf(scene)))));
+                               shotcam::evaluateAtPanel(*scene, pi, frame, fps, filmStartOf(scene))));
+    shotcam::keepOrbit(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key); // ...an Orbit's neither
+    after.keys.append(key);
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Add Camera Key"));
 }
 
@@ -7707,6 +8114,9 @@ void StoryboardPage::cameraAddKeyAtPlayhead(bool paste)
                                                                         filmStartOf(scene))));
             if (paste)
                 key.state3D = pasted3D;
+            else // a key put into an Orbit: the camera still goes round (round 4C)
+                shotcam::keepOrbit(*scene, shotcam::panelStartFrame(*scene, pi, fps) + frame, fps, filmStartOf(scene),
+                                   &key);
             after.keys.append(key);
         }
         pushCameraEdit(scene, scene->camera, after,
@@ -7726,6 +8136,7 @@ void StoryboardPage::setQuickAmounts(const shotcam::QuickAmounts &amounts)
     sankoSettings().setValue(kCameraQuickKey + QStringLiteral("Zoom"), amounts.zoom);
     sankoSettings().setValue(kCameraQuickKey + QStringLiteral("Move"), amounts.move);
     sankoSettings().setValue(kCameraQuickKey + QStringLiteral("Turn"), amounts.turn);
+    sankoSettings().setValue(kCameraQuickKey + QStringLiteral("Orbit"), amounts.orbit); // a 3D scene's (round 4C)
 }
 
 int StoryboardPage::sceneFilmStart(int sceneIndex) const
@@ -7777,6 +8188,12 @@ bool StoryboardPage::quickMovePlan(shotcam::QuickMove move, int sceneIndex, int 
     plan->startFrame = shotcam::panelStartFrame(*scene, sp, fps);
     const int endFrames = shotcam::panelFrames(*scene->panels.at(ep), fps);
     plan->endFrame = shotcam::panelStartFrame(*scene, ep, fps) + endFrames;
+    if (scene->camera.is3D) { // the 3D camera's moves (round 4C)
+        const bool made = quickFrames3D(move, plan, why);
+        if (made)
+            quickPlanKeys(plan);
+        return made;
+    }
     // START: the camera as it already is at the span's first frame.
     const shotcam::CameraState start = shotcam::evaluateAtPanel(*scene, sp, 0, fps, sceneFilmStart(si));
     // Stay inside with depth (Phase 2C): the START panel's layers that reach
@@ -7815,35 +8232,116 @@ bool StoryboardPage::quickMovePlan(shotcam::QuickMove move, int sceneIndex, int 
                 + QStringLiteral("The end gave way on Panel %1: %2.").arg(ep + 1).arg(what);
         }
     }
-    // The END key keeps the ease the move through its frame had.
-    shotcam::Ease endEase = shotcam::Ease::EaseInOut;
-    const int through = shotcam::segmentKeyIndex(*scene, plan->endFrame, fps, sceneFilmStart(si));
-    if (through >= 0)
-        endEase = scene->camera.keys.at(through).ease;
-    // Keys inside the span, or on its ends, give way; the rest stay.
-    plan->after.keys.clear();
-    plan->replaced.clear();
-    for (int k = 0; k < scene->camera.keys.size(); ++k) {
-        const double f = shotcam::keyFrame(*scene, scene->camera.keys.at(k), fps, sceneFilmStart(si));
-        if (f >= 0.0 && f > plan->startFrame - 0.5 && f < plan->endFrame + 0.5)
-            plan->replaced.append(k);
-        else
-            plan->after.keys.append(scene->camera.keys.at(k));
-    }
-    // Worked out on the START panel's stage; the keys are in their one space (batch 6c).
-    const Panel &startPanel = *scene->panels.at(sp);
-    plan->after.keys.append(shotcam::makeKey(*scene, sp, 0, fps,
-                                             shotcam::toCameraSpace(startPanel, plan->frames.start),
-                                             m_quickEase));
-    plan->after.keys.append(shotcam::makeKey(*scene, ep, endFrames, fps,
-                                             shotcam::toCameraSpace(startPanel, plan->frames.end),
-                                             endEase));
+    quickPlanKeys(plan);
     // Any panel the move would still leave the art of (Stay inside off, or a panel in
     // the middle of the span): said, and where the offer to grow it is (batch 6d).
     const QString leaves = quickLeavesText(*plan);
     if (!leaves.isEmpty())
         plan->note += (plan->note.isEmpty() ? QString() : QStringLiteral(" "))
             + QStringLiteral("The move%1: Grow to fit is on the clip.").arg(leaves.mid(2)); // " leaves the art of ..."
+    return true;
+}
+
+// THE CAMERA AFTER THE MOVE: the scene's as it is, the keys of the span replaced by START's and END's.
+void StoryboardPage::quickPlanKeys(QuickPlan *plan) const
+{
+    const Scene *scene = m_scenes.at(plan->sceneIndex);
+    const int fps = cameraFps();
+    const int film = sceneFilmStart(plan->sceneIndex);
+    const int endFrames = shotcam::panelFrames(*scene->panels.at(plan->endPanel), fps);
+    // The END key keeps the ease the move through its frame had.
+    shotcam::Ease endEase = shotcam::Ease::EaseInOut;
+    const int through = shotcam::segmentKeyIndex(*scene, plan->endFrame, fps, film);
+    if (through >= 0)
+        endEase = scene->camera.keys.at(through).ease;
+    // Keys inside the span, or on its ends, give way; the rest stay. (The camera's other parts stay too: until round 4C
+    // this was a camera with nothing but the keys, so a Quick Move in a scene back in 2D dropped its kept 3D keys.)
+    plan->after = scene->camera;
+    plan->after.keys.clear();
+    plan->replaced.clear();
+    for (int k = 0; k < scene->camera.keys.size(); ++k) {
+        const double f = shotcam::keyFrame(*scene, scene->camera.keys.at(k), fps, film);
+        if (f >= 0.0 && f > plan->startFrame - 0.5 && f < plan->endFrame + 0.5)
+            plan->replaced.append(k);
+        else
+            plan->after.keys.append(scene->camera.keys.at(k));
+    }
+    // Worked out on the START panel's stage; the keys are in their one space (batch 6c).
+    const Panel &startPanel = *scene->panels.at(plan->startPanel);
+    shotcam::CameraKey start = shotcam::makeKey(*scene, plan->startPanel, 0, fps,
+                                                shotcam::toCameraSpace(startPanel, plan->frames.start), m_quickEase);
+    shotcam::CameraKey end = shotcam::makeKey(*scene, plan->endPanel, endFrames, fps,
+                                              shotcam::toCameraSpace(startPanel, plan->frames.end), endEase);
+    if (plan->is3D) {
+        start.orbit = plan->frames3D.orbit; // an Orbit goes round, the others straight
+        start.pivot = plan->frames3D.pivot;
+        shotcam::keepOrbit(*scene, plan->endFrame, fps, film, &end); // an orbit that went on past the span goes on
+    }
+    plan->after.keys.append(start);
+    plan->after.keys.append(end);
+}
+
+// A 3D SCENE'S START AND END (round 4C; Figma C4-1 section 3): START the 3D camera as it is at the span's first frame,
+// END START moved by the amounts (shotcam::quickMove3D). An Orbit goes round the target, or round what is at the frame's
+// centre, and says which, grey; amber only when nothing is there.
+bool StoryboardPage::quickFrames3D(shotcam::QuickMove move, QuickPlan *plan, QString *why) const
+{
+    using shotcam::QuickMove;
+    const Scene *scene = m_scenes.at(plan->sceneIndex);
+    const Panel &startPanel = *scene->panels.at(plan->startPanel);
+    const shotcam::CameraState from = shotcam::evaluateAtPanel(*scene, plan->startPanel, 0, cameraFps(),
+                                                               sceneFilmStart(plan->sceneIndex));
+    plan->is3D = true;
+    if (!from.view3D)
+        return false;
+    const shotcam::World world = from.view3D->world;
+    shotcam::CameraState3D start = from.view3D->camera;
+    if (start.hasTarget && start.targetKind == shotcam::TargetKind::Between)
+        start = shotcam::withoutTarget(start); // on the way from one target to another: at neither
+    const QString name = shotcam::quickMoveLabel(move);
+    const bool orbits = move == QuickMove::OrbitLeft || move == QuickMove::OrbitRight;
+    shotcam::SetHit middle;
+    QString there; // what is at the frame's centre
+    if (orbits && !start.hasTarget) {
+        middle = shotcam::hitAt(startPanel, 0.0, start, world, QPointF(0.0, 0.0));
+        if (middle.layer >= 0 && !middle.atHorizon)
+            there = QChar(0x2018) + startPanel.layers.at(middle.layer).name + QChar(0x2019);
+    }
+    if (orbits)
+        plan->around = start.hasTarget ? shotcam::targetText(start) + QStringLiteral(" (the target)")
+            : there.isEmpty()          ? QStringLiteral("Nothing at the frame's centre")
+                                       : there + QStringLiteral(" (the frame's centre)");
+    plan->frames3D = shotcam::quickMove3D(move, start, m_quickAmounts, world, there.isEmpty() ? nullptr : &middle.place);
+    if (!plan->frames3D.moves) {
+        if (orbits && !start.hasTarget && there.isEmpty())
+            *why = name + QStringLiteral(": nothing is at the frame's centre to go around - pick a target with Look At");
+        else if (orbits)
+            *why = name + QStringLiteral(": the camera is straight above or below %1 - there is no way around it")
+                              .arg(start.hasTarget ? shotcam::targetText(start) : there);
+        else if (move == QuickMove::TiltUp || move == QuickMove::TiltDown)
+            *why = name + QStringLiteral(": the camera already aims straight %1")
+                              .arg(move == QuickMove::TiltUp ? QStringLiteral("up") : QStringLiteral("down"));
+        else
+            *why = QStringLiteral("No room for this move: the zoom is at its limit.");
+        return false;
+    }
+    if (orbits)
+        plan->say = start.hasTarget
+            ? name + QStringLiteral(": the camera goes %1 around ").arg(quickAmountText(move, m_quickAmounts, true))
+                + shotcam::targetText(start) + QLatin1Char(' ') + quickPanelsText(*plan)
+            : name + QStringLiteral(": around the point at the frame's centre, on ") + there;
+    // START and END as the 2D parts know them: the nearest 2D framing with the 3D one in it, in START's panel's space.
+    auto framing = [&](const shotcam::CameraState3D &camera) {
+        shotcam::CameraState s = shotcam::nearest2D(camera, world);
+        auto view = std::make_shared<shotcam::View3D>(*from.view3D);
+        view->camera = camera;
+        view->exact2D = false;
+        s.view3D = view;
+        return shotcam::toPanelSpace(startPanel, s);
+    };
+    plan->frames.start = plan->frames.placedStart = framing(plan->frames3D.start);
+    plan->frames.end = framing(plan->frames3D.end);
+    plan->frames.moves = true;
     return true;
 }
 
@@ -7909,14 +8407,16 @@ void StoryboardPage::cameraQuickMove(shotcam::QuickMove move)
     int pi = 0, frame = 0;
     if (!cameraTarget(&scene, &pi, &frame) || !m_undoStack || refuseCameraEdit())
         return;
-    if (scene->camera.is3D)
-        return; // the 2D camera's moves (round 4B: greyed in a 3D scene until round 4C)
+    if (!scene->camera.is3D && shotcam::quickMoveIs3DOnly(move))
+        return; // the 2D camera has no such move (nothing offers it there)
     QuickPlan plan;
     QString why;
     if (quickMovePlan(move, m_currentScene, pi, m_quickSpan, &plan, &why)) {
         applyQuickPlan(plan);
         if (!plan.note.isEmpty())
             sayWarning(plan.note); // the move gave way, or leaves the art: otherwise than asked
+        else if (!plan.say.isEmpty())
+            sayNote(plan.say); // a 3D scene's Orbit: round what
     } else if (!why.isEmpty()) {
         sayWarning(why);
     }
@@ -7930,14 +8430,16 @@ void StoryboardPage::cameraQuickMoveOnPanel(shotcam::QuickMove move, int flatPan
     int si = -1, pi = -1;
     if (!flatToScenePanel(flatPanel, &si, &pi) || !m_undoStack || refuseCameraEdit())
         return;
-    if (m_scenes.at(si)->camera.is3D)
-        return; // the 2D camera's moves (round 4B: greyed in a 3D scene until round 4C)
+    if (!m_scenes.at(si)->camera.is3D && shotcam::quickMoveIs3DOnly(move))
+        return; // the 2D camera has no such move (nothing offers it there)
     QuickPlan plan;
     QString why;
     if (quickMovePlan(move, si, pi, QuickSpan::ThisPanel, &plan, &why)) {
         applyQuickPlan(plan);
         if (!plan.note.isEmpty())
             sayWarning(plan.note); // the move gave way, or leaves the art: otherwise than asked
+        else if (!plan.say.isEmpty())
+            sayNote(plan.say); // a 3D scene's Orbit: round what
     } else if (!why.isEmpty()) {
         sayWarning(why);
     }
@@ -7955,8 +8457,7 @@ void StoryboardPage::showQuickPreview(shotcam::QuickMove move)
         return;
     }
     // The span line names the panels this move would leave the art of (batch 6d).
-    if (auto *spanL = findChild<QLabel *>(QStringLiteral("camQuickSpanText")))
-        spanL->setText(quickSpanText(m_currentScene, pi) + quickLeavesText(plan));
+    setQuickSpanLine(quickSpanText(m_currentScene, pi) + quickLeavesText(plan));
     m_quickPreviewValid = true;
     m_quickPreviewScene = plan.sceneIndex;
     const Panel &startPanel = *m_scenes.at(plan.sceneIndex)->panels.at(plan.startPanel);
@@ -7974,13 +8475,29 @@ void StoryboardPage::showQuickPreview(shotcam::QuickMove move)
 void StoryboardPage::clearQuickPreview()
 {
     if (m_quickPreviewValid)
-        if (auto *spanL = findChild<QLabel *>(QStringLiteral("camQuickSpanText")))
-            spanL->setText(quickSpanText(m_currentScene, m_currentPanel));
+        setQuickSpanLine(quickSpanText(m_currentScene, m_currentPanel));
     m_quickPreviewValid = false;
     if (m_canvas)
         m_canvas->refreshShotCamera();
     if (m_animatic)
         m_animatic->clearCameraPreview();
+}
+
+void StoryboardPage::setQuickSpanLine(const QString &text)
+{
+    for (const QString &name : {QStringLiteral("camQuickSpanText"), QStringLiteral("camQuick3DSpanText")})
+        if (auto *spanL = findChild<QLabel *>(name))
+            spanL->setText(text);
+}
+
+QString StoryboardPage::quickPanelsText(const QuickPlan &plan) const
+{
+    int first = plan.startPanel + 1;
+    for (int s = 0; s < plan.sceneIndex; ++s)
+        first += m_scenes.at(s)->panels.size();
+    const int last = first + (plan.endPanel - plan.startPanel);
+    return first == last ? QStringLiteral("over panel %1").arg(first)
+                         : QStringLiteral("over panels %1–%2").arg(first).arg(last);
 }
 
 // "over panel 3 · 00:00:06:00 – 00:00:09:00" (or "panels 2–4"): the span the
@@ -7994,14 +8511,8 @@ QString StoryboardPage::quickSpanText(int sceneIndex, int panelIndex) const
         return why;
     const int fps = cameraFps();
     const int film = sceneFilmStart(plan.sceneIndex);
-    int first = plan.startPanel + 1;
-    for (int s = 0; s < plan.sceneIndex; ++s)
-        first += m_scenes.at(s)->panels.size();
-    const int last = first + (plan.endPanel - plan.startPanel);
-    const QString panels = first == last ? QStringLiteral("over panel %1").arg(first)
-                                         : QStringLiteral("over panels %1–%2").arg(first).arg(last);
     return QString::fromUtf8("%1 \xC2\xB7 %2 \xE2\x80\x93 %3")
-               .arg(panels, shotcam::timecodeText(film + int(plan.startFrame), fps),
+               .arg(quickPanelsText(plan), shotcam::timecodeText(film + int(plan.startFrame), fps),
                     shotcam::timecodeText(film + int(plan.endFrame), fps))
         + pinnedReplacedText(pinnedAmong(m_scenes.value(plan.sceneIndex), plan.replaced)); // D20
 }
@@ -8012,6 +8523,8 @@ QString StoryboardPage::quickLeavesText(const QuickPlan &plan) const
 {
     const Scene *scene = m_scenes.value(plan.sceneIndex);
     if (!scene || plan.after.keys.isEmpty())
+        return QString();
+    if (plan.is3D) // the art's edge as a 3D camera sees it waits for the user's answer (Figma C4-4 section 3)
         return QString();
     Scene trial = *scene; // the panels shared, the camera the plan's
     trial.camera = plan.after;
@@ -8034,27 +8547,25 @@ void StoryboardPage::addQuickMoveEntries(QMenu *menu, const QString &title, int 
     QMenu *sub = menu->addMenu(title);
     sub->setObjectName(QStringLiteral("cameraQuickMenu"));
     sub->setStyleSheet(menu->styleSheet());
+    // A 3D scene's panel: the 3D camera's fourteen (round 4C; Figma C4-1 section 3: "The CAMERA row's and the SHOTS
+    // clip's menus list the same moves for a 3D scene"); greyed there until then.
+    int si = -1, pi = -1;
+    const bool in3D = flatToScenePanel(flatPanel, &si, &pi) && m_scenes.at(si)->camera.is3D;
     // An entry is its name (the two Rotates' sentences went in the UI tidy-up round).
-    for (const QuickMoveInfo &info : kQuickMoves) {
+    auto add = [&](const QuickMoveInfo &info) {
         QAction *a = sub->addAction(quickMoveIcon(info, 16, QColor(0xcc, 0xcc, 0xcc)),
                                     shotcam::quickMoveLabel(info.move) + QLatin1Char('\t')
-                                        + quickAmountText(info.move, m_quickAmounts));
+                                        + quickAmountText(info.move, m_quickAmounts, in3D));
         a->setObjectName(QStringLiteral("quick") + QLatin1String(info.name));
         const shotcam::QuickMove move = info.move;
         connect(a, &QAction::triggered, this,
                 [this, move, flatPanel] { cameraQuickMoveOnPanel(move, flatPanel); });
-    }
+    };
+    if (in3D)
+        std::for_each(std::begin(kQuickMoves3D), std::end(kQuickMoves3D), add);
+    else
+        std::for_each(std::begin(kQuickMoves), std::end(kQuickMoves), add);
     sub->menuAction()->setEnabled(!cameraLocked() && flatPanel >= 0);
-    // Round 4B: the quick moves are the 2D camera's until round 4C (Figma C4-3 section 3; the user's answer 3 of
-    // 2026-12-15: greyed in a 3D scene until round 4C, as built).
-    int si = -1, pi = -1;
-    if (sub->menuAction()->isEnabled() && flatToScenePanel(flatPanel, &si, &pi) && m_scenes.at(si)->camera.is3D)
-        sankoGreyWithReason(menu, sub->menuAction(), quick3DNote());
-}
-
-QString StoryboardPage::quick3DNote()
-{
-    return QStringLiteral("Not yet for the 3D camera");
 }
 
 // The previous scene's camera at its last frame - or the whole canvas when it
@@ -16627,6 +17138,45 @@ void StoryboardPage::createCamera3DBar()
         "QToolButton:pressed{background:rgba(124,110,246,0.26);color:#7c6ef6;}"
         "QToolButton:disabled{color:#666666;}"));
     row->addWidget(lens, 0, Qt::AlignVCenter);
+    // LOOK AT (round 4C; Figma C4-1 835:877, "◎ Look At 'Statue'", after Lens): on - while it picks, and while the camera
+    // looks at something - the purple border and ground, as the strip's Light Table. Its border is there when it is off
+    // too, unseen, so the words never move. As wide as its words; a long name is cut short (the status bar has it whole).
+    auto *lookAt = new QToolButton(bar);
+    lookAt->setObjectName(QStringLiteral("camera3DLookAt"));
+    lookAt->setCheckable(true);
+    lookAt->setFont(lens->font());
+    lookAt->setIcon(SankoIcons::icon(QStringLiteral(":/icons/camera/look_at.svg"), QSize(20, 20), QColor(0xdd, 0xdd, 0xdd)));
+    lookAt->setIconSize(QSize(20, 20));
+    lookAt->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    lookAt->setText(QStringLiteral("Look At"));
+    lookAt->setCursor(Qt::PointingHandCursor);
+    lookAt->setFixedHeight(30);
+    lookAt->setToolTip(QStringLiteral("Look At"));
+    lookAt->setStyleSheet(QStringLiteral(
+        "QToolButton{color:#dddddd;background:transparent;border:1.5px solid transparent;border-radius:6px;padding:0 6px;}"
+        "QToolButton:hover{background:rgba(124,110,246,0.14);color:#7c6ef6;}"
+        "QToolButton:pressed{background:rgba(124,110,246,0.26);color:#7c6ef6;}"
+        "QToolButton:checked{color:#dddddd;border:1.5px solid #7c6ef6;background-color:rgba(124,110,246,71);}"
+        "QToolButton:disabled{color:#666666;}"));
+    row->addWidget(lookAt, 0, Qt::AlignVCenter);
+    connect(lookAt, &QToolButton::clicked, this, [this] { cameraLookAtButton(); });
+    auto syncLookAt = [this, bar, lookAt, cameraNow](bool enabled) {
+        const std::optional<shotcam::CameraState3D> c = cameraNow();
+        const bool looks = c && c->hasTarget && c->targetKind != shotcam::TargetKind::Between;
+        QString words = QStringLiteral("Look At");
+        if (looks && c->targetLayer.isEmpty())
+            words += QStringLiteral(" a point");
+        else if (looks)
+            words += QLatin1Char(' ') + QChar(0x2018)
+                + lookAt->fontMetrics().elidedText(c->targetLayer, Qt::ElideRight, 110) + QChar(0x2019);
+        lookAt->setEnabled(enabled);
+        lookAt->setChecked(enabled && (looks || (m_canvas && m_canvas->shotCameraPicking())));
+        if (lookAt->text() != words) {
+            lookAt->setText(words);
+            bar->layout()->invalidate();
+            bar->setFixedSize(bar->layout()->sizeHint());
+        }
+    };
     auto lensWords = [valueOf](bool withName) {
         const double mm = std::round(valueOf(3) * 10.0) / 10.0;
         const QString n = (mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1))
@@ -16727,7 +17277,7 @@ void StoryboardPage::createCamera3DBar()
     };
     connect(lens, &QToolButton::clicked, this, [this, openBox] { afterKeyboardBack([openBox] { openBox(); }); });
 
-    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box] {
+    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box, syncLookAt] {
         Scene *scene = nullptr;
         int pi = 0, frame = 0;
         const bool scene3D = cameraTarget(&scene, &pi, &frame) && scene->camera.is3D;
@@ -16748,6 +17298,9 @@ void StoryboardPage::createCamera3DBar()
         }
         lens->setText(lensWords(true));
         lens->setEnabled(scene3D && !covered);
+        if (m_canvas && m_canvas->shotCameraPicking() && (!shown || covered))
+            m_canvas->setShotCameraPicking(false); // Look At's picking goes with the bar
+        syncLookAt(scene3D && !covered);
         if (*box && scene3D)
             (*box)->showValue(qRound(valueOf(3)), lensWords(false));
         if (!shown && *box)
@@ -16756,6 +17309,7 @@ void StoryboardPage::createCamera3DBar()
             bar->setVisible(shown);
         if (shown)
             placeCamera3DBar();
+        sayTargetMissing(shown && !covered);
     };
     m_camera3DBarText = [fields, lens] {
         QStringList parts;
@@ -16794,6 +17348,12 @@ void StoryboardPage::setCamera3DNumber(int which, double value, const QString &u
     }
     shotcam::CameraState state = v.state;
     shotcam::CameraState3D cam = state.view3D->camera;
+    const shotcam::CameraState3D was = cam;
+    if (was.hasTarget && which <= 1) { // aimed by hand: it looks at no target any more (round 4C) - unless nothing changed
+        if (qAbs(value - std::round((which == 0 ? was.pan : was.tilt) * 10.0) / 10.0) < 1e-9)
+            return;
+        cam = shotcam::withoutTarget(was);
+    }
     switch (which) {
     case 0:
         cam.pan = layer3d::wrappedAngle(value);
@@ -16819,6 +17379,8 @@ void StoryboardPage::setCamera3DNumber(int which, double value, const QString &u
     if (!cameraEditAfter(state, &scene, &after))
         return;
     pushCameraEdit(scene, scene->camera, after, undoText);
+    if (!cam.hasTarget)
+        sayTargetLetGo(scene, was);
 }
 
 QHash<QString, QStringList> StoryboardPage::modelSetsForSave(const QString &projectFile) const

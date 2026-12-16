@@ -21,6 +21,7 @@
 #include "camera/CameraModel.h"
 
 #include <QPointF>
+#include <QPolygonF>
 #include <QSize>
 #include <QSizeF>
 #include <QString>
@@ -30,6 +31,7 @@
 
 #include <cmath>
 
+struct Layer;
 struct Panel;
 struct Scene;
 
@@ -93,8 +95,16 @@ SceneCamera3D switchedTo3D(const Scene &scene, const World &world);
 //   AIM: the shortest way round (Turn::slerp), never flipping, even past straight up or down.
 //   ROLL: its typed degrees in a straight line (F2): 0 to 270 turns 270 degrees, through 135.
 //   LENS: on a ratio scale (a zoom at a steady speed, as the 2D zoom).
-//   TARGET: when both keys have one, the camera aims at the point between them on the same w.
-// No live keys: the base camera (the world's lens).
+//   TARGET (round 4C: Look At, below): two keys with the same target hold it - the camera aims exactly at it at every
+//     frame, wherever the layer it is on has got to; with different ones the camera aims at the point between them on the
+//     same w; with a target on one key only, the aim swings as above.
+//   A PUSH ALONG THE LINE OF SIGHT of a camera that is turned, or that holds a target (round 4C): a straight line, the
+//     distance to the target (or to the picture plane) on the same ratio scale - the slide's and the travel's own curves
+//     above would bow it. A camera aimed straight ahead keeps exactly the curves above.
+//   AN ORBIT (CameraKey::orbit, round 4C): round the target the two keys share, or the key's pivot - the bearing in a
+//     straight line of degrees, the distance across on a ratio scale, the height in a straight line; without a shared
+//     target pan and tilt go in straight lines of degrees too, so the pivot stays where it was in the picture.
+// No live keys: the base camera (the world's lens). A frame with a target has its real pan and tilt filled in.
 CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double sceneFrame, int fps, int filmStart = 0);
 // The aim as a turn (pan, then tilt; no roll), and the camera's whole turn (the aim, then the roll), the target's
 // aim worked in.
@@ -104,6 +114,69 @@ Turn cameraTurn(const CameraState3D &state);
 void aimAt(const Vec3 &from, const Vec3 &at, double *pan, double *tilt);
 // Aimed straight ahead: pan and tilt 0 and no target - the 2D camera's way (it may still roll).
 bool aimsStraight(const CameraState3D &state);
+
+// --- Look At (round 4C, 2026-12-16; Figma C4-1 section 3, approved 2026-12-08) -------------------------------------
+// The same target on both: the same layer by name and the same place on it, or the same point of the set.
+bool sameTarget(const CameraState3D &a, const CameraState3D &b);
+// WHERE A TARGET IS at the place `at` (0 the first frame, 1 the end) of a panel. A layer's target is the topmost layer of
+// that name in the panel - a 3D model where decision 7 stands it, a drawing on its card, posed by its motion (its centre
+// is its art's: a run's, its first drawing's, so that the camera does not shake with the drawings). Where the panel has
+// none, or only an empty drawing: where the nearest panel before it had it at its end; none before: the place the key
+// keeps. A drawing at Depth 0 % is at the horizon and has no place.
+struct TargetPlace
+{
+    Vec3 at;
+    bool here = true;       // the panel itself has it (a Point always is)
+    bool atHorizon = false; // the panel has it, at Depth 0 %
+    int panel = -1;         // whose layer it is, and which; -1: the place the key keeps (or a Point)
+    int layer = -1;
+};
+TargetPlace targetPlace(const Scene &scene, const CameraState3D &state, int panelIndex, double at, const World &world);
+// A layer's place in the set: its centre, or the place `on` on it (CameraState3D::targetAt's). False: it has none (an
+// empty drawing, the horizon, a folder, the Background).
+bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &world, bool centre, const Vec3 &on,
+                Vec3 *place);
+// The state with the pan and tilt its target gives it (as it is, without one); and with the target let go, aimed where
+// it was.
+CameraState3D withAim(const CameraState3D &state);
+CameraState3D withoutTarget(const CameraState3D &state);
+// "'Statue'", "a point on 'Room'", or "a point" (a place of no layer); empty without a target.
+QString targetText(const CameraState3D &state);
+
+// WHAT THE CAMERA SEES at a place of its picture - `fromCentre`, the frame's pixels from the frame's centre, y down (the
+// picture goes on outside the frame): the topmost thing drawn there, as the shot is drawn (the layers in their order, a
+// 3D model hidden by a nearer one, a passed card not there).
+struct SetHit
+{
+    int layer = -1;         // the panel's layer; -1: nothing but the backdrop
+    bool atHorizon = false; // a drawing at Depth 0 %: no place
+    bool large = false;     // its picture covers half of the frame or more: a room, a painted backdrop, a close-up
+    Vec3 place;             // where, in the set
+    Vec3 on;                // the same on the layer (CameraState3D::targetAt's)
+    double ahead = 0.0;     // metres in front of the camera along the line of sight
+};
+SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const World &world, const QPointF &fromCentre);
+// `state` made to look at a hit: at the layer's centre - or, on a layer that is `large`, at the very place (Figma C4-1:
+// "a 3D model, a drawing or a point on the floor or on a model"). False: nothing there, or the horizon.
+bool lookAtHit(CameraState3D *state, const Panel &panel, double at, const World &world, const SetHit &hit);
+// LOOK AT ON THE KEYS ("a key holds its target", Figma C4-1 section 3): `keys`, a 3D scene's, from the one at `from` and
+// on through the live ones after it that hold what `was` holds - the same target, or none like it - given `to`'s target
+// (none: let go, each aimed where it was). Each is worked out where its own frame is; an orbit without a target any more
+// keeps going round where that was. Stops at the first key that holds something else; returns how many were given it.
+int lookAtFrom(const Scene &scene, QVector<CameraKey> *keys, int from, const CameraState3D &was, const CameraState3D &to,
+               int fps, int filmStart = 0);
+
+// What the two need of a 3D model's file (installed by the app, as setDraw3D; without it a 3D layer is its picture's
+// card): the model's distance, its own when the layer says one, else the one it is fitted to the frame with (0: not
+// known); and where a ray first meets it - `from` + `way` x `*along`, `*on` there from its centre in its own space, the
+// half of its box in `*half` - by the faces that are drawn (a single-sided one only from its front).
+struct ModelEyes
+{
+    double (*distance)(const Layer &layer, const QSize &frame) = nullptr;
+    bool (*meets)(const Layer &layer, const World &world, const Vec3 &from, const Vec3 &way, double *along, Vec3 *on,
+                  Vec3 *half) = nullptr;
+};
+void setModelEyes(const ModelEyes &eyes);
 
 // --- A scene's 3D camera (round 4B: the switch, Figma C4-1 section 1 and C4-2 with the user's answers) ---------------
 // THE SCENE'S SET: the world of its first panel's camera canvas and frame, at `lens` (the scene's, SceneCamera::lens3D).
@@ -153,7 +226,8 @@ void refreshNearest2D(Scene &scene);
 // moves. The same handles mean what they mean in 2D: inside the frame the camera slides (Truck and Crane), a corner
 // pushes it in or pulls it out, outside a corner it rolls. The gizmo's rings turn it (pan, tilt, roll).
 // How far the picture plane is along the camera's line of sight (the base camera's 5 m; a camera that looks away from it
-// or stands past it: the base's 5 m).
+// or stands past it: the base's 5 m). With a target (round 4C): how far the target is - a push travels towards it and a
+// slide goes by what is seen there.
 double planeDistance(const CameraState3D &state, const World &world);
 // The zoom the picture plane is seen at: its distance from the base camera over its distance now (a 2D camera's zoom
 // when the 3D one aims straight ahead).
@@ -163,8 +237,24 @@ double planeZoom(const CameraState3D &state, const World &world);
 // with it by `frame` of the frame's pixels (x right, y down, as the canvas shows the held frame), so the camera goes
 // the OPPOSITE way to the pointer. (Until then the camera went the pointer's way, as a 2D frame dragged that way.)
 CameraState3D slidCamera(const CameraState3D &start, const World &world, const QPointF &frame);
-// PUSH IN OR PULL OUT: along the line of sight until the picture plane is seen at `zoom` (bounded as a 2D zoom).
+// PUSH IN OR PULL OUT: along the line of sight until the picture plane is seen at `zoom` (bounded as a 2D zoom). With a
+// target: towards it, until it is seen at `zoom` (5 m over its distance), never past it - a set may be of any size, so
+// only bounded to a thousandth and a thousand times the picture plane's distance.
 CameraState3D pushedCamera(const CameraState3D &start, const World &world, double zoom);
+// THE QUICK MOVES IN A 3D SCENE (round 4C; Figma C4-1 section 3): START is the camera as it is, END START moved by the
+// amounts. Push In and Pull Out along the line of sight; Pan and Tilt turn the camera (by Turn's degrees - its END looks
+// at no target); Truck and Crane slide it (by Move's share of the frame, as a drag); Rotate rolls it; Orbit takes it
+// round its target, or round `*pivot` without one (`orbit` and `pivot` are then START's key's). `moves` false: nothing to
+// go round, or no room (the zoom is at its limit).
+struct QuickFrames3D
+{
+    CameraState3D start, end;
+    double orbit = 0.0;
+    Vec3 pivot;
+    bool moves = false;
+};
+QuickFrames3D quickMove3D(QuickMove move, const CameraState3D &start, const QuickAmounts &amounts, const World &world,
+                          const Vec3 *pivot = nullptr);
 // A key of either kind given a framing: a 3D scene's evaluated camera (with its view3D) gives the key its 3D framing
 // and the nearest 2D one; a 2D framing is the key's as it is.
 void setKeyState(CameraKey &key, const CameraState &state);
@@ -183,6 +273,12 @@ QPointF projectPoint(const CameraState3D &state, const World &world, const Vec3 
                      bool cover = false, double *depth = nullptr);
 // The lens in the target's pixels, and the camera's turn to the eye's space (the inverse of cameraTurn).
 double lensPixels(const CameraState3D &state, const World &world, const QRectF &target, bool cover = false);
+// ANOTHER CAMERA'S FRAME AS THIS ONE SEES IT (round 4C: a Quick Move's START and END under the pointer, Figma C4-1
+// section 3): the edge of `other`'s picture where it looks - planeDistance in front of it: its target, or the picture
+// plane - in the target's pixels, cut where it goes behind `eye`. The camera itself: the frame, corner for corner from
+// the top left. Fewer than three corners: out of sight. `*centre`: its middle (only when it is in front; else false).
+QPolygonF frameSeenFrom(const CameraState3D &eye, const CameraState3D &other, const World &world, const QRectF &target,
+                        QPointF *centre = nullptr, bool *centreSeen = nullptr);
 
 // A CARD: a drawing of depth `a` (0 .. 2, Panel::effectiveParallax) standing in the set. Its stage pixel p is the set
 // point cardPoint(p): on the plane 5 m / a in front of the base camera, where the base camera sees p. Depth 0 % has no

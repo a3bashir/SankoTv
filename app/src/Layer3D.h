@@ -210,6 +210,11 @@ public:
     // renderer made only to ask is let go again. `*why`, when it does not: the greyed 3D switch's tooltip.
     bool canDraw3D(QString *why = nullptr);
     int shots3DForTest() const;
+    // WHERE A RAY FIRST MEETS A 3D LAYER'S MODEL in a 3D scene's set (round 4C, Look At): `from` + `way` x `*along`,
+    // `*on` from the model's centre in its own space, `*half` the half of its box there. By the faces the shot draws: a
+    // single-sided one only from its front. False: it does not meet it, or the model cannot be read.
+    bool rayMeets(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                  double *along, shotcam::Vec3 *on, shotcam::Vec3 *half);
     // True while the renderer and its OpenGL context exist.
     bool openGlOn() const;
     // What draws, as OpenGL names it; empty while OpenGL is off.
@@ -237,5 +242,11 @@ private:
 // The 3D camera's drawing as ShotCamera asks for it (shotcam::setDraw3D): Host::instance().shot3D.
 QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
                   bool cover, double at);
+// What Look At needs of the models' files (round 4C; shotcam::setModelEyes): how far away a 3D layer's model stands, and
+// where a ray first meets it. The distance may be asked on any thread - only the app's own reads a file for it, another
+// gets what is known by then; the ray is asked on the app's own thread alone.
+double modelDistance(const Layer &layer, const QSize &frame);
+bool rayMeetsModel(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                   double *along, shotcam::Vec3 *on, shotcam::Vec3 *half);
 
 } // namespace layer3d

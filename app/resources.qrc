@@ -33,6 +33,13 @@
         <file>icons/camera/quick_tilt_down.svg</file>
         <file>icons/camera/quick_rotate_left.svg</file>
         <file>icons/camera/quick_rotate_right.svg</file>
+        <file>icons/camera/quick_truck_left.svg</file>
+        <file>icons/camera/quick_truck_right.svg</file>
+        <file>icons/camera/quick_crane_up.svg</file>
+        <file>icons/camera/quick_crane_down.svg</file>
+        <file>icons/camera/quick_orbit_left.svg</file>
+        <file>icons/camera/quick_orbit_right.svg</file>
+        <file>icons/camera/look_at.svg</file>
         <file>icons/camera/pin.svg</file>
         <file>icons/add.svg</file>
         <file>icons/duplicate.svg</file>

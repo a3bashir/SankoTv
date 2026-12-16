@@ -1600,6 +1600,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool any3D = false;     // a 3D layer (round 3B): version 9
     bool anyGroupMotion = false; // a folder with motion kept (group animation, round GA-a): version 10
     bool anyCamera3D = false;    // a scene ever switched to the 3D camera (round 4B): version 11
+    bool anyTarget = false;      // a 3D key that looks at a target or starts an orbit (round 4C): version 12
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1795,6 +1796,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
         if (!camera.isEmpty())
             sceneObj[QStringLiteral("camera")] = camera;
         anyCamera3D = anyCamera3D || scene->camera.made3D;
+        anyTarget = anyTarget || shotcam::writesTargetOrOrbit(*scene);
         scenesArray.append(sceneObj);
     }
 
@@ -1833,6 +1835,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyTarget ? kFileVersionCameraTarget
         : anyCamera3D ? kFileVersionCamera3D
         : anyGroupMotion ? kFileVersionGroupMotion
         : any3D ? kFileVersion3DLayers

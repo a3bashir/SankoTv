@@ -382,6 +382,8 @@ CameraKey makePinnedKeyLike(double filmFrame, int fps, const CameraKey &like)
 {
     CameraKey key = makePinnedKey(filmFrame, fps, like.state, like.ease);
     key.state3D = like.state3D;
+    key.orbit = like.orbit; // the move that starts at it, as its ease (round 4C)
+    key.pivot = like.pivot;
     return key;
 }
 
@@ -389,7 +391,23 @@ CameraKey makeKeyLike(const Scene &scene, int panelIndex, int frameInPanel, int 
 {
     CameraKey key = makeKey(scene, panelIndex, frameInPanel, fps, like.state, like.ease);
     key.state3D = like.state3D;
+    key.orbit = like.orbit; // the move that starts at it, as its ease (round 4C)
+    key.pivot = like.pivot;
     return key;
+}
+
+void keepOrbit(const Scene &scene, double sceneFrame, int fps, int filmStart, CameraKey *key)
+{
+    const int at = segmentKeyIndex(scene, sceneFrame, fps, filmStart);
+    if (!key || at < 0 || scene.camera.keys.at(at).orbit == 0.0)
+        return;
+    const double from = keyFrame(scene, scene.camera.keys.at(at), fps, filmStart);
+    for (const CameraKey &next : scene.camera.keys)
+        if (keyFrame(scene, next, fps, filmStart) > qMax(from, sceneFrame) + 0.5) { // the orbit goes on past it
+            key->orbit = scene.camera.keys.at(at).orbit;
+            key->pivot = scene.camera.keys.at(at).pivot;
+            return;
+        }
 }
 
 QString strandingText(int strandedBefore, int strandedAfter, int sceneNumber)
@@ -2216,8 +2234,18 @@ QJsonArray keyListJson(const Scene &scene, const QVector<CameraKey> &list, const
             k[QStringLiteral("tilt")] = s.tilt;
             k[QStringLiteral("roll")] = s.roll;
             k[QStringLiteral("lens")] = s.lens;
-            if (s.hasTarget)
+            if (s.hasTarget) {
                 k[QStringLiteral("target")] = vec3Json(s.target);
+                // VERSION 12 (round 4C): the layer it is on, by name, and where on it (without: its centre).
+                if (s.targetKind == TargetKind::Layer || s.targetKind == TargetKind::LayerPoint)
+                    k[QStringLiteral("targetLayer")] = s.targetLayer;
+                if (s.targetKind == TargetKind::LayerPoint)
+                    k[QStringLiteral("targetAt")] = vec3Json(s.targetAt);
+            }
+            if (key.orbit != 0.0) { // version 12 too: the move that starts here goes round
+                k[QStringLiteral("orbit")] = key.orbit;
+                k[QStringLiteral("pivot")] = vec3Json(key.pivot);
+            }
         } else {
             k[QStringLiteral("x")] = key.state.cx - frameOrigin.x();
             k[QStringLiteral("y")] = key.state.cy - frameOrigin.y();
@@ -2266,6 +2294,16 @@ QJsonObject toFrameSpaceJson(const Scene &scene, const QPointF &frameOrigin)
     return keysJson(scene, frameOrigin);
 }
 
+bool writesTargetOrOrbit(const Scene &scene)
+{
+    if (!scene.camera.made3D)
+        return false;
+    for (const CameraKey &key : scene.camera.keys3D())
+        if ((key.state3D.hasTarget || key.orbit != 0.0) && (key.pinned || panelIndexOfUid(scene, key.panelUid) >= 0))
+            return true;
+    return false;
+}
+
 void keysToStage(Scene &scene, const QPointF &frameOrigin)
 {
     // The 2D keys, whichever list holds them (round 4B). A 3D key's framing is in metres: its 2D one is made again
@@ -2294,6 +2332,8 @@ QVector<CameraKey> keyListFromJson(const QJsonArray &keys, const Scene &scene, b
                 && at <= 1.0;
         CameraState s;
         CameraState3D s3;
+        double orbit = 0.0;
+        Vec3 pivot;
         bool ok = where;
         if (with3D) {
             ok = ok && vec3FromJson(k.value(QStringLiteral("place")), &s3.place);
@@ -2307,6 +2347,19 @@ QVector<CameraKey> keyListFromJson(const QJsonArray &keys, const Scene &scene, b
             if (k.contains(QStringLiteral("target"))) {
                 s3.hasTarget = true;
                 ok = ok && vec3FromJson(k.value(QStringLiteral("target")), &s3.target);
+                s3.targetLayer = k.value(QStringLiteral("targetLayer")).toString();
+                if (!s3.targetLayer.isEmpty()) {
+                    const bool on = k.contains(QStringLiteral("targetAt"));
+                    s3.targetKind = on ? TargetKind::LayerPoint : TargetKind::Layer;
+                    ok = ok && (!on || vec3FromJson(k.value(QStringLiteral("targetAt")), &s3.targetAt));
+                }
+            }
+            if (k.contains(QStringLiteral("orbit"))) {
+                // An orbit that cannot be read is a straight move: the key itself is sound.
+                orbit = k.value(QStringLiteral("orbit")).toDouble(qQNaN());
+                if (!std::isfinite(orbit) || std::abs(orbit) > 360.0
+                    || !vec3FromJson(k.value(QStringLiteral("pivot")), &pivot))
+                    orbit = 0.0;
             }
         } else {
             s.cx = k.value(QStringLiteral("x")).toDouble(qQNaN());
@@ -2331,6 +2384,8 @@ QVector<CameraKey> keyListFromJson(const QJsonArray &keys, const Scene &scene, b
         }
         key.state = s;
         key.state3D = s3;
+        key.orbit = orbit;
+        key.pivot = pivot;
         key.ease = easeFromName(k.value(QStringLiteral("ease")).toString());
         out.append(key);
     }
@@ -2389,6 +2444,8 @@ void remapForResize(SceneCamera &camera, const Stage &oldStage,
                 s.target.x /= k;
                 s.target.y /= k;
             }
+            key.pivot.x /= k; // an orbit's pivot is a point of the set too (round 4C)
+            key.pivot.y /= k;
         }
 }
 
@@ -2405,8 +2462,19 @@ QString quickMoveLabel(QuickMove move)
     case QuickMove::TiltDown: return QStringLiteral("Tilt Down");
     case QuickMove::RotateLeft: return QStringLiteral("Rotate Left");
     case QuickMove::RotateRight: return QStringLiteral("Rotate Right");
+    case QuickMove::TruckLeft: return QStringLiteral("Truck Left");
+    case QuickMove::TruckRight: return QStringLiteral("Truck Right");
+    case QuickMove::CraneUp: return QStringLiteral("Crane Up");
+    case QuickMove::CraneDown: return QStringLiteral("Crane Down");
+    case QuickMove::OrbitLeft: return QStringLiteral("Orbit Left");
+    case QuickMove::OrbitRight: return QStringLiteral("Orbit Right");
     }
     return QString();
+}
+
+bool quickMoveIs3DOnly(QuickMove move)
+{
+    return move >= QuickMove::TruckLeft;
 }
 
 namespace {
@@ -2590,6 +2658,9 @@ QuickFrames quickMove(QuickMove move, const CameraState &start,
         r.end = place(e);
         break;
     }
+    default: // a 3D scene's own moves (Camera3D.h, quickMove3D): no 2D camera makes them
+        r.end = r.start;
+        break;
     }
     r.moves = !sameFraming(r.start, r.end);
     // The START gave way (Phase 2C's note): name the depth layer behind it.

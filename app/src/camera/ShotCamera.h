@@ -131,6 +131,9 @@ CameraKey makePinnedKey(double filmFrame, int fps, const CameraState &state,
 // moved, pinned or copied keeps its 3D framing).
 CameraKey makeKeyLike(const Scene &scene, int panelIndex, int frameInPanel, int fps, const CameraKey &like);
 CameraKey makePinnedKeyLike(double filmFrame, int fps, const CameraKey &like);
+// A KEY PUT INTO AN ORBIT (round 4C): `key`, new at `sceneFrame`, goes on round as the move it is put into does - the
+// orbit and the pivot of the key before it, when that move goes on to a later key. Else as it is.
+void keepOrbit(const Scene &scene, double sceneFrame, int fps, int filmStart, CameraKey *key);
 // THE LOCKED SCENE'S KEYS (batch F1, 2026-11-12; the user's decision 4): `scene`'s
 // keys once its panels are `after` - each panel's uid and frames at `fps`, in order -
 // with every anchored key kept on the scene frame it has now: on its own panel while
@@ -439,6 +442,8 @@ QJsonObject toJson(const Scene &scene);
 // Without a margin the numbers are the same in both spaces. toJson above
 // writes stage px, as version 1 did.
 QJsonObject toFrameSpaceJson(const Scene &scene, const QPointF &frameOrigin);
+// Whether a 3D key that is written has a target or starts an orbit (round 4C): a project with one is file version 12.
+bool writesTargetOrOrbit(const Scene &scene);
 void keysToStage(Scene &scene, const QPointF &frameOrigin);
 // Read after the scene's panels are in place. A key whose panel index,
 // numbers or zoom are out of range is dropped and counted; so is a pinned
@@ -458,7 +463,8 @@ void remapForResize(SceneCamera &camera, const Stage &oldStage,
 // frame's own axes, so a turned frame pans the way it looks), Rotate by
 // the Turn. Pure: the workspace puts START and END on the span's two keys.
 // (QuickMove, QuickAmounts and QuickFrames are in CameraModel.h.)
-QString quickMoveLabel(QuickMove move); // "Push In" .. "Rotate Right"
+QString quickMoveLabel(QuickMove move); // "Push In" .. "Rotate Right"; a 3D scene's "Truck Left" .. "Orbit Right" (4C)
+bool quickMoveIs3DOnly(QuickMove move); // Truck, Crane, Orbit: Camera3D.h, quickMove3D (here they do not move)
 // (quickMoveTooltip, the Rotates' sentence "the frame turns clockwise, the picture the other
 // way", went in the UI tidy-up round: a tooltip is a name, and a tile shows its name already.)
 // With STAY INSIDE ARTWORK on, END is clamped onto the artwork, and when

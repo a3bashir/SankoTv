@@ -1405,6 +1405,8 @@ const QColor kCamSoft(0xf5, 0xa6, 0x23);     // past the sharp limit
 constexpr double kCamHandle = 8.0;           // handle side, screen px
 constexpr double kCamHandleTol = 8.0;        // grab reach about a handle centre
 constexpr double kCamRotateZone = 22.0;      // outside a corner: turn
+constexpr double kCamTargetRing = 9.0;       // Look At's ring (round 4C; Figma C4-1 836:1134: 18 px across, 2 px, a cross)
+constexpr double kCamTargetGrab = 11.0;      // grab reach about its middle
 constexpr double kCamSmallSide = 40.0;       // a side below this: handles step out
 constexpr double kCamStepOut = 8.0;
 constexpr double kGlyphPen = 1.0;           // CAM-2's glyph strokes (as adjusted 2026-11-06)
@@ -1493,6 +1495,8 @@ QString DrawingCanvas::toolNoteText() const
     // THE CAMERA TOOL IN A 3D SCENE (round 4B; Figma C4-1 section 7): in Gizmo Resize mode its note, else the ring under
     // the pointer or in hand says what it does; at rest, the camera's own note below.
     if (m_tool == Camera && shotCamera3D(shotCameraView())) {
+        if (m_camPicking) // Look At's button is down (round 4C)
+            return QStringLiteral("Look At: click a 3D model, a drawing or a point in the set - Esc to stop");
         if (gizmoResizeMode())
             return QStringLiteral("Gizmo Resize: [ smaller, ] bigger - the rings are %1 px across - Insert to leave")
                 .arg(m_gizmoSize);
@@ -1506,6 +1510,8 @@ QString DrawingCanvas::toolNoteText() const
             return QStringLiteral("Roll ring: drag around it to turn the picture") + shift;
         case kCamFree:
             return QStringLiteral("Free turn: left and right pan the camera, up and down tilt it") + shift;
+        case kCamTarget:
+            return QStringLiteral("Target: drag it onto another 3D model, drawing or point");
         default:
             break;
         }
@@ -2148,10 +2154,15 @@ int DrawingCanvas::shotCameraHitTest(const QPointF &p, Qt::KeyboardModifiers mod
         if (qAbs(p.x() - h.at(i).x()) <= kCamHandleTol
             && qAbs(p.y() - h.at(i).y()) <= kCamHandleTol)
             return 1 + i;
-    // A 3D scene (round 4B): after the corners, the gizmo's rings - and Alt inside the blue circle, the free turn.
-    if (shotCamera3D(v))
+    // A 3D scene (round 4B): after the corners, the gizmo's rings - and Alt inside the blue circle, the free turn. The
+    // target's ring before them (round 4C): it lies where the red band crosses the middle.
+    if (shotCamera3D(v)) {
+        if (QPointF target; !(mods & Qt::AltModifier) && shotCameraTargetAt(v, &target)
+            && QLineF(target, p).length() <= kCamTargetGrab)
+            return kCamTarget;
         if (const int ring = camera3DRingHit(p, mods); ring >= 0)
             return ring;
+    }
     if (quad.containsPoint(p, Qt::OddEvenFill))
         return 0;
     for (int i = 0; i < 4; ++i)
@@ -2265,6 +2276,8 @@ QString DrawingCanvas::shotCameraChipText(const ShotCameraView &v,
             + QStringLiteral("pan %1, tilt %2, roll %3, lens %4 mm")
                   .arg(degreesText(c.pan), degreesText(c.tilt), degreesText(c.roll),
                        mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1));
+        if (c.hasTarget && c.targetKind != shotcam::TargetKind::Between) // (on the way between two: neither yet)
+            t += dot + QStringLiteral("looks at ") + shotcam::targetText(c);
         if (m_panel) {
             const QString passed = shotcam::passedText(shotcam::passedCards(*m_panel, c, s.view3D->world));
             if (!passed.isEmpty())
@@ -2299,6 +2312,10 @@ void DrawingCanvas::shotCameraPress(const QPointF &widgetPos, Qt::KeyboardModifi
     const ShotCameraView v = shotCameraView();
     if (!v.valid)
         return;
+    if (m_camPicking && shotCamera3D(v)) { // Look At (round 4C): what is there, anywhere on the picture; nothing is dragged
+        emit shotCameraLookAtPicked(fromFrameCentre(widgetPos));
+        return;
+    }
     const int hit = shotCameraHitTest(widgetPos, mods);
     if (hit < 0)
         return; // outside the frame and its zones: nothing
@@ -2358,7 +2375,7 @@ void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
         update();
         return;
     }
-    const int hit = shotCameraHitTest(widgetPos);
+    const int hit = m_camPicking ? -1 : shotCameraHitTest(widgetPos); // (Look At picks anywhere: no handle is offered)
     if (hit != m_camHover) {
         m_camHover = hit;
         update();
@@ -2370,6 +2387,16 @@ void DrawingCanvas::shotCameraFinishDrag()
 {
     if (m_camDrag < 0)
         return;
+    if (m_camDrag == kCamTarget) { // the target's ring let go: the camera looks at what is there (round 4C)
+        const QPointF at = m_camPointer;
+        const bool dragged = QLineF(at, m_camPressWidget).length() >= 3.0;
+        m_camDrag = -1;
+        queueNoteBarSync();
+        update();
+        if (dragged)
+            emit shotCameraLookAtPicked(fromFrameCentre(at));
+        return;
+    }
     const int kind = m_camDrag == 0 ? ShotCameraMove
         : (m_camDrag <= 4 ? ShotCameraZoom : (m_camDrag >= kCamPan ? ShotCameraTurn : ShotCameraRotate));
     queueNoteBarSync(); // a ring's note gives way to the tool's own
@@ -2498,22 +2525,28 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
     // A QUICK MOVE under the pointer (Phase 1D): START solid, END dashed,
     // and an arrow from centre to centre when the frame travels.
     if (v.previewValid) {
-        const QPolygonF a = shotCameraWidgetQuad(v.previewStart);
-        const QPolygonF b = shotCameraWidgetQuad(v.previewEnd);
-        if (a.size() == 4 && b.size() == 4) {
+        // (In a 3D scene, round 4C: the two cameras' frames as the canvas's camera sees them in the set - the part of
+        // each that is in front of it.)
+        QPointF ca, cb;
+        bool seenA = false, seenB = false;
+        const QPolygonF a = shotCameraPreviewQuad(v, v.previewStart, &ca, &seenA);
+        const QPolygonF b = shotCameraPreviewQuad(v, v.previewEnd, &cb, &seenB);
+        const bool in3D = shotCamera3D(v);
+        if (in3D || (a.size() == 4 && b.size() == 4)) {
             QPen solid(kCamAccent, 2.0);
-            solid.setJoinStyle(Qt::MiterJoin);
+            solid.setJoinStyle(in3D ? Qt::BevelJoin : Qt::MiterJoin); // (seen edge on, a mitre would run far out)
             painter.setPen(solid);
-            painter.drawPolygon(a);
+            if (a.size() >= 3)
+                painter.drawPolygon(a);
             QPen dashed(kCamAccent, 2.0, Qt::CustomDashLine);
             dashed.setDashPattern({3.0, 2.0});
-            dashed.setJoinStyle(Qt::MiterJoin);
+            dashed.setJoinStyle(in3D ? Qt::BevelJoin : Qt::MiterJoin);
             painter.setPen(dashed);
-            painter.drawPolygon(b);
-            const QPointF ca = (a.at(0) + a.at(2)) / 2.0, cb = (b.at(0) + b.at(2)) / 2.0;
+            if (b.size() >= 3)
+                painter.drawPolygon(b);
             const QPointF d = cb - ca;
             const double len = std::hypot(d.x(), d.y());
-            if (len > 12.0) {
+            if (seenA && seenB && len > 12.0) {
                 const QPointF u = d / len, n(-u.y(), u.x());
                 painter.setPen(QPen(kCamAccent, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 painter.drawLine(ca, cb);
@@ -2540,9 +2573,14 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
 
     if (tool) {
         const QPointF c = (quad.at(0) + quad.at(2)) / 2.0;
-        painter.setPen(QPen(accent, 1.0));
-        painter.drawLine(c - QPointF(4.5, 0), c + QPointF(4.5, 0));
-        painter.drawLine(c - QPointF(0, 4.5), c + QPointF(0, 4.5));
+        // (What a 3D camera looks at is drawn there with its own cross, round 4C: not one over the other.)
+        QPointF target;
+        const bool targetShown = shotCamera3D(v) && shotCameraTargetAt(v, &target);
+        if (!targetShown || QLineF(target, c).length() > kCamTargetRing) {
+            painter.setPen(QPen(accent, 1.0));
+            painter.drawLine(c - QPointF(4.5, 0), c + QPointF(4.5, 0));
+            painter.drawLine(c - QPointF(0, 4.5), c + QPointF(0, 4.5));
+        }
 
         const QVector<QPointF> h = shotCameraHandles(quad);
         const int active = (m_camDrag >= 1 && m_camDrag <= 4) ? m_camDrag - 1 : -1;
@@ -2568,6 +2606,8 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
         const bool threeD = shotCamera3D(v);
         if (threeD && (m_camDrag < 0 || m_camDrag >= kCamPan))
             paintCamera3DRings(painter, s);
+        if (targetShown) // what it looks at (round 4C)
+            paintCamera3DTarget(painter, target);
         painter.setFont(camChipFont(font()));
         const QFontMetricsF fm(painter.font());
         if (threeD) {
@@ -4054,16 +4094,20 @@ shotcam::CameraState DrawingCanvas::shotCamera3DDragState(const QPointF &widgetP
             r = std::round(r / 15.0) * 15.0;
         cam.roll = shotcam::normalisedAngle(r);
     } else if (m_camDrag == kCamPan) {
-        // THE GREEN RING: dragged right, the camera turns right. One radius of the ring is one radian.
+        // THE GREEN RING: dragged right, the camera turns right. One radius of the ring is one radian. (Turned by hand it
+        // looks at no target any more, as with the red band and the free turn: round 4C.)
+        cam = shotcam::withoutTarget(start);
         cam.pan = layer3d::wrappedAngle(stepped(start.pan + qRadiansToDegrees(QPointF::dotProduct(d, level) / radius)));
     } else if (m_camDrag == kCamTilt) {
         // THE RED BAND: dragged up, the camera aims higher.
+        cam = shotcam::withoutTarget(start);
         cam.tilt = layer3d::boundedTilt(stepped(start.tilt + qRadiansToDegrees(QPointF::dotProduct(d, up) / radius)));
     } else if (m_camDrag == kCamRoll) {
         // THE BLUE CIRCLE: the picture turns by the angle the pointer has gone round.
         cam.roll = stepped(start.roll + qRadiansToDegrees(m_camRollRaw));
     } else if (m_camDrag == kCamFree) {
         // ALT INSIDE THE BLUE CIRCLE: left and right pan, up and down tilt; the roll is left alone.
+        cam = shotcam::withoutTarget(start);
         cam.pan = layer3d::wrappedAngle(stepped(start.pan + qRadiansToDegrees(QPointF::dotProduct(d, level) / radius)));
         cam.tilt = layer3d::boundedTilt(stepped(start.tilt + qRadiansToDegrees(QPointF::dotProduct(d, up) / radius)));
     }
@@ -4208,6 +4252,96 @@ void DrawingCanvas::paintCamera3DRings(QPainter &painter, const shotcam::CameraS
     painter.restore();
 }
 
+// --- Look At and the 3D Quick Moves on the canvas (round 4C, 2026-12-16; Figma C4-1 section 3) --------------------
+
+void DrawingCanvas::setShotCameraPicking(bool on)
+{
+    if (on == m_camPicking)
+        return;
+    m_camPicking = on;
+    if (on && m_camDrag < 0)
+        m_camHover = -1;
+    queueNoteBarSync();
+    update();
+    if (m_tool == Camera && m_camDrag < 0)
+        shotCameraUpdateCursor(on ? -1 : shotCameraHitTest(m_pointerPos));
+}
+
+QPointF DrawingCanvas::fromFrameCentre(const QPointF &widgetPos) const
+{
+    return toCanvasF(widgetPos) - stage().frameCentre(); // the held frame's pixels are the stage's
+}
+
+QPolygonF DrawingCanvas::shotCameraPreviewQuad(const ShotCameraView &v, const shotcam::CameraState &s, QPointF *centre,
+                                               bool *centreSeen) const
+{
+    const shotcam::CameraState eye = shotCameraShownState(v);
+    if (!shotCamera3D(v) || !s.view3D || !eye.view3D) {
+        const QPolygonF quad = shotCameraWidgetQuad(s);
+        if (centre && quad.size() == 4)
+            *centre = (quad.at(0) + quad.at(2)) / 2.0;
+        if (centreSeen)
+            *centreSeen = quad.size() == 4;
+        return quad;
+    }
+    const shotcam::Stage st = stage();
+    const QSizeF size(st.frame);
+    const QRectF frame(st.frameCentre() - QPointF(size.width() / 2.0, size.height() / 2.0), size);
+    QPointF middle;
+    bool seen = false;
+    const QPolygonF quad = shotcam::frameSeenFrom(eye.view3D->camera, s.view3D->camera, eye.view3D->world, frame, &middle,
+                                                  &seen);
+    const QTransform t = viewTransform();
+    if (centre)
+        *centre = t.map(middle);
+    if (centreSeen)
+        *centreSeen = seen;
+    return t.map(quad);
+}
+
+bool DrawingCanvas::shotCameraTargetAt(const ShotCameraView &v, QPointF *at) const
+{
+    if (!shotCamera3D(v))
+        return false;
+    if (m_camDrag == kCamTarget) { // in hand: where the pointer is
+        *at = m_camPointer;
+        return true;
+    }
+    const shotcam::CameraState s = shotCameraShownState(v);
+    if (!s.view3D || !s.view3D->camera.hasTarget)
+        return false;
+    const shotcam::Stage st = stage();
+    const QSizeF size(st.frame);
+    const QRectF frame(st.frameCentre() - QPointF(size.width() / 2.0, size.height() / 2.0), size);
+    double ahead = 0.0;
+    const QPointF p = shotcam::projectPoint(s.view3D->camera, s.view3D->world, s.view3D->camera.target, frame, false, &ahead);
+    if (!(ahead > 0.0))
+        return false;
+    *at = viewTransform().map(p);
+    return true;
+}
+
+void DrawingCanvas::paintCamera3DTarget(QPainter &painter, const QPointF &at) const
+{
+    // "The target shows as a small purple ring at its place: a handle, nothing written over the canvas" (C4-1, the
+    // target on the canvas): 18 px across, 2 px, with a cross of 8.
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(kCamAccent, 2.0));
+    painter.drawEllipse(at, kCamTargetRing, kCamTargetRing);
+    painter.setPen(QPen(kCamAccent, 1.4, Qt::SolidLine, Qt::FlatCap));
+    painter.drawLine(at - QPointF(4.0, 0.0), at + QPointF(4.0, 0.0));
+    painter.drawLine(at - QPointF(0.0, 4.0), at + QPointF(0.0, 4.0));
+    painter.restore();
+}
+
+QPointF DrawingCanvas::shotCameraTargetForTest() const
+{
+    QPointF at;
+    return shotCameraTargetAt(shotCameraView(), &at) ? at : QPointF();
+}
+
 bool DrawingCanvas::shotCamera3DForTest() const
 {
     return shotCamera3D(shotCameraView());
@@ -4277,13 +4411,13 @@ bool DrawingCanvas::shotCameraDepthViewForTest() const
 QPolygonF DrawingCanvas::shotCameraPreviewStartForTest() const
 {
     const ShotCameraView v = shotCameraView();
-    return v.valid && v.previewValid ? shotCameraWidgetQuad(v.previewStart) : QPolygonF();
+    return v.valid && v.previewValid ? shotCameraPreviewQuad(v, v.previewStart) : QPolygonF();
 }
 
 QPolygonF DrawingCanvas::shotCameraPreviewEndForTest() const
 {
     const ShotCameraView v = shotCameraView();
-    return v.valid && v.previewValid ? shotCameraWidgetQuad(v.previewEnd) : QPolygonF();
+    return v.valid && v.previewValid ? shotCameraPreviewQuad(v, v.previewEnd) : QPolygonF();
 }
 
 QPolygonF DrawingCanvas::shotCameraQuadForTest() const
@@ -4588,6 +4722,10 @@ void DrawingCanvas::setTool(Tool tool)
     // Leaving the Camera tool mid-drag lands the drag (one request).
     if (m_camDrag >= 0 && tool != Camera)
         shotCameraFinishDrag();
+    if (m_camPicking && tool != Camera) { // Look At's picking is the Camera tool's (round 4C)
+        setShotCameraPicking(false);
+        emit shotCameraPickingStopped();
+    }
     // One canvas mode at a time: another tool ends Stage mode, and cancels it.
     if (m_stageMode && tool != Camera)
         emit stageModeAbandoned();
@@ -11687,6 +11825,12 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
     // Esc: a 3D layer's drag - its box's or a ring's - puts the model back as it was (round 3C).
     if (event->key() == Qt::Key_Escape && m_modelDrag != ModelNone) {
         modelRelease(true);
+        return;
+    }
+    // Esc: Look At stops picking, nothing changed (round 4C; Figma C4-1 section 3).
+    if (event->key() == Qt::Key_Escape && m_camPicking) {
+        setShotCameraPicking(false);
+        emit shotCameraPickingStopped();
         return;
     }
     // Esc: a 3D scene's camera drag puts the camera back (round 4B; Figma C4-1 section 2).
