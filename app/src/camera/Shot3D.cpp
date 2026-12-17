@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace shotcam {
 
@@ -36,6 +37,7 @@ class Placer : public LayerPlacer
 {
 public:
     bool general = false;
+    bool everyCard = false; // Explore view (round 4D): the cards its eye is behind too - F4's rule is the shot's
     const CameraState3D *state = nullptr;
     const World *world = nullptr;
     QPointF stageCentre;
@@ -48,7 +50,7 @@ public:
     bool placesCards() const override { return general; }
     bool place(double a, QTransform *t) const override
     {
-        if (cardPassed(a, *state, *world))
+        if (!everyCard && cardPassed(a, *state, *world))
             return false;
         return cardToTarget(a, *state, *world, stageCentre, target, cover, t);
     }
@@ -144,6 +146,31 @@ SetLayer setLayerFromPhase3(const Layer &layer, int index, const sanko3d::Model 
     return s;
 }
 
+Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &world)
+{
+    Panel seen = panel;
+    QVector<Layer> models, rest;
+    QVector<QPair<double, Layer>> cards;
+    for (const Layer &layer : panel.layers) {
+        if (layer.is3D()) {
+            models.append(layer);
+        } else if (isCard(layer)) {
+            const double a = panel.effectiveParallax(layer);
+            const double away = a > 0.0 ? std::abs(eye.place.z + world.plane / a) : std::numeric_limits<double>::infinity();
+            cards.append(qMakePair(away, layer));
+        } else if (layer.type != QLatin1String("background")) {
+            rest.append(layer); // the folders: their layers ask them for their Depth, their eye and their opacity
+        }
+    }
+    std::stable_sort(cards.begin(), cards.end(),
+                     [](const QPair<double, Layer> &x, const QPair<double, Layer> &y) { return x.first > y.first; });
+    seen.layers = rest + models;
+    for (const QPair<double, Layer> &card : std::as_const(cards))
+        seen.layers.append(card.second);
+    seen.activeLayerIndex = -1;
+    return seen;
+}
+
 QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D &state, const World &world,
                     const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
                     const Shot3DOptions &options, Shot3DStats *stats, QString *error)
@@ -156,13 +183,15 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
     Shot3DStats st;
     const QRectF target(QPointF(0, 0), QSizeF(out));
 
+    const bool explore = options.picture == SetPicture::Explore, modelsAlone = options.picture == SetPicture::ModelsAlone;
     CameraState flat;
     double lensTimes = 1.0;
-    const bool straight = !options.forcePerspective && to2D(state, world, &flat, &lensTimes);
+    const bool straight = !options.forcePerspective && !explore && !modelsAlone && to2D(state, world, &flat, &lensTimes);
     st.straight = straight;
 
     Placer placer;
     placer.general = !straight;
+    placer.everyCard = explore;
     placer.state = &state;
     placer.world = &world;
     placer.stageCentre = stage.frameCentre();
@@ -200,7 +229,7 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
                 if (!hides)
                     continue;
                 const double a = panel.effectiveParallax(layer);
-                if (cardPassed(a, state, world))
+                if (!explore && cardPassed(a, state, world))
                     continue;
                 // Its plane, five times the stage each way (only the plane counts: a moving card stays on it); the
                 // horizon very far away.
@@ -240,10 +269,17 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
     st.setMs = clock.nsecsElapsed() / 1e6;
 
     clock.start();
-    {
+    if (modelsAlone) { // Top View's floor plan (round 4D): the models, in the layers' order, on nothing
+        frame = QImage(out, QImage::Format_ARGB32_Premultiplied);
+        frame.fill(Qt::transparent);
         QPainter p(&frame);
-        // THE BACKDROP (F3): the white behind everything, wherever the camera looks.
-        p.fillRect(frame.rect(), Qt::white);
+        for (int i = 0; i < panel.layers.size(); ++i)
+            if (placer.modelPictures.contains(i))
+                placer.drawModel(p, i, panel.layerOpacityAt(panel.layers.at(i), options.at), QTransform());
+    } else {
+        QPainter p(&frame);
+        // THE BACKDROP (F3): the white behind everything, wherever the camera looks. (Explore view's: its dark ground.)
+        p.fillRect(frame.rect(), explore ? QColor::fromRgb(kExploreGround) : QColor(Qt::white));
         if (straight) {
             // The 2D camera's way, exactly (to2D: in the keys' space, then the panel's).
             const CameraState s = toPanelSpace(panel, flat);

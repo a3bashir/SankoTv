@@ -274,8 +274,15 @@ inline constexpr int kFileVersionCamera3D = 11;
 // starts an orbit is written so - an older build refuses it rather than lose the aim - and one without stays the version
 // it was. Reads 1 to 12.
 inline constexpr int kFileVersionCameraTarget = 12;
+//
+// VERSION 13 (Camera Phase 4, round 4D, 2026-12-17; Figma C4-1 section 4): a key of "keys3D" may say "path": "curved" -
+// the move that starts at it goes on the smooth curve through the keys - or "straight", the straight line. Without: the
+// move goes as it did before round 4D (a move converted from 2D, the same picture). Only a project with a key that says
+// one is written so - an older build refuses it rather than take the camera another way - and one without stays the
+// version it was. Reads 1 to 13.
+inline constexpr int kFileVersionCameraPath = 13;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionCameraTarget;
+inline constexpr int kFileVersionNewest = kFileVersionCameraPath;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

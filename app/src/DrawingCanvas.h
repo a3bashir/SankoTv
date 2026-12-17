@@ -5,6 +5,7 @@
 #include "SankoPaintHostAdapter.h"
 #include "StoryboardModel.h" // Layer::Model3D: a 3D layer's drag with the Move tool (round 3C)
 #include "camera/CameraModel.h"
+#include "camera/Camera3D.h" // the camera's path, for Explore view and Top View (round 4D)
 
 #include <functional>
 
@@ -309,6 +310,32 @@ public:
     static constexpr int kCamTarget = 14;
     void setShotCameraPicking(bool on);
     bool shotCameraPicking() const { return m_camPicking; }
+    // THE CANVAS'S OWN TWO VIEWS OF A 3D SCENE'S SET (round 4D; Figma C4-1 section 4, the user's answer 6 of 2026-12-08:
+    // "Top View fills the whole canvas, with its mode label"). With the Camera tool in a 3D scene the canvas looks through
+    // the camera, or it is EXPLORE VIEW - the set from anywhere: the canvas's pan slides the view, its zoom goes nearer,
+    // its rotate goes round the middle; it only looks, nothing is dragged there and no key is ever written - or TOP VIEW,
+    // the set's floor plan from above, where a key's point on the camera's path is dragged. The canvas's own pan, zoom and
+    // turn are put back as they were when the camera's view comes back: Esc, the bar's button again, another tool, or no
+    // 3D scene to look at. What is on is said in the status bar (toolNoteText).
+    enum class SetView { Camera, Explore, Top };
+    void setSetView(SetView view);
+    SetView setView() const { return m_setView; }
+    // What the page knows of the camera's path. Asked with a key and a place while that key's point is dragged: the path
+    // and the camera as they would be. Without a key (-1): as they are.
+    struct CameraPathView
+    {
+        bool valid = false;
+        bool locked = false;        // the CAMERA track's lock: a point is not taken
+        shotcam::CameraPath path;
+        int atPlayhead = -1;        // in path.keys: the key at the playhead
+        shotcam::CameraState3D now; // the camera at the playhead
+    };
+    void setCameraPathProvider(std::function<CameraPathView(int key, const shotcam::Vec3 &place)> provider);
+    static constexpr int kCamPathKey = 15; // a key's point in Top View, in hand or under the pointer (m_camDrag, m_camHover)
+    QPointF pathKeyForTest(int at) const;                        // a key's point as drawn, widget px (`at` in path.keys)
+    QPointF setPointForTest(const shotcam::Vec3 &point) const;   // where a place of the set is drawn in the view that is on
+    shotcam::CameraState3D exploreEyeForTest() const { return exploreEye(nullptr); }
+    QString setViewPaintedForTest() const { return m_setViewPainted; } // "explore", "top", or none: the last paint
     QPointF shotCameraTargetForTest() const; // the ring's centre as drawn, widget px (null: not drawn)
     bool shotCamera3DForTest() const;
     QPointF camera3DCentreForTest() const;                     // the gizmo's centre, widget px
@@ -1135,6 +1162,10 @@ signals:
     // shows the held frame; and the picking stopped from here (Esc, another tool).
     void shotCameraLookAtPicked(const QPointF &fromCentre);
     void shotCameraPickingStopped();
+    // EXPLORE VIEW OR TOP VIEW went on or off (round 4D), whoever asked; and a key's point let go in Top View at another
+    // place: the workspace moves the camera there at that key, one undo command.
+    void setViewChanged();
+    void cameraPathKeyMoved(int key, const shotcam::Vec3 &place);
     // A move or a paste landed past the 8,192 px a layer may hold (batch B1):
     // the part past it is not kept; the workspace says so at the pointer.
     void keptArtLimitReached();
@@ -2050,6 +2081,40 @@ private:
     bool shotCameraTargetAt(const ShotCameraView &v, QPointF *at) const;
     void paintCamera3DTarget(QPainter &painter, const QPointF &at) const;
     QPointF fromFrameCentre(const QPointF &widgetPos) const;
+    // Explore view and Top View (round 4D). What is on (Camera when there is no 3D camera to look through now).
+    SetView setViewNow(const ShotCameraView &v) const;
+    CameraPathView cameraPathView() const; // with the point in hand where it is
+    void fitSetView();                     // the whole set in sight, as on opening it
+    void paintSetView(QPainter &painter, const ShotCameraView &v, double at);
+    void paintExploreView(QPainter &painter, const ShotCameraView &v, const CameraPathView &way, double at);
+    void paintTopView(QPainter &painter, const ShotCameraView &v, const CameraPathView &way, double at);
+    // Explore view's eye: round m_exploreMiddle by the view's turn, the canvas's zoom nearer, its pan aside. `*over`: the
+    // frame's shape covering the canvas (widget px), which its lens is for.
+    shotcam::CameraState3D exploreEye(QRectF *over) const;
+    void exploreRecentre();                // the middle of what is seen becomes what it goes round
+    // Top View: a place of the set on the plan, in the stage's px (the canvas's own view does the rest), and back (at the
+    // height 0).
+    QPointF planPoint(const shotcam::Vec3 &p) const;
+    shotcam::Vec3 planPlace(const QPointF &widgetPos) const;
+    int pathKeyAt(const QPointF &widgetPos, const CameraPathView &way) const; // in way.path.keys; -1: none
+    SetView m_setView = SetView::Camera;
+    std::function<CameraPathView(int, const shotcam::Vec3 &)> m_pathProvider;
+    struct KeptView // the canvas's own view as it was with the camera's
+    {
+        double zoom = 1.0, rotation = 0.0, scale = 1.0;
+        QPointF pan, at;
+        QSize size, canvas;
+        QPoint origin;
+    } m_viewKept;
+    shotcam::Vec3 m_exploreMiddle;
+    double m_exploreAway = 10.0, m_exploreRise = 25.0, m_exploreRiseStart = 0.0;
+    QPointF m_exploreGrab;
+    shotcam::Vec3 m_planMiddle;
+    double m_planScale = 100.0; // the stage's px for a metre
+    int m_pathKey = -1;         // the key in hand, in the scene's keys
+    shotcam::Vec3 m_pathFrom, m_pathPress, m_pathLive;
+    int m_pathHover = -1;       // in path.keys
+    mutable QString m_setViewPainted;
     bool m_camPicking = false; // Look At: the next press picks
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last
     mutable bool m_cam3DViewPainted = false, m_cam3DRingsPainted = false;

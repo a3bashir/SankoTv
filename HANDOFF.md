@@ -1,5 +1,164 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-17 (13:50): CAMERA PHASE 4 ROUND 4D COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST; A NEW RULE: NEVER MOVE, MINIMISE, RESIZE OR CLOSE A WINDOW OF THE USER'S; FIGMA C4-5 ANSWERED; ROUND 4D2 (ITS FIVE PARTS) STARTED
+ROUND 4D WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-17): "I'm skipping
+ the hand tests this time only. Commit round 4D on my word, without a hand test. Record in HANDOFF that 4D was committed
+ without my hand test, at my request, and keep handtest_4D.md and its TEST COPY for a later check." Kept for that check,
+ do not delete or overwrite: handtest_4D.md (C:\Users\User\Documents\SankoTV-Design) and "TEST COPY - path and plan, 4D"
+ (C:\SankoTV-TestCopies), beside 4C's and 4C2's. The commit is the 17 files of app/build/_probe/split/round4D_gate2.sha
+ (checked again at 13:47: 17 of 17 the same, HEAD still 13802627b) and this file. The 12:45 section below was written
+ before the user's word and says "not committed"; this one stands.
+
+THE USER'S RULE (2026-12-17), VERBATIM, FROM NOW ON: "never move, minimise, resize or close the Claude window or any other
+ application window of mine, not even to clear the test screen. Before each quick check or gate I'll put the Claude window
+ on the Dell myself. If a window covers the test screen, stop and report instead."
+ In round 4D I had minimised the Claude window and moved it to the Dell for the runs. The script that did it is deleted.
+ app/build/_probe/split/with_clear_screen.sh now only LOOKS (screen_look.ps1): a window of the user's on the Cintiq, or
+ the user's SankoTV open (the gate closes every SankoTV.exe), and the run is NOT started.
+
+THE USER'S ANSWERS TO FIGMA C4-5 (894:762), VERBATIM:
+ "1. A card dragged nearer or farther in Top View keeps its size as the base camera sees it, as with the Depth slider
+     today.
+  2. With the layer's Animate on, a drag in Top View makes or updates a key that holds sideways and distance together
+     (Way A), for cards and 3D models. A 3D model's place keys come forward into 4D; its turn and size keys stay in 4F.
+  3. Top View's drags as drawn in sections 1 and 2: what can be grabbed, the purple outline and its status-bar words, the
+     readouts, Shift, a folder's cards going nearer or farther together, and the mode label's new words.
+  4. Explore view: a plain drag also goes round the middle and looks from higher or lower, as with R held.
+  5. Kept art in a 3D scene: Way B. Once any of a scene's camera keys turns, tilts or looks at something, the whole scene
+     shows the art its drawings keep past the stage. 2D scenes, and a scene just switched from 2D to 3D, look exactly as
+     today.
+  6. Your choices in 4D where C4-1 was silent stand: moves converted from 2D, older moves and straight Quick Moves stay
+     straight; a curve may bow on a corner; dragging a key's point needs no Animate and keeps the camera's height; file
+     version 13 as you described."
+
+ROUND 4D2, THE USER'S SPEC, VERBATIM: "build round 4D2: the five parts of Figma C4-5 as answered above, following the UI
+ skill. Keep every existing check; if an older check must change on purpose, keep its old wording beside the new and tell
+ me. Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+ green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list (handtest_4D2.md), for a later check.
+ If the full gate is green in both builds, commit and push round 4D2 without waiting for my hand test, matching its hash
+ list, git status clean. Record in HANDOFF that 4D2 was committed without my hand test, at my request. Mark Figma C4-5
+ BUILT. Don't start round 4E yet." If anything fails or the build is wrong: commit nothing and report.
+
+## STATUS 2026-12-17 (12:45, after the second full gate): CAMERA PHASE 4 ROUND 4D BUILT AS FAR AS C4-1 DRAWS IT (THE SMOOTH PATH, A KEY'S POINT DRAGGED IN TOP VIEW, EXPLORE VIEW), NOT COMMITTED: IT WAITS FOR THE USER'S HAND TEST 4D AND FIVE ANSWERS ON FIGMA C4-5; AN OLD FAULT OF THE EASE POPOVER'S ESC FOUND AND MENDED; FIRST FULL GATE RED, SECOND GREEN (EVERY FAMILY, BOTH BUILDS; LIFECYCLE 2653/2653 TWICE); RED RUNS A TO E; EXE 11:06:51, git 13802627b+dirty; TEST COPY "path and plan, 4D", handtest_4D.md
+NOT COMMITTED: the user's word is "Don't commit 4D until my hand test passes." The working tree on 13802627b holds the 17
+ files of app/build/_probe/split/round4D_gate2.sha (made before the second gate, checked after it: 17 of 17 the same) and
+ this file. If 4D passes, commit those 17 and this file.
+
+BUILT (Figma C4-1 section 4 and the user's answers of 2026-12-08):
+ 1. THE PATH OF A MOVE (CameraKey::path, MovePath): CURVED, the default of every new move in a 3D scene; STRAIGHT; and
+    ASIN2D, exactly the evaluation before 4D - every key converted from 2D, every key of an older file, a Quick Move's
+    START (Push In, Truck and Crane stay straight). AsIn2D is shown as "Straight"; choosing Straight on it makes it the
+    true straight line. So the 2D-to-3D switch stays pixel-identical ((l4d-6), 0 px). The curve is a cubic Hermite
+    through the keys: along the line joining its two keys the camera never goes past either and never back, and is never
+    higher or lower than they are ((c4d-3), 1500 moves). On a corner it may bow sideways, at most 12.5 % of the move there.
+    Where the path turns right back the move is straight; a Hold or no move beside it is a natural end; two keys alone
+    are a straight line. Aim, roll and lens as before; a target is held exactly. A key put into a move keeps its path.
+ 2. THE EASE POPOVER'S SECOND ROW, "Path": Curved | Straight, in 3D scenes only; greyed on an Orbit's move ("This move is
+    an Orbit: it goes round.") and under the lock; one undo step "Camera Path" and a grey note.
+ 3. TOP VIEW and EXPLORE VIEW (DrawingCanvas::SetView), two text buttons at the 3D bar's end after Look At, tooltips the
+    bare names, no shortcut keys (answer 11). Both fill the canvas with their mode label in the status bar, and leave on
+    Esc, the button again, another tool, Look At, Stage mode, the 2D camera, another scene, or the preview over the
+    canvas; the canvas's own pan, zoom and turn come back exactly.
+    TOP VIEW: the floor plan, fitted: the models from above, each drawing's card a 4 px grey bar, the camera's sight, its
+    path dotted, the keys as diamonds. A KEY'S POINT IS DRAGGED (no Animate needed): the camera moves there at that key,
+    the same height, aimed as it was or at its target; one undo step "Move Camera"; the CAMERA lock refuses.
+    EXPLORE VIEW only looks: Space slides, Ctrl and the wheel nearer, R held goes round, Shift+R the first angle. It
+    never writes a key.
+ 4. FILE VERSION 13 only for a project with a move that says Curved or Straight; every other one is saved as before.
+NOT BUILT, waiting for the five answers on C4-5: dragging the camera itself, the cards and the 3D models in Top View,
+ with Shift and the changed label; Explore view's plain drag; the kept-art change (ShotCamera.cpp, the paint's rule).
+
+AN OLD FAULT, MENDED: EasePopover closed on Esc with a plain close() (since round 1C). With the pen elsewhere Qt keeps
+ its replay flag, and the next click that closes a menu goes on to the canvas: the camera's frame moved, one undo step.
+ 4D's checks are the first to press Esc there, and so (ct) went red. Now WA_NoMouseReplay is set before close() there and
+ in the new Path row's pick; the new check is (l4d-2) ESC CLOSES THE EASE POPOVER. STILL CLOSED THE OLD WAY, not touched
+ and not seen to do harm: EaseChoiceRow's pick, the closes before m_easePopover, m_depthPopover and m_cyclePopover open
+ again, and the cycle popover's OK and Cancel.
+
+CHECKS: (c4d-1) to (c4d-11) in the Camera family; (l4d-1) to (l4d-6), 14 checks, slice SANKO_LIFECYCLE_ONLY=l4d, which
+ then runs the Camera tool's pass too ((ct) in a minute instead of 25). TWO EXISTING CHECKS CHANGED, because version 13
+ is now the newest:
+  (l3l) old: "&& ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraTarget && ProjectIO::kFileVersionCycles == 8"
+        new: "&& ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraPath && ProjectIO::kFileVersionCycles == 8"
+  (ga-9) old: "... kFileVersionNewest == ProjectIO::kFileVersionCameraTarget && ProjectIO::kFileVersionCamera3D == 11 &&
+        ProjectIO::kFileVersionCameraTarget == 12"; new: "... kFileVersionNewest == ProjectIO::kFileVersionCameraPath &&
+        ProjectIO::kFileVersionCamera3D == 11 && ProjectIO::kFileVersionCameraTarget == 12 &&
+        ProjectIO::kFileVersionCameraPath == 13"
+  Their control is red run D: a wrong version planted, and (l3l), (l3n), (l3r) and (ga-9) go red.
+ RED RUNS A, B, B2, C (every new check red at least once), D, and E (the Esc check with the app unmended: 13 pass, that
+ one fails). Each was restored with the Edit tool and its hash checked.
+
+THE RUNS, ALL OF THEM: quick check 1: Lifecycle 16 red ((l3l) and (ga-9) as above; 14 because another window had the
+ front). Quick check 2: Lifecycle 4 red ((lb), (lb1), (lb2): the front; (ct): the fault above). FULL GATE 1 (tag 4D) RED:
+ Release 2651/1 ((ct)), Debug 2648/4 ((ct), (lb), (lb1), (lb2)). FULL GATE 2 (tag 4D2, 11:04 to 12:42, 5928 s), after the
+ mend: EVERY FAMILY GREEN IN BOTH BUILDS - QuickShape 19, DevRecorder 59, CanvasEdge 74, CanvasSize 170, BrushLibrary 187,
+ PaintPixel 13, CanvasBrush 3, Lifecycle 2653, Camera 484.
+THE FRONT: after the PC's restart at 05:30 the Claude window opened on the Cintiq, where the checks' windows stand, and
+ Windows' foreground lock is "never" here. The runs now go through app/build/_probe/split/with_clear_screen.sh: the
+ Claude window to the Dell, a witness of which program has the front, the run, the window back. In gate 1 the Debug half
+ lost the front from about 09:27 on, not by anyone's hand (the PC's last input was at 05:37). The cause is not known.
+
+EXE: app/build/Release/SankoTV.exe, 11:06:51, sha256 c27fdf7b604807855121a2c05e9ebbd1e4af51a619e60ada8ba89564a9a0a70e,
+ stamp 13802627b+dirty, Dec 17 2026 11:06:28. COPY: "TEST COPY - path and plan, 4D" (file version 13): ROOM with a curved
+ path of three keys, 4C2's COURTYARD, STREET in 2D. LIST: Documents\SankoTV-Design\handtest_4D.md, steps 2 to 6 for 4D
+ and steps 7 to 12 the six from 4C and 4C2.
+
+NEXT: the user's hand test 4D and the five answers; then the parts above that wait, which need their own checks and gate.
+
+## STATUS 2026-12-17 (05:52): THE USER'S WORD ON 4C2 RECORDED; HAND TEST 4C READ FROM ITS RECORDING (THE RIGHT BUILD AND COPY, NO STEP FAILED, SEVERAL NOT TESTED); CAMERA PHASE 4 ROUND 4D STARTED; FIGMA C4-5 (894:762) WAITS FOR THE USER'S FIVE ANSWERS
+THE USER'S WORD (2026-12-17), VERBATIM: "Round 4C2 is fine. Your choices where the design was silent stand: "Grow all"
+ greyed if any one of its panels can't be filled; no off-the-art mark when the camera has turned completely past a
+ drawing or a solid 3D model hides its cut edge; the note when a 3D Quick Move leaves the art. Record them in HANDOFF."
+
+HAND TEST 4C, READ FROM THE RECORDING 20261216-185352 (2994.3 s; the last edit at 993 s; no freeze, no error, 5466
+ pictures). system.txt: build Release, git da404d017+dirty, built Dec 16 2026 13:36:10: THE RIGHT BUILD (the 4C2 exe).
+ Title bar "TEST COPY - character in the room, 4C": THE RIGHT COPY. NO STEP FAILED.
+  1 PASS. 2 PASS (Look At, Esc, the Lamp: "The camera looks at 'Lamp' from key 1"; Ctrl+Z; done twice).
+  3 PASS (panel 3: "Panel 3 has no 'Character': the camera keeps aiming where it last was").
+  4 PASS, ACCEPTANCE TEST 5 (Orbit Left 90° over panel 1, the playhead dragged through it: the Character stays in the
+    middle; Orbit Right too). The Play button was not pressed for it.
+  5 PASS in substance, in another order (Orbit without a target three times, its grey note; Look At's stop: "The camera
+    no longer looks at a target from key 1", the view stays). NOT TESTED: stopping right after an orbit, then Orbit
+    Right "on 'Character'".
+  6 PARTLY (Push In, Pan Left and Right, Tilt Up, played). NOT TESTED: Truck and Crane.
+  7 NOT TESTED (no key that held a target was turned by hand). 8 PASS (the purple ring dragged four times).
+  9 PARTLY (the 3D switch off and on, the 2D Quick Move between). NOT TESTED: the kept 3D keys (they had all been undone).
+  10 NOT TESTED (the roll, a press on the canvas closing the ⌄ menu, the greyed tooltips, the Ease menu in 3D).
+  11 NOT TESTED (no MP4). 12 NOT TESTED (no save; closed with Discard). 13 the recording ended with SankoTV closing.
+
+ROUND 4D, THE USER'S SPEC (2026-12-17), VERBATIM:
+ "Your question about kept art (a still drawing at Depth 100 % shows the art it keeps past its stage only once the
+  camera turns, so it appears and disappears): draw both ways in round 4D's Figma proposal with your recommendation, and
+  stop for my answer on it. Whatever is chosen, 2D scenes must look exactly as today and the 2D-to-3D switch must stay
+  pixel-identical.
+  Start Camera Phase 4, round 4D, following the UI skill, as in phase4-plan.md, Figma C4-1 and my recorded answers:
+  a. The smooth path: the camera travels on a smooth curve through its keys, with no overshoot, and a move can be set to
+     straight. The path shows on the canvas, and its points can be dragged; one undo step per drag.
+  b. Top View: a small floor-plan view of the set from above, showing the camera, its path, the cards and the 3D models.
+     The camera, the path's points, cards and 3D models can be dragged there: sideways, and nearer or farther (a card's
+     distance is its Depth). One undo step per drag; with Animate on, a drag makes or updates a key as usual.
+  c. Explore view: look around the set without changing the shot. It never writes a key, and a clear mode label says
+     which view is on.
+  d. One Figma proposal in area 003 first, for everything 4D shows on screen that C4-1 doesn't already draw (at least
+     dragging in Top View) and the kept-art question. Stop for my answers on those parts only, and build the rest of 4D
+     meanwhile.
+  Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family green
+  in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list (handtest_4D.md). Add to that list, at
+  most six steps in all: the steps of handtest_4C.md my recording left untested that matter most (step 9's kept 3D keys,
+  the roll, the MP4 export, and save and reopen), and the main steps of handtest_4C2.md, which I skipped. Don't commit 4D
+  until my hand test passes.
+  No tool calls at all while a slice, a red run, the quick check or the gate is running. Don't use Figma or any other
+  window while the quick check or the gate runs.
+  If anything failed or the build is wrong, commit nothing and report."
+
+FIGMA C4-5 (894:762, area 003, x 19973, y 17219, 1660 x 2940; picture in Documents\SankoTV-Design\camera\figma-C4-5):
+ dragging in Top View (the camera, cards, 3D models; what is grabbed, the readouts, Shift, the mode label's words), what
+ a key of an animated layer holds (way A: sideways and distance, recommended; way B: sideways only - the plan gives a 3D
+ model's keys to round 4F, and today a 3D model's place keys move nothing in a 3D scene), Explore view's plain drag, and
+ art kept past the stage both ways (way B, recommended: shown in every frame of a scene once one of its camera keys
+ turns, tilts or looks at something; way A: never at Depth 100 %). FIVE QUESTIONS, WAITING. (Top View fills the whole
+ canvas, the user's answer 6 of 2026-12-08, although the spec above says "a small floor-plan view" in the plan's words.)
+
 ## STATUS 2026-12-16 (15:15, after the full gate): CAMERA PHASE 4 ROUND 4C2 BUILT, GATED AND COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST: THE FOUR PARTS OF FIGMA C4-4 (THE "⋯" MENU, THE "3D" MARK BESIDE THE SCENE'S NAME, OFF THE ART AND "SOFT" / "PASSED" FROM THE 3D CAMERA); (l4c2) 19/19 AND (c42) 9/9 IN RELEASE AND DEBUG; RED RUNS 4C2-A TO E; FULL GATE 4C2 GREEN (EVERY FAMILY, BOTH BUILDS); EXE 13:36:33, git da404d017+dirty; TEST COPY "courtyard, 4C2", handtest_4C2.md; ROUND 4D NOT STARTED
 ROUND 4C2 WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-16): "If the full
  gate is green in both builds, commit and push round 4C2 without waiting for my hand test, matching its hash list, git

@@ -459,6 +459,8 @@ QJsonObject toJson(const Scene &scene);
 QJsonObject toFrameSpaceJson(const Scene &scene, const QPointF &frameOrigin);
 // Whether a 3D key that is written has a target or starts an orbit (round 4C): a project with one is file version 12.
 bool writesTargetOrOrbit(const Scene &scene);
+// Whether a 3D key that is written says its move's path (round 4D): a project with one is file version 13.
+bool writesPath(const Scene &scene);
 void keysToStage(Scene &scene, const QPointF &frameOrigin);
 // Read after the scene's panels are in place. A key whose panel index,
 // numbers or zoom are out of range is dropped and counted; so is a pinned

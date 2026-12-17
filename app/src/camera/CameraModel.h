@@ -178,12 +178,23 @@ struct World
 // straight ahead with the world's lens, short of the picture plane, its frame inside the stage, and no 3D layer in
 // the panel - a 2D scene switched to 3D shows exactly as before), so the 2D paths draw it; otherwise the 3D one does
 // (ShotCamera.h, needs3D).
+// WHICH PICTURE OF THE SET (round 4D): the shot, as everything above draws it; or one of the canvas's own two views,
+// which are never a shot: EXPLORE, the set from anywhere on a dark ground, each drawing behind whatever of the set is
+// nearer (the layers' order says nothing when it is looked at from the side); MODELS ALONE, on nothing - Top View's
+// floor plan, which draws the cards itself.
+enum class SetPicture { Shot, Explore, ModelsAlone };
+inline constexpr unsigned int kExploreGround = 0xff2f3239; // Explore view's ground, as a QRgb (Figma C4-1 section 4)
+
 struct View3D
 {
     CameraState3D camera;
     World world;
     bool exact2D = false;
-    bool operator==(const View3D &o) const { return camera == o.camera && world == o.world && exact2D == o.exact2D; }
+    SetPicture picture = SetPicture::Shot;
+    bool operator==(const View3D &o) const
+    {
+        return camera == o.camera && world == o.world && exact2D == o.exact2D && picture == o.picture;
+    }
 };
 
 // One framing. The frame has the CANVAS's aspect: width = canvasW / zoom,
@@ -246,6 +257,13 @@ struct Motion
     bool any() const { return zoom != 0 || !pan.isNull() || rotate != 0; }
 };
 
+// THE PATH OF A 3D MOVE (round 4D, 2026-12-17; Figma C4-1 section 4, approved 2026-12-08): how the camera's place gets
+// from one 3D key to the next. Curved: a smooth curve through the keys, never past them (Camera3D.h, evaluate3D) - what
+// a new 3D move is. Straight: the straight line. AsIn2D: exactly as before round 4D - the slide in a straight line and
+// the travel towards the picture plane on the 2D zoom's curve - so a 2D scene switched to 3D stays the same picture;
+// every key converted from a 2D one, and every key of a file older than version 13.
+enum class MovePath { AsIn2D, Curved, Straight };
+
 struct CameraKey
 {
     quint64 panelUid = 0; // the panel it was set on (PanelUid::value)
@@ -270,6 +288,9 @@ struct CameraKey
     // is not part of the framing: a copied framing carries no orbit.
     double orbit = 0.0;
     Vec3 pivot;
+    // THE PATH of the move to the next key (round 4D), in a 3D scene; an orbit goes round whatever it says. The move's, as
+    // the ease and the orbit are. A key with no move after it says AsIn2D; the move it gets then is Curved (keepPath).
+    MovePath path = MovePath::AsIn2D;
 };
 
 // A SCENE'S CAMERA. `keys` is the list IN USE. A scene switched to the 3D camera (round 4B; Figma C4-1 section 1,

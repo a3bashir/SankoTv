@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonDocument>
 #include <QPainter>
 #include <QtMath>
 
@@ -1569,6 +1570,410 @@ void runCamera3DChecks(const QString &scratch, const Camera3DCheck &check, const
                                  "picture's right side in five shots - a drawing on the picture plane seen straight and turned, one at "
                                  "Depth 50 %, within what it keeps and past it"),
                   all, lines.join(QStringLiteral(" | ")));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // (c4d) THE SMOOTH PATH, AND THE CANVAS'S OWN TWO VIEWS OF THE SET (round 4D, 2026-12-17; Figma C4-1 section 4).
+    {
+        Scene scene;
+        Panel *one = depthPanel(), *two = depthPanel();
+        scene.panels << one << two; // frames 0 to 144
+        scene.camera.is3D = true;
+        const World set = sceneWorld(scene);
+        const QRectF frame(QPointF(-960, -540), QSizeF(1920, 1080));
+        auto put = [&](CameraKey *k, double at) { // at a frame of the scene
+            const bool second = at >= 72.0;
+            k->panelUid = (second ? two : one)->uid.value();
+            k->at = (second ? at - 72.0 : at) / 72.0;
+        };
+        auto placeAt = [&](double f) { return evaluateScene3D(scene, f, fps).place; };
+
+        // (c4d-1) EVERY MOVE MADE BEFORE ROUND 4D, as it was: the fingerprint was recorded with the committed code of
+        // 2026-12-16 (13802627b, this very block in a worktree of it).
+        {
+            auto old = [&](double at, const Vec3 &place, double pan, double tilt, double roll, double lens, Ease ease) {
+                CameraKey k;
+                put(&k, at);
+                k.ease = ease;
+                k.state3D.place = place;
+                k.state3D.pan = pan;
+                k.state3D.tilt = tilt;
+                k.state3D.roll = roll;
+                k.state3D.lens = lens;
+                return k;
+            };
+            CameraKey round = old(60, Vec3(2.0, 0.5, -1.0), 0.0, 0.0, 0.0, 35.0, Ease::Linear);
+            round.state3D.hasTarget = true;
+            round.state3D.target = Vec3(0.3, 0.1, -5.0);
+            round.orbit = 60.0;
+            CameraKey held = round;
+            put(&held, 90);
+            held.orbit = 0.0;
+            held.ease = Ease::EaseInOut;
+            held.state3D.place = Vec3(-1.6, 0.7, -2.2);
+            CameraKey pushed = held;
+            put(&pushed, 110);
+            pushed.ease = Ease::Linear;
+            pushed.state3D.place = held.state3D.place + (held.state3D.target - held.state3D.place) * 0.4;
+            scene.camera.keys = {old(0, Vec3(), 0.0, 0.0, 0.0, 35.0, Ease::Linear),
+                                 old(18, Vec3(-0.8, 0.2, -1.5), 0.0, 0.0, 0.0, 35.0, Ease::EaseInOut),
+                                 old(40, Vec3(1.4, 0.4, -2.5), 25.0, -8.0, 30.0, 50.0, Ease::EaseOut), round, held, pushed,
+                                 old(130, Vec3(0.2, 0.0, -6.0), -12.0, 3.0, 0.0, 28.0, Ease::Hold),
+                                 old(144, Vec3(), 0.0, 0.0, 0.0, 35.0, Ease::Linear)};
+            quint64 print = 1469598103934665603ull;
+            for (int half = 0; half <= 290; ++half) {
+                const CameraState3D s = evaluateScene3D(scene, half * 0.5, fps);
+                for (double v : {s.place.x, s.place.y, s.place.z, s.pan, s.tilt, s.roll, s.lens}) {
+                    const qint64 n = std::llround(v * 1e6);
+                    for (int b = 0; b < 8; ++b) {
+                        print ^= quint64(n >> (8 * b)) & 0xffull;
+                        print *= 1099511628211ull;
+                    }
+                }
+            }
+            check(QStringLiteral("(c4d-1) THE MOVES MADE BEFORE ROUND 4D ARE AS THEY WERE: a slide and push, a turn with a roll and "
+                                 "another lens, an orbit, a push at a target, a move past the picture plane and a Hold - the camera "
+                                 "at every half frame, to a millionth of a metre and of a degree"),
+                  QString::number(print, 16) == QLatin1String("bab6fd884f0bb4e0"), QStringLiteral("recorded ") + QString::number(print, 16));
+        }
+
+        auto key = [&](double at, const Vec3 &place, MovePath path, Ease ease = Ease::Linear) {
+            CameraKey k;
+            put(&k, at);
+            k.ease = ease;
+            k.path = path;
+            k.state3D.place = place;
+            return k;
+        };
+        auto between = [](const Vec3 &a, const Vec3 &b) { // the angle between two ways, degrees
+            const double l = a.length() * b.length();
+            return l > 0.0 ? qRadiansToDegrees(std::atan2(a.cross(b).length(), a.dot(b))) : 180.0;
+        };
+        // The corner the camera turns on the spot at a frame: the way it comes against the way it goes.
+        auto cornerAt = [&](double f) { return between(placeAt(f) - placeAt(f - 0.01), placeAt(f + 0.01) - placeAt(f)); };
+
+        // (c4d-2) ROUND A CORNER.
+        {
+            const QVector<QPair<double, Vec3>> stops = {{0.0, Vec3()}, {36.0, Vec3(1.5, 0.3, -1.0)}, {60.0, Vec3(0.5, 0.9, -3.0)},
+                                                        {108.0, Vec3(2.5, 1.0, -3.5)}, {144.0, Vec3(3.0, 0.2, -1.0)}};
+            double worst[2] = {0.0, 0.0}, least[2] = {999.0, 999.0};
+            double atKeys = 0.0;
+            for (int curved = 0; curved < 2; ++curved) {
+                scene.camera.keys.clear();
+                for (const auto &stop : stops)
+                    scene.camera.keys << key(stop.first, stop.second, curved ? MovePath::Curved : MovePath::Straight);
+                for (double f : {36.0, 60.0, 108.0}) {
+                    worst[curved] = qMax(worst[curved], cornerAt(f));
+                    least[curved] = qMin(least[curved], cornerAt(f));
+                }
+                for (const auto &stop : stops)
+                    atKeys = qMax(atKeys, (placeAt(stop.first) - stop.second).length());
+            }
+            check(QStringLiteral("(c4d-2) THE CAMERA GOES SMOOTHLY THROUGH ITS KEYS: five keys in a zigzag, curved - at each key "
+                                 "between it goes on the way it came, within half a degree, and it is exactly at every key; "
+                                 "control: the same keys set to Straight turn 30 degrees or more on the spot at each"),
+                  worst[1] < 0.5 && least[0] > 30.0 && atKeys < 1e-12,
+                  QStringLiteral("curved %1 degrees at most; straight %2 at least; at the keys %3 m off").arg(num(worst[1]))
+                      .arg(num(least[0])).arg(num(atKeys)));
+        }
+
+        // (c4d-3) NO OVERSHOOT, on three hundred paths drawn by lot (the same each time).
+        {
+            quint32 lot = 20261217u;
+            auto draw = [&](double from, double to) {
+                lot = lot * 1664525u + 1013904223u;
+                return from + (to - from) * double(lot >> 8) / double(1u << 24);
+            };
+            int pieces = 0, over = 0, back = 0, high = 0, plain = 0;
+            double bow = 0.0;
+            for (int trip = 0; trip < 300; ++trip) {
+                QVector<Vec3> stops;
+                for (int i = 0; i < 6; ++i)
+                    stops << Vec3(draw(-4.0, 4.0), trip % 5 == 0 ? 0.0 : draw(-1.0, 3.0), draw(-6.0, 2.0));
+                if (trip % 7 == 0)
+                    stops[3] = stops.at(2) + Vec3(0.0, draw(0.2, 1.0), 0.0); // straight up
+                scene.camera.keys.clear();
+                for (int i = 0; i < 6; ++i)
+                    scene.camera.keys << key(24.0 * i, stops.at(i), MovePath::Curved, Ease(trip % 4));
+                for (int i = 0; i + 1 < 6; ++i) {
+                    const Vec3 a = stops.at(i), b = stops.at(i + 1);
+                    const double dx = b.x - a.x, dz = b.z - a.z, across = std::hypot(dx, dz);
+                    const double low = qMin(a.y, b.y), top = qMax(a.y, b.y);
+                    ++pieces;
+                    double lastAlong = 0.0, lastY = a.y;
+                    bool past = false, returns = false, above = false;
+                    for (int f = 1; f < 24; ++f) {
+                        const Vec3 p = placeAt(24.0 * i + f);
+                        if (across > 1e-6) {
+                            const double along = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (across * across);
+                            past = past || along < -1e-9 || along > 1.0 + 1e-9;
+                            returns = returns || along < lastAlong - 1e-9;
+                            lastAlong = along;
+                            bow = qMax(bow, qAbs((p.x - a.x) * dz - (p.z - a.z) * dx) / (across * across));
+                        }
+                        above = above || p.y < low - 1e-9 || p.y > top + 1e-9;
+                        returns = returns || (p.y - lastY) * (b.y - a.y) < -1e-9;
+                        lastY = p.y;
+                    }
+                    over += past;
+                    back += returns;
+                    high += above;
+                    // The control: the usual curve through points (each key's way is half the way from the one before it to the
+                    // one after), on the same piece.
+                    const Vec3 t0 = i > 0 ? (b - stops.at(i - 1)) * 0.5 : b - a, t1 = i + 2 < 6 ? (stops.at(i + 2) - a) * 0.5 : b - a;
+                    bool out = false;
+                    for (int n = 1; n < 24; ++n) {
+                        const double s = n / 24.0, s2 = s * s, s3 = s2 * s;
+                        const Vec3 p = a + t0 * (s3 - 2.0 * s2 + s) + (b - a) * (3.0 * s2 - 2.0 * s3) + t1 * (s3 - s2);
+                        const double along = across > 1e-6 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / (across * across) : 0.5;
+                        out = out || along < -1e-9 || along > 1.0 + 1e-9 || p.y < low - 1e-9 || p.y > top + 1e-9;
+                    }
+                    plain += out;
+                }
+            }
+            check(QStringLiteral("(c4d-3) NO OVERSHOOT: on 1500 moves of 300 paths drawn by lot - every ease, keys past the picture "
+                                 "plane, straight up, at one height - the camera never goes past either key along the line between "
+                                 "them, never back, never higher or lower than they are, and bows aside by no more than 15 % of "
+                                 "the move; control: the usual curve through the same keys goes past on more than 300 of them"),
+                  pieces == 1500 && over == 0 && back == 0 && high == 0 && bow > 0.02 && bow < 0.15 && plain > 300,
+                  QStringLiteral("%1 moves: past %2, back %3, higher or lower %4, bow %5; the usual curve past on %6").arg(pieces)
+                      .arg(over).arg(back).arg(high).arg(num(bow)).arg(plain));
+        }
+
+        // (c4d-4) STRAIGHT, and two keys alone.
+        {
+            const Vec3 a(0.0, 0.0, 0.0), b(2.0, 1.0, -3.0);
+            QStringList lines;
+            double offLine[3] = {0.0, 0.0, 0.0};
+            Vec3 half[3];
+            const MovePath kinds[3] = {MovePath::Straight, MovePath::Curved, MovePath::AsIn2D};
+            for (int i = 0; i < 3; ++i) {
+                scene.camera.keys = {key(0, a, kinds[i]), key(72, b, MovePath::AsIn2D)};
+                scene.camera.keys[1].state3D.pan = 30.0;
+                for (int f = 1; f < 72; ++f)
+                    offLine[i] = qMax(offLine[i], (placeAt(f) - a).cross(b - a).length() / (b - a).length());
+                half[i] = placeAt(36);
+                lines << QStringLiteral("off the line %1 m, halfway %2, %3, %4").arg(num(offLine[i])).arg(num(half[i].x))
+                             .arg(num(half[i].y)).arg(num(half[i].z));
+            }
+            const double nearer = std::sqrt(5.0 * 2.0); // metres from the picture plane at the middle of the push, as in 2D
+            check(QStringLiteral("(c4d-4) STRAIGHT IS STRAIGHT: the camera keeps to the line between the two keys in every frame, "
+                                 "with the 2D camera's timing (halfway it is sqrt(5 x 2) m from the picture plane), and Curved with "
+                                 "no move beside it is the same; control: the 2D camera's own way between them is 5 cm or more off "
+                                 "the line"),
+                  offLine[0] < 1e-12 && offLine[1] < 1e-12 && (half[0] - half[1]).length() < 1e-12
+                      && qAbs(half[0].z + (5.0 - nearer)) < 1e-9 && offLine[2] > 0.05,
+                  QStringLiteral("Straight: %1 | Curved: %2 | as in 2D: %3").arg(lines.at(0), lines.at(1), lines.at(2)));
+        }
+
+        // (c4d-5) A TARGET STAYS IN THE MIDDLE on the curve; (c4d-6) the moves beside it.
+        {
+            const Vec3 statue(0.4, 0.2, -5.5);
+            auto sees = [&](CameraKey k) {
+                k.state3D.hasTarget = true;
+                k.state3D.target = statue;
+                k.state3D = withAim(k.state3D);
+                return k;
+            };
+            scene.camera.keys = {sees(key(0, Vec3(-2.0, 0.0, -1.0), MovePath::Curved, Ease::EaseInOut)),
+                                 sees(key(72, Vec3(0.0, 1.0, 1.0), MovePath::Curved, Ease::EaseInOut)),
+                                 sees(key(143, Vec3(2.5, 0.2, -1.5), MovePath::AsIn2D))};
+            double worst = 0.0, offLine = 0.0;
+            for (int f = 0; f <= 143; ++f) {
+                const CameraState3D s = evaluateScene3D(scene, f, fps);
+                const QPointF at = projectPoint(s, set, statue, frame);
+                worst = qMax(worst, std::hypot(at.x(), at.y()));
+                if (f < 72) {
+                    const Vec3 a = scene.camera.keys.at(0).state3D.place, way = scene.camera.keys.at(1).state3D.place - a;
+                    offLine = qMax(offLine, (s.place - a).cross(way).length() / way.length());
+                }
+            }
+            check(QStringLiteral("(c4d-5) WHAT THE CAMERA LOOKS AT STAYS IN THE MIDDLE ON A CURVED PATH, within a millionth of a pixel "
+                                 "in all 144 frames, while the path bends 10 cm or more off the straight line"),
+                  worst < 1e-6 && offLine > 0.1, QStringLiteral("%1 px; %2 m off the line").arg(num(worst)).arg(num(offLine)));
+
+            // An orbit into a curved move; a Hold; a curved move into a straight one.
+            CameraKey round = sees(key(0, Vec3(0.4, 0.2, -1.5), MovePath::Curved)); // 4 m in front of it
+            round.orbit = 90.0;
+            const CameraKey from = sees(key(48, Vec3(4.4, 0.2, -5.5), MovePath::Curved));
+            scene.camera.keys = {round, from, sees(key(96, Vec3(4.0, 0.2, -9.0), MovePath::AsIn2D))};
+            const double afterOrbit = cornerAt(48);
+            const double radius = (placeAt(24) - statue).length();
+            scene.camera.keys = {key(0, Vec3(-2.0, 0.0, 0.0), MovePath::Curved, Ease::Hold), key(48, Vec3(), MovePath::Curved),
+                                 key(96, Vec3(1.0, 0.0, -2.0), MovePath::AsIn2D)};
+            double afterHold = 0.0;
+            for (int f = 49; f < 96; ++f)
+                afterHold = qMax(afterHold, placeAt(f).cross(Vec3(1.0, 0.0, -2.0)).length() / std::sqrt(5.0));
+            const bool holds = (placeAt(40) - Vec3(-2.0, 0.0, 0.0)).length() < 1e-12;
+            scene.camera.keys = {key(0, Vec3(), MovePath::Curved), key(48, Vec3(1.0, 0.0, -2.0), MovePath::Straight),
+                                 key(96, Vec3(3.0, 0.0, -2.0), MovePath::AsIn2D)};
+            const double intoStraight = cornerAt(48);
+            double straight = 0.0;
+            for (int f = 49; f < 96; ++f)
+                straight = qMax(straight, qAbs(placeAt(f).z + 2.0));
+            check(QStringLiteral("(c4d-6) THE MOVES BESIDE A CURVED ONE: it goes on the way an orbit let it go, and turns to the way "
+                                 "of a straight move before that begins, each within half a degree - the orbit stays round and the "
+                                 "straight move straight; after a Hold it starts afresh, in a straight line"),
+                  afterOrbit < 0.5 && qAbs(radius - 4.0) < 1e-9 && intoStraight < 0.5 && straight < 1e-12 && holds && afterHold < 1e-12,
+                  QStringLiteral("after the orbit %1 degrees (radius %2 m), into the straight %3 (off %4 m), after the Hold %5 m off a line")
+                      .arg(num(afterOrbit)).arg(num(radius)).arg(num(intoStraight)).arg(num(straight)).arg(num(afterHold)));
+        }
+
+        // (c4d-7) WHICH PATH A NEW KEY'S MOVE HAS, and (c4d-8) the file.
+        {
+            auto kindOf = [](MovePath p) {
+                return p == MovePath::Curved ? QStringLiteral("curved")
+                                             : p == MovePath::Straight ? QStringLiteral("straight") : QStringLiteral("as in 2D");
+            };
+            auto added = [&](double at, QString *before) { // a key put at a frame: its own path, and the one's before it
+                CameraKey k = key(at, Vec3(0.5, 0.0, -0.5), MovePath::AsIn2D);
+                SceneCamera after = scene.camera;
+                keepPath(scene, at, fps, 0, &k, &after);
+                *before = kindOf(after.keys.at(1).path);
+                return kindOf(k.path);
+            };
+            QString b0, b1, b2, b3;
+            scene.camera.keys = {key(24, Vec3(), MovePath::AsIn2D), key(72, Vec3(1.0, 0.0, -1.0), MovePath::AsIn2D)};
+            const QString first = added(0, &b0), inside = added(48, &b1), last = added(120, &b2);
+            scene.camera.keys[0].path = MovePath::Straight;
+            const QString inStraight = added(48, &b3);
+            check(QStringLiteral("(c4d-7) A NEW KEY'S MOVE IS CURVED: added after the last key it makes the move that leads to it "
+                                 "curved, and before the first key its own; put into a move it goes on on that move's path - the "
+                                 "2D camera's way in a scene switched to 3D, or Straight - and changes no other"),
+                  first == QLatin1String("curved") && b0 == QLatin1String("as in 2D") && inside == QLatin1String("as in 2D")
+                      && b1 == QLatin1String("as in 2D") && last == QLatin1String("as in 2D") && b2 == QLatin1String("curved")
+                      && inStraight == QLatin1String("straight") && b3 == QLatin1String("as in 2D"),
+                  QStringLiteral("before the first %1 (%2); inside %3 (%4); after the last %5 (%6); in a straight one %7 (%8)")
+                      .arg(first, b0, inside, b1, last, b2, inStraight, b3));
+
+            scene.camera.made3D = true;
+            scene.camera.keys = {key(0, Vec3(), MovePath::AsIn2D), key(48, Vec3(1.0, 0.0, -1.0), MovePath::AsIn2D)};
+            const bool plainWrites = writesPath(scene);
+            const QByteArray plain = QJsonDocument(toJson(scene)).toJson(QJsonDocument::Compact);
+            scene.camera.keys[0].path = MovePath::Curved;
+            scene.camera.keys.insert(1, key(24, Vec3(0.5, 0.0, 0.0), MovePath::Straight));
+            const bool writes = writesPath(scene);
+            const QJsonObject saved = toJson(scene);
+            const QVector<CameraKey> were = scene.camera.keys;
+            scene.camera = SceneCamera();
+            fromJson(saved, scene);
+            QStringList read;
+            for (const CameraKey &k : scene.camera.keys)
+                read << kindOf(k.path);
+            check(QStringLiteral("(c4d-8) A MOVE'S PATH IS SAVED AND READ: curved, straight and the 2D camera's way come back as they "
+                                 "were, the last not written - so a scene with none but those is saved as before round 4D"),
+                  scene.camera.is3D && read == QStringList({QStringLiteral("curved"), QStringLiteral("straight"), QStringLiteral("as in 2D")})
+                      && writes && !plainWrites && !plain.contains("\"path\"") && were.size() == 3,
+                  QStringLiteral("read %1; writes %2, plain %3").arg(read.join(QStringLiteral(", "))).arg(writes).arg(plainWrites));
+        }
+
+        // (c4d-9) THE PATH AS IT IS DRAWN, and a key's point moved.
+        {
+            scene.camera.keys = {key(0, Vec3(), MovePath::Curved), key(48, Vec3(1.0, 0.5, -1.0), MovePath::Curved, Ease::Hold),
+                                 key(72, Vec3(2.0, 0.5, 0.0), MovePath::Curved), key(120, Vec3(3.0, 0.0, -2.0), MovePath::AsIn2D)};
+            scene.camera.keys[1].state3D.hasTarget = true;
+            scene.camera.keys[1].state3D.target = Vec3(0.0, 0.0, -5.0);
+            const CameraPath path = cameraPath(scene, fps);
+            double apart = 0.0;
+            for (int i = 0; i < path.moves.size(); ++i)
+                for (int j = 0; j < path.moves.at(i).points.size() && !path.moves.at(i).holds; ++j) {
+                    const double f = path.frames.at(i) + (path.frames.at(i + 1) - path.frames.at(i)) * j / 32.0;
+                    apart = qMax(apart, (path.moves.at(i).points.at(j) - placeAt(f)).length());
+                }
+            const bool shape = path.keys == QVector<int>({0, 1, 2, 3}) && path.moves.size() == 3 && !path.moves.at(0).holds
+                && path.moves.at(1).holds && path.moves.at(0).points.size() == 33 && path.moves.at(1).points.size() == 2;
+            const Vec3 to(1.5, 0.5, -2.0);
+            const SceneCamera after = cameraKeyMoved(scene, 1, to);
+            CameraState3D aimed = scene.camera.keys.at(1).state3D;
+            aimed.place = to;
+            aimed = withAim(aimed);
+            bool others = after.keys.size() == 4;
+            for (int i : {0, 2, 3})
+                others = others && after.keys.at(i).state3D == scene.camera.keys.at(i).state3D;
+            const CameraPath moved = cameraPath(scene, after, fps);
+            const Vec3 sight = cameraTurn(after.keys.at(1).state3D).map(Vec3(0.0, 0.0, -1.0));
+            check(QStringLiteral("(c4d-9) THE PATH AS IT IS DRAWN is where the camera goes, with nothing between a Hold's keys; a key's "
+                                 "point moved to another place moves that key alone, which goes on looking at its target, and the "
+                                 "path drawn with it goes through the new place while the scene's own keys are as they were"),
+                  shape && apart < 1e-12 && others && after.keys.at(1).state3D == aimed && moved.places.at(1) == to
+                      && path.places.at(1) == Vec3(1.0, 0.5, -1.0) && scene.camera.keys.at(1).state3D.place == Vec3(1.0, 0.5, -1.0)
+                      && between(sight, Vec3(0.0, 0.0, -5.0) - to) < 1e-6,
+                  QStringLiteral("shape %1, apart %2 m, the others %3, aimed %4 degrees off").arg(shape).arg(num(apart)).arg(others)
+                      .arg(num(between(sight, Vec3(0.0, 0.0, -5.0) - to))));
+        }
+
+        // (c4d-10) EXPLORE VIEW'S PICTURE: the set from behind, the drawings by how far they are, on the dark ground.
+        {
+            std::unique_ptr<Panel> cards(makeBlankPanel(QSize(960, 540)));
+            cards->layers.removeLast();
+            for (int i = 0; i < 2; ++i) { // a red drawing at Depth 50 %, and a blue one before it on the picture plane
+                Layer layer = makeRasterLayer(i ? QStringLiteral("Blue") : QStringLiteral("Red"), QSize(960, 540));
+                QPainter p(&layer.image);
+                p.fillRect(QRect(400, 190, 160, 160), i ? QColor(30, 60, 220) : QColor(220, 30, 30));
+                p.end();
+                layer.parallax = i ? 1.0 : 0.5;
+                cards->layers << layer;
+            }
+            const World w = worldFor(cards->cameraCanvas(), cards->stage().frame);
+            auto middleOf = [&](const CameraState3D &eye, SetPicture picture, QColor *corner) {
+                Shot3DOptions options;
+                options.picture = picture;
+                const bool explore = picture == SetPicture::Explore;
+                const QImage seen = renderShot3D(explore ? exploreOrder(*cards, eye, w) : *cards, cards->stage(), eye, w, {}, nullptr,
+                                                 QSize(480, 270), options);
+                *corner = seen.pixelColor(3, 3);
+                return seen.pixelColor(240, 135);
+            };
+            const CameraState3D front, behind = eyeRound(Vec3(0.0, 0.0, -7.5), 180.0, 0.0, 12.0); // 19.5 m back, looking forward
+            QColor c0, c1, c2;
+            const QColor shot = middleOf(front, SetPicture::Shot, &c0), explored = middleOf(front, SetPicture::Explore, &c1);
+            const QColor fromBehind = middleOf(behind, SetPicture::Explore, &c2);
+            QColor c3;
+            const QColor shotBehind = middleOf(behind, SetPicture::Shot, &c3);
+            const QColor blue(30, 60, 220), red(220, 30, 30), white(Qt::white), ground = QColor::fromRgb(kExploreGround);
+            check(QStringLiteral("(c4d-10) EXPLORE VIEW SHOWS THE SET FROM ANYWHERE: from behind it the drawing at Depth 50 % is before "
+                                 "the one on the picture plane, whatever the Layers panel says, and round them is the dark ground; "
+                                 "from the front it is the shot's order; control: the shot's own picture from behind shows neither "
+                                 "(a camera past a card does not draw it), on white"),
+                  near3(shot, blue) && near3(c0, white) && near3(explored, blue) && near3(c1, ground) && near3(fromBehind, red)
+                      && near3(c2, ground) && near3(shotBehind, white) && near3(c3, white),
+                  QStringLiteral("shot %1 on %2; explored %3 on %4; from behind %5 on %6; the shot from there %7")
+                      .arg(shot.name(), c0.name(), explored.name(), c1.name(), fromBehind.name(), c2.name(), shotBehind.name()));
+        }
+
+        // (c4d-11) WHERE THINGS STAND ON THE FLOOR PLAN, and the eye round the set.
+        {
+            std::unique_ptr<Panel> cards(makeBlankPanel(QSize(960, 540)));
+            cards->layers.removeLast();
+            Layer layer = makeRasterLayer(QStringLiteral("Card"), QSize(960, 540));
+            {
+                QPainter p(&layer.image);
+                p.fillRect(QRect(200, 100, 480, 300), Qt::black);
+            }
+            layer.parallax = 0.5; // 10 m
+            cards->layers << layer;
+            const World w = worldFor(cards->cameraCanvas(), cards->stage().frame);
+            Vec3 left, right;
+            const bool found = cardEnds(*cards, cards->layers.last(), 0.0, w, &left, &right); // (the first is the Background)
+            const double perPx = 2.0 * w.metresPerPixel();
+            Layer sky = layer;
+            sky.parallax = 0.0;
+            cards->layers << sky;
+            Vec3 skyLeft, skyRight;
+            const bool horizon = cardEnds(*cards, cards->layers.last(), 0.0, w, &skyLeft, &skyRight);
+            const CameraState3D eye = eyeRound(Vec3(1.0, 0.5, -4.0), 90.0, 0.0, 6.0), high = eyeRound(Vec3(1.0, 0.5, -4.0), 30.0, 40.0, 6.0);
+            auto looksAtIt = [&](const CameraState3D &s) {
+                return between(cameraTurn(s).map(Vec3(0.0, 0.0, -1.0)), Vec3(1.0, 0.5, -4.0) - s.place);
+            };
+            check(QStringLiteral("(c4d-11) ON THE FLOOR PLAN a drawing at Depth 50 % stands 10 m away, as wide there as its art - 480 px of "
+                                 "it twice as large as on the picture plane - and one at Depth 0 % stands nowhere; the eye a quarter "
+                                 "round the set stands at its right, and from anywhere looks at its middle"),
+                  found && !horizon && qAbs(left.z + 10.0) < 1e-9 && qAbs(right.x - left.x - 480.0 * perPx) < 1e-9
+                      && qAbs(left.x - (200.0 - 480.0) * perPx) < 1e-9 && (eye.place - Vec3(7.0, 0.5, -4.0)).length() < 1e-9
+                      && looksAtIt(eye) < 1e-6 && looksAtIt(high) < 1e-6 && high.place.y > 4.0,
+                  QStringLiteral("from %1 to %2 at %3; the eye at %4, %5, %6").arg(num(left.x)).arg(num(right.x)).arg(num(left.z))
+                      .arg(num(eye.place.x)).arg(num(eye.place.y)).arg(num(eye.place.z)));
         }
     }
 }

@@ -196,6 +196,178 @@ bool pushPlace(const CameraState3D &a, const CameraState3D &b, const World &worl
     return true;
 }
 
+// THE LIVE KEYS, by the 2D evaluation's own order (ShotCamera.cpp, evaluate): by frame, at one frame the anchored first.
+struct LiveKey
+{
+    double frame;
+    const CameraKey3D *key;
+};
+
+QVector<LiveKey> liveKeys(const Scene &scene, const SceneCamera3D &camera, int fps, int filmStart)
+{
+    QVector<LiveKey> live;
+    live.reserve(camera.keys.size());
+    for (const CameraKey3D &k : camera.keys) {
+        const double f = keyFrame(scene, k.timing, fps, filmStart);
+        if (f >= 0.0)
+            live.append({f, &k});
+    }
+    std::stable_sort(live.begin(), live.end(), [](const LiveKey &a, const LiveKey &b) {
+        if (a.frame != b.frame)
+            return a.frame < b.frame;
+        return !a.key->timing.pinned && b.key->timing.pinned;
+    });
+    return live;
+}
+
+// --- The path (round 4D; Camera3D.h, evaluate3D) ------------------------------------------------------------------
+
+// HOW FAR ALONG the way from `a` to `b` a move is at w, 0 to 1, on the move's own line or curve: the 2D camera's timing -
+// the distance to the target (a push) or to the picture plane on a ratio scale, else even.
+double travelled(const CameraState3D &a, const CameraState3D &b, const World &world, double w)
+{
+    const Vec3 way = b.place - a.place;
+    const double length2 = way.dot(way);
+    if (length2 < 1e-18)
+        return w;
+    Vec3 at;
+    if (pushPlace(a, b, world, w, &at))
+        return (at - a.place).dot(way) / length2;
+    const double planeA = world.plane + a.place.z, planeB = world.plane + b.place.z;
+    if (std::abs(planeB - planeA) > 1e-9 && planeA > 0.0 && planeB > 0.0)
+        return (onRatio(planeA, planeB, w) - planeA) / (planeB - planeA);
+    return w;
+}
+
+// A MOVE THAT DOES NOT BEND, at w: round `centre` (an orbit), as every move went before round 4D, or the straight line.
+struct PlaceOnMove
+{
+    Vec3 at;
+    double turned = 0.0;  // an orbit: the whole turn, degrees
+    bool circles = false; // it went round
+};
+
+PlaceOnMove placeOnMove(const CameraKey3D &from, const CameraKey3D &to, const Vec3 &centre, const World &world, double w)
+{
+    PlaceOnMove m;
+    const CameraState3D &a = from.state, &b = to.state;
+    if (from.timing.orbit != 0.0 && orbitPlace(a.place, b.place, centre, from.timing.orbit, w, &m.at, &m.turned)) {
+        m.circles = true;
+        return m;
+    }
+    if (from.timing.path != MovePath::AsIn2D) {
+        m.at = a.place + (b.place - a.place) * travelled(a, b, world, w);
+        return m;
+    }
+    if (pushPlace(a, b, world, w, &m.at))
+        return m;
+    // THE SLIDE in a straight line; THE TRAVEL TOWARDS THE PICTURE PLANE on a ratio scale (F1): the distance to the
+    // plane is what the 2D zoom divides, so its log in a straight line is the 2D zoom's log curve.
+    m.at.x = a.place.x + (b.place.x - a.place.x) * w;
+    m.at.y = a.place.y + (b.place.y - a.place.y) * w;
+    const double planeA = world.plane + a.place.z, planeB = world.plane + b.place.z;
+    if (a.place.z == b.place.z)
+        m.at.z = a.place.z;
+    else if (planeA > 0.0 && planeB > 0.0)
+        m.at.z = std::exp(std::log(planeA) + (std::log(planeB) - std::log(planeA)) * w) - world.plane;
+    else
+        m.at.z = a.place.z + (b.place.z - a.place.z) * w;
+    return m;
+}
+
+bool bends(const CameraKey3D &from)
+{
+    return from.timing.orbit == 0.0 && from.timing.path == MovePath::Curved;
+}
+
+double across(const Vec3 &v) // its length on the floor
+{
+    return std::hypot(v.x, v.z);
+}
+
+// HOW A CURVED MOVE LEAVES OR REACHES ONE OF ITS KEYS: move `i` (from live key i to i + 1), at its end or its start. The
+// tangent there as the curve's own (per whole move). Across the floor: halfway between the ways of the two moves that meet
+// there, as long as this move - so each side goes on smoothly and neither turns back; a move beside it that does not bend
+// gives its own way. The height: the two slopes' harmonic mean, and level where one goes up and the other down, so the
+// camera is never higher or lower than its keys. False: no move beside it there (an end of the path, a Hold, a camera
+// that stands still); `*plan` false: none across the floor.
+bool wayThrough(const QVector<LiveKey> &live, int i, bool atEnd, const World &world, Vec3 *tangent, bool *plan)
+{
+    const int n = atEnd ? i + 1 : i - 1;
+    *plan = false;
+    if (n < 0 || n + 1 >= live.size() || live.at(n + 1).frame <= live.at(n).frame)
+        return false;
+    const CameraKey3D &from = *live.at(n).key, &to = *live.at(n + 1).key;
+    if (from.timing.ease == Ease::Hold)
+        return false;
+    const Vec3 beside = to.state.place - from.state.place, own = live.at(i + 1).key->state.place - live.at(i).key->state.place;
+    if (beside.length() < 1e-9)
+        return false;
+    Vec3 way = beside;
+    if (!bends(from)) { // where it is heading at this key
+        const Vec3 centre = sameTarget(from.state, to.state) ? from.state.target : from.timing.pivot;
+        constexpr double e = 1e-4;
+        way = atEnd ? placeOnMove(from, to, centre, world, e).at - from.state.place
+                    : to.state.place - placeOnMove(from, to, centre, world, 1.0 - e).at;
+        if (way.length() < 1e-12)
+            return false;
+    }
+    const double ownAcross = across(own), wayAcross = across(way);
+    double ownLength = own.length(), wayLength = way.length(), keeps = 1.0; // for the height: along the floor when both go across it
+    *tangent = Vec3();
+    if (ownAcross > 1e-9 && wayAcross > 1e-9) {
+        *plan = true;
+        ownLength = ownAcross;
+        wayLength = wayAcross;
+        const double ux = own.x / ownAcross, uz = own.z / ownAcross, vx = way.x / wayAcross, vz = way.z / wayAcross;
+        if (bends(from)) {
+            tangent->x = (ux + vx) * 0.5 * ownAcross;
+            tangent->z = (uz + vz) * 0.5 * ownAcross;
+        } else {
+            keeps = qMax(0.0, ux * vx + uz * vz); // the more it would turn back, the slower through the key
+            tangent->x = vx * keeps * ownAcross;
+            tangent->z = vz * keeps * ownAcross;
+        }
+    }
+    if (own.y * way.y > 0.0) {
+        const double mine = std::abs(own.y) / ownLength, theirs = std::abs(way.y) / wayLength;
+        const double up = bends(from) ? 2.0 * mine * theirs / (mine + theirs) : qMin(3.0 * mine, theirs * keeps);
+        tangent->y = std::copysign(up * ownLength, own.y);
+    }
+    return true;
+}
+
+// A CURVED MOVE at w: a cubic between its two keys, by its tangents there; at an end of the path the curve runs out
+// with no bend (the natural end). With no move beside it, the straight line.
+Vec3 placeOnCurve(const QVector<LiveKey> &live, int i, const World &world, double w)
+{
+    const CameraState3D &a = live.at(i).key->state, &b = live.at(i + 1).key->state;
+    const Vec3 way = b.place - a.place;
+    const double s = travelled(a, b, world, w);
+    Vec3 t0, t1;
+    bool plan0 = false, plan1 = false;
+    const bool has0 = wayThrough(live, i, false, world, &t0, &plan0), has1 = wayThrough(live, i, true, world, &t1, &plan1);
+    auto end = [](double whole, double other) { return (3.0 * whole - other) * 0.5; };
+    if (!plan0 && !plan1) {
+        t0.x = t1.x = way.x;
+        t0.z = t1.z = way.z;
+    } else if (!plan0) {
+        t0.x = end(way.x, t1.x);
+        t0.z = end(way.z, t1.z);
+    } else if (!plan1) {
+        t1.x = end(way.x, t0.x);
+        t1.z = end(way.z, t0.z);
+    }
+    if (!has0 && !has1)
+        t0.y = t1.y = way.y;
+    else if (!has0)
+        t0.y = end(way.y, t1.y);
+    else if (!has1)
+        t1.y = end(way.y, t0.y);
+    const double s2 = s * s, s3 = s2 * s;
+    return a.place + t0 * (s3 - 2.0 * s2 + s) + way * (3.0 * s2 - 2.0 * s3) + t1 * (s3 - s2);
+}
+
 } // namespace
 
 void setModelEyes(const ModelEyes &eyes)
@@ -343,29 +515,12 @@ Turn cameraTurn(const CameraState3D &state)
 
 CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double sceneFrame, int fps, int filmStart)
 {
-    struct Live
-    {
-        double frame;
-        const CameraKey3D *key;
-    };
-    QVector<Live> live;
-    live.reserve(camera.keys.size());
-    for (const CameraKey3D &k : camera.keys) {
-        const double f = keyFrame(scene, k.timing, fps, filmStart);
-        if (f >= 0.0)
-            live.append({f, &k});
-    }
+    const QVector<LiveKey> live = liveKeys(scene, camera, fps, filmStart); // the 2D evaluation's own order and ends
     if (live.isEmpty()) {
         CameraState3D base;
         base.lens = camera.world.lens;
         return base;
     }
-    // The 2D evaluation's own order and ends (ShotCamera.cpp, evaluate).
-    std::stable_sort(live.begin(), live.end(), [](const Live &a, const Live &b) {
-        if (a.frame != b.frame)
-            return a.frame < b.frame;
-        return !a.key->timing.pinned && b.key->timing.pinned;
-    });
     // WHERE THE TARGETS ARE NOW (round 4C): each key's target looked up in the panel this frame is in, at this place in
     // it - a target on a layer goes where the layer goes. A key without one is as it is.
     int panelNow = -1;
@@ -388,8 +543,8 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
     int i = live.size() - 2;
     while (i > 0 && live.at(i).frame > sceneFrame)
         --i;
-    const Live &a = live.at(i);
-    const Live &b = live.at(i + 1);
+    const LiveKey &a = live.at(i);
+    const LiveKey &b = live.at(i + 1);
     const double span = b.frame - a.frame;
     if (span <= 0.0)
         return withAim(now(b.key->state));
@@ -397,26 +552,17 @@ CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double
     const CameraState3D sa = now(a.key->state);
     const CameraState3D sb = now(b.key->state);
     const bool together = sameTarget(sa, sb);
-    const double orbit = a.key->timing.orbit;
-    if ((sa.hasTarget || sb.hasTarget || orbit != 0.0) && (w <= 0.0 || w >= 1.0))
+    if ((sa.hasTarget || sb.hasTarget || a.key->timing.orbit != 0.0 || a.key->timing.path != MovePath::AsIn2D)
+        && (w <= 0.0 || w >= 1.0))
         return withAim(w <= 0.0 ? sa : sb); // exactly the key (a 4A move keeps its own rounding)
     CameraState3D s;
-    double turned = 0.0;
-    const bool circles = orbit != 0.0
-        && orbitPlace(sa.place, sb.place, together ? sa.target : a.key->timing.pivot, orbit, w, &s.place, &turned);
-    if (!circles && !pushPlace(a.key->state, b.key->state, camera.world, w, &s.place)) {
-        // THE SLIDE in a straight line; THE TRAVEL TOWARDS THE PICTURE PLANE on a ratio scale (F1): the distance to the
-        // plane is what the 2D zoom divides, so its log in a straight line is the 2D zoom's log curve.
-        s.place.x = sa.place.x + (sb.place.x - sa.place.x) * w;
-        s.place.y = sa.place.y + (sb.place.y - sa.place.y) * w;
-        const double planeA = camera.world.plane + sa.place.z, planeB = camera.world.plane + sb.place.z;
-        if (sa.place.z == sb.place.z)
-            s.place.z = sa.place.z;
-        else if (planeA > 0.0 && planeB > 0.0)
-            s.place.z = std::exp(std::log(planeA) + (std::log(planeB) - std::log(planeA)) * w) - camera.world.plane;
-        else
-            s.place.z = sa.place.z + (sb.place.z - sa.place.z) * w;
-    }
+    // THE PLACE: on the smooth curve (round 4D), else round, as in 2D or along the straight line.
+    const PlaceOnMove on = bends(*a.key)
+        ? PlaceOnMove{placeOnCurve(live, i, camera.world, w)}
+        : placeOnMove(*a.key, *b.key, together ? sa.target : a.key->timing.pivot, camera.world, w);
+    s.place = on.at;
+    const bool circles = on.circles;
+    const double turned = on.turned;
     // THE ROLL as typed (F2).
     s.roll = sa.roll + (sb.roll - sa.roll) * w;
     // THE LENS on a ratio scale.
@@ -504,6 +650,34 @@ bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &
         p = QRectF(art).center();
     }
     *place = cardPoint(a, panel.motionAt(layer, at).map(p), world, c0);
+    return true;
+}
+
+bool modelBox(const Layer &layer, const World &world, Vec3 corners[8])
+{
+    ModelPlacement stands;
+    Vec3 half;
+    if (!g_modelEyes.half || !standsAt(layer, world, &stands) || !g_modelEyes.half(layer, &half))
+        return false;
+    for (int i = 0; i < 8; ++i)
+        corners[i] = stands.centre
+            + stands.turn.map(Vec3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z))
+                * stands.scale;
+    return true;
+}
+
+bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &world, Vec3 *left, Vec3 *right)
+{
+    if (layer.is3D() || layer.type == QLatin1String("group") || layer.type == QLatin1String("background"))
+        return false;
+    const double a = panel.effectiveParallax(layer);
+    const QRectF art = artBoxOf(layer);
+    if (!(a > 0.0) || art.isEmpty())
+        return false;
+    const QRectF posed = panel.motionAt(layer, at).mapRect(art);
+    const QPointF c0 = panel.stage().frameCentre();
+    *left = cardPoint(a, QPointF(posed.left(), posed.center().y()), world, c0);
+    *right = cardPoint(a, QPointF(posed.right(), posed.center().y()), world, c0);
     return true;
 }
 
@@ -757,17 +931,146 @@ World sceneWorld(const Scene &scene)
     return sceneWorld(scene, scene.camera.lens3D);
 }
 
-CameraState3D evaluateScene3D(const Scene &scene, double sceneFrame, int fps, int filmStart)
+namespace {
+
+// The scene's set with the keys of `from` (its own, or others in their place).
+SceneCamera3D keysInSet(const Scene &scene, const SceneCamera &from)
 {
     SceneCamera3D camera;
-    camera.on = scene.camera.is3D;
+    camera.on = from.is3D;
     camera.world = sceneWorld(scene);
-    if (scene.camera.is3D) {
-        camera.keys.reserve(scene.camera.keys.size());
-        for (const CameraKey &key : scene.camera.keys)
+    if (from.is3D) {
+        camera.keys.reserve(from.keys.size());
+        for (const CameraKey &key : from.keys)
             camera.keys.append(CameraKey3D{key, key.state3D});
     }
-    return evaluate3D(scene, camera, sceneFrame, fps, filmStart);
+    return camera;
+}
+
+} // namespace
+
+CameraState3D evaluateScene3D(const Scene &scene, double sceneFrame, int fps, int filmStart)
+{
+    return evaluateScene3D(scene, scene.camera, sceneFrame, fps, filmStart);
+}
+
+CameraState3D evaluateScene3D(const Scene &scene, const SceneCamera &camera, double sceneFrame, int fps, int filmStart)
+{
+    return evaluate3D(scene, keysInSet(scene, camera), sceneFrame, fps, filmStart);
+}
+
+SceneCamera cameraKeyMoved(const Scene &scene, int keyIndex, const Vec3 &place)
+{
+    SceneCamera after = scene.camera;
+    if (!after.is3D || keyIndex < 0 || keyIndex >= after.keys.size())
+        return after;
+    CameraKey &key = after.keys[keyIndex];
+    key.state3D.place = place;
+    key.state3D = withAim(key.state3D);
+    key.state = nearest2D(key.state3D, sceneWorld(scene));
+    return after;
+}
+
+CameraState3D eyeRound(const Vec3 &middle, double round, double rise, double away)
+{
+    const double r = qDegreesToRadians(round), u = qDegreesToRadians(rise);
+    CameraState3D eye;
+    eye.place = middle + Vec3(std::sin(r) * std::cos(u), std::sin(u), std::cos(r) * std::cos(u)) * away;
+    eye.pan = -round; // (positive pan turns right: from the right of the set, the eye looks back to its left)
+    eye.tilt = -rise;
+    return eye;
+}
+
+void setBounds(const Panel &panel, double at, const World &world, const CameraPath &path, const CameraState3D &now,
+               Vec3 *least, Vec3 *most)
+{
+    *least = *most = now.place;
+    auto take = [&](const Vec3 &p) {
+        *least = Vec3(qMin(least->x, p.x), qMin(least->y, p.y), qMin(least->z, p.z));
+        *most = Vec3(qMax(most->x, p.x), qMax(most->y, p.y), qMax(most->z, p.z));
+    };
+    for (const Vec3 &p : path.places)
+        take(p);
+    for (const CameraPath::Move &move : path.moves)
+        for (const Vec3 &p : move.points)
+            take(p);
+    for (const Layer &layer : panel.layers) {
+        if (!panel.layerDrawn(layer))
+            continue;
+        Vec3 corners[8], left, right;
+        if (modelBox(layer, world, corners)) {
+            for (const Vec3 &p : corners)
+                take(p);
+        } else if (cardEnds(panel, layer, at, world, &left, &right) && -left.z <= kSetReach * world.plane) {
+            take(left);
+            take(right);
+        }
+    }
+}
+
+CameraPath cameraPath(const Scene &scene, int fps, int filmStart, int steps)
+{
+    return cameraPath(scene, scene.camera, fps, filmStart, steps);
+}
+
+CameraPath cameraPath(const Scene &scene, const SceneCamera &from, int fps, int filmStart, int steps)
+{
+    CameraPath path;
+    if (!from.is3D)
+        return path;
+    const SceneCamera3D camera = keysInSet(scene, from);
+    const QVector<LiveKey> live = liveKeys(scene, camera, fps, filmStart);
+    for (const LiveKey &k : live) {
+        path.keys.append(int(k.key - camera.keys.constData()));
+        path.frames.append(k.frame);
+        path.places.append(k.key->state.place);
+    }
+    for (int i = 0; i + 1 < live.size(); ++i) {
+        CameraPath::Move move;
+        const double span = live.at(i + 1).frame - live.at(i).frame;
+        move.holds = live.at(i).key->timing.ease == Ease::Hold || span <= 0.0;
+        move.points.append(live.at(i).key->state.place);
+        for (int j = 1; !move.holds && j < steps; ++j)
+            move.points.append(evaluate3D(scene, camera, live.at(i).frame + span * j / steps, fps, filmStart).place);
+        move.points.append(live.at(i + 1).key->state.place);
+        path.moves.append(move);
+    }
+    return path;
+}
+
+bool curvedMove(const CameraKey &key)
+{
+    return key.orbit == 0.0 && key.path == MovePath::Curved;
+}
+
+void keepPath(const Scene &scene, double sceneFrame, int fps, int filmStart, CameraKey *key, SceneCamera *after)
+{
+    if (!key || !scene.camera.is3D)
+        return;
+    int before = -1, last = -1;
+    double beforeFrame = -1.0, lastFrame = -1.0;
+    bool later = false;
+    for (int i = 0; i < scene.camera.keys.size(); ++i) {
+        const double f = keyFrame(scene, scene.camera.keys.at(i), fps, filmStart);
+        if (f < 0.0)
+            continue;
+        if (f <= sceneFrame && f >= beforeFrame) {
+            before = i;
+            beforeFrame = f;
+        }
+        if (f >= lastFrame) {
+            last = i;
+            lastFrame = f;
+        }
+        later = later || f > sceneFrame;
+    }
+    if (later) // it starts a move: the one it is put into goes on, or a new one
+        key->path = before >= 0 ? scene.camera.keys.at(before).path : MovePath::Curved;
+    else
+        key->path = MovePath::AsIn2D;
+    if (!later && after && last >= 0 && lastFrame < sceneFrame && last < after->keys.size()
+        && after->keys.at(last).path == MovePath::AsIn2D)
+        after->keys[last].path = MovePath::Curved;
 }
 
 QVector<CameraKey> keysMade3D(const QVector<CameraKey> &keys2D, const World &world)

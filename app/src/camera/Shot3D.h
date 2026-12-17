@@ -64,7 +64,13 @@ struct Shot3DOptions
     bool cover = false;     // the frame covering the target (the SHOTS clips) rather than fitted in it
     bool forcePerspective = false; // the checks: draw the cards through their perspective transform even when the
                                    // camera aims straight ahead (the general way, against the 2D one)
+    SetPicture picture = SetPicture::Shot; // Explore view's or Top View's picture of the set (round 4D; CameraModel.h)
 };
+// A PANEL'S LAYERS AS EXPLORE VIEW DRAWS THEM (round 4D): the layers' order is the shot's, and says nothing once the set
+// is looked at from the side or from behind - so the 3D models first (they hide each other), then the drawings from the
+// farthest to the nearest (their cards are parallel: how far the eye is from each one's plane), each hidden where a
+// model is nearer (Visibility::DepthTested). Without the Background, which is the backdrop.
+Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &world);
 
 struct Shot3DStats
 {

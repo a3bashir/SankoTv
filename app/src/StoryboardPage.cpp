@@ -2892,7 +2892,8 @@ StoryboardPage::StoryboardPage(QWidget *parent)
     // A 3D scene's frames (Camera Phase 4, round 4B) are drawn through its camera by the 3D layers' host, wherever a
     // shot is drawn: the canvas, the preview, the clips, the strip and the exports.
     shotcam::setDraw3D(&layer3d::drawShot3D);
-    shotcam::setModelEyes({&layer3d::modelDistance, &layer3d::rayMeetsModel}); // Look At (round 4C)
+    shotcam::setModelEyes({&layer3d::modelDistance, &layer3d::rayMeetsModel, // Look At (round 4C)
+                           &layer3d::modelHalf});                            // Top View's floor plan (round 4D)
     m_layerFolder = new LayerFolder(this);
     m_layerFolder->setScenes(&m_scenes);
     setAttribute(Qt::WA_StyledBackground, true);
@@ -6014,6 +6015,14 @@ QWidget *StoryboardPage::createCameraPanel()
         if (m_syncCamera3DBar)
             m_syncCamera3DBar();
     });
+    // Explore view and Top View (round 4D): the camera's path as they draw it; a key's point let go in Top View; and
+    // whoever turned one on or off, the 3D camera's bar shows which is on.
+    m_canvas->setCameraPathProvider([this](int key, const shotcam::Vec3 &place) { return cameraPathView(key, place); });
+    connect(m_canvas, &DrawingCanvas::cameraPathKeyMoved, this, &StoryboardPage::cameraKeyMovedTo);
+    connect(m_canvas, &DrawingCanvas::setViewChanged, this, [this] {
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+    });
     connect(m_canvas, &DrawingCanvas::shotCameraEditRefused, this, [this] {
         if (refuseCameraEdit()) // the CAMERA lock (Phase 1C) is the reason first
             return;
@@ -7554,6 +7563,7 @@ void StoryboardPage::cameraLookAtButton()
         sync();
         return;
     }
+    m_canvas->setSetView(DrawingCanvas::SetView::Camera); // what is picked is on the camera's own picture (round 4D)
     m_canvas->window()->activateWindow(); // Esc is the canvas's
     m_canvas->setFocus();
     m_canvas->setShotCameraPicking(true);
@@ -7706,6 +7716,7 @@ bool StoryboardPage::cameraEditAfter(const shotcam::CameraState &state, Scene **
         else {
             shotcam::CameraKey key = shotcam::makeKey(*scene, pi, frame, fps, keyState);
             shotcam::keepOrbit(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key); // (round 4C)
+            shotcam::keepPath(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key, &after); // (4D)
             after.keys.append(key);
         }
     }
@@ -7931,6 +7942,7 @@ void StoryboardPage::cameraAddKey()
         shotcam::toCameraSpace(*scene->panels.at(pi),
                                shotcam::evaluateAtPanel(*scene, pi, frame, fps, filmStartOf(scene))));
     shotcam::keepOrbit(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key); // ...an Orbit's neither
+    shotcam::keepPath(*scene, cameraSceneFrame(scene, pi, frame), fps, filmStartOf(scene), &key, &after); // (round 4D)
     after.keys.append(key);
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Add Camera Key"));
 }
@@ -8125,6 +8137,75 @@ void StoryboardPage::cameraSetKeyEase(int sceneIndex, int keyIndex, shotcam::Eas
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Camera Ease"));
 }
 
+// THE MOVE'S PATH (round 4D; Figma C4-1 section 4): one undo step and a grey note. "Straight" on a move that goes as in
+// 2D (shown as Straight) makes it the straight line.
+void StoryboardPage::cameraSetKeyPath(int sceneIndex, int keyIndex, bool curved)
+{
+    if (!cameraKeyLive(sceneIndex, keyIndex) || !m_undoStack || refuseCameraEdit())
+        return;
+    Scene *scene = m_scenes.at(sceneIndex);
+    const shotcam::MovePath path = curved ? shotcam::MovePath::Curved : shotcam::MovePath::Straight;
+    bool last = false;
+    cameraKeyHeader(sceneIndex, keyIndex, &last); // the last key starts no move
+    if (last || !scene->camera.is3D || scene->camera.keys.at(keyIndex).orbit != 0.0
+        || scene->camera.keys.at(keyIndex).path == path)
+        return;
+    shotcam::SceneCamera after = scene->camera;
+    after.keys[keyIndex].path = path;
+    const int number = cameraKeyNumber(scene, keyIndex);
+    pushCameraEdit(scene, scene->camera, after, QStringLiteral("Camera Path"));
+    sayNote(QStringLiteral("The move after key %1 is %2")
+                .arg(QString::number(number), curved ? QStringLiteral("curved") : QStringLiteral("straight")));
+}
+
+// --- Explore view and Top View (round 4D, 2026-12-17; Figma C4-1 section 4, approved 2026-12-08) -------------------
+
+DrawingCanvas::CameraPathView StoryboardPage::cameraPathView(int key, const shotcam::Vec3 &place) const
+{
+    DrawingCanvas::CameraPathView way;
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (!cameraTarget(&scene, &pi, &frame) || !scene->camera.is3D)
+        return way;
+    const int fps = cameraFps(), film = filmStartOf(scene);
+    const double at = cameraSceneFrame(scene, pi, frame);
+    // (A point in hand: the camera as it would be with that key there.)
+    const shotcam::SceneCamera camera = key >= 0 ? shotcam::cameraKeyMoved(*scene, key, place) : scene->camera;
+    way.valid = true;
+    way.locked = cameraLocked();
+    way.path = shotcam::cameraPath(*scene, camera, fps, film);
+    way.atPlayhead = way.path.keys.indexOf(shotcam::keyIndexAtFrame(*scene, at, fps, film));
+    way.now = shotcam::evaluateScene3D(*scene, camera, at, fps, film);
+    return way;
+}
+
+void StoryboardPage::cameraKeyMovedTo(int key, const shotcam::Vec3 &place)
+{
+    // A key's point let go in Top View (Figma C4-1 section 4): the camera stands there at that key, one Undo step - with
+    // Animate off too, as it is that key's place and no other's that changes.
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (!cameraTarget(&scene, &pi, &frame) || !scene->camera.is3D || key < 0 || key >= scene->camera.keys.size()
+        || !m_undoStack || refuseCameraEdit())
+        return;
+    pushCameraEdit(scene, scene->camera, shotcam::cameraKeyMoved(*scene, key, place), QStringLiteral("Move Camera"));
+}
+
+void StoryboardPage::cameraSetViewButton(DrawingCanvas::SetView view)
+{
+    // The 3D camera's bar's Explore and Top View: pressed again, back to the camera's own view.
+    if (m_canvas && !cameraCovered()) {
+        Scene *scene = nullptr;
+        int pi = 0, frame = 0;
+        m_setViewScene = cameraTarget(&scene, &pi, &frame) ? scene : nullptr;
+        m_canvas->window()->activateWindow(); // Esc is the canvas's
+        m_canvas->setFocus();
+        m_canvas->setSetView(m_canvas->setView() == view ? DrawingCanvas::SetView::Camera : view);
+    }
+    if (m_syncCamera3DBar)
+        m_syncCamera3DBar();
+}
+
 void StoryboardPage::cameraDeleteKeyAt(int sceneIndex, int keyIndex)
 {
     if (!cameraKeyLive(sceneIndex, keyIndex) || !m_undoStack || refuseCameraEdit())
@@ -8251,6 +8332,8 @@ void StoryboardPage::cameraAddKeyAtPlayhead(bool paste)
             else // a key put into an Orbit: the camera still goes round (round 4C)
                 shotcam::keepOrbit(*scene, shotcam::panelStartFrame(*scene, pi, fps) + frame, fps, filmStartOf(scene),
                                    &key);
+            shotcam::keepPath(*scene, shotcam::panelStartFrame(*scene, pi, fps) + frame, fps, filmStartOf(scene), &key,
+                              &after); // (round 4D)
             after.keys.append(key);
         }
         pushCameraEdit(scene, scene->camera, after,
@@ -8416,6 +8499,9 @@ void StoryboardPage::quickPlanKeys(QuickPlan *plan) const
         start.orbit = plan->frames3D.orbit; // an Orbit goes round, the others straight
         start.pivot = plan->frames3D.pivot;
         shotcam::keepOrbit(*scene, plan->endFrame, fps, film, &end); // an orbit that went on past the span goes on
+        // (round 4D) ...and so does its path. The move itself is the one its name says: START says no path (AsIn2D), so
+        // a Push In, a Truck or a Crane stays the straight line it is, whatever the moves beside it do.
+        shotcam::keepPath(*scene, plan->endFrame, fps, film, &end);
     }
     plan->after.keys.append(start);
     plan->after.keys.append(end);
@@ -8841,6 +8927,7 @@ void StoryboardPage::cameraContinue(int sceneIndex)
         after.keys[first].state = framing;
         after.keys[first].state3D = made.state3D;
     } else {
+        shotcam::keepPath(*scene, 0.0, fps, filmStartOf(scene), &made, &after); // a 3D scene's: a new move, curved (round 4D)
         after.keys.append(made);
     }
     pushCameraEdit(scene, scene->camera, after, QStringLiteral("Continue Camera"));
@@ -9182,10 +9269,12 @@ void StoryboardPage::cameraMarkKey()
         if (shotcam::keyIndexAtFrame(*scene, sceneFrame, fps, filmStart) >= 0)
             return;
         shotcam::SceneCamera after = scene->camera;
-        after.keys.append(shotcam::makePinnedKey(
+        shotcam::CameraKey marked = shotcam::makePinnedKey(
             filmStart + sceneFrame, fps,
             shotcam::toCameraSpace(*scene->panels.at(pi),
-                                   shotcam::evaluateAtPanel(*scene, pi, frame, fps, filmStart))));
+                                   shotcam::evaluateAtPanel(*scene, pi, frame, fps, filmStart)));
+        shotcam::keepPath(*scene, sceneFrame, fps, filmStart, &marked, &after); // a 3D scene's (round 4D)
+        after.keys.append(marked);
         pushCameraEdit(scene, scene->camera, after, QStringLiteral("Mark Camera Key"));
         sayNote(QStringLiteral("Camera key marked at %1")
                     .arg(shotcam::timecodeText(filmStart + int(sceneFrame), fps)));
@@ -9706,6 +9795,92 @@ private:
     QVector<EaseChoiceButton *> m_buttons;
 };
 
+// THE PATH, the popover's second row in a 3D scene (round 4D; Figma C4-1 section 4, approved 2026-12-08): "Path", then
+// Curved or Straight, drawn as the eases above them (the move's own marked the same way) and lined up under them. One
+// tap applies and closes. An Orbit's move goes round: both greyed, and why as their tooltip.
+class PathChoiceButton : public QAbstractButton
+{
+public:
+    PathChoiceButton(const QString &text, bool curved, const QSize &size, QWidget *parent)
+        : QAbstractButton(parent), m_curved(curved)
+    {
+        setObjectName(curved ? QStringLiteral("pathCurved") : QStringLiteral("pathStraight"));
+        setText(text);
+        setCheckable(true);
+        setFixedSize(size);
+        setAttribute(Qt::WA_Hover, true);
+        setCursor(Qt::PointingHandCursor);
+        QFont f = font();
+        f.setPixelSize(11);
+        setFont(f);
+    }
+    bool curved() const { return m_curved; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        if (!isEnabled())
+            p.setOpacity(0.4);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (isChecked()) {
+            p.setPen(QPen(SankoTimelineTheme::kClipSelectedBorder, 1.0));
+            p.setBrush(QColor(0x30, 0x2a, 0x48));
+        } else {
+            p.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1.0));
+            p.setBrush(underMouse() && isEnabled() ? QBrush(QColor(0x26, 0x26, 0x26)) : QBrush(Qt::NoBrush));
+        }
+        p.drawRoundedRect(r, 4, 4);
+        p.setPen(isChecked() ? QColor(Qt::white) : QColor(0xcc, 0xcc, 0xcc));
+        p.drawText(rect(), Qt::AlignCenter, text());
+    }
+
+private:
+    bool m_curved;
+};
+
+class PathChoiceRow : public QWidget
+{
+public:
+    PathChoiceRow(bool curved, bool orbit, bool locked, std::function<void(bool)> pick, QWidget *parent)
+        : QWidget(parent), m_pick(std::move(pick))
+    {
+        setObjectName(QStringLiteral("pathChoiceRow"));
+        auto *h = new QHBoxLayout(this);
+        h->setContentsMargins(6, 0, 6, 8);
+        h->setSpacing(4);
+        auto *label = new QLabel(QStringLiteral("Path"), this);
+        label->setObjectName(QStringLiteral("pathRowTitle"));
+        label->setFixedWidth(36); // an ease's button: the two choices stand under the other four
+        label->setStyleSheet(QStringLiteral("QLabel { color: #8a8a95; font-size: 10px; background: transparent; }"
+                                            "QLabel:disabled { color: #5c5c62; }"));
+        h->addWidget(label);
+        for (const bool c : {true, false}) {
+            auto *b = new PathChoiceButton(c ? QStringLiteral("Curved") : QStringLiteral("Straight"), c, QSize(76, 22), this);
+            const bool own = !orbit && c == curved;
+            b->setChecked(own);
+            b->setEnabled(!locked && !orbit);
+            connect(b, &QAbstractButton::clicked, this, [this, b, own](bool) {
+                b->setChecked(own); // the move's own stays marked until it changes
+                if (QWidget *popup = window(); popup != this && (popup->windowFlags() & Qt::Popup) == Qt::Popup) {
+                    popup->setAttribute(Qt::WA_NoMouseReplay, true); // closed from code (the UI rules, section 7)
+                    popup->close();
+                }
+                if (m_pick)
+                    m_pick(b->curved());
+            });
+            h->addWidget(b);
+        }
+        h->addStretch(1);
+        if (orbit || locked)
+            setToolTip(locked ? QStringLiteral("The CAMERA track is locked.") : QStringLiteral("This move is an Orbit: it goes round."));
+    }
+
+private:
+    std::function<void(bool)> m_pick;
+};
+
 // The popover itself: a rounded #161616 card with a #2A2A2A edge (the timeline's menus'
 // colours), closing on Esc, on a tap elsewhere (a popup's own rule) and after a pick.
 class EasePopover : public QWidget
@@ -9731,6 +9906,9 @@ protected:
     void keyPressEvent(QKeyEvent *e) override
     {
         if (e->key() == Qt::Key_Escape) {
+            // Closed by a key with the pen elsewhere: without this Qt hands the next press that closes a menu on to the
+            // canvas under it, and the camera moved (round 4D; the UI rules, section 7).
+            setAttribute(Qt::WA_NoMouseReplay, true);
             close();
             return;
         }
@@ -9766,6 +9944,13 @@ void StoryboardPage::onCameraEaseMark(int sceneIndex, int keyIndex, const QRect 
     v->addWidget(row);
     for (QAbstractButton *b : row->findChildren<QAbstractButton *>())
         b->setEnabled(!locked);
+    if (const shotcam::SceneCamera &camera = m_scenes.at(sceneIndex)->camera; camera.is3D) // its path (round 4D)
+        v->addWidget(new PathChoiceRow(shotcam::curvedMove(camera.keys.at(keyIndex)), camera.keys.at(keyIndex).orbit != 0.0,
+                                       locked,
+                                       [this, sceneIndex, keyIndex](bool curved) {
+                                           cameraSetKeyPath(sceneIndex, keyIndex, curved);
+                                       },
+                                       popover));
     sankopop::UndoKeys::watch(popover, [this](bool redo) { redo ? editRedo() : editUndo(); });
     popover->adjustSize();
     // Above the mark, centred on it; below it when the screen's top is too near.
@@ -17301,6 +17486,32 @@ void StoryboardPage::createCamera3DBar()
             bar->setFixedSize(bar->layout()->sizeHint());
         }
     };
+    // EXPLORE VIEW and TOP VIEW (round 4D; Figma C4-1 section 4: "a button in the 3D camera's bar"), after the bar's
+    // divider (the Camera bar's, 1 x 24): on while the canvas is that view, as Look At. No keys until the user names them
+    // (answer 11).
+    auto *viewsDivider = new QFrame(bar);
+    viewsDivider->setFixedSize(1, 24);
+    viewsDivider->setStyleSheet(divider->styleSheet());
+    row->addWidget(viewsDivider, 0, Qt::AlignVCenter);
+    auto setViewButton = [this, bar, row, lookAt](const QString &name, const QString &objectName,
+                                                  DrawingCanvas::SetView view) {
+        auto *b = new QToolButton(bar);
+        b->setObjectName(objectName);
+        b->setCheckable(true);
+        b->setFont(lookAt->font());
+        b->setText(name);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFixedHeight(30);
+        b->setToolTip(name);
+        b->setStyleSheet(lookAt->styleSheet());
+        row->addWidget(b, 0, Qt::AlignVCenter);
+        connect(b, &QToolButton::clicked, this, [this, view] { cameraSetViewButton(view); });
+        return b;
+    };
+    QToolButton *explore = setViewButton(QStringLiteral("Explore"), QStringLiteral("camera3DExplore"),
+                                         DrawingCanvas::SetView::Explore);
+    QToolButton *topView = setViewButton(QStringLiteral("Top View"), QStringLiteral("camera3DTopView"),
+                                         DrawingCanvas::SetView::Top);
     auto lensWords = [valueOf](bool withName) {
         const double mm = std::round(valueOf(3) * 10.0) / 10.0;
         const QString n = (mm == std::round(mm) ? QString::number(qRound(mm)) : QString::number(mm, 'f', 1))
@@ -17401,7 +17612,7 @@ void StoryboardPage::createCamera3DBar()
     };
     connect(lens, &QToolButton::clicked, this, [this, openBox] { afterKeyboardBack([openBox] { openBox(); }); });
 
-    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box, syncLookAt] {
+    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box, syncLookAt, explore, topView] {
         Scene *scene = nullptr;
         int pi = 0, frame = 0;
         const bool scene3D = cameraTarget(&scene, &pi, &frame) && scene->camera.is3D;
@@ -17424,6 +17635,15 @@ void StoryboardPage::createCamera3DBar()
         lens->setEnabled(scene3D && !covered);
         if (m_canvas && m_canvas->shotCameraPicking() && (!shown || covered))
             m_canvas->setShotCameraPicking(false); // Look At's picking goes with the bar
+        // Explore view and Top View go with it too, and with their scene: another one's set is another (round 4D). (The
+        // canvas tells this function when it changed: it is Camera by then.)
+        if (m_canvas && m_canvas->setView() != DrawingCanvas::SetView::Camera
+            && (!shown || covered || scene != m_setViewScene))
+            m_canvas->setSetView(DrawingCanvas::SetView::Camera);
+        for (QToolButton *b : {explore, topView})
+            b->setEnabled(scene3D && !covered);
+        explore->setChecked(m_canvas && m_canvas->setView() == DrawingCanvas::SetView::Explore);
+        topView->setChecked(m_canvas && m_canvas->setView() == DrawingCanvas::SetView::Top);
         syncLookAt(scene3D && !covered);
         if (*box && scene3D)
             (*box)->showValue(qRound(valueOf(3)), lensWords(false));

@@ -118,6 +118,8 @@ struct Host::Private
         f.notes = kept.model.notes;
         f.radius = kept.model.radius();
         f.lowest = kept.model.boundsMin.y();
+        const QVector3D half = (kept.model.boundsMax - kept.model.boundsMin) * 0.5f;
+        f.half = shotcam::Vec3(half.x(), half.y(), half.z());
         facts.insert(k, f);
         return &models.insert(k, kept)->model;
     }
@@ -555,9 +557,14 @@ void Host::close()
     d->renderer.reset();
 }
 
-QImage Host::shot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
+QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
                     bool cover, double at, QString *error)
 {
+    // Explore view's own order of the layers (round 4D; exploreOrder): a copy of the panel, its pixels shared.
+    std::unique_ptr<Panel> ordered;
+    if (view.picture == shotcam::SetPicture::Explore)
+        ordered = std::make_unique<Panel>(shotcam::exploreOrder(asked, view.camera, view.world));
+    const Panel &panel = ordered ? *ordered : asked;
     // THE SET: each 3D layer of the panel as a model where decision 7 stands it - when OpenGL can draw it. Without
     // (answer 10), or for a model that cannot be read, the layer's last picture stands as a card.
     QVector<shotcam::SetLayer> set;
@@ -586,6 +593,9 @@ QImage Host::shot3D(const Panel &panel, const shotcam::Stage &stage, const shotc
     shotcam::Shot3DOptions options;
     options.at = at;
     options.cover = cover;
+    options.picture = view.picture; // Explore view's, Top View's (round 4D), or the shot
+    if (view.picture == shotcam::SetPicture::Explore) // each drawing behind what is nearer than it
+        options.visibility = shotcam::Visibility::DepthTested;
     ++d->shots3D;
     return shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, nullptr, error);
 }
@@ -721,6 +731,19 @@ bool rayMeetsModel(const Layer &layer, const shotcam::World &world, const shotca
                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half)
 {
     return Host::instance().rayMeets(layer, world, from, way, along, on, half);
+}
+
+bool modelHalf(const Layer &layer, shotcam::Vec3 *half)
+{
+    if (!layer.is3D() || layer.model.file.isEmpty())
+        return false;
+    Host &host = Host::instance();
+    ModelFacts facts = host.known(layer.model.file);
+    if (!facts.ok && facts.error.isEmpty()) // (a file that could not be read is not read again: its error is known)
+        facts = host.read(layer.model.file);
+    if (facts.ok)
+        *half = facts.half;
+    return facts.ok;
 }
 
 QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,

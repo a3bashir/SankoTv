@@ -63,6 +63,7 @@ struct ModelFacts
     QStringList notes;          // what of the file is not shown, in plain words
     float radius = 0.0f;        // of the ball around it, in its own units (round 3C: the fitted distance)
     float lowest = 0.0f;        // its lowest point's height, in its own units (the 3D bar's Ground)
+    shotcam::Vec3 half;         // the half of the box around it, in its own units (round 4D: its place on Top View's plan)
 };
 
 // THE 3D VIEW'S NUMBERS, AS SHOWN AND AS KEPT (round 3C; Figma C3-2 sections 1 and 7): orbit and roll run
@@ -248,5 +249,7 @@ QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam
 double modelDistance(const Layer &layer, const QSize &frame);
 bool rayMeetsModel(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half);
+// The half of a 3D layer's model's box, in its own units (round 4D; shotcam::ModelEyes::half): the app's own thread.
+bool modelHalf(const Layer &layer, shotcam::Vec3 *half);
 
 } // namespace layer3d

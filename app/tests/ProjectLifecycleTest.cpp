@@ -48799,10 +48799,11 @@ void run3bPass(const QString &scratch)
                              "lens 35, distance 0); its picture is a file like any layer's"),
               // (The newest is group animation's 10 since round GA-a, 2026-12-04 - the user's answer 5 to GA-1 - and the
               // 3D camera's 11 since round 4B, 2026-12-14, and Look At's 12 since round 4C, 2026-12-16 - until then
-              // this line read kFileVersionNewest == kFileVersionCamera3D; a project with a 3D layer, no group's motion
-              // and no 3D scene stays 9.)
+              // this line read kFileVersionNewest == kFileVersionCamera3D; and the camera path's 13 since round 4D,
+              // 2026-12-17 - until then kFileVersionNewest == kFileVersionCameraTarget; a project with a 3D layer, no
+              // group's motion and no 3D scene stays 9.)
               saved && root.value(QStringLiteral("version")).toInt() == 9 && ProjectIO::kFileVersion3DLayers == 9
-                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraTarget && ProjectIO::kFileVersionCycles == 8
+                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraPath && ProjectIO::kFileVersionCycles == 8
                   && entry.value(QStringLiteral("type")).toString() == QLatin1String("model3d")
                   && model.value(QStringLiteral("file")).toString() == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
                   && model.value(QStringLiteral("orbit")).toDouble(-1) == 0.0 && model.value(QStringLiteral("tilt")).toDouble(-1) == 0.0
@@ -59567,7 +59568,9 @@ void runGroupAnimPass(const QString &scratch)
 
     // (ga-9) THE FILE: version 10 only with a group's motion (the user's answer 5); it opens again with the same keys.
     // (Since round 4B there is the 3D camera's 11, written only with a 3D scene, and since round 4C Look At's 12, the
-    // newest - until then the line below read kFileVersionNewest == kFileVersionCamera3D: this project has neither, so 10.)
+    // newest - until then the line below read kFileVersionNewest == kFileVersionCamera3D - and since round 4D, 2026-12-17,
+    // the camera path's 13, the newest - until then kFileVersionNewest == kFileVersionCameraTarget: this project has none
+    // of the three, so 10.)
     {
         const QString saved = dir + QStringLiteral("/Saved.sankotv");
         const bool ok = rp->window.saveProjectForTest(saved);
@@ -59576,8 +59579,9 @@ void runGroupAnimPass(const QString &scratch)
         const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
         const QJsonObject motion = objects.value(QStringLiteral("Ball")).value(QStringLiteral("motion")).toObject();
         const bool written = ok && root.value(QStringLiteral("version")).toInt() == 10
-            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraTarget
+            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCameraPath
             && ProjectIO::kFileVersionCamera3D == 11 && ProjectIO::kFileVersionCameraTarget == 12
+            && ProjectIO::kFileVersionCameraPath == 13
             && ProjectIO::kFileVersionGroupMotion > ProjectIO::kFileVersion3DLayers
             && motion.value(QStringLiteral("animate")).toBool() && motion.value(QStringLiteral("keys")).toArray().size() == 2
             && !objects.value(QStringLiteral("Kite")).contains(QStringLiteral("motion"));
@@ -69149,6 +69153,764 @@ void run4cPass(const QString &scratch)
     finish();
 }
 
+// (l4d) ROUND 4D (2026-12-17; Figma C4-1 section 4, approved 2026-12-08): a 3D move's smooth path and its "Path" row in the
+// Ease popover, Explore view, Top View and its path's points dragged. Every control pressed the user's way; no check is
+// judged by the clock. SANKO_LIFECYCLE_ONLY=l4d runs it alone.
+namespace l4d {
+// Scene 1, ROOM: three panels of 24 frames at 1280 x 720, each the paper and Hero, a card left of the middle on the picture
+// plane. Scene 2, STREET: two such panels with three 2D camera keys - a push-in, a slide and a roll.
+QString writeSet(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Paths.sankotv");
+    QVector<Scene *> scenes;
+    for (int s = 0; s < 2; ++s) {
+        Scene *scene = new Scene;
+        scene->number = s + 1;
+        scene->location = s ? QStringLiteral("STREET") : QStringLiteral("ROOM");
+        for (int i = 0; i < (s ? 2 : 3); ++i) {
+            Panel *panel = makeBlankPanel(l3::kFrame);
+            panel->layers.removeLast();
+            Layer hero = makeRasterLayer(QStringLiteral("Hero"), l3::kFrame);
+            QPainter p(&hero.image);
+            p.fillRect(QRect(240, 260, 120, 200), QColor(240, 150, 60));
+            p.end();
+            panel->layers << hero;
+            panel->activeLayerIndex = 1;
+            panel->setLength(24, 24);
+            scene->panels << panel;
+        }
+        if (s) {
+            for (int i = 0; i < 3; ++i) {
+                shotcam::CameraKey k;
+                k.panelUid = scene->panels.at(i / 2)->uid.value();
+                k.at = i == 1 ? 0.75 : i == 2 ? 0.5 : 0.0; // frames 0, 18 and 36
+                k.state.cx = 640.0 + (i == 1 ? 80.0 : 0.0);
+                k.state.cy = 360.0;
+                k.state.zoom = 1.0 + 0.4 * i;
+                k.state.rotation = 6.0 * i;
+                scene->camera.keys << k;
+            }
+        }
+        scenes << scene;
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Paths");
+    data.fps = 24;
+    data.canvasSize = l3::kFrame;
+    data.scenes = scenes;
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    qDeleteAll(scenes);
+    return path;
+}
+QString pathName(shotcam::MovePath p)
+{
+    return p == shotcam::MovePath::Curved ? QStringLiteral("curved")
+                                          : p == shotcam::MovePath::Straight ? QStringLiteral("straight") : QStringLiteral("as in 2D");
+}
+} // namespace l4d
+
+void run4dPass(const QString &scratch)
+{
+    using namespace workspace;
+    using shotcam::Vec3;
+    using View = DrawingCanvas::SetView;
+    out() << "--- (l4d) round 4D: the smooth path, Explore view and Top View ---" << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4d");
+    const QString project = l4d::writeSet(dir);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    Scene *street = rp->ok ? rp->window.scenesForTest().value(1) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *brushBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *bar3D = rp->ok ? rp->storyboard->camera3DBarForTest() : nullptr;
+    auto barChild = [&](const char *name) { return camBar ? camBar->findChild<QWidget *>(QLatin1String(name)) : nullptr; };
+    auto button = [&](const char *name) { return bar3D ? bar3D->findChild<QToolButton *>(QLatin1String(name)) : nullptr; };
+    QWidget *switch3D = barChild("cam3D"), *animate = barChild("camAnimate"), *stayInside = barChild("camStayInside");
+    QToolButton *lookAt = button("camera3DLookAt"), *explore = button("camera3DExplore"), *topView = button("camera3DTopView");
+    if (!wrote || !stack || !scene || !street || scene->panels.size() != 3 || street->camera.keys.size() != 3 || !win || !camBtn
+        || !brushBtn || !switch3D || !animate || !stayInside || !lookAt || !explore || !topView) {
+        check(QStringLiteral("(l4d) the fixture opens: two scenes, the Camera bar, the 3D camera's bar with Explore and Top View"),
+              false, QStringLiteral("figure %1, rig %2, scenes %3 %4, Look At %5, Explore %6, Top View %7").arg(wrote).arg(rp->ok)
+                         .arg(scene != nullptr).arg(street != nullptr).arg(lookAt != nullptr).arg(explore != nullptr)
+                         .arg(topView != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const int fps = 24;
+    DrawingCanvas *canvas = rp->canvas;
+    auto canvasHasKeys = [&] {
+        return QGuiApplication::focusWindow() == rp->window.windowHandle() && QApplication::focusWidget() == canvas;
+    };
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto note = [&] { return canvas->noteBarText(); };
+    auto clearNote = [&] {
+        canvas->expireNoteForTest();
+        pump(30);
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+    };
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto penDown = [&](const QPointF &from, const QPointF &to) { // pressed at `from`, dragged to `to`, still held
+        pen(from, Qt::NoButton);
+        pen(from, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            pen(from + (to - from) * (i / 6.0), Qt::LeftButton);
+    };
+    auto penDrag = [&](const QPointF &from, const QPointF &to) {
+        penDown(from, to);
+        pen(to, Qt::NoButton);
+        settle();
+    };
+    auto keyEdge = [&](bool down, int k) { // a key held, as the keyboard sends it
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+            nullptr, down ? QEvent::KeyPress : QEvent::KeyRelease, k, Qt::NoModifier);
+        pump(40);
+    };
+    auto wheel = [&](const QPointF &at, int steps) { // Ctrl + wheel, as the window system sends it
+        const QPointF global = canvas->mapToGlobal(at);
+        QWindowSystemInterface::handleWheelEvent(win, global - QPointF(win->mapToGlobal(QPoint(0, 0))), global, QPoint(),
+                                                 QPoint(0, 120 * steps), Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        settle();
+    };
+    auto selectPanel = [&](int flat) {
+        emit rp->animatic->panelSelectRequested(flat);
+        pump(300);
+    };
+    auto atFrame = [&](int panelIndex, int frame) {
+        rp->animatic->setPlayheadForTest(panelIndex, qRound((frame + 0.5) * 1000.0 / fps));
+        settle();
+    };
+    auto camAt = [&](int panelIndex, int frame) {
+        const shotcam::CameraState s = shotcam::evaluateAtPanel(*scene, panelIndex, frame, fps, 0);
+        return s.view3D ? s.view3D->camera : shotcam::CameraState3D();
+    };
+    auto keyIndexAt = [&](int frame) { return shotcam::keyIndexAtFrame(*scene, frame, fps, 0); };
+    auto shot = [&](int panelIndex, int frame) {
+        const Panel *p = scene->panels.at(panelIndex);
+        return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, panelIndex, frame, fps, 0), p->stage(), p->stage().frame, 0.0);
+    };
+    auto grab = [&] {
+        canvas->repaint();
+        return canvas->grab().toImage();
+    };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    auto json = [&] { return QJsonDocument(shotcam::toJson(*scene)).toJson(QJsonDocument::Compact); };
+    auto globalRect = [](const QWidget *w) { return QRect(w->mapToGlobal(QPoint(0, 0)), w->size()); };
+    const QString pictures = qEnvironmentVariable("SANKO_4C2_PICTURES"); // PICTURES, only when asked for (they judge nothing)
+    auto picture = [&](QWidget *w, const QString &name) {
+        if (!pictures.isEmpty())
+            w->grab().save(pictures + QLatin1Char('/') + name + QStringLiteral(".png"));
+    };
+    auto viewIs = [&](View v, const QString &painted) {
+        canvas->repaint();
+        return canvas->setView() == v && canvas->setViewPaintedForTest() == painted
+            && explore->isChecked() == (v == View::Explore) && topView->isChecked() == (v == View::Top);
+    };
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    const QString exploreSays = QStringLiteral("Explore view") + dot + QStringLiteral("looking around: the shot does not change") + dot
+        + QStringLiteral("Esc: back to the camera");
+    const QString topSays = QStringLiteral("Top view") + dot
+        + QStringLiteral("the set from above: drag a key's point to move the camera there") + dot
+        + QStringLiteral("Esc: back to the camera");
+
+    // THE SET: scene 1 switched to 3D with the Camera bar's switch, the figure imported into panel 1 at its real size, 5 m
+    // away. The canvas's own view: nearer than fitted, off the middle, turned 12 degrees.
+    press(camBtn);
+    press(switch3D);
+    bool set = scene->camera.is3D && rp->storyboard->importModelFile(figure);
+    pump(300);
+    if (set)
+        scene->panels.at(0)->layers[scene->panels.at(0)->activeLayerIndex].name = QStringLiteral("Statue");
+    press(camBtn);
+    canvas->placeViewForTest(0.62, scene->panels.at(0)->stage().frameCentre(),
+                             QPointF(canvas->width() / 2.0 - 30.0, canvas->height() / 2.0 + 18.0));
+    settle();
+    Vec3 statue;
+    for (const Layer &l : scene->panels.at(0)->layers)
+        if (l.name == QLatin1String("Statue"))
+            set = shotcam::layerPlace(*scene->panels.at(0), l, 0.0, shotcam::sceneWorld(*scene), true, Vec3(), &statue) && set;
+    const int base = stack->index();
+    set = set && bar3D->isVisible() && explore->isVisible() && topView->isVisible();
+    check(QStringLiteral("(l4d) the set is made: a 3D scene with the figure 5 m away in panel 1, the 3D camera's bar with its two new "
+                         "buttons"),
+          set && qAbs(statue.z + 5.0) < 0.01 && qAbs(statue.x) < 0.01,
+          QStringLiteral("figure at %1,%2,%3, bar %4").arg(statue.x).arg(statue.y).arg(statue.z).arg(bar3D->isVisible()));
+    if (!set) {
+        finish();
+        return;
+    }
+
+    // ---- (l4d-1) THE TWO BUTTONS, AND THE WAYS OUT.
+    {
+        const bool named = explore->text() == QLatin1String("Explore") && explore->toolTip() == QLatin1String("Explore")
+            && topView->text() == QLatin1String("Top View") && topView->toolTip() == QLatin1String("Top View")
+            && !explore->isChecked() && !topView->isChecked();
+        const QRect onScreen = globalRect(canvas), bar = globalRect(bar3D);
+        const bool placed = globalRect(explore).left() > globalRect(lookAt).right()
+            && globalRect(topView).left() > globalRect(explore).right() && bar.left() >= onScreen.left() && bar.right() <= onScreen.right();
+        picture(bar3D, QStringLiteral("bar_4D_off"));
+        clearNote();
+        const QString own = note();
+        press(explore);
+        const bool exploring = viewIs(View::Explore, QStringLiteral("explore"));
+        const QString says1 = note();
+        const bool keys1 = l3k::until(canvasHasKeys);
+        picture(bar3D, QStringLiteral("bar_4D_explore"));
+        press(topView);
+        const bool over = viewIs(View::Top, QStringLiteral("top"));
+        const QString says2 = note();
+        const bool keys2 = l3k::until(canvasHasKeys);
+        l3k::key(Qt::Key_Escape);
+        settle();
+        const bool escaped = viewIs(View::Camera, QString());
+        clearNote();
+        const QString ownAgain = note();
+        check(QStringLiteral("(l4d-1) EXPLORE AND TOP VIEW, IN THE 3D CAMERA'S BAR AFTER LOOK AT, PRESSED THE USER'S WAY: each button's "
+                             "tooltip is its name, the bar stays inside the canvas; a press turns the whole canvas into that view and "
+                             "the button on, a press on the other changes to it, and the status bar says which view is on for as long "
+                             "as it is; the canvas has the keyboard, and Esc goes back to the camera, its own note again; nothing is "
+                             "changed"),
+              named && placed && exploring && says1 == exploreSays && keys1 && over && says2 == topSays && keys2 && escaped
+                  && ownAgain == own && own != exploreSays && stack->index() == base,
+              QStringLiteral("named %1, placed %2, exploring %3 '%4' keys %5, top %6 '%7' keys %8, Esc %9, note '%10'").arg(named)
+                  .arg(placed).arg(exploring).arg(says1).arg(keys1).arg(over).arg(says2).arg(keys2).arg(escaped).arg(ownAgain));
+
+        // THE WAYS OUT, each from Top View (and the last from Explore view): the button again, another tool, Look At, 2D, a
+        // panel of another scene, the preview over the canvas. A panel of the same scene keeps the view.
+        QStringList out;
+        auto leaves = [&](const QString &how, View v, const std::function<void()> &way, const std::function<void()> &back) {
+            press(v == View::Top ? topView : explore);
+            const bool on = canvas->setView() == v;
+            way();
+            const bool off = canvas->setView() == View::Camera;
+            back();
+            if (!on || !off)
+                out << how + QStringLiteral(": on %1, off %2").arg(on).arg(off);
+        };
+        auto nothing = [] {};
+        leaves(QStringLiteral("the button again"), View::Top, [&] { press(topView); }, nothing);
+        leaves(QStringLiteral("the Brush"), View::Top, [&] { press(brushBtn); }, [&] { press(camBtn); });
+        leaves(QStringLiteral("Look At"), View::Top, [&] { press(lookAt); }, [&] { l3k::key(Qt::Key_Escape); settle(); });
+        leaves(QStringLiteral("2D"), View::Top, [&] { press(switch3D); }, [&] { backTo(base); });
+        leaves(QStringLiteral("another scene"), View::Top, [&] { selectPanel(3); }, [&] { selectPanel(0); });
+        leaves(QStringLiteral("the preview"), View::Explore,
+               [&] {
+                   rp->animatic->togglePlay();
+                   pump(80);
+                   rp->animatic->togglePlay();
+                   pump(60);
+               },
+               [&] {
+                   rp->animatic->leavePreview();
+                   settle();
+               });
+        press(explore);
+        selectPanel(1);
+        settle();
+        const bool kept = viewIs(View::Explore, QStringLiteral("explore"));
+        press(explore);
+        selectPanel(0);
+        settle();
+        check(QStringLiteral("(l4d-1) THE WAYS OUT: the button again, another tool, Look At (it picks on the camera's picture), the 2D "
+                             "camera, a panel of another scene and the preview over the canvas each go back to the camera's own view; "
+                             "control: another panel of the same scene keeps the view"),
+              out.isEmpty() && kept && canvas->setView() == View::Camera && stack->index() == base && scene->camera.is3D,
+              QStringLiteral("%1; another panel kept it %2; steps %3").arg(out.join(QStringLiteral("; "))).arg(kept)
+                  .arg(stack->index() - base));
+    }
+
+    // ---- (l4d-2) THE KEYS MADE THE USER'S WAY: their moves are curved; the Path row in the Ease popover.
+    press(animate);
+    press(stayInside); // off: the whole drawing is in the frame, so inside the artwork the camera has nowhere to slide
+    {
+        const QRectF frame = canvas->shotCameraQuadForTest().boundingRect();
+        const QPointF mid(frame.left() + frame.width() * 0.15, frame.center().y()); // in the frame, clear of the gizmo's rings
+        auto slide = [&](int panelIndex, const QPointF &by) {
+            selectPanel(panelIndex);
+            atFrame(panelIndex, 0);
+            penDrag(mid, mid + by);
+        };
+        slide(0, QPointF(60, 10));
+        slide(1, QPointF(-130, 30));
+        slide(2, QPointF(-70, -50)); // on the same way and down again: a corner, not a turn back (that one is straight)
+        selectPanel(0);
+        atFrame(0, 0);
+    }
+    rp->timeline->setZoomForTest(400);
+    pump(150);
+    auto markOf = [&](int from) { // the ease's mark after key `from` of scene 1, in the timeline's drawing
+        for (const QVariant &v : rp->timeline->cameraSegmentsForTest())
+            if (v.toMap().value(QStringLiteral("scene")).toInt() == 0 && v.toMap().value(QStringLiteral("from")).toInt() == from)
+                return v.toMap().value(QStringLiteral("markRect")).toRectF();
+        return QRectF();
+    };
+    auto popover = [&] { return rp->storyboard->easePopoverForTest(); };
+    auto openMark = [&](int from) {
+        l3k::penClick(rp->surface, markOf(from).center());
+        l3k::until([&] { return popover() != nullptr; }, 60);
+        return popover() != nullptr;
+    };
+    auto closePopover = [&] {
+        if (popover())
+            l3k::key(Qt::Key_Escape);
+        l3k::until([&] { return popover() == nullptr; }, 60);
+    };
+    auto choice = [&](const char *name) { return popover() ? popover()->findChild<QAbstractButton *>(QLatin1String(name)) : nullptr; };
+    auto rowTip = [&] {
+        QWidget *row = popover() ? popover()->findChild<QWidget *>(QStringLiteral("pathChoiceRow")) : nullptr;
+        return row ? row->toolTip() : QStringLiteral("no row");
+    };
+    const int keyed = stack->index();
+    {
+        const QVector<shotcam::CameraKey> keys = scene->camera.keys;
+        QStringList paths;
+        for (const shotcam::CameraKey &k : keys)
+            paths << l4d::pathName(k.path);
+        const bool made = keys.size() == 3 && paths == QStringList({QStringLiteral("curved"), QStringLiteral("curved"), QStringLiteral("as in 2D")});
+        const Vec3 a = camAt(0, 0).place, b = camAt(1, 0).place, middle = camAt(0, 12).place;
+        auto offLine = [&](const Vec3 &p) { return (p - a).cross(b - a).length() / qMax(1e-9, (b - a).length()); };
+        check(QStringLiteral("(l4d-2) A NEW MOVE IN A 3D SCENE IS CURVED: Animate on, the camera slid with the pen at the first frame of "
+                             "each panel - three keys, both moves curved, and halfway to the second key the camera is off the straight "
+                             "line between the first two"),
+              made && offLine(middle) > 0.005 && (b - a).length() > 0.2,
+              QStringLiteral("%1 keys: %2; %3 m off a line of %4 m").arg(keys.size()).arg(paths.join(QStringLiteral(", ")))
+                  .arg(offLine(middle)).arg((b - a).length()));
+        if (keys.size() != 3) { // nothing below has a path to look at
+            finish();
+            return;
+        }
+
+        const bool opened = openMark(0);
+        QAbstractButton *curved = choice("pathCurved"), *straight = choice("pathStraight");
+        const bool shows = opened && curved && straight && curved->isChecked() && !straight->isChecked() && curved->isEnabled()
+            && straight->isEnabled() && curved->text() == QLatin1String("Curved") && straight->text() == QLatin1String("Straight")
+            && rowTip().isEmpty() && popover()->findChildren<QAbstractButton *>(QStringLiteral("easeChoice")).size() == 5;
+        const QRect mark(rp->surface->mapToGlobal(markOf(0).topLeft().toPoint()), markOf(0).size().toSize());
+        const bool above = opened && popover()->geometry().bottom() < mark.top();
+        if (opened)
+            picture(popover(), QStringLiteral("popover_path"));
+        clearNote();
+        const int steps = stack->index();
+        if (straight)
+            l3k::penClick(straight, QPointF(straight->rect().center()));
+        settle();
+        const QString said = note();
+        const bool changed = !popover() && scene->camera.keys.at(0).path == shotcam::MovePath::Straight
+            && scene->camera.keys.at(1).path == shotcam::MovePath::Curved && stack->index() == steps + 1
+            && stepText() == QLatin1String("Camera Path") && offLine(camAt(0, 12).place) < 1e-9;
+        const bool reopened = openMark(0);
+        const bool marks = reopened && choice("pathStraight") && choice("pathStraight")->isChecked() && !choice("pathCurved")->isChecked();
+        l3k::key(Qt::Key_Z, Qt::ControlModifier); // with the popover open: it closes, and the step is undone
+        settle();
+        const bool undone = !popover() && stack->index() == steps && scene->camera.keys.at(0).path == shotcam::MovePath::Curved
+            && (camAt(0, 12).place - middle).length() < 1e-12;
+        check(QStringLiteral("(l4d-2) THE PATH ROW IN THE EASE POPOVER (a tap on the move's mark on the CAMERA row): under the five eases, "
+                             "Curved and Straight, the move's own marked; a tap on Straight closes it and the camera goes in a straight "
+                             "line there - one undo step, \"Camera Path\", the grey note \"The move after key 1 is straight\"; opened "
+                             "again Straight is marked, and Ctrl+Z closes it and brings the curve back"),
+              shows && above && changed && said == QLatin1String("The move after key 1 is straight") && marks && undone,
+              QStringLiteral("shows %1, above %2, changed %3, note '%4', marks %5, undone %6").arg(shows).arg(above).arg(changed)
+                  .arg(said).arg(marks).arg(undone));
+
+        // Greyed, and why: an Orbit's move; the CAMERA track locked. A 2D scene's popover has no such row.
+        scene->camera.keys[0].orbit = 90.0;
+        scene->camera.keys[0].pivot = statue;
+        openMark(0);
+        const QString orbitTip = rowTip();
+        const bool orbitOff = choice("pathCurved") && !choice("pathCurved")->isEnabled() && !choice("pathStraight")->isEnabled()
+            && !choice("pathCurved")->isChecked() && !choice("pathStraight")->isChecked();
+        closePopover();
+        scene->camera.keys[0] = keys.at(0);
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, true);
+        openMark(0);
+        const QString lockTip = rowTip();
+        const bool lockOff = choice("pathCurved") && !choice("pathCurved")->isEnabled() && !choice("pathStraight")->isEnabled();
+        closePopover();
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, false);
+        bool flat = false;
+        for (const QVariant &v : rp->timeline->cameraSegmentsForTest())
+            if (v.toMap().value(QStringLiteral("scene")).toInt() == 1 && v.toMap().value(QStringLiteral("from")).toInt() == 0) {
+                l3k::penClick(rp->surface, v.toMap().value(QStringLiteral("markRect")).toRectF().center());
+                flat = l3k::until([&] { return popover() != nullptr; }, 60) && rowTip() == QLatin1String("no row")
+                    && popover()->findChildren<QAbstractButton *>(QStringLiteral("easeChoice")).size() == 5;
+            }
+        closePopover();
+        check(QStringLiteral("(l4d-2) THE PATH ROW GREYED, AND WHY: on an Orbit's move both choices are off and neither marked, the "
+                             "tooltip \"This move is an Orbit: it goes round.\"; under the CAMERA lock \"The CAMERA track is locked.\"; "
+                             "control: a 2D scene's popover has the five eases and no such row"),
+              orbitOff && orbitTip == QLatin1String("This move is an Orbit: it goes round.") && lockOff
+                  && lockTip == QLatin1String("The CAMERA track is locked.") && flat && stack->index() == steps,
+              QStringLiteral("orbit off %1 '%2', lock off %3 '%4', 2D %5").arg(orbitOff).arg(orbitTip).arg(lockOff).arg(lockTip)
+                  .arg(flat));
+    }
+    rp->timeline->setZoomForTest(100);
+    selectPanel(0);
+    atFrame(0, 0);
+    {
+        // The popover was closed with Esc just above, the pen on the timeline: outside it. Closed so with no word to
+        // Qt, the next press that closes a menu was handed on to the canvas (found by (ct), late in the full run).
+        const int steps = stack->index();
+        const QRectF frame = canvas->shotCameraQuadForTest().boundingRect();
+        const QPointF mid(frame.left() + frame.width() * 0.15, frame.center().y());
+        const QPointF g0 = QPointF(canvas->mapToGlobal(mid.toPoint())), g1 = g0 + QPointF(40, 0);
+        auto mouse = [&](QWindow *to, const QPointF &global, QEvent::Type type, Qt::MouseButtons buttons) {
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+                to, global - QPointF(to->mapToGlobal(QPoint(0, 0))), global, buttons, Qt::LeftButton, type);
+        };
+        QMenu menu(canvas);
+        menu.addAction(QStringLiteral("Show Grid"));
+        menu.popup(canvas->mapToGlobal(QPoint(12, 12)));
+        pump(120);
+        const bool opened = menu.isVisible();
+        mouse(menu.windowHandle(), g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        pump(60);
+        const bool dragging = canvas->shotCameraDraggingForTest();
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        const bool closed = !menu.isVisible();
+        const int after = stack->index();
+        backTo(steps);
+        pump(QApplication::doubleClickInterval() + 50);
+        mouse(win, g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        const int plain = stack->index();
+        backTo(steps);
+        check(QStringLiteral("(l4d-2) ESC CLOSES THE EASE POPOVER AND LEAVES NO PRESS BEHIND: the next click that closes a menu over "
+                             "the camera's frame does not move the camera; control: the same click with no menu open does, one undo "
+                             "step"),
+              opened && closed && !dragging && after == steps && plain == steps + 1,
+              QStringLiteral("opened %1, closed %2, dragging %3, steps %4 then %5, with no menu %6").arg(opened).arg(closed)
+                  .arg(dragging).arg(steps).arg(after).arg(plain));
+    }
+    pump(QApplication::doubleClickInterval() + 50);
+
+    // ---- (l4d-3) EXPLORE VIEW LOOKS, AND NEVER WRITES: with Animate on, where any drag of the camera would make a key.
+    {
+        keyEdge(true, Qt::Key_R); // the canvas's own view turned first, with the pen and R: it comes back as it was
+        penDrag(QPointF(canvas->width() * 0.75, canvas->height() * 0.4), QPointF(canvas->width() * 0.75 + 20.0, canvas->height() * 0.6));
+        keyEdge(false, Qt::Key_R);
+        settle();
+        const double turned = canvas->viewRotation();
+        const QTransform viewWas = canvas->viewTransformForTest();
+        pen(QPointF(8, 8), Qt::NoButton);
+        const QImage was = grab(), shotWas = shot(0, 0);
+        const QByteArray keysWere = json();
+        const int steps = stack->index();
+        press(explore);
+        const shotcam::CameraState3D opens = canvas->exploreEyeForTest();
+        const QImage opened = grab();
+        picture(canvas, QStringLiteral("explore"));
+        // The set is in sight: the drawing's orange and the figure's grey, each where it stands.
+        auto seenAt = [&](const Vec3 &place) {
+            const QPoint at = (canvas->setPointForTest(place) * opened.devicePixelRatio()).toPoint();
+            return opened.valid(at) ? opened.pixelColor(at) : QColor();
+        };
+        const QColor cardSeen = seenAt(Vec3((300 - 640) * shotcam::sceneWorld(*scene).metresPerPixel(), 0.0, -5.0)), figureSeen = seenAt(statue);
+        const bool inSight = cardSeen.isValid() && qAbs(cardSeen.red() - 240) < 12 && qAbs(cardSeen.green() - 150) < 12
+            && qAbs(cardSeen.blue() - 60) < 12 && figureSeen.isValid() && figureSeen.red() > 80
+            && qAbs(figureSeen.red() - figureSeen.blue()) < 12;
+        const QPointF mid(canvas->width() / 2.0, canvas->height() / 2.0);
+        QStringList stood;
+        auto eyeAfter = [&](const char *what, const std::function<void()> &act, bool moves) {
+            const shotcam::CameraState3D before = canvas->exploreEyeForTest();
+            act();
+            const shotcam::CameraState3D now = canvas->exploreEyeForTest();
+            const bool moved = !((now.place - before.place).length() < 1e-9 && now.pan == before.pan && now.tilt == before.tilt);
+            if (moved != moves)
+                stood << QLatin1String(what);
+            return now;
+        };
+        eyeAfter("a plain drag", [&] { penDrag(mid, mid + QPointF(90, 40)); }, false);
+        const shotcam::CameraState3D round = eyeAfter("R held and dragged", [&] {
+            keyEdge(true, Qt::Key_R);
+            penDrag(mid, mid + QPointF(100, 0));
+            keyEdge(false, Qt::Key_R);
+            settle();
+        }, true);
+        const double roundBy = std::remainder(round.pan - opens.pan, 360.0);
+        const QPointF figureAt = canvas->setPointForTest(statue);
+        eyeAfter("Space held and dragged", [&] {
+            keyEdge(true, Qt::Key_Space);
+            penDrag(mid, mid + QPointF(70, -30));
+            keyEdge(false, Qt::Key_Space);
+            settle();
+        }, true);
+        const QPointF slid = canvas->setPointForTest(statue) - figureAt;
+        const shotcam::CameraState3D beforeZoom = canvas->exploreEyeForTest();
+        const shotcam::CameraState3D nearer = eyeAfter("Ctrl and the wheel", [&] { wheel(mid, 3); }, true);
+        const bool near1 = (nearer.place - statue).length() < (beforeZoom.place - statue).length() * 0.75;
+        const bool stays = canvas->setView() == View::Explore;
+        picture(canvas, QStringLiteral("explore_nearer"));
+        const bool wrote = stack->index() != steps || json() != keysWere || l4b::pixelsApart(shot(0, 0), shotWas, 0) != 0;
+        l3k::key(Qt::Key_Escape);
+        settle();
+        pen(QPointF(8, 8), Qt::NoButton);
+        const QImage back = grab();
+        const int apart = l4b::pixelsApart(back, was, 0), opensApart = l4b::pixelsApart(opened, was, 8);
+        check(QStringLiteral("(l4d-3) EXPLORE VIEW LOOKS ROUND THE SET: it opens 35 degrees round to the camera's right and 25 above, looking "
+                             "back at the set - the drawing and the 3D model are in sight where they stand; with R held a drag goes round "
+                             "the set (100 px, 40 degrees), with Space it slides with the pen, Ctrl and the wheel go nearer; a plain drag "
+                             "does nothing"),
+              stood.isEmpty() && qAbs(opens.tilt + 25.0) < 1e-9 && qAbs(opens.pan + 35.0) < 1e-9 && inSight
+                  && qAbs(qAbs(roundBy) - 40.0) < 0.5 && std::hypot(slid.x() - 70.0, slid.y() + 30.0) < 12.0 && near1 && stays,
+              QStringLiteral("not as said: %1; opens pan %2 tilt %3; round %4; slid %5,%6; nearer %7; the drawing %8, the model %9")
+                  .arg(stood.join(QStringLiteral(", "))).arg(opens.pan).arg(opens.tilt).arg(roundBy).arg(slid.x()).arg(slid.y())
+                  .arg(near1).arg(cardSeen.name(), figureSeen.name()));
+        check(QStringLiteral("(l4d-3) IT NEVER WRITES A KEY, AND THE CANVAS'S OWN VIEW COMES BACK EXACTLY: with Animate on, after all of "
+                             "that - no undo step, the same keys, the same shot; and after Esc the canvas is pixel for pixel as it was, "
+                             "turned as it was; control: the view itself was another picture"),
+              !wrote && apart == 0 && opensApart > 20000 && canvas->viewTransformForTest() == viewWas && qAbs(turned) > 1.0
+                  && canvas->viewRotation() == turned,
+              QStringLiteral("wrote %1, %2 px apart, the view %3 px, turned %4 then %5").arg(wrote).arg(apart).arg(opensApart)
+                  .arg(turned).arg(canvas->viewRotation()));
+        canvas->placeViewForTest(0.62, scene->panels.at(0)->stage().frameCentre(),
+                                 QPointF(canvas->width() / 2.0 - 30.0, canvas->height() / 2.0 + 18.0));
+        settle();
+    }
+
+    // ---- (l4d-4) TOP VIEW: the floor plan, drawn where things stand.
+    {
+        const QTransform viewWas = canvas->viewTransformForTest();
+        press(topView);
+        pen(QPointF(8, 8), Qt::NoButton);
+        const QImage plan = grab();
+        picture(canvas, QStringLiteral("top"));
+        const double d = plan.devicePixelRatio();
+        auto colourAt = [&](const QPointF &p) {
+            const QPoint at(qFloor(p.x() * d), qFloor(p.y() * d));
+            return plan.valid(at) ? plan.pixelColor(at) : QColor();
+        };
+        auto isColour = [](const QColor &c, const QColor &want, int by) {
+            return c.isValid() && qAbs(c.red() - want.red()) <= by && qAbs(c.green() - want.green()) <= by && qAbs(c.blue() - want.blue()) <= by;
+        };
+        const shotcam::World world = shotcam::sceneWorld(*scene);
+        const double perPx = world.metresPerPixel();
+        const Vec3 cardLeft((240 - 640) * perPx, 0.0, -5.0), cardRight((360 - 640) * perPx, 0.0, -5.0);
+        const QPointF a = canvas->setPointForTest(cardLeft), b = canvas->setPointForTest(cardRight);
+        const QColor card(0xb3, 0xb3, 0xb3), ground(0x26, 0x27, 0x2d);
+        // (14: the camera's cone lies over what is in it, as C4-1 draws it.)
+        const bool bar = isColour(colourAt(a + QPointF(3, 0)), card, 14) && isColour(colourAt((a + b) / 2.0), card, 14)
+            && isColour(colourAt(b - QPointF(3, 0)), card, 14) && !isColour(colourAt(a - QPointF(4, 0)), card, 40)
+            && !isColour(colourAt(b + QPointF(4, 0)), card, 40);
+        // The figure, 0.6 m by 0.4 m, where it stands and as large as the plan: its corners inside, and past them not.
+        const QColor beside = colourAt(canvas->setPointForTest(statue + Vec3(0.55, 0.0, 0.1)));
+        int inside = 0, outside = 0;
+        for (double sx : {-1.0, 1.0})
+            for (double sz : {-1.0, 1.0}) {
+                inside += isColour(colourAt(canvas->setPointForTest(statue + Vec3(0.26 * sx, 0.0, 0.16 * sz))), beside, 30) ? 0 : 1;
+                outside += isColour(colourAt(canvas->setPointForTest(statue + Vec3(0.36 * sx, 0.0, 0.16 * sz))), beside, 30)
+                        && isColour(colourAt(canvas->setPointForTest(statue + Vec3(0.26 * sx, 0.0, 0.26 * sz))), beside, 30) ? 1 : 0;
+            }
+        const QPointF origin = canvas->setPointForTest(Vec3()), aside = canvas->setPointForTest(Vec3(1.0, 0.0, 0.0)),
+                      before = canvas->setPointForTest(Vec3(0.0, 0.0, -1.0));
+        const double metre = aside.x() - origin.x();
+        const bool upright = metre > 20.0 && qAbs(aside.y() - origin.y()) < 1e-6 && qAbs(origin.y() - before.y() - metre) < 1e-6
+            && qAbs(origin.x() - before.x()) < 1e-6;
+        // The floor: left of the cone its own ground, and in the cone under the purple; both off the grid's lines.
+        const QColor open = colourAt(canvas->setPointForTest(Vec3(-3.5, 0.0, -2.5))), cone = colourAt(canvas->setPointForTest(Vec3(-0.5, 0.0, -3.5)));
+        const bool onGround = isColour(open, ground, 2) && cone.blue() - open.blue() > 12 && cone.blue() > cone.red();
+        bool keysThere = true;
+        for (int i = 0; i < 3; ++i) {
+            const QPointF p = canvas->pathKeyForTest(i);
+            keysThere = keysThere && QRectF(canvas->rect()).adjusted(8, 8, -8, -8).contains(p)
+                && (i == 0 ? isColour(colourAt(p), Qt::white, 4)
+                           : isColour(colourAt(p), SankoKeyColors::key(SankoKeyColors::Row::Camera), 4));
+        }
+        const QPointF halfway = canvas->setPointForTest(camAt(0, 12).place);
+        l3k::key(Qt::Key_Escape);
+        settle();
+        check(QStringLiteral("(l4d-4) TOP VIEW IS THE SET'S FLOOR PLAN, fitted into the canvas and upright whatever way the canvas was turned: "
+                             "ahead of the camera is up and its right is right, at one scale; the drawing is a grey bar where its card "
+                             "stands, as wide as its art; the 3D model is seen from above where it stands, as large as it is; the "
+                             "camera's three keys are diamonds, the one at the playhead white; Esc puts the canvas's own view back"),
+              bar && inside == 4 && outside == 4 && upright && keysThere && onGround && canvas->viewTransformForTest() == viewWas,
+              QStringLiteral("bar %1 (%2 %3 %4), model inside %5 outside %6, upright %7 (%8 px a metre), keys %9, ground %10, halfway %11,%12")
+                  .arg(bar).arg(colourAt(a + QPointF(3, 0)).name(), colourAt((a + b) / 2.0).name(), colourAt(b - QPointF(3, 0)).name())
+                  .arg(inside).arg(outside).arg(upright).arg(metre).arg(keysThere).arg(onGround).arg(halfway.x()).arg(halfway.y()));
+    }
+
+    // ---- (l4d-5) A KEY'S POINT DRAGGED IN TOP VIEW, with Animate off: that key and no other.
+    {
+        press(animate); // off
+        const bool off = !rp->storyboard->cameraBarStateForTest().value(QStringLiteral("camAnimate.on")).toBool();
+        press(topView);
+        const int steps = stack->index(), second = keyIndexAt(24);
+        const QVector<shotcam::CameraKey> were = scene->camera.keys;
+        const QByteArray keysWere = json();
+        const QPointF origin = canvas->setPointForTest(Vec3());
+        const double metre = canvas->setPointForTest(Vec3(1.0, 0.0, 0.0)).x() - origin.x();
+        const QPointF from = canvas->pathKeyForTest(1), by(64.0, -48.0);
+        pen(from, Qt::NoButton);
+        const bool hand = canvas->cursor().shape() == Qt::SizeAllCursor;
+        penDown(from, from + by);
+        settle();
+        const QString readout = canvas->shotCameraReadoutForTest();
+        const bool live = stack->index() == steps && json() == keysWere
+            && QLineF(canvas->pathKeyForTest(1), from + by).length() < 0.5; // the path as it would be, nothing written yet
+        picture(canvas, QStringLiteral("top_drag"));
+        pen(from + by, Qt::NoButton);
+        settle();
+        const Vec3 wasAt = were.at(second).state3D.place, nowAt = scene->camera.keys.at(second).state3D.place;
+        const Vec3 wanted = wasAt + Vec3(by.x() / metre, 0.0, by.y() / metre);
+        auto metres = [](double v) { return QString::number(std::round(v * 10.0) / 10.0, 'f', 1) + QStringLiteral(" m"); };
+        const bool moved = (nowAt - wanted).length() < 0.6 / metre && nowAt.y == wasAt.y
+            && scene->camera.keys.at(second).state3D.pan == were.at(second).state3D.pan;
+        bool others = scene->camera.keys.size() == were.size();
+        for (int i = 0; others && i < were.size(); ++i)
+            others = i == second || (scene->camera.keys.at(i).state3D == were.at(i).state3D && scene->camera.keys.at(i).at == were.at(i).at);
+        const bool one = stack->index() == steps + 1 && stepText() == QLatin1String("Move Camera");
+        const bool stays = viewIs(View::Top, QStringLiteral("top")) && (camAt(1, 0).place - nowAt).length() < 1e-12;
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        settle();
+        const bool undone = stack->index() == steps && json() == keysWere && canvas->setView() == View::Top;
+        check(QStringLiteral("(l4d-5) A KEY'S POINT DRAGGED IN TOP VIEW, the playhead elsewhere and Animate off: the pointer says it can be "
+                             "taken; while it is held the path is drawn as it would be and the readout gives metres right of the first "
+                             "camera and in front of it; let go, the camera stands there at that key, as high and aimed as it was, and "
+                             "no other key is changed - one undo step, and Ctrl+Z brings the keys back byte for byte, still in Top View"),
+              off && second >= 0 && hand && live && readout == metres(wanted.x) + QStringLiteral(", ") + metres(-wanted.z) && moved && others
+                  && one && stays && undone,
+              QStringLiteral("off %1, hand %2, live %3, readout '%4', moved %5 (%6,%7 wanted %8,%9), others %10, one %11 '%12', stays %13, "
+                             "undone %14")
+                  .arg(off).arg(hand).arg(live).arg(readout).arg(moved).arg(nowAt.x).arg(nowAt.z).arg(wanted.x).arg(wanted.z).arg(others)
+                  .arg(one).arg(stepText()).arg(stays).arg(undone));
+
+        // ESC WITH IT IN HAND; a press that moves nothing; the CAMERA lock; beside the points.
+        penDown(from, from + by);
+        l3k::key(Qt::Key_Escape);
+        pump(50);
+        const bool dropped = QLineF(canvas->pathKeyForTest(1), from).length() < 0.5;
+        pen(from + by, Qt::NoButton);
+        settle();
+        const bool escaped = dropped && stack->index() == steps && json() == keysWere && canvas->setView() == View::Top;
+        penDrag(from, from);
+        const bool tapped = stack->index() == steps && json() == keysWere;
+        penDrag(origin + QPointF(2.2 * metre, 0.6 * metre), origin + QPointF(2.6 * metre, 0.2 * metre));
+        const bool empty = stack->index() == steps && json() == keysWere;
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, true);
+        rp->storyboard->clearLockRefusalForTest();
+        penDrag(from, from + by);
+        const QString refused = rp->storyboard->lastLockRefusalForTest();
+        const bool locked = stack->index() == steps && json() == keysWere;
+        rp->animatic->setTrackLocked(TimelineTrack::Camera, false);
+        penDrag(from, from + by);
+        const bool unlocked = stack->index() == steps + 1;
+        backTo(steps);
+        check(QStringLiteral("(l4d-5) NOTHING IS WRITTEN when Esc is pressed with the point in hand (it goes back, the view stays), by a "
+                             "press that does not move it, by a drag beside the points, or under the CAMERA lock, which says so; control: "
+                             "unlocked, the same drag writes"),
+              escaped && tapped && empty && locked && refused == QLatin1String("CAMERA track is locked") && unlocked,
+              QStringLiteral("Esc %1 (dropped %2), tapped %3, beside %4, locked %5 '%6', unlocked %7").arg(escaped).arg(dropped).arg(tapped)
+                  .arg(empty).arg(locked).arg(refused).arg(unlocked));
+        l3k::key(Qt::Key_Escape);
+        settle();
+    }
+
+    // ---- (l4d-6) THE FILE: version 13 only with a path of its own; a 2D scene switched goes as it went.
+    {
+        const QString withPath = dir + QStringLiteral("/Curved.sankotv"), plain = dir + QStringLiteral("/Plain.sankotv");
+        const bool saved = rp->window.saveProjectForTest(withPath);
+        pump(200);
+        const int version = l3::readJson(withPath).value(QStringLiteral("version")).toInt();
+        backTo(base);
+        const bool savedPlain = rp->window.saveProjectForTest(plain);
+        pump(200);
+        const int versionPlain = l3::readJson(plain).value(QStringLiteral("version")).toInt();
+        while (stack->canRedo() && stack->index() < keyed)
+            stack->redo();
+        settle();
+        // Scene 2, its 2D keys switched to 3D: the same shots at its keys and between them, its moves the 2D camera's way.
+        auto streetShot = [&](int f) {
+            const Panel *p = street->panels.at(f / 24);
+            return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*street, f / 24, f % 24, fps, 72), p->stage(), p->stage().frame, 0.0);
+        };
+        const QVector<int> frames = {0, 7, 18, 25, 36, 47};
+        QVector<QImage> flat;
+        for (int f : frames)
+            flat << streetShot(f);
+        selectPanel(3);
+        press(switch3D);
+        QStringList paths;
+        for (const shotcam::CameraKey &k : street->camera.keys)
+            paths << l4d::pathName(k.path);
+        int apart = 0;
+        for (int i = 0; i < frames.size(); ++i)
+            apart += qAbs(l4b::pixelsApart(streetShot(frames.at(i)), flat.at(i), 0));
+        const bool switched = street->camera.is3D && street->camera.keys.size() == 3;
+        const int moved = l4b::pixelsApart(flat.at(0), flat.at(2), 8);
+        check(QStringLiteral("(l4d-6) A 2D SCENE SWITCHED TO 3D IS PIXEL FOR PIXEL AS IT WAS, at its three keys and between them: its moves "
+                             "keep the 2D camera's way, not the curve a new move has; control: the camera's move shows in the picture"),
+              switched && apart == 0 && moved > 1000
+                  && paths == QStringList({QStringLiteral("as in 2D"), QStringLiteral("as in 2D"), QStringLiteral("as in 2D")}),
+              QStringLiteral("3D %1, %2 px apart, moved %3 px; %4").arg(switched).arg(apart).arg(moved).arg(paths.join(QStringLiteral(", "))));
+        stack->undo();
+        settle();
+        QVector<Vec3> was;
+        for (int f = 0; f < 72; ++f)
+            was << camAt(f / 24, f % 24).place;
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(withPath);
+        pump(500);
+        scene = rp->window.scenesForTest().value(0);
+        double worst = 0.0;
+        const bool there = reopened && scene && scene->camera.is3D && scene->camera.keys.size() == 3
+            && scene->camera.keys.at(0).path == shotcam::MovePath::Curved;
+        for (int f = 0; there && f < 72; ++f)
+            worst = qMax(worst, (camAt(f / 24, f % 24).place - was.at(f)).length());
+        check(QStringLiteral("(l4d-6) FILE VERSION 13 only where it is needed: with a curved move the project is saved as version 13, and "
+                             "opened again the camera goes the same way in every frame; before any key was made, as version 11"),
+              saved && version == 13 && savedPlain && versionPlain == 11 && there && worst < 1e-9,
+              QStringLiteral("curved %1 version %2; plain %3 version %4; reopened %5, worst %6 m").arg(saved).arg(version).arg(savedPlain)
+                  .arg(versionPlain).arg(there).arg(worst));
+    }
+    finish();
+}
+
 // ---- (make4b) THE HAND TEST'S COPY FOR ROUND 4B. Not a check: it judges nothing, counts no check, and runs only when
 // asked for by name:  SANKO_LIFECYCLE_ONLY=make4b  SANKO_MAKE4B_OUT=<the copy's .sankotv path, in a folder of its own>
 // Two scenes at 1920 x 1080, 24 fps, two panels of 48 frames each. Scene 1, ROOM: drawing cards (Window at Depth 70 %,
@@ -69646,6 +70408,119 @@ void runMake4c2Copy()
               << frames << " frames off)" << Qt::endl;
     }
     if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    layer3d::Host::instance().close();
+}
+
+// THE HAND TEST'S COPY FOR ROUND 4D (2026-12-17): made of the two before it, and not a check. Asked for by name:
+//   SANKO_LIFECYCLE_ONLY=make4d  SANKO_MAKE4D_OUT=<the copy's .sankotv path, in a folder of its own, not there yet>
+//   SANKO_MAKE4D_ROOM=<a project make4b made with SANKO_MAKE4C_CHARACTER=1>  SANKO_MAKE4D_YARD=<one make4c2 made>
+// Scene 1, ROOM (the Character, the sample room and the Lamp; three panels), with a curved path of three keys, one at the
+// start of each panel; scene 2, COURTYARD, as round 4C2's; scene 3, STREET, the 2D one. Opened, saved by the app, and what
+// it shows printed; with SANKO_MAKE4D_PICTURES naming a folder, pictures are saved there.
+void runMake4dCopy()
+{
+    using namespace workspace; // (the Rig)
+    const QString path = qEnvironmentVariable("SANKO_MAKE4D_OUT");
+    if (path.isEmpty() || !path.endsWith(QLatin1String(".sankotv")) || QFileInfo::exists(path)) {
+        out() << "MAKE4D: SANKO_MAKE4D_OUT must name the copy's .sankotv file, not there yet" << Qt::endl;
+        return;
+    }
+    auto read = [](const char *from) {
+        const QString file = qEnvironmentVariable(from);
+        return ProjectIO::projectFromJson(l3::readJson(file), QFileInfo(file).absolutePath(), file);
+    };
+    ProjectIO::LoadedProject room = read("SANKO_MAKE4D_ROOM"), yard = read("SANKO_MAKE4D_YARD");
+    bool ok = room.scenes.size() == 2 && room.scenes.at(0)->panels.size() == 3 && room.scenes.at(0)->camera.is3D
+        && yard.scenes.size() == 2 && yard.scenes.at(0)->panels.size() == 4 && yard.scenes.at(0)->camera.is3D;
+    if (ok) {
+        Scene *first = room.scenes.at(0);
+        const shotcam::World world = shotcam::sceneWorld(*first);
+        first->camera.keys.clear();
+        const shotcam::Vec3 places[] = {{-1.5, 0.0, 0.4}, {0.2, 0.0, -1.7}, {1.6, 0.0, -0.6}};
+        for (int i = 0; i < 3; ++i) {
+            shotcam::CameraState3D s;
+            s.place = places[i];
+            s.pan = qRadiansToDegrees(std::atan2(0.0 - s.place.x, 5.0 + s.place.z)); // all three towards the room's middle
+            shotcam::CameraKey k = shotcam::makeKey(*first, i, 0, 24, shotcam::nearest2D(s, world));
+            k.state3D = s;
+            k.path = i < 2 ? shotcam::MovePath::Curved : shotcam::MovePath::AsIn2D;
+            first->camera.keys << k;
+        }
+        yard.scenes.at(0)->number = 2;
+        room.scenes.at(1)->number = 3;
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        ProjectIO::SaveData data;
+        data.projectName = QFileInfo(path).completeBaseName();
+        data.fps = 24;
+        data.canvasSize = QSize(1920, 1080);
+        data.scenes = {first, yard.scenes.at(0), room.scenes.at(1)};
+        for (const Panel *p : first->panels) // a model with every file beside it: the Character has its colours in a .mtl
+            for (const Layer &l : p->layers)
+                if (l.is3D())
+                    for (const QFileInfo &f : QFileInfo(l.model.file).dir().entryInfoList(QDir::Files))
+                        if (!data.modelSets[l.model.file].contains(f.absoluteFilePath()))
+                            data.modelSets[l.model.file] << f.absoluteFilePath();
+        const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+        QFile f(path);
+        ok = w.ok && f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented)) > 0;
+    }
+    qDeleteAll(room.scenes);
+    qDeleteAll(yard.scenes);
+    layer3d::Host::instance().close();
+    auto rig = ok ? std::make_unique<Rig>(path) : nullptr;
+    Rig *rp = rig.get();
+    ok = ok && rp->ok && rp->window.scenesForTest().size() == 3 && rp->window.saveProjectForTest(path);
+    pump(300);
+    out() << "MAKE4D: " << (ok ? "made " : "NOT made ") << path << " (file version "
+          << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
+    if (ok) { // what it shows, read back and never saved
+        const QString pictures = qEnvironmentVariable("SANKO_MAKE4D_PICTURES");
+        auto *camBtn = rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera"));
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+        rp->window.resize(1900, 1000);
+        pump(400);
+        auto selectPanel = [&](int flat) {
+            emit rp->animatic->panelSelectRequested(flat);
+            pump(400);
+            rp->canvas->expireNoteForTest();
+            pump(100);
+            rp->canvas->repaint();
+        };
+        for (int flat = 0; flat < 9; ++flat) {
+            selectPanel(flat);
+            const int si = flat < 3 ? 0 : flat < 7 ? 1 : 2, pi = flat - (si == 0 ? 0 : si == 1 ? 3 : 7);
+            out() << "MAKE4D: scene " << si + 1 << " panel " << pi + 1 << ": '" << rp->canvas->noteBarText() << "'; off the art "
+                  << rp->timeline->artExitFramesForTest(flat) << " f" << Qt::endl;
+        }
+        if (!pictures.isEmpty()) {
+            QDir().mkpath(pictures);
+            selectPanel(0);
+            rp->canvas->grab().save(pictures + QStringLiteral("/copy_camera.png"));
+            for (const auto &view : {qMakePair(DrawingCanvas::SetView::Explore, QStringLiteral("explore")),
+                                     qMakePair(DrawingCanvas::SetView::Top, QStringLiteral("top"))}) {
+                auto *b = rp->storyboard->camera3DBarForTest()->findChild<QToolButton *>(
+                    view.second == QLatin1String("top") ? QStringLiteral("camera3DTopView") : QStringLiteral("camera3DExplore"));
+                l3k::penClick(b, QPointF(b->rect().center()));
+                pump(300);
+                out() << "MAKE4D: " << view.second << ": " << (rp->canvas->setView() == view.first ? "on" : "OFF") << ", '"
+                      << rp->canvas->noteBarText() << "'" << Qt::endl;
+                rp->window.grab().save(pictures + QStringLiteral("/copy_") + view.second + QStringLiteral(".png"));
+                l3k::key(Qt::Key_Escape);
+                pump(200);
+            }
+            const Scene *first = rp->window.scenesForTest().at(0);
+            for (int f : {0, 24, 48, 72, 96}) {
+                const Panel *p = first->panels.at(f / 48);
+                shotcam::renderShot(*p, shotcam::evaluateAtPanel(*first, f / 48, f % 48, 24, 0), p->stage(), QSize(960, 540),
+                                    shotcam::panelAt(f % 48, 48))
+                    .save(pictures + QStringLiteral("/copy_shot_f%1.png").arg(f, 3, 10, QLatin1Char('0')));
+            }
+        }
+    }
+    if (rp && rp->ok)
         rp->window.markCleanForTest();
     rig.reset();
     layer3d::Host::instance().close();
@@ -73018,6 +73893,19 @@ int main(int argc, char **argv)
         runMake4c2Copy(); // the hand test's copy for round 4C2: not a check
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4d")) {
+        runMake4dCopy(); // the hand test's copy for round 4D: not a check
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4d")) {
+        run4dPass(scratch); // round 4D: the smooth path, Explore view and Top View
+        runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt: here in a minute, not late in the full run
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4c2")) {
         run4c2Pass(scratch); // round 4C2: Figma C4-4's four parts
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
@@ -73624,6 +74512,7 @@ int main(int argc, char **argv)
     run4b2Pass(scratch);          // round 4B2: Figma C4-3's menu, notes and copy-and-paste rule (2026-12-15)
     run4cPass(scratch);           // round 4C: Look At and the 3D Quick Moves (2026-12-16)
     run4c2Pass(scratch);          // round 4C2: Figma C4-4's four parts (2026-12-16)
+    run4dPass(scratch);           // round 4D: the smooth path, Explore view and Top View (2026-12-17)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

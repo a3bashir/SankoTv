@@ -1495,6 +1495,15 @@ QString DrawingCanvas::toolNoteText() const
     // THE CAMERA TOOL IN A 3D SCENE (round 4B; Figma C4-1 section 7): in Gizmo Resize mode its note, else the ring under
     // the pointer or in hand says what it does; at rest, the camera's own note below.
     if (m_tool == Camera && shotCamera3D(shotCameraView())) {
+        // THE MODE LABEL (round 4D; Figma C4-1 section 4): which view of the set the canvas is, for as long as it is.
+        const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+        if (m_setView == SetView::Explore)
+            return QStringLiteral("Explore view") + dot + QStringLiteral("looking around: the shot does not change") + dot
+                + QStringLiteral("Esc: back to the camera");
+        if (m_setView == SetView::Top)
+            return QStringLiteral("Top view") + dot
+                + QStringLiteral("the set from above: drag a key's point to move the camera there") + dot
+                + QStringLiteral("Esc: back to the camera");
         if (m_camPicking) // Look At's button is down (round 4C)
             return QStringLiteral("Look At: click a 3D model, a drawing or a point in the set - Esc to stop");
         if (gizmoResizeMode())
@@ -2148,6 +2157,8 @@ int DrawingCanvas::shotCameraHitTest(const QPointF &p, Qt::KeyboardModifiers mod
     const ShotCameraView v = shotCameraView();
     if (!v.valid)
         return -1;
+    if (const SetView on = setViewNow(v); on != SetView::Camera) // Explore only looks; Top View has the path's points (4D)
+        return on == SetView::Top && pathKeyAt(p, cameraPathView()) >= 0 ? kCamPathKey : -1;
     const QPolygonF quad = shotCameraWidgetQuad(shotCameraShownState(v));
     const QVector<QPointF> h = shotCameraHandles(quad);
     if (h.size() < 4)
@@ -2189,6 +2200,11 @@ void DrawingCanvas::shotCameraUpdateCursor(int hit)
 {
     if (m_panning || m_spaceHeld || m_rotateHeld || m_rotating)
         return;
+    if (hit == kCamPathKey) { // a key's point in Top View (round 4D): it goes any way across the floor
+        setCursor(Qt::SizeAllCursor);
+        syncWindowCursor();
+        return;
+    }
     if (hit < 0 || hit >= kCamPan) { // (a 3D scene's rings: the tool's own pointer, as over the 3C gizmo's)
         setCursor(toolCursor());
         syncWindowCursor();
@@ -2215,6 +2231,8 @@ shotcam::CameraState DrawingCanvas::shotCameraDragState(const QPointF &widgetPos
 {
     if (stoppedBy)
         *stoppedBy = -1;
+    if (m_camDrag == kCamPathKey) // a key's point in Top View (round 4D) moves that key, not the framing at the playhead
+        return m_camStart;
     if (m_camStart.view3D && shotcam::hasDraw3D()) // a 3D scene (round 4B): the camera moves, the frame holds still
         return shotCamera3DDragState(widgetPos, shift, stoppedBy);
     shotcam::CameraState s = m_camStart;
@@ -2316,6 +2334,31 @@ void DrawingCanvas::shotCameraPress(const QPointF &widgetPos, Qt::KeyboardModifi
     const ShotCameraView v = shotCameraView();
     if (!v.valid)
         return;
+    // EXPLORE VIEW only looks: a press does nothing. TOP VIEW (round 4D): a key's point is taken - whatever Animate says,
+    // as it is that key and no other - unless the CAMERA track is locked.
+    if (const SetView on = setViewNow(v); on != SetView::Camera) {
+        const CameraPathView way = cameraPathView();
+        const int at = on == SetView::Top ? pathKeyAt(widgetPos, way) : -1;
+        if (at < 0)
+            return;
+        if (way.locked) {
+            emit shotCameraEditRefused();
+            return;
+        }
+        m_pathKey = way.path.keys.at(at);
+        m_pathFrom = m_pathLive = way.path.places.at(at);
+        m_pathPress = planPlace(widgetPos);
+        m_camStart = m_camLive = v.state;
+        m_camShift = false;
+        m_camEdges.clear();
+        m_camStoppedBy = -1;
+        m_camPressCanvas = toCanvasF(widgetPos);
+        m_camPressWidget = m_camPointer = widgetPos;
+        m_camDrag = kCamPathKey;
+        update();
+        queueNoteBarSync();
+        return;
+    }
     if (m_camPicking && shotCamera3D(v)) { // Look At (round 4C): what is there, anywhere on the picture; nothing is dragged
         emit shotCameraLookAtPicked(fromFrameCentre(widgetPos));
         return;
@@ -2360,6 +2403,12 @@ void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
             return;
         m_camShift = mods & Qt::ShiftModifier;
         m_camPointer = widgetPos;
+        if (m_camDrag == kCamPathKey) { // a key's point in Top View (round 4D): across the floor, its height kept
+            const shotcam::Vec3 p = planPlace(widgetPos) - m_pathPress;
+            m_pathLive = widgetPos == m_camPressWidget ? m_pathFrom : m_pathFrom + shotcam::Vec3(p.x, 0.0, p.z);
+            update();
+            return;
+        }
         if (m_camDrag == kCamRoll) { // how far round the blue circle, whatever the turns
             const QPointF p = toCanvasF(widgetPos), c = stage().frameCentre();
             const double at = std::atan2(-(p.y() - c.y()), p.x() - c.x());
@@ -2380,8 +2429,10 @@ void DrawingCanvas::shotCameraMove(const QPointF &widgetPos,
         return;
     }
     const int hit = m_camPicking ? -1 : shotCameraHitTest(widgetPos); // (Look At picks anywhere: no handle is offered)
-    if (hit != m_camHover) {
+    const int point = hit == kCamPathKey ? pathKeyAt(widgetPos, cameraPathView()) : -1; // Top View's (round 4D)
+    if (hit != m_camHover || point != m_pathHover) {
         m_camHover = hit;
+        m_pathHover = point;
         update();
     }
     shotCameraUpdateCursor(hit);
@@ -2391,6 +2442,18 @@ void DrawingCanvas::shotCameraFinishDrag()
 {
     if (m_camDrag < 0)
         return;
+    if (m_camDrag == kCamPathKey) { // a key's point let go (Top View, round 4D): the camera stands there at that key
+        const int key = m_pathKey;
+        const shotcam::Vec3 place = m_pathLive;
+        const bool moved = place != m_pathFrom;
+        m_camDrag = -1;
+        m_pathKey = -1;
+        queueNoteBarSync();
+        update();
+        if (moved)
+            emit cameraPathKeyMoved(key, place);
+        return;
+    }
     if (m_camDrag == kCamTarget) { // the target's ring let go: the camera looks at what is there (round 4C)
         const QPointF at = m_camPointer;
         const bool dragged = QLineF(at, m_camPressWidget).length() >= 3.0;
@@ -4165,6 +4228,13 @@ QString DrawingCanvas::shotCamera3DReadout() const
         return QStringLiteral("roll ") + degreesText(c.roll);
     case kCamFree:
         return QStringLiteral("pan ") + degreesText(c.pan) + dot + QStringLiteral("tilt ") + degreesText(c.tilt);
+    case kCamPathKey: { // a key's point in Top View (round 4D): metres right of the base camera, and in front of it
+        auto metres = [](double v) {
+            v = std::round(v * 10.0) / 10.0;
+            return QString::number(v == 0.0 ? 0.0 : v, 'f', 1) + QStringLiteral(" m"); // (never "-0.0 m")
+        };
+        return metres(m_pathLive.x) + QStringLiteral(", ") + metres(-m_pathLive.z);
+    }
     default:
         return QString();
     }
@@ -4176,6 +4246,7 @@ void DrawingCanvas::shotCameraCancelDrag()
     if (m_camDrag < 0)
         return;
     m_camDrag = -1;
+    m_pathKey = -1; // (a key's point in Top View goes back, round 4D)
     m_camLive = m_camStart;
     update();
     queueNoteBarSync();
@@ -4254,6 +4325,534 @@ void DrawingCanvas::paintCamera3DRings(QPainter &painter, const shotcam::CameraS
     ring(rings.red, kRingRed, widthOf(kCamTilt), strengthOf(kCamTilt));
     m_cam3DRingsPainted = true;
     painter.restore();
+}
+
+// --- Explore view and Top View (round 4D, 2026-12-17; Figma C4-1 section 4, approved 2026-12-08) ------------------
+// See setSetView in the header. Both are drawn from the set itself - the panel at the playhead, the scene's camera and
+// its path - and neither is ever a shot: the preview, the strip, the clips and the exports draw the camera's.
+
+namespace {
+constexpr double kExploreLens = 35.0;      // the eye's lens, mm over the canvas's width
+constexpr double kExploreRound = 35.0;     // where it opens: degrees round the set from behind the base camera,
+constexpr double kExploreRise = 25.0;      // ...and above it
+constexpr double kExploreRiseMost = 89.0;
+constexpr double kExploreTurn = 0.4;       // degrees for a widget px of an R drag
+constexpr double kSetFit = 0.9;            // how much of the canvas the set fills when either view opens
+constexpr double kPathPoint = 7.0;         // a key's diamond, from its middle to a corner (hovered or in hand: 1.5 more)
+constexpr double kPathGrab = 11.0;         // grab reach about its middle
+constexpr double kPlanHigh = 400.0;        // the plan's eye: this many times the picture's width above the models
+const QColor kPlanGround(0x26, 0x27, 0x2d);
+const QColor kPlanGrid(0x33, 0x35, 0x3d);
+const QColor kPlanCard(0xb3, 0xb3, 0xb3);
+const QColor kSetCameraBody(0x1c, 0x1e, 0x25);
+
+// The outline round a few points (a convex one, in order).
+QPolygonF hullOf(QVector<QPointF> points)
+{
+    std::sort(points.begin(), points.end(), [](const QPointF &a, const QPointF &b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+    if (points.size() < 3)
+        return QPolygonF(points);
+    auto turns = [](const QPointF &o, const QPointF &a, const QPointF &b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+    QVector<QPointF> hull;
+    for (int pass = 0; pass < 2; ++pass) {
+        const int start = hull.size();
+        for (const QPointF &p : std::as_const(points)) {
+            while (hull.size() >= start + 2 && turns(hull.at(hull.size() - 2), hull.constLast(), p) <= 0.0)
+                hull.removeLast();
+            hull.append(p);
+        }
+        hull.removeLast(); // the other pass starts with it
+        std::reverse(points.begin(), points.end());
+    }
+    return QPolygonF(hull);
+}
+
+QPolygonF diamondAt(const QPointF &c, double r)
+{
+    return QPolygonF({c + QPointF(0, -r), c + QPointF(r, 0), c + QPointF(0, r), c + QPointF(-r, 0)});
+}
+
+// A camera key as a point of its path: in the camera keys' colour, the one at the playhead white, as on the CAMERA row -
+// over a thin dark edge, so that it shows on a bright model too.
+void paintPathPoint(QPainter &painter, const QPointF &c, bool atPlayhead, bool lit)
+{
+    const double r = kPathPoint + (lit ? 1.5 : 0.0);
+    painter.setPen(QPen(QColor(0, 0, 0, 115), 2.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPolygon(diamondAt(c, r));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(atPlayhead ? QColor(Qt::white) : SankoKeyColors::key(SankoKeyColors::Row::Camera));
+    painter.drawPolygon(diamondAt(c, r));
+}
+
+// The path: dotted, in the camera keys' colour.
+QPen pathPen()
+{
+    QPen pen(SankoKeyColors::key(SankoKeyColors::Row::Camera), 2.0, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin);
+    pen.setDashPattern({2.0, 2.0});
+    return pen;
+}
+
+// The corners of a camera's frame `ahead` metres in front of it, in the set, from the top left round.
+QVector<shotcam::Vec3> frameCorners(const shotcam::CameraState3D &camera, const shotcam::World &world, double ahead)
+{
+    const shotcam::Turn looks = shotcam::cameraTurn(camera);
+    const double w = ahead * shotcam::kFrameWidth3DMm / qMax(1.0, camera.lens) / 2.0;
+    const double h = world.frame.width() > 0.0 ? w * world.frame.height() / world.frame.width() : w;
+    QVector<shotcam::Vec3> corners;
+    for (const QPointF &p : {QPointF(-w, h), QPointF(w, h), QPointF(w, -h), QPointF(-w, -h)})
+        corners.append(camera.place + looks.map(shotcam::Vec3(p.x(), p.y(), -ahead)));
+    return corners;
+}
+} // namespace
+
+void DrawingCanvas::setCameraPathProvider(std::function<CameraPathView(int, const shotcam::Vec3 &)> provider)
+{
+    m_pathProvider = std::move(provider);
+}
+
+DrawingCanvas::SetView DrawingCanvas::setViewNow(const ShotCameraView &v) const
+{
+    return m_setView != SetView::Camera && m_panel && shotCamera3D(v) ? m_setView : SetView::Camera;
+}
+
+DrawingCanvas::CameraPathView DrawingCanvas::cameraPathView() const
+{
+    if (!m_pathProvider)
+        return CameraPathView();
+    return m_camDrag == kCamPathKey ? m_pathProvider(m_pathKey, m_pathLive) : m_pathProvider(-1, shotcam::Vec3());
+}
+
+void DrawingCanvas::setSetView(SetView view)
+{
+    if (view == m_setView || (view != SetView::Camera && (!m_panel || !shotCamera3D(shotCameraView()))))
+        return;
+    if (m_camDrag >= 0)
+        shotCameraFinishDrag(); // a drag lands, as when another tool is taken
+    if (m_camPicking) { // Look At's press is on the camera's own picture
+        setShotCameraPicking(false);
+        emit shotCameraPickingStopped();
+    }
+    if (m_pickArmed)
+        armColorPick(false); // (a colour is picked from the drawing)
+    m_panning = m_rotating = false;
+    const shotcam::Stage st = stage();
+    const bool measured = m_panel && !st.canvas.isEmpty() && width() > 0 && height() > 0;
+    auto fitOf = [&] { return qMin(width() / double(st.canvas.width()), height() / double(st.canvas.height())); };
+    if (m_setView == SetView::Camera) { // the canvas's own view, to put back
+        m_viewKept.zoom = m_zoom;
+        m_viewKept.pan = m_panOffset;
+        m_viewKept.rotation = m_viewRotation;
+        m_viewKept.size = size();
+        m_viewKept.canvas = st.canvas;
+        m_viewKept.origin = st.origin;
+        m_viewKept.at = measured ? viewTransformExact().map(st.frameCentre()) : QPointF();
+        m_viewKept.scale = measured ? m_zoom * fitOf() : 1.0;
+    }
+    m_setView = view;
+    m_camHover = -1;
+    m_pathHover = -1;
+    if (view == SetView::Camera) {
+        m_zoom = m_viewKept.zoom;
+        m_panOffset = m_viewKept.pan;
+        m_viewRotation = m_viewKept.rotation;
+        // Another panel since, with another stage margin: the frame where it was, as large as it was (viewHoldEnd's way).
+        if (measured && (st.canvas != m_viewKept.canvas || st.origin != m_viewKept.origin)) {
+            m_zoom = qBound(0.25, m_viewKept.scale / fitOf(), 4.0);
+            const QPointF grown((width() - m_viewKept.size.width()) / 2.0, (height() - m_viewKept.size.height()) / 2.0);
+            m_panOffset += m_viewKept.at + grown - viewTransformExact().map(st.frameCentre());
+        }
+    } else {
+        m_viewRotation = 0.0;
+        m_exploreRise = kExploreRise;
+        fitSetView();
+    }
+    emit viewZoomChanged(m_zoom);
+    emit viewRotationChanged(m_viewRotation);
+    queueNoteBarSync();
+    update();
+    if (m_tool == Camera)
+        shotCameraUpdateCursor(shotCameraHitTest(m_pointerPos));
+    emit setViewChanged();
+}
+
+void DrawingCanvas::fitSetView()
+{
+    const ShotCameraView v = shotCameraView();
+    if (setViewNow(v) == SetView::Camera || width() <= 0 || height() <= 0)
+        return;
+    const CameraPathView way = cameraPathView();
+    const MotionView motion = motionView();
+    shotcam::Vec3 least, most;
+    shotcam::setBounds(*m_panel, motion.valid ? motion.at : 0.0, v.state.view3D->world, way.path,
+                       way.valid ? way.now : v.state.view3D->camera, &least, &most);
+    const shotcam::Vec3 middle = (least + most) * 0.5, across = most - least;
+    m_zoom = 1.0;
+    m_panOffset = QPointF(0, 0);
+    if (m_setView == SetView::Explore) {
+        m_exploreMiddle = middle;
+        QRectF over;
+        exploreEye(&over);
+        const double lens = over.width() * kExploreLens / shotcam::kFrameWidth3DMm;
+        const double round = qMax(1.0, across.length() / 2.0); // the ball round it all, in metres
+        m_exploreAway = qMax(round * 1.2, round * lens / (kSetFit * qMin(width(), height()) / 2.0));
+    } else {
+        m_planMiddle = middle;
+        m_panOffset = QPointF(width() / 2.0, height() / 2.0) - viewTransform().map(stage().frameCentre());
+        const double shown = std::sqrt(std::abs(viewTransform().determinant()));
+        m_planScale = kSetFit * qMin(width() / qMax(2.0, across.x), height() / qMax(2.0, across.z)) / qMax(1e-9, shown);
+    }
+}
+
+shotcam::CameraState3D DrawingCanvas::exploreEye(QRectF *over) const
+{
+    const QSizeF frame(stage().frame);
+    const double k = frame.isEmpty() ? 1.0 : qMax(width() / frame.width(), height() / frame.height());
+    const QSizeF covering = frame * k;
+    const QRectF area(QPointF((width() - covering.width()) / 2.0, (height() - covering.height()) / 2.0), covering);
+    if (over)
+        *over = area;
+    // The canvas's zoom goes nearer, so that what is in the middle keeps under the pointer as a drawing does; its pan
+    // slides the eye and what it looks at across; its turn goes round (setViewRotation), the other way for a mirrored
+    // view's pan.
+    const double away = m_exploreAway / m_zoom;
+    const double round = kExploreRound + m_viewRotation;
+    const double px = qMax(1e-9, area.width() * kExploreLens / shotcam::kFrameWidth3DMm / away); // for a metre at the middle
+    shotcam::CameraState3D eye = shotcam::eyeRound(m_exploreMiddle, round, m_exploreRise, away);
+    const shotcam::Turn looks = shotcam::cameraTurn(eye);
+    const shotcam::Vec3 aside = looks.map(shotcam::Vec3(-(m_viewFlipH ? -1.0 : 1.0) * m_panOffset.x() / px,
+                                                        m_panOffset.y() / px, 0.0));
+    eye.place = eye.place + aside;
+    eye.lens = kExploreLens;
+    return eye;
+}
+
+void DrawingCanvas::exploreRecentre()
+{
+    if (m_panOffset.isNull())
+        return;
+    const shotcam::CameraState3D eye = exploreEye(nullptr);
+    m_exploreMiddle = eye.place
+        + shotcam::cameraTurn(eye).map(shotcam::Vec3(0.0, 0.0, -1.0)) * (m_exploreAway / m_zoom);
+    m_panOffset = QPointF(0, 0);
+}
+
+QPointF DrawingCanvas::planPoint(const shotcam::Vec3 &p) const
+{
+    return stage().frameCentre() + QPointF(p.x - m_planMiddle.x, p.z - m_planMiddle.z) * m_planScale;
+}
+
+shotcam::Vec3 DrawingCanvas::planPlace(const QPointF &widgetPos) const
+{
+    const QPointF p = (toCanvasF(widgetPos) - stage().frameCentre()) / m_planScale;
+    return shotcam::Vec3(m_planMiddle.x + p.x(), 0.0, m_planMiddle.z + p.y());
+}
+
+int DrawingCanvas::pathKeyAt(const QPointF &widgetPos, const CameraPathView &way) const
+{
+    const QTransform t = viewTransform();
+    int found = -1;
+    double best = kPathGrab;
+    auto awayFrom = [&](int i) { return QLineF(t.map(planPoint(way.path.places.at(i))), widgetPos).length(); };
+    for (int i = 0; i < way.path.places.size(); ++i)
+        if (const double d = awayFrom(i); d <= kPathGrab && (found < 0 || d < best)) {
+            found = i;
+            best = d;
+        }
+    // Keys at one place (a camera that only turns there): the one at the playhead, the white one.
+    if (found >= 0 && way.atPlayhead >= 0 && way.atPlayhead < way.path.places.size()
+        && awayFrom(way.atPlayhead) <= best + 0.5)
+        found = way.atPlayhead;
+    return found;
+}
+
+QPointF DrawingCanvas::pathKeyForTest(int at) const
+{
+    const CameraPathView way = cameraPathView();
+    return at >= 0 && at < way.path.places.size() ? setPointForTest(way.path.places.at(at)) : QPointF();
+}
+
+QPointF DrawingCanvas::setPointForTest(const shotcam::Vec3 &point) const
+{
+    const ShotCameraView v = shotCameraView();
+    if (setViewNow(v) == SetView::Top)
+        return viewTransform().map(planPoint(point));
+    if (setViewNow(v) != SetView::Explore)
+        return QPointF();
+    QRectF over;
+    const shotcam::CameraState3D eye = exploreEye(&over);
+    const QPointF p = shotcam::projectPoint(eye, v.state.view3D->world, point, over);
+    return m_viewFlipH ? QPointF(width() - p.x(), p.y()) : p;
+}
+
+void DrawingCanvas::paintSetView(QPainter &painter, const ShotCameraView &v, double at)
+{
+    const CameraPathView way = cameraPathView();
+    const bool top = setViewNow(v) == SetView::Top;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    if (top)
+        paintTopView(painter, v, way, at);
+    else
+        paintExploreView(painter, v, way, at);
+    painter.restore();
+    m_setViewPainted = top ? QStringLiteral("top") : QStringLiteral("explore");
+    if (top && (m_rotateHeld || m_rotating)) // the plan is turned as a drawing is
+        paintRotationIndicator(painter, rotationIndicatorCentre(), m_viewRotation, true, true, QString(), 1);
+}
+
+void DrawingCanvas::paintExploreView(QPainter &painter, const ShotCameraView &v, const CameraPathView &way, double at)
+{
+    const shotcam::World world = v.state.view3D->world;
+    const shotcam::CameraState3D now = way.valid ? way.now : v.state.view3D->camera;
+    QRectF over;
+    const shotcam::CameraState3D eye = exploreEye(&over);
+    if (m_viewFlipH) {
+        painter.translate(width(), 0.0);
+        painter.scale(-1.0, 1.0);
+    }
+    painter.fillRect(rect(), QColor::fromRgb(shotcam::kExploreGround));
+    auto seen = std::make_shared<shotcam::View3D>();
+    seen->camera = eye;
+    seen->world = world;
+    seen->picture = shotcam::SetPicture::Explore;
+    shotcam::CameraState s = v.state;
+    s.view3D = seen;
+    double scale = devicePixelRatioF();
+    if (m_panning || m_rotating) // half size while it moves, as the camera's own drags
+        scale /= 2.0;
+    QSizeF px = over.size() * scale;
+    if (const double most = 4096.0; px.width() > most || px.height() > most)
+        px *= most / qMax(px.width(), px.height());
+    const QImage picture = shotcam::viewThrough3D(*m_panel, stage(), s, 1.0,
+                                                  QSize(qMax(2, qRound(px.width())), qMax(2, qRound(px.height()))), at);
+    if (!picture.isNull())
+        painter.drawImage(over, picture);
+
+    // THE SHOT CAMERA, its path and its keys, over it. What is nearer than `nearest` to the eye, or behind it, is cut.
+    const shotcam::Turn back = shotcam::cameraTurn(eye).conjugated();
+    const double lens = shotcam::lensPixels(eye, world, over), nearest = qMax(0.05, 0.02 * m_exploreAway / m_zoom);
+    auto flat = [&](const shotcam::Vec3 &e) { return over.center() + QPointF(lens * e.x, -lens * e.y) / -e.z; };
+    auto line = [&](const QVector<shotcam::Vec3> &points) { // in pieces, where it is in front
+        QPolygonF piece;
+        for (int i = 0; i < points.size(); ++i) {
+            const shotcam::Vec3 e = back.map(points.at(i) - eye.place);
+            if (i > 0) {
+                const shotcam::Vec3 d = back.map(points.at(i - 1) - eye.place);
+                if ((-e.z >= nearest) != (-d.z >= nearest))
+                    piece << flat(d + (e - d) * ((-nearest - d.z) / (e.z - d.z)));
+            }
+            if (-e.z >= nearest) {
+                piece << flat(e);
+            } else if (piece.size() > 1) {
+                painter.drawPolyline(piece);
+                piece.clear();
+            } else {
+                piece.clear();
+            }
+        }
+        if (piece.size() > 1)
+            painter.drawPolyline(piece);
+    };
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(pathPen());
+    for (const shotcam::CameraPath::Move &move : way.path.moves)
+        if (!move.holds)
+            line(move.points);
+    // The small camera: its body behind its place, and its purple frame a little in front (about a fourteenth of the view).
+    const double ahead = qBound(0.1, 0.07 * m_exploreAway, qMax(0.1, shotcam::planeDistance(now, world)));
+    const shotcam::Turn looks = shotcam::cameraTurn(now);
+    QVector<QPointF> body;
+    for (int i = 0; i < 8; ++i) {
+        const shotcam::Vec3 e = back.map(now.place + looks.map(shotcam::Vec3((i & 1 ? 0.13 : -0.13) * ahead,
+                                                                             (i & 2 ? 0.11 : -0.11) * ahead,
+                                                                             i & 4 ? 0.26 * ahead : 0.0)) - eye.place);
+        if (-e.z >= nearest)
+            body << flat(e);
+    }
+    if (body.size() == 8) {
+        painter.setPen(QPen(QColor(0xe5, 0xe5, 0xed), 1.2, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+        painter.setBrush(kSetCameraBody);
+        painter.drawPolygon(hullOf(body));
+    }
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(kCamAccent, 1.5, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+    const QVector<shotcam::Vec3> corners = frameCorners(now, world, ahead);
+    line({corners.at(0), corners.at(1), corners.at(2), corners.at(3), corners.at(0)});
+    for (const shotcam::Vec3 &corner : corners)
+        line({now.place, corner});
+    for (int i = 0; i < way.path.places.size(); ++i) {
+        const shotcam::Vec3 e = back.map(way.path.places.at(i) - eye.place);
+        if (-e.z >= nearest && i != way.atPlayhead)
+            paintPathPoint(painter, flat(e), false, false);
+    }
+    if (way.atPlayhead >= 0 && way.atPlayhead < way.path.places.size()) // the white one over the others at its place
+        if (const shotcam::Vec3 e = back.map(way.path.places.at(way.atPlayhead) - eye.place); -e.z >= nearest)
+            paintPathPoint(painter, flat(e), true, false);
+    if (now.hasTarget)
+        if (const shotcam::Vec3 e = back.map(now.target - eye.place); -e.z >= nearest)
+            paintCamera3DTarget(painter, flat(e));
+}
+
+void DrawingCanvas::paintTopView(QPainter &painter, const ShotCameraView &v, const CameraPathView &way, double at)
+{
+    const shotcam::World world = v.state.view3D->world;
+    const shotcam::CameraState3D now = way.valid ? way.now : v.state.view3D->camera;
+    const QTransform t = viewTransform();
+    const double metre = std::sqrt(std::abs(t.determinant())) * m_planScale; // in widget px
+    auto onPlan = [&](const shotcam::Vec3 &p) { return t.map(planPoint(p)); };
+    painter.fillRect(rect(), kPlanGround);
+    // THE FLOOR'S GRID, a square a metre (wider apart when the plan is small).
+    double step = 1.0;
+    for (double wider : {5.0, 10.0, 50.0, 100.0, 500.0, 1000.0})
+        if (step * metre < 8.0)
+            step = wider;
+    if (step * metre >= 4.0) {
+        double left = 0.0, right = 0.0, back = 0.0, front = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            const shotcam::Vec3 p = planPlace(QPointF(i & 1 ? width() : 0, i & 2 ? height() : 0));
+            left = i ? qMin(left, p.x) : p.x;
+            right = i ? qMax(right, p.x) : p.x;
+            back = i ? qMin(back, p.z) : p.z;
+            front = i ? qMax(front, p.z) : p.z;
+        }
+        painter.setRenderHint(QPainter::Antialiasing, m_viewRotation != 0.0);
+        painter.setPen(QPen(kPlanGrid, 1.0));
+        for (double x = std::floor(left / step) * step; x <= right; x += step)
+            painter.drawLine(onPlan(shotcam::Vec3(x, 0.0, back)), onPlan(shotcam::Vec3(x, 0.0, front)));
+        for (double z = std::floor(back / step) * step; z <= front; z += step)
+            painter.drawLine(onPlan(shotcam::Vec3(left, 0.0, z)), onPlan(shotcam::Vec3(right, 0.0, z)));
+        painter.setRenderHint(QPainter::Antialiasing, true);
+    }
+    // THE 3D MODELS FROM ABOVE: one picture of them all, from so high that it is a plan; a model with no picture (no
+    // OpenGL 3.3) is the ground its box stands on.
+    QRectF ground;
+    double highest = 0.0;
+    QVector<QPolygonF> grounds;
+    for (const Layer &layer : m_panel->layers) {
+        shotcam::Vec3 corners[8];
+        if (!m_panel->layerDrawn(layer) || !shotcam::modelBox(layer, world, corners))
+            continue;
+        QVector<QPointF> feet;
+        for (const shotcam::Vec3 &p : corners) {
+            feet << QPointF(p.x, p.z);
+            highest = ground.isNull() && feet.size() == 1 ? p.y : qMax(highest, p.y);
+        }
+        const QPolygonF stands = hullOf(feet);
+        ground = ground.isNull() ? stands.boundingRect() : ground.united(stands.boundingRect());
+        grounds << stands;
+    }
+    if (!grounds.isEmpty()) {
+        const double shape = world.frame.height() > 0.0 ? world.frame.width() / world.frame.height() : 1.0;
+        const double across = qMax(0.01, 1.02 * qMax(ground.width(), ground.height() * shape));
+        auto seen = std::make_shared<shotcam::View3D>();
+        seen->world = world;
+        seen->picture = shotcam::SetPicture::ModelsAlone;
+        seen->camera.place = shotcam::Vec3(ground.center().x(), highest + kPlanHigh * across, ground.center().y());
+        seen->camera.tilt = -90.0;
+        seen->camera.lens = shotcam::kFrameWidth3DMm * kPlanHigh;
+        shotcam::CameraState s = v.state;
+        s.view3D = seen;
+        const double wide = qBound(64.0, across * metre * devicePixelRatioF(), 2048.0);
+        const QImage picture = shotcam::viewThrough3D(*m_panel, stage(), s, 1.0,
+                                                      QSize(qRound(wide), qMax(2, qRound(wide / shape))), at);
+        bool drawn = false;
+        for (int y = 0; y < 64 && !drawn && !picture.isNull(); ++y)
+            for (int x = 0; x < 64 && !drawn; ++x)
+                drawn = qAlpha(picture.pixel(x * (picture.width() - 1) / 63, y * (picture.height() - 1) / 63)) > 0;
+        if (drawn) {
+            const QSizeF size(across * m_planScale, across / shape * m_planScale);
+            const QPointF c = planPoint(shotcam::Vec3(ground.center().x(), 0.0, ground.center().y()));
+            painter.save();
+            painter.setWorldTransform(t, true);
+            painter.drawImage(QRectF(c - QPointF(size.width(), size.height()) / 2.0, size), picture);
+            painter.restore();
+        } else {
+            painter.setPen(QPen(QColor(0x8a, 0x8a, 0x90), 1.0));
+            painter.setBrush(QColor(0x8a, 0x8a, 0x90, 70));
+            for (const QPolygonF &stands : std::as_const(grounds)) {
+                QPolygonF shown;
+                for (const QPointF &p : stands)
+                    shown << onPlan(shotcam::Vec3(p.x(), 0.0, p.y()));
+                painter.drawPolygon(shown);
+            }
+        }
+    }
+    // THE DRAWINGS, each a bar where its card stands, as wide as its art.
+    painter.setPen(QPen(kPlanCard, 4.0, Qt::SolidLine, Qt::FlatCap));
+    for (const Layer &layer : m_panel->layers) {
+        shotcam::Vec3 left, right;
+        if (!m_panel->layerDrawn(layer) || !shotcam::cardEnds(*m_panel, layer, at, world, &left, &right))
+            continue;
+        QLineF bar(onPlan(left), onPlan(right));
+        if (bar.length() < 4.0)
+            bar = QLineF(bar.center() - QPointF(2.0, 0.0), bar.center() + QPointF(2.0, 0.0));
+        painter.drawLine(bar);
+    }
+    // WHAT THE CAMERA SEES, as far as a little beyond what it looks at (or the picture plane).
+    QVector<QPointF> sight{onPlan(now.place)};
+    for (const shotcam::Vec3 &corner : frameCorners(now, world, 1.25 * shotcam::planeDistance(now, world)))
+        sight << onPlan(corner);
+    painter.setPen(QPen(QColor(kCamAccent.red(), kCamAccent.green(), kCamAccent.blue(), 150), 1.0));
+    painter.setBrush(QColor(kCamAccent.red(), kCamAccent.green(), kCamAccent.blue(), 40));
+    painter.drawPolygon(hullOf(sight));
+    // THE PATH, the camera, its keys, what it looks at.
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(pathPen());
+    for (const shotcam::CameraPath::Move &move : way.path.moves) {
+        QPolygonF line;
+        for (const shotcam::Vec3 &p : move.points)
+            line << onPlan(p);
+        if (!move.holds)
+            painter.drawPolyline(line);
+    }
+    {
+        const shotcam::Turn looks = shotcam::cameraTurn(now);
+        shotcam::Vec3 way2 = looks.map(shotcam::Vec3(0.0, 0.0, -1.0));
+        if (std::hypot(way2.x, way2.z) < 1e-3) // straight down or up: the way the picture's top points
+            way2 = looks.map(shotcam::Vec3(0.0, way2.y < 0.0 ? 1.0 : -1.0, 0.0));
+        const QPointF c = onPlan(now.place), tip = onPlan(now.place + way2) - c;
+        const double len = std::hypot(tip.x(), tip.y());
+        const QPointF u = len > 1e-9 ? tip / len : QPointF(0.0, -1.0), n(-u.y(), u.x());
+        painter.setPen(QPen(QColor(0xe5, 0xe5, 0xed), 1.2, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+        painter.setBrush(kSetCameraBody);
+        painter.drawPolygon(QPolygonF({c + n * 7.0 + u * 3.0, c - n * 7.0 + u * 3.0, c - n * 7.0 - u * 13.0,
+                                       c + n * 7.0 - u * 13.0}));
+    }
+    const bool held = m_camDrag == kCamPathKey;
+    if (held) { // where the key's point was
+        QPen dotted(SankoKeyColors::key(SankoKeyColors::Row::Camera), 1.2, Qt::CustomDashLine, Qt::FlatCap);
+        dotted.setDashPattern({1.5, 1.5});
+        painter.setPen(dotted);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPolygon(diamondAt(onPlan(m_pathFrom), kPathPoint));
+    }
+    auto point = [&](int i) {
+        const bool lit = held ? way.path.keys.at(i) == m_pathKey : i == m_pathHover;
+        paintPathPoint(painter, onPlan(way.path.places.at(i)), i == way.atPlayhead, lit);
+    };
+    for (int i = 0; i < way.path.places.size(); ++i)
+        if (i != way.atPlayhead)
+            point(i);
+    if (way.atPlayhead >= 0 && way.atPlayhead < way.path.places.size()) // the white one over the others at its place
+        point(way.atPlayhead);
+    if (now.hasTarget)
+        paintCamera3DTarget(painter, onPlan(now.target));
+    // THE READOUT at the pointer: where the point is - metres right of the base camera, and in front of it.
+    if (held) {
+        painter.setFont(camChipFont(font()));
+        const QString text = shotCamera3DReadout();
+        const double w = qCeil(QFontMetricsF(painter.font()).horizontalAdvance(text) + 20.0);
+        QRectF r(m_camPointer + QPointF(14, 10), QSizeF(w, 24));
+        r.moveLeft(qBound(4.0, r.left(), width() - w - 4.0));
+        r.moveTop(qBound(4.0, r.top(), height() - 28.0));
+        paintCamChip(painter, r, text, QColor(0x16, 0x16, 0x16), QColor(0x2a, 0x2a, 0x2a), QColor(0xdd, 0xdd, 0xdd), false);
+    }
 }
 
 // --- Look At and the 3D Quick Moves on the canvas (round 4C, 2026-12-16; Figma C4-1 section 3) --------------------
@@ -4730,6 +5329,8 @@ void DrawingCanvas::setTool(Tool tool)
         setShotCameraPicking(false);
         emit shotCameraPickingStopped();
     }
+    if (m_setView != SetView::Camera && tool != Camera) // ...and so are Explore view and Top View (round 4D)
+        setSetView(SetView::Camera);
     // One canvas mode at a time: another tool ends Stage mode, and cancels it.
     if (m_stageMode && tool != Camera)
         emit stageModeAbandoned();
@@ -5527,6 +6128,11 @@ void DrawingCanvas::setZoom(double zoom, const QPointF &anchorScreen)
 
 void DrawingCanvas::resetViewForNewProject()
 {
+    if (m_setView != SetView::Camera) { // another project opens on the camera's own view (round 4D), nothing put back
+        m_setView = SetView::Camera;
+        emit viewRotationChanged(0.0);
+        emit setViewChanged();
+    }
     m_zoom = kStartupZoom; // exactly what a freshly launched app shows
     m_panOffset = QPointF(0, 0);
     m_viewRotation = 0.0;
@@ -5555,6 +6161,12 @@ void DrawingCanvas::resetView()
 // early-returns at zoom 1.0 and never clears the pan.
 void DrawingCanvas::fitToScreen()
 {
+    if (setViewNow(shotCameraView()) != SetView::Camera) { // Explore view, Top View: the whole set in sight (round 4D)
+        fitSetView();
+        emit viewZoomChanged(m_zoom);
+        update();
+        return;
+    }
     constexpr double kFitMargin = 0.96; // 4% breathing room around the canvas
     // With a stage margin the SHOT fills the view: m_zoom is relative to the
     // canvas's own fit, so the frame's fit is that fit times how much
@@ -5579,6 +6191,10 @@ void DrawingCanvas::fitToScreen()
 
 void DrawingCanvas::fitStageToScreen()
 {
+    if (setViewNow(shotCameraView()) != SetView::Camera) {
+        fitToScreen();
+        return;
+    }
     constexpr double kFitMargin = 0.96; // as Fit Screen, for the whole canvas
     m_zoom = kFitMargin;
     m_panOffset = QPointF(0, 0);
@@ -5619,6 +6235,8 @@ void DrawingCanvas::setViewZoom(double zoom)
 
 void DrawingCanvas::setViewRotation(double degrees)
 {
+    if (m_setView == SetView::Explore)
+        exploreRecentre(); // round the middle of what is seen (round 4D)
     m_viewRotation = qBound(-180.0, degrees, 180.0);
     update();
     refreshBoxCursorAfterViewChange(); // a box's handle under a resting pen: its arrow as it now sits (hand test UT2)
@@ -5633,6 +6251,10 @@ void DrawingCanvas::toggleFlipH()
 
 void DrawingCanvas::resetViewRotation()
 {
+    if (m_setView == SetView::Explore) { // back to where it opened, round and above (round 4D)
+        exploreRecentre();
+        m_exploreRise = kExploreRise;
+    }
     m_viewRotation = 0.0; // does not touch zoom or flip
     update();
     refreshBoxCursorAfterViewChange();
@@ -6177,7 +6799,8 @@ QString DrawingCanvas::copyRoomAsOrdinary(int layerIndex, int *had)
 
 void DrawingCanvas::viewHoldBegin()
 {
-    m_viewHold = m_panel && width() > 0 && height() > 0 && !canvasSize().isEmpty();
+    // (Explore view has no drawing in a place on screen: its eye stays where it is, round 4D.)
+    m_viewHold = m_panel && width() > 0 && height() > 0 && !canvasSize().isEmpty() && m_setView != SetView::Explore;
     if (!m_viewHold)
         return;
     m_viewHoldStage = stage();
@@ -6240,6 +6863,7 @@ void DrawingCanvas::enterStageMode(const QMargins &margins)
 {
     if (!m_panel)
         return;
+    setSetView(SetView::Camera); // the stage's edges are on the drawing (round 4D)
     m_stageMode = true;
     m_stageLive = margins;
     m_stageDrag = -1;
@@ -10656,6 +11280,18 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         return;
     }
 
+    // EXPLORE VIEW and TOP VIEW (round 4D): the whole canvas is the set, not the panel - none of what follows.
+    m_setViewPainted.clear();
+    if (m_setView != SetView::Camera) {
+        if (const ShotCameraView v = shotCameraView(); setViewNow(v) != SetView::Camera) {
+            m_cam3DViewPainted = false;
+            m_cam3DRingsPainted = false;
+            const MotionView motion = motionView();
+            paintSetView(painter, v, motion.valid ? motion.at : 0.0);
+            return;
+        }
+    }
+
     const QSize cs = canvasSize();
     const QRectF canvasR(0, 0, cs.width(), cs.height());
     const QRect canvasRi(0, 0, cs.width(), cs.height());
@@ -11842,6 +12478,11 @@ void DrawingCanvas::keyPressEvent(QKeyEvent *event)
         shotCameraCancelDrag();
         return;
     }
+    // Esc: Explore view or Top View goes back to the camera's own (round 4D; Figma C4-1 section 4).
+    if (event->key() == Qt::Key_Escape && m_setView != SetView::Camera) {
+        setSetView(SetView::Camera);
+        return;
+    }
     // Esc: the Move box's drag on an animated layer goes back where it was (batch I-1).
     if (event->key() == Qt::Key_Escape && m_poseDrag != PoseNone) {
         m_poseDrag = PoseNone;
@@ -12210,6 +12851,11 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
     // centre is held under the pointer as it goes round.
     if (m_rotateHeld && event->button() == Qt::LeftButton) {
         m_rotating = true;
+        if (m_setView == SetView::Explore) { // round the middle of what is seen, left and right; up and down above it (4D)
+            exploreRecentre();
+            m_exploreGrab = event->position();
+            m_exploreRiseStart = m_exploreRise;
+        }
         m_viewRotStartAngle = viewAngleAt(event->position());
         m_viewRotStartView = m_viewRotation;
         return;
@@ -12217,6 +12863,12 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
 
     if (!m_panel || event->button() != Qt::LeftButton)
         return;
+
+    // EXPLORE VIEW and TOP VIEW (round 4D): the drawing is not what is shown - no pick, no axis.
+    if (setViewNow(shotCameraView()) != SetView::Camera) {
+        shotCameraPress(event->position(), event->modifiers());
+        return;
+    }
 
     // THE EYEDROPPER (batch D) before every tool - after the view's Space and R: a pick never
     // draws, never moves a box or the camera. Armed (the Colors panel's button, I), or Alt
@@ -12623,6 +13275,15 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
         update();
         return;
     }
+    if (m_rotating && m_setView == SetView::Explore) {
+        // Explore view (round 4D): the set turns under the pointer - dragged to the right the eye goes round to the left,
+        // dragged down it climbs.
+        const QPointF d = event->position() - m_exploreGrab;
+        m_exploreRise = qBound(-kExploreRiseMost, m_exploreRiseStart + d.y() * kExploreTurn, kExploreRiseMost);
+        setViewRotation(std::remainder(m_viewRotStartView - (m_viewFlipH ? -1.0 : 1.0) * d.x() * kExploreTurn, 360.0));
+        emit viewRotationChanged(m_viewRotation);
+        return;
+    }
     if (m_rotating) {
         const double turned = m_viewRotStartView + viewAngleAt(event->position()) - m_viewRotStartAngle;
         setViewRotation(std::remainder(turned, 360.0)); // -180 .. 180, as the zoom bar's dial
@@ -12900,6 +13561,8 @@ void DrawingCanvas::mouseReleaseEvent(QMouseEvent *event)
             return;
         }
         if (m_camDrag >= 0) {
+            if (m_camDrag == kCamPathKey) // Top View's point: where it is let go (round 4D)
+                shotCameraMove(event->position(), Qt::LeftButton, event->modifiers());
             m_camShift = event->modifiers() & Qt::ShiftModifier;
             m_camPointer = event->position();
             m_camLive = shotCameraDragState(event->position(), m_camShift);

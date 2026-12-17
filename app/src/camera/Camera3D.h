@@ -104,6 +104,13 @@ SceneCamera3D switchedTo3D(const Scene &scene, const World &world);
 //   AN ORBIT (CameraKey::orbit, round 4C): round the target the two keys share, or the key's pivot - the bearing in a
 //     straight line of degrees, the distance across on a ratio scale, the height in a straight line; without a shared
 //     target pan and tilt go in straight lines of degrees too, so the pivot stays where it was in the picture.
+//   THE PATH (CameraKey::path, round 4D; Figma C4-1 section 4): what is said above of the place is a move AsIn2D, every
+//     move before round 4D. Straight: the straight line between its keys. Curved: a smooth curve - the moves beside it
+//     (each up to the next key) say which way the camera goes through a key they share, so it goes on round a corner
+//     instead of turning on the spot; at an end of the path it runs out with no bend. NO OVERSHOOT: along the line
+//     joining its two keys the camera never goes past either of them and never back, and it is never higher or lower
+//     than they are. A move with no bending neighbours - two keys alone - is the straight line. Both keep the timing
+//     above: the distance to what is pushed in on, or to the picture plane, on a ratio scale.
 // No live keys: the base camera (the world's lens). A frame with a target has its real pan and tilt filled in.
 CameraState3D evaluate3D(const Scene &scene, const SceneCamera3D &camera, double sceneFrame, int fps, int filmStart = 0);
 // The aim as a turn (pan, then tilt; no roll), and the camera's whole turn (the aim, then the roll), the target's
@@ -169,14 +176,23 @@ int lookAtFrom(const Scene &scene, QVector<CameraKey> *keys, int from, const Cam
 // What the two need of a 3D model's file (installed by the app, as setDraw3D; without it a 3D layer is its picture's
 // card): the model's distance, its own when the layer says one, else the one it is fitted to the frame with (0: not
 // known); and where a ray first meets it - `from` + `way` x `*along`, `*on` there from its centre in its own space, the
-// half of its box in `*half` - by the faces that are drawn (a single-sided one only from its front).
+// half of its box in `*half` - by the faces that are drawn (a single-sided one only from its front). `half` (round 4D):
+// the half of its box, in its own units.
 struct ModelEyes
 {
     double (*distance)(const Layer &layer, const QSize &frame) = nullptr;
     bool (*meets)(const Layer &layer, const World &world, const Vec3 &from, const Vec3 &way, double *along, Vec3 *on,
                   Vec3 *half) = nullptr;
+    bool (*half)(const Layer &layer, Vec3 *half) = nullptr;
 };
 void setModelEyes(const ModelEyes &eyes);
+// A 3D LAYER'S MODEL AS A BOX OF THE SET (round 4D): its eight corners where decision 7 stands it - bit 0 of the index
+// its right side, bit 1 its top, bit 2 its front. False: no such model (or its file is not to be had).
+bool modelBox(const Layer &layer, const World &world, Vec3 corners[8]);
+// A DRAWING'S CARD AS A LINE ON THE FLOOR PLAN (round 4D; Top View): the two ends of its art - posed by its motion at
+// the place `at` of the panel - at the art's middle height, left to right as the base camera sees it. False: the
+// Background, a folder, a 3D layer, an empty drawing or one at the horizon (Depth 0 %).
+bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &world, Vec3 *left, Vec3 *right);
 
 // --- A scene's 3D camera (round 4B: the switch, Figma C4-1 section 1 and C4-2 with the user's answers) ---------------
 // THE SCENE'S SET: the world of its first panel's camera canvas and frame, at `lens` (the scene's, SceneCamera::lens3D).
@@ -185,6 +201,45 @@ World sceneWorld(const Scene &scene);
 // The 3D camera of a 3D scene at `sceneFrame` (its keys in use; the base camera when it has none). A 2D scene: the
 // base camera.
 CameraState3D evaluateScene3D(const Scene &scene, double sceneFrame, int fps, int filmStart = 0);
+// THE CAMERA'S PATH AS IT IS DRAWN (round 4D; Figma C4-1 section 4: in Explore view and Top View): a 3D scene's live keys
+// in order, and for each move between two of them the places the camera goes through, by evaluateScene3D itself.
+struct CameraPath
+{
+    struct Move
+    {
+        bool holds = false;    // a Hold: it stays, then is at the next key (nothing to draw between them)
+        QVector<Vec3> points; // from its key's place to the next one's
+    };
+    QVector<int> keys;       // in scene.camera.keys
+    QVector<double> frames;  // theirs, in the scene
+    QVector<Vec3> places;    // where the camera stands at them
+    QVector<Move> moves;     // one fewer than the keys
+};
+CameraPath cameraPath(const Scene &scene, int fps, int filmStart = 0, int steps = 32);
+// The two with other keys than the scene's own: `camera` in their place (a key's point in hand, not let go yet).
+CameraPath cameraPath(const Scene &scene, const SceneCamera &camera, int fps, int filmStart = 0, int steps = 32);
+CameraState3D evaluateScene3D(const Scene &scene, const SceneCamera &camera, double sceneFrame, int fps, int filmStart = 0);
+// A KEY'S POINT DRAGGED IN TOP VIEW (Figma C4-1 section 4, approved 2026-12-08: "Dragging a key's point in Top view moves
+// the camera there at that key"): the scene's camera with that key's place at `place`. It goes on looking at its target
+// when it has one; otherwise its pan, its tilt and everything else stay as they are. No such key: as it is.
+SceneCamera cameraKeyMoved(const Scene &scene, int keyIndex, const Vec3 &place);
+
+// --- The canvas's own two views of the set (round 4D; Figma C4-1 section 4, answer 6) ----------------------------
+// AN EYE ROUND A PLACE: `away` metres from `middle`, `round` degrees round it from the base camera's side (+ to its right),
+// `rise` degrees above it, looking at it. Its lens is the base camera's.
+CameraState3D eyeRound(const Vec3 &middle, double round, double rise, double away);
+// WHAT EITHER VIEW OPENS ON: the box round the camera, its path, the models and the drawings at the place `at` of the
+// panel. A drawing beyond kSetReach picture planes is the distance: seen, not reached for.
+inline constexpr double kSetReach = 4.0;
+void setBounds(const Panel &panel, double at, const World &world, const CameraPath &path, const CameraState3D &now,
+               Vec3 *least, Vec3 *most);
+// The path kind of the move that starts at a key, as it is shown: a move AsIn2D is "Straight" (the two C4-1 names).
+bool curvedMove(const CameraKey &key);
+// A NEW KEY'S PATH: `key`, new at `sceneFrame` of a 3D scene (its camera as it is before the key is added). Put into a
+// move, it goes on on that move's path; before the first key, the move to that one is Curved. After the last key, the
+// move that now leads to it is a new one: Curved, in `after` - the camera the key is added to, with the scene's keys in
+// the scene's order (null: left alone) - when that key says AsIn2D. A 2D scene: nothing.
+void keepPath(const Scene &scene, double sceneFrame, int fps, int filmStart, CameraKey *key, SceneCamera *after = nullptr);
 // THE FIRST SWITCH'S CONVERSION: each 2D key as a 3D key - its anchor, pin and ease as they are, its framing
 // from2D's (the same picture, round 4A's (c4a-7)).
 QVector<CameraKey> keysMade3D(const QVector<CameraKey> &keys2D, const World &world);

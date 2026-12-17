@@ -461,6 +461,7 @@ CameraKey makePinnedKeyLike(double filmFrame, int fps, const CameraKey &like)
     key.state3D = like.state3D;
     key.orbit = like.orbit; // the move that starts at it, as its ease (round 4C)
     key.pivot = like.pivot;
+    key.path = like.path; // (round 4D)
     return key;
 }
 
@@ -470,6 +471,7 @@ CameraKey makeKeyLike(const Scene &scene, int panelIndex, int frameInPanel, int 
     key.state3D = like.state3D;
     key.orbit = like.orbit; // the move that starts at it, as its ease (round 4C)
     key.pivot = like.pivot;
+    key.path = like.path; // (round 4D)
     return key;
 }
 
@@ -1441,7 +1443,8 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
         key << quint64(0x3344ull) << bits(c.place.x) << bits(c.place.y) << bits(c.place.z) << bits(c.pan)
             << bits(c.tilt) << bits(c.roll) << bits(c.lens) << quint64(c.hasTarget ? 1 : 0) << bits(c.target.x)
             << bits(c.target.y) << bits(c.target.z) << bits(w.plane) << bits(w.lens) << bits(w.frame.width())
-            << bits(w.frame.height()) << bits(w.centre.x()) << bits(w.centre.y());
+            << bits(w.frame.height()) << bits(w.centre.x()) << bits(w.centre.y())
+            << quint64(state.view3D->picture); // the shot, or one of the canvas's own two views (round 4D)
     }
     // The keys themselves are in the fingerprint (Panel::appendMotion); the time only
     // where a layer moves, so a still panel's pictures are one entry whatever `at`.
@@ -2433,6 +2436,9 @@ QJsonArray keyListJson(const Scene &scene, const QVector<CameraKey> &list, const
                 k[QStringLiteral("orbit")] = key.orbit;
                 k[QStringLiteral("pivot")] = vec3Json(key.pivot);
             }
+            if (key.path != MovePath::AsIn2D) // VERSION 13 (round 4D): the path of the move that starts here
+                k[QStringLiteral("path")] =
+                    key.path == MovePath::Curved ? QStringLiteral("curved") : QStringLiteral("straight");
         } else {
             k[QStringLiteral("x")] = key.state.cx - frameOrigin.x();
             k[QStringLiteral("y")] = key.state.cy - frameOrigin.y();
@@ -2487,6 +2493,16 @@ bool writesTargetOrOrbit(const Scene &scene)
         return false;
     for (const CameraKey &key : scene.camera.keys3D())
         if ((key.state3D.hasTarget || key.orbit != 0.0) && (key.pinned || panelIndexOfUid(scene, key.panelUid) >= 0))
+            return true;
+    return false;
+}
+
+bool writesPath(const Scene &scene)
+{
+    if (!scene.camera.made3D)
+        return false;
+    for (const CameraKey &key : scene.camera.keys3D())
+        if (key.path != MovePath::AsIn2D && (key.pinned || panelIndexOfUid(scene, key.panelUid) >= 0))
             return true;
     return false;
 }
@@ -2572,6 +2588,12 @@ QVector<CameraKey> keyListFromJson(const QJsonArray &keys, const Scene &scene, b
         key.state = s;
         key.state3D = s3;
         key.orbit = orbit;
+        if (with3D) { // (an unknown word is a move as before round 4D: the key itself is sound)
+            const QString path = k.value(QStringLiteral("path")).toString();
+            key.path = path == QLatin1String("curved") ? MovePath::Curved
+                : path == QLatin1String("straight")   ? MovePath::Straight
+                                                      : MovePath::AsIn2D;
+        }
         key.pivot = pivot;
         key.ease = easeFromName(k.value(QStringLiteral("ease")).toString());
         out.append(key);

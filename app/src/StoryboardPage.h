@@ -1614,6 +1614,13 @@ private:
     void cameraGoToKey(int sceneIndex, int keyIndex);
     void cameraMoveKey(int sceneIndex, int keyIndex, int sceneFrame);
     void cameraSetKeyEase(int sceneIndex, int keyIndex, shotcam::Ease ease);
+    void cameraSetKeyPath(int sceneIndex, int keyIndex, bool curved); // a 3D move's path (round 4D)
+    // Explore view and Top View (round 4D; Figma C4-1 section 4): what the canvas draws of the camera's path, with a key
+    // at `place` while its point is dragged (-1: none); that point let go, one undo step; and the bar's two buttons.
+    DrawingCanvas::CameraPathView cameraPathView(int key, const shotcam::Vec3 &place) const;
+    void cameraKeyMovedTo(int key, const shotcam::Vec3 &place);
+    void cameraSetViewButton(DrawingCanvas::SetView view);
+    const Scene *m_setViewScene = nullptr; // the scene either view was turned on in (compared only)
     void cameraDeleteKeyAt(int sceneIndex, int keyIndex);
     void cameraCopyFraming(int sceneIndex, int keyIndex);
     void cameraPasteFraming(int sceneIndex, int keyIndex);
