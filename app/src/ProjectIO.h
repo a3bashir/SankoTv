@@ -281,8 +281,15 @@ inline constexpr int kFileVersionCameraTarget = 12;
 // one is written so - an older build refuses it rather than take the camera another way - and one without stays the
 // version it was. Reads 1 to 13.
 inline constexpr int kFileVersionCameraPath = 13;
+//
+// VERSION 14 (Camera Phase 4, round 4D2, 2026-12-17; Figma C4-5 section 3, Way A): a key of a layer's or folder's
+// "motion" may say "depth" - how far it stands in a 3D scene's set at that key: a drawing's or a folder's Depth (0.01 to
+// 2, as "parallax"), a 3D layer's distance (as its model's "distance"). A 2D scene does not read it. Only a project with
+// a key that says one is written so - an older build refuses it rather than drop the walk silently - and one without
+// stays the version it was. Reads 1 to 14.
+inline constexpr int kFileVersionDepthKeys = 14;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionCameraPath;
+inline constexpr int kFileVersionNewest = kFileVersionDepthKeys;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

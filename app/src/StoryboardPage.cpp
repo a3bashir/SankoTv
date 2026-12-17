@@ -4318,7 +4318,7 @@ void StoryboardPage::createFloatingToolbar()
         const Layer *folder = panel ? panel->activeLayer() : nullptr;
         if (!folder || !isGroupLayer(*folder) || !folder->animate)
             return;
-        shotcam::LayerPose pose = panel->layerPoseAt(*folder, motionView().at);
+        shotcam::LayerPose pose = panel->layerPoseAt(*folder, motionView().at, motionView().inSet);
         pose.opacity = v / 100.0;
         const QPointF pivot = folder->keys.isEmpty() ? m_canvas->artCentreOf(*folder) : panel->pivotOnStage(*folder);
         writeLayerKeyAtPlayhead(panel, panel->activeLayerIndex, pose, pivot);
@@ -6019,6 +6019,12 @@ QWidget *StoryboardPage::createCameraPanel()
     // whoever turned one on or off, the 3D camera's bar shows which is on.
     m_canvas->setCameraPathProvider([this](int key, const shotcam::Vec3 &place) { return cameraPathView(key, place); });
     connect(m_canvas, &DrawingCanvas::cameraPathKeyMoved, this, &StoryboardPage::cameraKeyMovedTo);
+    // Top View's drags (round 4D2).
+    m_canvas->setSetMoveShower([this](const std::function<void()> &draw) { withSetMove(draw); });
+    m_animatic->setDrawnThrough([this](const std::function<void()> &draw) { withSetMove(draw); });
+    connect(m_canvas, &DrawingCanvas::setDragMoved, this, &StoryboardPage::setDragMoved);
+    connect(m_canvas, &DrawingCanvas::setDragEnded, this, &StoryboardPage::setDragEnded);
+    connect(m_canvas, &DrawingCanvas::setThingMoved, this, &StoryboardPage::setThingMoved);
     connect(m_canvas, &DrawingCanvas::setViewChanged, this, [this] {
         if (m_syncCamera3DBar)
             m_syncCamera3DBar();
@@ -7786,6 +7792,8 @@ void StoryboardPage::refreshCameraViews(Scene *scene)
     if (scene && scene == currentScene()) // the strip's frame outlines
         for (int i = 0; i < scene->panels.size() && i < m_panelThumbImages.size(); ++i)
             m_panelThumbImages.at(i)->setPixmap(stripThumbPixmap(scene->panels.at(i)));
+    if (scene && scene == currentScene()) // 2D or 3D: whether the Depths shown are the keys' (round 4D2)
+        syncDepthBadges();
     if (m_syncCameraBar)
         m_syncCameraBar();
 }
@@ -8189,6 +8197,263 @@ void StoryboardPage::cameraKeyMovedTo(int key, const shotcam::Vec3 &place)
         || !m_undoStack || refuseCameraEdit())
         return;
     pushCameraEdit(scene, scene->camera, shotcam::cameraKeyMoved(*scene, key, place), QStringLiteral("Move Camera"));
+}
+
+// --- What Top View drags (round 4D2, 2026-12-17; Figma C4-5 sections 1 to 3, approved that day) ---------------------
+// NOTHING IS WRITTEN WHILE THE PEN IS DOWN. The move is put into the project only for as long as a picture is drawn - the
+// plan on the canvas, the SHOTS clips ("the preview shows the shot changing as you drag") - and taken out again, so that
+// whatever else reads the project meanwhile (a save, an undo, the gate) finds it as it was.
+
+namespace {
+QString model3DNotDrawn(const Layer &layer, const QString &why); // below, with the 3D bar
+} // namespace
+
+void StoryboardPage::withSetMove(const std::function<void()> &draw)
+{
+    Panel *panel = currentPanel();
+    if (m_setMoveShown || m_setMove.kind < 0 || !panel) {
+        draw();
+        return;
+    }
+    m_setMoveShown = true;
+    if (m_setMove.kind == DrawingCanvas::kCamPathKey || m_setMove.kind == DrawingCanvas::kCamSelf) {
+        Scene *scene = nullptr;
+        int pi = 0, frame = 0;
+        shotcam::SceneCamera after;
+        bool there = false;
+        if (m_setMove.kind == DrawingCanvas::kCamSelf) {
+            there = m_setMove.camera.view3D && cameraEditAfter(m_setMove.camera, &scene, &after);
+        } else if (cameraTarget(&scene, &pi, &frame) && scene->camera.is3D && m_setMove.key >= 0
+                   && m_setMove.key < scene->camera.keys.size()) {
+            after = shotcam::cameraKeyMoved(*scene, m_setMove.key, m_setMove.place);
+            there = true;
+        }
+        if (there) {
+            const shotcam::SceneCamera was = scene->camera;
+            scene->camera = after;
+            draw();
+            scene->camera = was;
+        } else {
+            draw();
+        }
+    } else {
+        const QVector<Layer> was = panel->layers;
+        applySetMove(panel, m_setMove);
+        draw();
+        panel->layers = was;
+    }
+    m_setMoveShown = false;
+}
+
+// A CARD OR A MODEL where the drag has taken it (the user's answers 1 to 3 to C4-5). Nearer or farther is a card's Depth
+// - its folder's, for one in a folder - and sideways the drawing itself. WITH ITS ANIMATE ON (answer 2, Way A) the two
+// are one key at the playhead: the first time it goes nearer or farther, its other keys are given the distance they
+// stood at until then. With it off: the layer's one Depth and, here, Layer::slide, which setThingMoved turns into pixels;
+// a model's own numbers. False: nothing to change.
+bool StoryboardPage::applySetMove(Panel *panel, const DrawingCanvas::SetMove &move)
+{
+    const DrawingCanvas::MotionView v = motionView();
+    if (!panel || !m_canvas || !v.valid || !move.moved())
+        return false;
+    int index = -1;
+    for (int i = 0; i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == move.layer)
+            index = i;
+    if (index < 0)
+        return false;
+    const bool animate = panel->layers.at(index).animate;
+    // (The first key's motion centre is the middle of the art; after that it is not asked for.)
+    auto pivotOf = [this, panel](const Layer &layer) {
+        return layer.keys.isEmpty() ? m_canvas->artCentreOf(layer) : panel->pivotOnStage(layer);
+    };
+    if (move.kind == DrawingCanvas::kCamModel) {
+        const Layer &layer = panel->layers.at(index);
+        if (!layer.is3D())
+            return false;
+        if (animate) {
+            shotcam::LayerPose pose = panel->layerPoseAt(layer, v.at, true);
+            pose.dx = move.x - layer.model.x;
+            pose.dy = move.y - layer.model.y;
+            // (Only aside, and no key holds a distance: none does after it either.)
+            const double stands = keyDepthAt(*panel, layer, v.at);
+            const bool nearer = std::abs(move.depth - stands) > 1e-6 * qMax(1.0, stands);
+            return writeLayerKeyAtPlayhead(panel, index, pose, pivotOf(layer), nearer ? move.depth : 0.0);
+        }
+        Layer::Model3D &model = panel->layers[index].model;
+        model.x = move.x;
+        model.y = move.y;
+        model.distance = move.depth;
+        return true;
+    }
+    if (move.kind != DrawingCanvas::kCamCard)
+        return false;
+    const Layer *folder = panel->groupOf(panel->layers.at(index));
+    const int folderIndex = folder ? int(folder - panel->layers.constData()) : -1;
+    if (animate && (!move.slide.isNull() || !folder)) {
+        const Layer &layer = panel->layers.at(index);
+        shotcam::LayerPose pose = panel->layerPoseAt(layer, v.at, true);
+        pose.dx += move.slide.x();
+        pose.dy += move.slide.y();
+        writeLayerKeyAtPlayhead(panel, index, pose, pivotOf(layer), move.away && !folder ? move.depth : 0.0);
+    } else if (!animate) {
+        panel->layers[index].slide = move.slide;
+    }
+    if (move.away && folderIndex >= 0) { // all its cards go nearer or farther together
+        if (panel->layers.at(folderIndex).animate) {
+            const Layer &group = panel->layers.at(folderIndex);
+            writeLayerKeyAtPlayhead(panel, folderIndex, panel->layerPoseAt(group, v.at, true), pivotOf(group), move.depth);
+        } else {
+            panel->layers[folderIndex].parallax = move.depth;
+        }
+    } else if (move.away && !animate) {
+        panel->layers[index].parallax = move.depth;
+    }
+    return true;
+}
+
+void StoryboardPage::setDragMoved(const DrawingCanvas::SetMove &move)
+{
+    m_setMove = move;
+    if (!m_setMoveTimer) {
+        m_setMoveTimer = new QTimer(this);
+        m_setMoveTimer->setSingleShot(true);
+        m_setMoveTimer->setInterval(120); // as the thumbnails' (refreshCurrentThumb) - but it goes on while the pen moves
+        connect(m_setMoveTimer, &QTimer::timeout, this, &StoryboardPage::showSetMove);
+    }
+    if (!m_setMoveTimer->isActive())
+        m_setMoveTimer->start();
+}
+
+void StoryboardPage::showSetMove()
+{
+    if (m_setMove.kind < 0 || !m_canvas || !m_canvas->setDragUnderWay())
+        return;
+    if (m_animatic) {
+        m_animatic->setDragShown(true);
+        m_animatic->refreshThumbnails(); // the clips are drawn through withSetMove
+    }
+    withSetMove([this] {
+        if (Panel *panel = currentPanel(); panel && m_currentPanel >= 0 && m_currentPanel < m_panelThumbImages.size())
+            m_panelThumbImages.at(m_currentPanel)->setPixmap(stripThumbPixmap(panel));
+        syncDepthBadges();
+    });
+}
+
+void StoryboardPage::setDragEnded()
+{
+    m_setMove = DrawingCanvas::SetMove();
+    if (m_setMoveTimer)
+        m_setMoveTimer->stop();
+    // Whatever showed the drag shows the project again; what it made, if anything, is written after this.
+    if (m_animatic) {
+        m_animatic->setDragShown(false);
+        m_animatic->refreshThumbnails();
+    }
+    if (Panel *panel = currentPanel(); panel && m_currentPanel >= 0 && m_currentPanel < m_panelThumbImages.size())
+        m_panelThumbImages.at(m_currentPanel)->setPixmap(stripThumbPixmap(panel));
+    syncDepthBadges();
+}
+
+void StoryboardPage::setThingMoved(const DrawingCanvas::SetMove &move)
+{
+    // A card or a 3D model let go at another place: one undo step.
+    Panel *panel = currentPanel();
+    if (!panel || !m_canvas || !m_undoStack)
+        return;
+    m_canvas->flushPaintCommit();
+    m_canvas->commitQuickShape();
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    if (!applySetMove(panel, move)) {
+        panel->layers = before;
+        return;
+    }
+    int index = 0;
+    for (int i = 0; i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == move.layer)
+            index = i;
+    Layer &layer = panel->layers[index];
+    const Layer *folder = panel->groupOf(layer);
+    const int deep = folder ? int(folder - panel->layers.constData()) : index; // whose Depth it is
+    int reported = index;
+    QString text = QStringLiteral("Set Layer Key");
+    if (move.kind == DrawingCanvas::kCamModel) {
+        if (!layer.animate) {
+            text = QStringLiteral("Move 3D Model");
+            layer3d::Host &host = layer3d::Host::instance();
+            QString why;
+            const bool drawn = host.draw(&layer, *panel, &why); // its picture, from the angle its new place gives
+            host.rest();
+            if (!drawn) {
+                sayWarning(model3DNotDrawn(layer, why));
+                panel->layers = before;
+                refreshLayerCanvas();
+                return;
+            }
+        }
+    } else if (!layer.animate && !layer.slide.isNull()) {
+        text = QStringLiteral("Move Layer");
+        const QPoint by = layer.slide.toPoint();
+        layer.slide = QPointF();
+        m_canvas->shiftLayerArt(&layer, by);
+    } else if (!layer.animate || (folder && move.slide.isNull())) {
+        text = folder && folder->animate ? QStringLiteral("Set Group Key") : QStringLiteral("Layer Depth");
+        reported = deep;
+    }
+    const bool depthOnly = move.kind == DrawingCanvas::kCamCard && move.away && !panel->layers.at(deep).animate;
+    pushLayerCommand(panel, before, beforeActive, text);
+    refreshLayerCanvas();
+    rebuildLayerPanel(); // the Depth badge, the row's picture
+    refreshLayerMotionUi();
+    if (m_animatic)
+        m_animatic->refreshThumbnails();
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    emit documentChanged();
+    if (depthOnly) { // the Dev Recorder's, as the Depth box says it
+        const Layer &held = panel->layers.at(deep);
+        double was = held.parallax;
+        for (const Layer &l : before)
+            if (l.id == held.id)
+                was = l.parallax;
+        emit layerDepthEdited({{QStringLiteral("layer"), held.name},
+                               {QStringLiteral("from"), was},
+                               {QStringLiteral("to"), held.parallax},
+                               {QStringLiteral("panels"), 1},
+                               {QStringLiteral("depthLayers"), panel->depthLayerCount()}});
+    }
+    reportLayerMotion(text, panel, reported);
+}
+
+double StoryboardPage::shownDepth(const Panel &panel, const Layer &layer) const
+{
+    const DrawingCanvas::MotionView v = &panel == currentPanel() ? motionView() : DrawingCanvas::MotionView();
+    return v.valid && v.inSet ? panel.depthInSet(layer, v.at) : panel.effectiveParallax(layer);
+}
+
+void StoryboardPage::syncDepthBadges()
+{
+    const Panel *panel = currentPanel();
+    const bool inSet = panel && motionView().inSet;
+    if (!panel || (!inSet && !m_depthBadgesInSet)) // (in a 2D scene the list is built with each layer's one Depth)
+        return;
+    m_depthBadgesInSet = inSet;
+    for (QWidget *row : std::as_const(m_layerRows)) {
+        const int i = row->property("layerIndex").toInt();
+        if (i < 0 || i >= panel->layers.size())
+            continue;
+        const Layer &layer = panel->layers.at(i);
+        const double depth = shownDepth(*panel, layer);
+        auto *badge = row->findChild<QPushButton *>(QStringLiteral("layerDepthBadge"));
+        if ((badge != nullptr) != (layer.type != QLatin1String("background") && depth != 1.0)) {
+            rebuildLayerPanel(); // one comes or goes: the list is built with them as they are now
+            return;
+        }
+        if (badge && badge->text() != layerdepth::percentText(depth)) {
+            badge->setText(layerdepth::percentText(depth));
+            badge->setFixedWidth(QFontMetrics(badge->font()).horizontalAdvance(badge->text()) + 14);
+        }
+    }
 }
 
 void StoryboardPage::cameraSetViewButton(DrawingCanvas::SetView view)
@@ -14354,6 +14619,8 @@ void StoryboardPage::undoDocument()
         m_canvas->undo();
         return;
     }
+    if (m_canvas && m_canvas->cancelSetDrag()) // a drag in Top View, the pen still down: it goes back, nothing else does
+        return;
     // A locked track's command is not undone (Part B): the stack is left
     // exactly as it is and the message says why - a silent no-op here
     // would read as a broken Undo.
@@ -14368,6 +14635,8 @@ void StoryboardPage::redoDocument()
 {
     if (m_animatic)
         m_animatic->stopForEdit();
+    if (m_canvas && m_canvas->cancelSetDrag()) // (as undoDocument)
+        return;
     if (m_undoStack && m_undoStack->index() < m_undoStack->count()
         && refuseLockedHistory(m_undoStack->command(m_undoStack->index())))
         return;
@@ -17811,7 +18080,7 @@ QWidget *StoryboardPage::createLayerPanel()
         if (layer->animate && !isGroupLayer(*layer) && layer->type != QLatin1String("background")) {
             // LAYER MOTION (batch I-1): Animate on - the opacity is the key's at the playhead,
             // set or changed there (the undo step is the drag's, below).
-            shotcam::LayerPose pose = panel->layerPoseAt(*layer, motionView().at);
+            shotcam::LayerPose pose = panel->layerPoseAt(*layer, motionView().at, motionView().inSet);
             pose.opacity = v / 100.0;
             const QPointF pivot = layer->keys.isEmpty() ? m_canvas->artCentreOf(*layer) : panel->pivotOnStage(*layer);
             writeLayerKeyAtPlayhead(panel, panel->activeLayerIndex, pose, pivot);
@@ -18251,7 +18520,8 @@ void StoryboardPage::rebuildLayerPanel()
         // on a layer off the picture plane. A folder's member shows its
         // folder's value dimmed and cannot change it alone (Q6); the paper
         // never has one. Clicking it opens the Depth popover.
-        const double depth = panel->effectiveParallax(layer);
+        // (In a 3D scene, where its keys say how far it stands, the one at the playhead: round 4D2, syncDepthBadges.)
+        const double depth = shownDepth(*panel, layer);
         if (layer.type != QLatin1String("background") && depth != 1.0) {
             const Layer *folder = panel->groupOf(layer);
             QPushButton *badge = new QPushButton(layerdepth::percentText(depth));
@@ -18726,7 +18996,18 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
                 return l.parallax;
         return 1.0;
     };
-    auto *popover = new LayerDepthPopover(layer.name, layer.parallax, this);
+    // A LAYER THAT WALKS (round 4D2): in a 3D scene, its Animate on and its keys saying how far it stands, its Depth is
+    // the one at the playhead - and this box changes it there, as a drag in Top View does: a key at the playhead.
+    const bool walks = motionView().inSet && layer.animate && shotcam::keysHoldDepth(layer.keys);
+    auto keyDepth = [this, panel, target](double a) {
+        Layer *l = target();
+        if (!l)
+            return false;
+        const DrawingCanvas::MotionView v = motionView();
+        return writeLayerKeyAtPlayhead(panel, int(l - panel->layers.data()), panel->layerPoseAt(*l, v.at, v.inSet),
+                                       panel->pivotOnStage(*l), qBound(0.01, a, kMaxParallax));
+    };
+    auto *popover = new LayerDepthPopover(layer.name, walks ? shownDepth(*panel, layer) : layer.parallax, this);
     m_depthPopover = popover;
     // THE EVERY-PANEL BOX (Phase 2C, decision D13): the scene's panels with
     // a layer of exactly this name (a folder matches folders, a layer
@@ -18760,12 +19041,21 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
                     }
         }
         popover->setEveryPanel(layerName, scene->number, qMax(1, withName), inFolders);
+        if (walks)
+            popover->setKeyOnly(layerName);
     }
     // A live value not yet let go: only that is put back on a close. (Once
     // a step is made the stack is the undo history's - an undo while this
     // is open must not be overwritten by it.)
     auto pending = std::make_shared<bool>(false);
-    popover->onLive = [this, target, pending](double a) {
+    popover->onLive = [this, target, pending, walks, keyDepth](double a) {
+        if (walks) {
+            if (keyDepth(a)) {
+                *pending = true;
+                refreshLayerCanvas();
+            }
+            return;
+        }
         if (Layer *l = target()) {
             l->parallax = a;
             *pending = true;
@@ -18774,11 +19064,27 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
     };
     QPointer<LayerDepthPopover> box(popover);
     popover->onCommit = [this, panel, scene, matchesIn, box, target, committed, before,
-                         beforeActive, pending](double a) {
+                         beforeActive, pending, walks, keyDepth](double a) {
         *pending = false;
         Layer *l = target();
         if (!l)
             return;
+        if (walks) { // the key at the playhead, in this panel only: one undo step
+            if (!keyDepth(a))
+                return;
+            const int at = int(target() - panel->layers.data());
+            const QString text = isGroupLayer(panel->layers.at(at)) ? QStringLiteral("Set Group Key")
+                                                                    : QStringLiteral("Set Layer Key");
+            pushLayerCommand(panel, *before, *beforeActive, text);
+            *before = panel->layers;
+            *beforeActive = panel->activeLayerIndex;
+            refreshLayerCanvas();
+            rebuildLayerPanel();
+            refreshLayerMotionUi();
+            emit documentChanged();
+            reportLayerMotion(text, panel, at);
+            return;
+        }
         l->parallax = a;
         const double was = committed();
         // Every panel (Phase 2C): the same depth on that name everywhere in
@@ -18844,10 +19150,18 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
     };
     // Closed with a live value never let go (the panel changed under it):
     // the depth goes back to its last step.
-    popover->onClosed = [this, target, committed, pending] {
+    popover->onClosed = [this, target, committed, pending, walks, before, layerId] {
         if (!*pending)
             return;
         *pending = false;
+        if (walks) { // its keys as they were at the last step
+            if (Layer *l = target())
+                for (const Layer &was : std::as_const(*before))
+                    if (was.id == layerId)
+                        l->keys = was.keys;
+            refreshLayerCanvas();
+            return;
+        }
         if (Layer *l = target())
             if (l->parallax != committed()) {
                 l->parallax = committed();
@@ -18997,7 +19311,7 @@ void StoryboardPage::layerDeleteSelected()
 namespace {
 // Round GA-c: a moving group's motion into a member's (or a member's copy's) own keys - below, before layerUngroup.
 // `art`: the member's drawn art, stage px (its in-betweens kept within 1 px of where they were by it).
-void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art);
+void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art, bool inSet);
 QString gacNames(const QStringList &names);
 
 // KEYS SWITCHED OFF ARE NEVER SWITCHED BACK ON BY GA-c (the user's answer 3 of 2026-12-07): a layer whose keys are kept
@@ -19108,7 +19422,7 @@ void StoryboardPage::layerDuplicateSelected()
             // (within 1 px between its keys: the user's answer 1).
             if (const Layer *folder = panel->movingFolderOf(copy))
                 gacBakeFolderMotion(*panel, *folder, copy, frames,
-                                    QRectF(m_canvas->artBoundsOf(panel->layers.at(sel.at(k)))));
+                                    QRectF(m_canvas->artBoundsOf(panel->layers.at(sel.at(k)))), motionView().inSet);
             copy.groupId.clear(); // mixed selection -> copies land at root
         }
     }
@@ -19227,7 +19541,7 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
         // (within 1 px between its keys: the user's answer 1).
         if (const Layer *folder = panel->movingFolderOf(source))
             gacBakeFolderMotion(*panel, *folder, copy, shotcam::panelFrames(*panel, cameraFps()),
-                                QRectF(m_canvas->artBoundsOf(source)));
+                                QRectF(m_canvas->artBoundsOf(source)), motionView().inSet);
         copy.groupId.clear();
         copy.image = copy.image.copy(); // REAL copy, independent pixels
         fit3D(copy);
@@ -19449,11 +19763,12 @@ shotcam::Ease gacEaseFrom(const QVector<shotcam::LayerKey> &keys, double at)
 //
 // The pose that draws the member, by its own keys alone about `pivot` (the group's motion centre, stage px), where its
 // own pose and then the group's draw it at `at`.
+// `inSet`: the scene is 3D - a group whose keys say how far it stands walks between them (round 4D2).
 shotcam::LayerPose gacCompositePose(const Panel &panel, const Layer &member, const Layer &folder, double at,
-                                    const QPointF &pivot)
+                                    const QPointF &pivot, bool inSet)
 {
-    const shotcam::LayerPose own = panel.layerPoseAt(member, at);
-    const shotcam::LayerPose group = panel.layerPoseAt(folder, at);
+    const shotcam::LayerPose own = panel.layerPoseAt(member, at, inSet);
+    const shotcam::LayerPose group = panel.layerPoseAt(folder, at, inSet);
     const QTransform chain = panel.motionOf(member, own) * panel.motionOf(folder, group); // own, then the group's
     shotcam::LayerPose pose;
     pose.rotation = own.rotation + group.rotation;
@@ -19463,6 +19778,21 @@ shotcam::LayerPose gacCompositePose(const Panel &panel, const Layer &member, con
     pose.dy = d.y();
     pose.opacity = qBound(0.0, own.opacity, 1.0) * qBound(0.0, folder.opacity, 1.0) * qBound(0.0, group.opacity, 1.0);
     return pose;
+}
+
+// How far it stands in a 3D scene at `at`, for a key of its own there (round 4D2): a drawing in a group whose keys say
+// it, the group's; else its own keys' number; 0 when neither has one. (A 3D layer's number is its own distance: never a
+// group's Depth.)
+double gacKeyDepth(const Panel &panel, const Layer &member, const Layer &folder, double at)
+{
+    if (!member.is3D() && shotcam::keysHoldDepth(folder.keys))
+        return panel.depthInSet(folder, at);
+    if (!shotcam::keysHoldDepth(member.keys))
+        return 0.0;
+    double depth = member.is3D() ? layer3d::modelDistance(member, panel.stage().frame)
+                                 : qBound(0.01, member.parallax, kMaxParallax);
+    shotcam::poseInSet(member.keys, at, 1.0, depth, member.is3D(), &depth);
+    return depth;
 }
 
 // NO FRAME MORE THAN 1 PX FROM WHERE IT WAS (round GA-c, the user's answer 1 of 2026-12-07: "Between its keys, a layer
@@ -19479,19 +19809,23 @@ shotcam::LayerPose gacCompositePose(const Panel &panel, const Layer &member, con
 // with an opacity within 1 % - one point of the Opacity slider, 0.01 - of the opacity it was drawn with (its own x the
 // folder's Opacity x the group's keyed opacity, gacCompositePose). The product of two straight lines is not a straight
 // line, so a fade in both needs keys between. A layer with no art has no position to keep: its opacity only.
+// AND HOW FAR IT STANDS (round 4D2), in a 3D scene where the group's keys say it: within one whole percent of Depth, the
+// Depth slider's step.
 void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folder, QVector<shotcam::LayerKey> &keys,
-                        const QPointF &pivot, int frames, const QRectF &art)
+                        const QPointF &pivot, int frames, const QRectF &art, bool inSet)
 {
     if (keys.size() < 2)
         return;
     frames = qMax(1, frames);
     const QPointF corners[4] = {art.topLeft(), art.topRight(), art.bottomLeft(), art.bottomRight()};
     QVector<QTransform> wasAt(frames);
-    QVector<double> wasOpacity(frames);
+    QVector<double> wasOpacity(frames), wasDepth(frames);
+    const bool walks = inSet && !was.is3D() && shotcam::keysHoldDepth(folder.keys);
     for (int f = 0; f < frames; ++f) {
         const double at = shotcam::panelAt(f, frames);
-        wasAt[f] = panel.ownMotionAt(was, at) * panel.motionOf(folder, panel.layerPoseAt(folder, at));
-        wasOpacity[f] = gacCompositePose(panel, was, folder, at, pivot).opacity;
+        wasAt[f] = panel.ownMotionAt(was, at, inSet) * panel.motionOf(folder, panel.layerPoseAt(folder, at, inSet));
+        wasOpacity[f] = gacCompositePose(panel, was, folder, at, pivot, inSet).opacity;
+        wasDepth[f] = walks ? gacKeyDepth(panel, was, folder, at) : 0.0;
     }
     auto within = [&](const QTransform &now, int f) {
         if (art.isEmpty())
@@ -19507,7 +19841,12 @@ void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folde
         a.ease = e;
         const QVector<shotcam::LayerKey> pair{a, b};
         auto fits = [&](int f) {
-            const shotcam::LayerPose pose = shotcam::poseFromKeys(pair, shotcam::panelAt(f, frames), 1.0);
+            double depth = 0.0;
+            const shotcam::LayerPose pose = walks
+                ? shotcam::poseInSet(pair, shotcam::panelAt(f, frames), 1.0, 1.0, false, &depth)
+                : shotcam::poseFromKeys(pair, shotcam::panelAt(f, frames), 1.0);
+            if (walks && qAbs(depth - wasDepth.at(f)) > 0.01 + 1e-9)
+                return false;
             if (qAbs(qBound(0.0, pose.opacity, 1.0) - wasOpacity.at(f)) > 0.01 + 1e-9)
                 return false;
             return within(layerPoseTransform(pivot, pose), f);
@@ -19536,7 +19875,8 @@ void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folde
         for (int f : inner) {
             shotcam::LayerKey k;
             k.at = shotcam::panelAt(f, frames);
-            k.pose = gacCompositePose(panel, was, folder, k.at, pivot);
+            k.pose = gacCompositePose(panel, was, folder, k.at, pivot, inSet);
+            k.depth = gacKeyDepth(panel, was, folder, k.at);
             k.ease = start.ease;
             nodes << k;
         }
@@ -19584,7 +19924,7 @@ void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folde
     keys = out;
 }
 
-void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art)
+void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member, int frames, const QRectF &art, bool inSet)
 {
     if (!folder.folderMoves() || isGroupLayer(member) || member.type == QLatin1String("background"))
         return;
@@ -19592,8 +19932,11 @@ void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member,
     if (!member.moves()) {
         const double own = qBound(0.0, member.opacity, 1.0);
         member.keys = folder.keys;
-        for (shotcam::LayerKey &k : member.keys)
+        for (shotcam::LayerKey &k : member.keys) {
             k.pose.opacity = own * folderOpacity * qBound(0.0, k.pose.opacity, 1.0);
+            if (member.is3D())
+                k.depth = 0.0; // the group's is a Depth, a 3D layer's a distance (round 4D2)
+        }
         member.pivot = folder.pivot;
         member.posingPivot = folder.posingPivot;
         member.posingPivotSet = folder.posingPivotSet;
@@ -19622,22 +19965,25 @@ void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member,
     keys.reserve(places.size());
     for (int i = 0; i < places.size(); ++i) {
         const double at = places.at(i);
-        const shotcam::LayerPose own = panel.layerPoseAt(member, at);
-        const shotcam::LayerPose group = panel.layerPoseAt(folder, at);
+        const shotcam::LayerPose own = panel.layerPoseAt(member, at, inSet);
+        const shotcam::LayerPose group = panel.layerPoseAt(folder, at, inSet);
         shotcam::LayerKey key;
         key.at = at;
-        key.pose = gacCompositePose(panel, member, folder, at, pivot);
+        key.pose = gacCompositePose(panel, member, folder, at, pivot, inSet);
+        key.depth = gacKeyDepth(panel, member, folder, at);
         key.ease = gacEaseFrom(member.keys, at);
         if (i + 1 < places.size()) {
             const double next = places.at(i + 1);
-            const bool groupChanges = panel.layerPoseAt(folder, next) != group;
-            const bool ownChanges = panel.layerPoseAt(member, next) != own;
+            const bool groupChanges = panel.layerPoseAt(folder, next, inSet) != group
+                || (!member.is3D() && shotcam::keysHoldDepth(folder.keys)
+                    && gacKeyDepth(panel, member, folder, next) != key.depth);
+            const bool ownChanges = panel.layerPoseAt(member, next, inSet) != own;
             if (groupChanges || !ownChanges)
                 key.ease = gacEaseFrom(folder.keys, at);
         }
         keys.append(key);
     }
-    gacKeysWithinPixel(panel, member, folder, keys, pivot, frames, art); // `member` still as it was drawn
+    gacKeysWithinPixel(panel, member, folder, keys, pivot, frames, art, inSet); // `member` still as it was drawn
     member.keys = keys;
     if (!member.posingPivotSet) { // the cross on the point of the art it was on (frame space)
         member.posingPivot = member.pivot;
@@ -19651,12 +19997,12 @@ void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member,
 // its new group's. False when the two groups put it in the same place there (the group at rest, or neither moving):
 // then it gets no key.
 bool gacPoseKeepingPlace(const Panel &panel, const Layer &layer, const Layer *oldFolder, const Layer *newFolder,
-                         double at, const QPointF &pivot, shotcam::LayerPose *pose)
+                         double at, const QPointF &pivot, bool inSet, shotcam::LayerPose *pose)
 {
     const bool oldMoves = oldFolder && oldFolder->folderMoves();
     const bool newMoves = newFolder && newFolder->folderMoves();
-    const shotcam::LayerPose gOld = oldMoves ? panel.layerPoseAt(*oldFolder, at) : shotcam::LayerPose();
-    const shotcam::LayerPose gNew = newMoves ? panel.layerPoseAt(*newFolder, at) : shotcam::LayerPose();
+    const shotcam::LayerPose gOld = oldMoves ? panel.layerPoseAt(*oldFolder, at, inSet) : shotcam::LayerPose();
+    const shotcam::LayerPose gNew = newMoves ? panel.layerPoseAt(*newFolder, at, inSet) : shotcam::LayerPose();
     const QTransform tOld = oldMoves ? panel.motionOf(*oldFolder, gOld) : QTransform();
     const QTransform tNew = newMoves ? panel.motionOf(*newFolder, gNew) : QTransform();
     if (gacSameMotion(tOld, tNew))
@@ -19669,7 +20015,7 @@ bool gacPoseKeepingPlace(const Panel &panel, const Layer &layer, const Layer *ol
     own.opacity = layer.opacity;
     QTransform ownT;
     if (layer.moves()) {
-        own = panel.layerPoseAt(layer, at);
+        own = panel.layerPoseAt(layer, at, inSet);
         ownT = panel.motionOf(layer, own);
     }
     const QTransform keep = ownT * tOld * undoNew;
@@ -19726,7 +20072,8 @@ void StoryboardPage::layerUngroup(int groupIndex)
         const int frames = shotcam::panelFrames(*panel, cameraFps());
         for (Layer &member : panel->layers) // each read whole before its keys are written; the folder is a copy
             if (member.groupId == groupId && !isGroupLayer(member) && member.type != QLatin1String("background")) {
-                gacBakeFolderMotion(*panel, folder, member, frames, QRectF(m_canvas->artBoundsOf(member)));
+                gacBakeFolderMotion(*panel, folder, member, frames, QRectF(m_canvas->artBoundsOf(member)),
+                                    motionView().inSet);
                 baked << member.name;
             }
     }
@@ -19895,7 +20242,7 @@ void StoryboardPage::layerMoveTo(const QVector<int> &rawSources, int insertAt)
                 if (layer.id == change.first && gacKeysSwitchedOff(layer)) {
                     shotcam::LayerPose unused;
                     if (gacPoseKeepingPlace(*panel, layer, folderById(change.second), folderById(layer.groupId),
-                                            view.at, panel->pivotOnStage(layer), &unused))
+                                            view.at, panel->pivotOnStage(layer), view.inSet, &unused))
                         off.prepend(layer.name); // as the Layers panel lists them, top first
                 }
         if (!off.isEmpty()) {
@@ -19920,7 +20267,7 @@ void StoryboardPage::layerMoveTo(const QVector<int> &rawSources, int insertAt)
             const Layer *newFolder = folderById(layer.groupId);
             const QPointF pivot = layer.keys.isEmpty() ? m_canvas->artCentreOf(layer) : panel->pivotOnStage(layer);
             shotcam::LayerPose pose;
-            if (!gacPoseKeepingPlace(*panel, layer, oldFolder, newFolder, view.at, pivot, &pose))
+            if (!gacPoseKeepingPlace(*panel, layer, oldFolder, newFolder, view.at, pivot, view.inSet, &pose))
                 continue;
             const QString phrase = newFolder && newFolder->folderMoves()
                 ? QStringLiteral("joined ") + newFolder->name
@@ -20125,7 +20472,22 @@ DrawingCanvas::MotionView StoryboardPage::motionView() const
     v.frames = qMax(1, shotcam::panelFrames(*panel, v.fps));
     v.frame = qBound(0, frame, v.frames - 1);
     v.at = shotcam::panelAt(v.frame, v.frames);
+    v.inSet = scene->camera.is3D; // its keys may say how far a layer stands (round 4D2)
     return v;
+}
+
+double StoryboardPage::restKeyDepth(const Panel &panel, const Layer &layer) const
+{
+    if (layer.is3D())
+        return layer3d::modelDistance(layer, panel.stage().frame);
+    return qBound(0.01, layer.parallax, kMaxParallax);
+}
+
+double StoryboardPage::keyDepthAt(const Panel &panel, const Layer &layer, double at) const
+{
+    double depth = restKeyDepth(panel, layer);
+    shotcam::poseInSet(layer.keys, at, 1.0, depth, layer.is3D(), &depth);
+    return depth;
 }
 
 int StoryboardPage::layerKeyAtPlayhead(const Panel &panel, const Layer &layer) const
@@ -20154,7 +20516,7 @@ int StoryboardPage::activeLayerOpacityPercent(const Panel *panel) const
 }
 
 bool StoryboardPage::writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const shotcam::LayerPose &pose,
-                                             const QPointF &pivot)
+                                             const QPointF &pivot, double depth)
 {
     if (!panel || panel != currentPanel() || layerIndex < 0 || layerIndex >= panel->layers.size())
         return false;
@@ -20175,12 +20537,20 @@ bool StoryboardPage::writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const
         layer.posingPivot = QPointF();
     }
     const int k = layerKeyAtPlayhead(*panel, layer);
+    // HOW FAR IT STANDS there (round 4D2): said by the caller, or - once its keys hold such a number - the one it has at
+    // the playhead. The keys without one get the distance they stood at until now.
+    if (depth <= 0.0 && shotcam::keysHoldDepth(layer.keys))
+        depth = keyDepthAt(*panel, layer, v.at);
+    if (depth > 0.0)
+        shotcam::keysGivenDepth(layer.keys, restKeyDepth(*panel, layer));
     if (k >= 0) {
         layer.keys[k].pose = pose;
+        layer.keys[k].depth = depth;
     } else {
         shotcam::LayerKey key;
         key.at = v.at;
         key.pose = pose;
+        key.depth = depth;
         layer.keys.append(key);
         std::stable_sort(layer.keys.begin(), layer.keys.end(),
                          [](const shotcam::LayerKey &a, const shotcam::LayerKey &b) { return a.at < b.at; });
@@ -20204,11 +20574,14 @@ void StoryboardPage::reportLayerMotion(const QString &what, const Panel *panel, 
     }
     const int frames = shotcam::panelFrames(*panel, cameraFps());
     QStringList keys;
-    for (const shotcam::LayerKey &k : layer.keys)
+    for (const shotcam::LayerKey &k : layer.keys) {
         keys << QStringLiteral("f%1 %2,%3 %4deg x%5 op%6 %7")
                     .arg(layerKeyFrame(k, frames))
                     .arg(k.pose.dx, 0, 'f', 1).arg(k.pose.dy, 0, 'f', 1).arg(k.pose.rotation, 0, 'f', 1)
                     .arg(k.pose.scale, 0, 'f', 3).arg(k.pose.opacity, 0, 'f', 2).arg(shotcam::easeName(k.ease));
+        if (k.depth > 0.0) // how far it stands in a 3D scene (round 4D2): a Depth, a 3D layer's distance
+            keys.last() += (layer.is3D() ? QStringLiteral(" distance ") : QStringLiteral(" depth ")) + QString::number(k.depth, 'f', 3);
+    }
     const DrawingCanvas::MotionView v = motionView();
     emit layerMotionEdited({{QStringLiteral("what"), what},
                             {QStringLiteral("layer"), layer.name},
@@ -20421,6 +20794,7 @@ void StoryboardPage::refreshLayerMotionUi()
         m_syncLayerOpacity(activeLayerOpacityPercent(panel));
         m_updatingLayerUi = false;
     }
+    syncDepthBadges(); // a layer that walks in a 3D scene: its Depth at the playhead (round 4D2)
     if (m_canvas)
         m_canvas->refreshMotion();
     syncFrameSelection(); // a step undone, another panel: the selection as it still stands (round FC-a)
@@ -20894,6 +21268,7 @@ void StoryboardPage::copyLayerKey()
     m_layerKeyClip.key = key;
     m_layerKeyClip.place = layer.pivot + QPointF(key.pose.dx, key.pose.dy); // frame space
     m_layerKeyClip.group = isGroupLayer(layer);
+    m_layerKeyClip.model = layer.is3D();
     if (layerKeyPasteReady() != wasReady)
         emit layerKeyPasteChanged();
 }
@@ -20956,7 +21331,8 @@ void StoryboardPage::pasteLayerKey()
     shotcam::LayerPose pose = m_layerKeyClip.key.pose;
     pose.dx = m_layerKeyClip.place.x() - pivot2.x();
     pose.dy = m_layerKeyClip.place.y() - pivot2.y();
-    if (!writeLayerKeyAtPlayhead(panel, li, pose, pivot2 + QPointF(panel->frameAt())))
+    if (!writeLayerKeyAtPlayhead(panel, li, pose, pivot2 + QPointF(panel->frameAt()),
+                                 layer.is3D() == m_layerKeyClip.model ? m_layerKeyClip.key.depth : 0.0))
         return;
     const int k = layerKeyAtPlayhead(*panel, layer);
     if (k >= 0)

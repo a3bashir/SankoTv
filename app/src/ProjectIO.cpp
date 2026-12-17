@@ -309,6 +309,8 @@ QJsonObject layerMotionJson(const Layer &layer)
         k[QStringLiteral("scale")] = key.pose.scale;
         k[QStringLiteral("opacity")] = key.pose.opacity;
         k[QStringLiteral("ease")] = shotcam::easeName(key.ease);
+        if (key.depth > 0.0) // how far it stands in a 3D scene at this key (round 4D2): only a key that holds it
+            k[QStringLiteral("depth")] = key.depth;
         keys.append(k);
     }
     motion[QStringLiteral("keys")] = keys;
@@ -348,6 +350,11 @@ int layerMotionFromJson(const QJsonObject &motion, Layer *layer)
             ++dropped;
             continue;
         }
+        // How far it stands in a 3D scene at this key (round 4D2): a 3D layer's distance, anything else's Depth. A number
+        // that is none reads as a key without it: the layer's own.
+        const double depth = k.value(QStringLiteral("depth")).toDouble(0.0);
+        if (std::isfinite(depth) && depth > 0.0)
+            key.depth = layer->is3D() ? qMin(depth, 1e12) : qBound(0.01, depth, kMaxParallax);
         layer->keys.append(key);
     }
     return dropped;
@@ -1602,6 +1609,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyCamera3D = false;    // a scene ever switched to the 3D camera (round 4B): version 11
     bool anyTarget = false;      // a 3D key that looks at a target or starts an orbit (round 4C): version 12
     bool anyPath = false;        // a 3D key that says its move's path (round 4D): version 13
+    bool anyDepthKey = false;    // a layer's or folder's key that says how far it stands (round 4D2): version 14
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1678,6 +1686,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     anyMotion = true;
                     if (layer.type == QLatin1String("group"))
                         anyGroupMotion = true;
+                    anyDepthKey = anyDepthKey || shotcam::keysHoldDepth(layer.keys); // (round 4D2)
                 }
                 // A 3D LAYER (round 3B): its model's file as worked out above, and its angle. Its
                 // picture is its "imageFile" below, as any layer's pixels; with one, the file is
@@ -1837,6 +1846,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyDepthKey ? kFileVersionDepthKeys
         : anyPath ? kFileVersionCameraPath
         : anyTarget ? kFileVersionCameraTarget
         : anyCamera3D ? kFileVersionCamera3D

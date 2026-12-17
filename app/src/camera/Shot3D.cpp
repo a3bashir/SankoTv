@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace shotcam {
 
@@ -46,8 +47,10 @@ public:
     QHash<int, QImage> modelPictures; // by layer index
     QHash<int, QImage> hidden;        // by layer index: Grayscale8, 255 where a model hides the card
     QSize out;
+    bool keeps = false; // the art kept past the stage, in this whole scene (round 4D2)
 
     bool placesCards() const override { return general; }
+    bool keepsArt() const override { return keeps; }
     bool place(double a, QTransform *t) const override
     {
         if (!everyCard && cardPassed(a, *state, *world))
@@ -146,7 +149,7 @@ SetLayer setLayerFromPhase3(const Layer &layer, int index, const sanko3d::Model 
     return s;
 }
 
-Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &world)
+Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &world, double at)
 {
     Panel seen = panel;
     QVector<Layer> models, rest;
@@ -155,7 +158,7 @@ Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &wo
         if (layer.is3D()) {
             models.append(layer);
         } else if (isCard(layer)) {
-            const double a = panel.effectiveParallax(layer);
+            const double a = panel.depthInSet(layer, at);
             const double away = a > 0.0 ? std::abs(eye.place.z + world.plane / a) : std::numeric_limits<double>::infinity();
             cards.append(qMakePair(away, layer));
         } else if (layer.type != QLatin1String("background")) {
@@ -171,10 +174,16 @@ Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &wo
     return seen;
 }
 
-QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D &state, const World &world,
+QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D &state, const World &world,
                     const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
                     const Shot3DOptions &options, Shot3DStats *stats, QString *error)
 {
+    // Cards that walk in the set (round 4D2) stand where they are at this moment: a copy of the panel, its pixels
+    // shared, from which everything below reads their place and their Depth.
+    std::optional<Panel> still;
+    if (asked.cardsWalk())
+        still.emplace(asked.standingInSet(options.at));
+    const Panel &panel = still ? *still : asked;
     QImage frame(out, QImage::Format_RGBX8888);
     frame.fill(Qt::black);
     if (out.isEmpty() || stage.canvas.isEmpty())
@@ -198,6 +207,7 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
     placer.target = target;
     placer.cover = options.cover;
     placer.out = out;
+    placer.keeps = options.keepsArt;
 
     // THE SET: its models and, Depth-Tested, the cards that hide behind them.
     clock.start();
@@ -300,10 +310,10 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
     if (straight) {
         CameraState s = toPanelSpace(panel, flat);
         for (const Layer &layer : panel.layers)
-            if (panel.layerDrawn(layer) && isCard(layer) && !layerShown(panel.effectiveParallax(layer), s))
+            if (panel.layerDrawn(layer) && isCard(layer) && !layerShown(panel.depthInSet(layer, options.at), s))
                 st.passed.append(layer.name);
     } else {
-        st.passed = passedCards(panel, state, world);
+        st.passed = passedCards(panel, state, world, options.at);
     }
     if (stats)
         *stats = st;

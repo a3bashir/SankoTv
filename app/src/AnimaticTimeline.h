@@ -343,6 +343,12 @@ public:
     // and "canvas", the painted surface's height.
     QVariantMap rowsForTest() const;
 
+    // A DRAG IN TOP VIEW (round 4D2; Figma C4-5: "the preview shows the shot changing as you drag"): the clips are drawn
+    // through `through`, which puts the drag's move into the project for as long as they are drawn. While it goes on the
+    // amber marks stay as they were (every frame of the scene is asked for them): they follow when the pen lifts.
+    void setDrawnThrough(std::function<void(const std::function<void()> &draw)> through);
+    void setKeepArtExits(bool keep);
+
 public slots:
     void setScenes(const QVector<Scene *> &scenes);
     void setCurrentPanel(int flatIndex);  // the panel under the PLAYHEAD
@@ -812,6 +818,9 @@ private:
     };
     mutable QHash<const Scene *, ArtExits> m_artExits;
     mutable bool m_artExitsTrusted = false; // true only inside a paint or a hit test, after its check
+    bool m_keepArtExits = false;
+    std::function<void(const std::function<void()> &draw)> m_drawnThrough;
+    bool m_inDrawnThrough = false;
     int artExitChipAt(const QPoint &pos) const; // the clip whose chip is there, or -1
     const ArtExits *artExitsOf(int sceneIndex) const;
     bool artExitOf(int flatIndex, int *frames, int *first, int *last, QMargins *grow) const;

@@ -203,6 +203,10 @@ struct Layer : LayerPixels
     // Saved as "posingPivot" in "motion" when set; in no picture's fingerprint.
     QPointF posingPivot;
     bool posingPivotSet = false;
+    // HOW FAR A DRAG IN TOP VIEW HAS SLID THE DRAWING SO FAR (round 4D2, 2026-12-17), stage px: only while the pen is
+    // down, on a layer whose Animate is off - its pixels are moved once, when the pen lifts (StoryboardPage::setThingMoved),
+    // and until then every picture of it is drawn that far along. Null at all other times; never saved.
+    QPointF slide;
     // The keys are in use: Animate on, at least one key, a layer that has pixels to move.
     bool moves() const
     {
@@ -1047,10 +1051,10 @@ struct Panel
         const Layer *group = groupOf(layer);
         return group && group->folderMoves() ? group : nullptr;
     }
-    // A layer moves when its own keys move it or its folder's do.
+    // A layer moves when its own keys move it or its folder's do (or while a drag in Top View slides it: round 4D2).
     bool layerMoves(const Layer &layer) const
     {
-        return (layer.moves() || movingFolderOf(layer)) && layerDrawn(layer);
+        return (layer.moves() || !layer.slide.isNull() || movingFolderOf(layer)) && layerDrawn(layer);
     }
     bool hasMotion() const
     {
@@ -1061,16 +1065,82 @@ struct Panel
     }
     // A layer's own pose at `at`; a folder's, the group's pose (its keyed opacity from 1: it multiplies the
     // folder's Opacity, the user's answer 6 to GA-1).
-    shotcam::LayerPose layerPoseAt(const Layer &layer, double at) const
+    // `inSet` (round 4D2; here and in the chain below): the place it has in a 3D SCENE'S SET, where a key may also hold
+    // how far it stands and the layer walks (CameraModel.h, poseInSet). The 3D camera's code says so, and the canvas in
+    // a 3D scene; everything else reads exactly what it did.
+    shotcam::LayerPose layerPoseAt(const Layer &layer, double at, bool inSet = false) const
     {
-        if (isGroupLayer(layer))
-            return layer.folderMoves() ? shotcam::poseFromKeys(layer.keys, at, 1.0) : shotcam::LayerPose();
+        if (isGroupLayer(layer)) {
+            if (!layer.folderMoves())
+                return shotcam::LayerPose();
+            return inSet ? shotcam::poseInSet(layer.keys, at, 1.0, qBound(kMinParallax, layer.parallax, kMaxParallax), false,
+                                              nullptr)
+                         : shotcam::poseFromKeys(layer.keys, at, 1.0);
+        }
         if (!layer.moves()) {
             shotcam::LayerPose rest;
             rest.opacity = layer.opacity;
             return rest;
         }
+        if (inSet && walksItself(layer))
+            return shotcam::poseInSet(layer.keys, at, layer.opacity,
+                                      layer.is3D() ? layer.model.distance : qBound(kMinParallax, layer.parallax, kMaxParallax),
+                                      layer.is3D(), nullptr);
         return shotcam::poseFromKeys(layer.keys, at, layer.opacity);
+    }
+    // A layer whose OWN keys say how far it stands in a 3D scene's set (round 4D2). Never one in a folder: there the
+    // distance is the folder's (effectiveParallax's rule, D11) and a member's own number is kept, unused - but a 3D
+    // model's, whose distance is always its own.
+    bool walksItself(const Layer &layer) const
+    {
+        return layer.moves() && shotcam::keysHoldDepth(layer.keys) && (layer.is3D() || !groupOf(layer));
+    }
+    // The folder whose keys say how far a drawing in it stands; null when none do.
+    const Layer *walkingFolderOf(const Layer &layer) const
+    {
+        const Layer *folder = layer.is3D() ? nullptr : movingFolderOf(layer);
+        return folder && shotcam::keysHoldDepth(folder->keys) ? folder : nullptr;
+    }
+    // THE DEPTH OF A DRAWING'S CARD IN A 3D SCENE at `at` (round 4D2): its key's, or its folder's key's, else its one
+    // Depth (effectiveParallax) - and that one for everything in a 2D scene.
+    double depthInSet(const Layer &layer, double at) const
+    {
+        const double rest = effectiveParallax(layer);
+        double there = rest;
+        if (layer.type == QLatin1String("background"))
+            return rest;
+        if (isGroupLayer(layer)) {
+            if (layer.folderMoves())
+                shotcam::poseInSet(layer.keys, at, 1.0, rest, false, &there);
+        } else if (const Layer *folder = walkingFolderOf(layer)) {
+            shotcam::poseInSet(folder->keys, at, 1.0, rest, false, &there);
+        } else if (!layer.is3D() && walksItself(layer)) {
+            shotcam::poseInSet(layer.keys, at, layer.opacity, rest, false, &there);
+        }
+        return qBound(kMinParallax, there, kMaxParallax);
+    }
+    // THE MODEL OF A 3D LAYER WHERE ITS KEYS STAND IT in a 3D scene at `at` (round 4D2: its place keys; its turn and
+    // its size keys are round 4F's, and a folder that moves carries no model yet). `stands`: how far a key without the
+    // number stands for - the model's own distance, the fitted one when it says 0 (layer3d::modelDistance).
+    Layer::Model3D modelInSet(const Layer &layer, double at) const
+    {
+        Layer::Model3D model = layer.model;
+        if (!layer.is3D() || !layer.moves())
+            return model;
+        double there = model.distance;
+        const shotcam::LayerPose pose = shotcam::poseInSet(layer.keys, at, layer.opacity, model.distance, true, &there);
+        model.x += pose.dx;
+        model.y += pose.dy;
+        model.distance = there;
+        return model;
+    }
+    // Any drawing of the panel that walks in a 3D scene's set: its picture is never the 2D camera's (evaluateAtPanel).
+    bool cardsWalk() const
+    {
+        for (const Layer &layer : layers)
+            if (!layer.is3D() && layerDrawn(layer) && (walksItself(layer) || walkingFolderOf(layer)))
+                return true;
+        return false;
     }
     QPointF pivotOnStage(const Layer &layer) const { return layer.pivot + QPointF(frameAt()); }
     // The posing pivot (round GA-b, reworked): stage px, the art as drawn - the motion centre until moved.
@@ -1087,20 +1157,45 @@ struct Panel
     // a layer's own pose, then its folder's - a point of the drawing goes through the layer's motion and then
     // the group's (QTransform maps row vectors: own * folder applies own first). A layer in no moving folder:
     // its own, exactly as before; a folder itself: identity (it has no pixels).
-    QTransform ownMotionAt(const Layer &layer, double at) const
+    QTransform ownMotionAt(const Layer &layer, double at, bool inSet = false) const
     {
-        return layer.moves() ? motionOf(layer, layerPoseAt(layer, at)) : QTransform();
+        if (layer.moves())
+            return motionOf(layer, layerPoseAt(layer, at, inSet));
+        return layer.slide.isNull() ? QTransform() : QTransform::fromTranslate(layer.slide.x(), layer.slide.y());
     }
-    QTransform folderMotionAt(const Layer &layer, double at) const
+    QTransform folderMotionAt(const Layer &layer, double at, bool inSet = false) const
     {
         const Layer *folder = movingFolderOf(layer);
-        return folder ? motionOf(*folder, layerPoseAt(*folder, at)) : QTransform();
+        return folder ? motionOf(*folder, layerPoseAt(*folder, at, inSet)) : QTransform();
     }
-    QTransform motionAt(const Layer &layer, double at) const
+    QTransform motionAt(const Layer &layer, double at, bool inSet = false) const
     {
         if (!movingFolderOf(layer))
-            return ownMotionAt(layer, at);
-        return ownMotionAt(layer, at) * folderMotionAt(layer, at);
+            return ownMotionAt(layer, at, inSet);
+        return ownMotionAt(layer, at, inSet) * folderMotionAt(layer, at, inSet);
+    }
+    // THE PANEL A 3D CAMERA'S FRAME IS PAINTED FROM (round 4D2): each card and folder that walks in the set stands still
+    // at `at`'s place - one key with its pose there, its Depth the one there - so the painter, which asks a layer's
+    // motion and its one Depth, needs to know nothing of the walk. A 3D layer is left as it is: its model is stood by
+    // modelInSet - but with `models`, for the Move tool's view of the stage, a 3D layer's picture is posed there too. Its
+    // pixels are shared, not copied.
+    Panel standingInSet(double at, bool models = false) const
+    {
+        Panel still = *this;
+        for (int i = 0; i < layers.size(); ++i) {
+            const Layer &layer = layers.at(i);
+            const bool folderWalks = isGroupLayer(layer) && layer.folderMoves() && shotcam::keysHoldDepth(layer.keys);
+            if (!folderWalks && ((layer.is3D() && !models) || !walksItself(layer)))
+                continue;
+            shotcam::LayerKey key;
+            key.at = at;
+            key.pose = layerPoseAt(layer, at, true);
+            Layer &there = still.layers[i];
+            if (!layer.is3D())
+                there.parallax = depthInSet(layer, at);
+            there.keys = {key};
+        }
+        return still;
     }
     // What it is drawn with at `at`, its own part: its keyed opacity when it moves, times its folder's Opacity.
     double ownOpacityAt(const Layer &layer, double at) const
@@ -1288,19 +1383,26 @@ struct Panel
     // fingerprints: nothing for a layer without motion, so theirs read as before.
     static void appendMotion(QVector<quint64> &fp, const Layer &layer)
     {
-        if (!layer.hasMotionData())
-            return;
         auto bits = [](double v) {
             quint64 b = 0;
             memcpy(&b, &v, sizeof(b));
             return b;
         };
+        if (!layer.slide.isNull()) // (a drag in Top View, round 4D2)
+            fp << 0x534c494445ull << bits(layer.slide.x()) << bits(layer.slide.y()); // "SLIDE"
+        if (!layer.hasMotionData())
+            return;
         fp.append(0x4d4f54494f4eull ^ quint64(layer.animate)); // "MOTION"
         fp.append(bits(layer.pivot.x()));
         fp.append(bits(layer.pivot.y()));
         for (const shotcam::LayerKey &k : layer.keys)
             fp << bits(k.at) << bits(k.pose.dx) << bits(k.pose.dy) << bits(k.pose.rotation)
                << bits(k.pose.scale) << bits(k.pose.opacity) << quint64(k.ease);
+        if (!shotcam::keysHoldDepth(layer.keys)) // (round 4D2: keys without the number read as before it)
+            return;
+        fp.append(0x4445505448ull); // "DEPTH"
+        for (const shotcam::LayerKey &k : layer.keys)
+            fp << bits(k.depth);
     }
 
     // --- Flattened-THUMBNAIL cache (performance pass 3b) --------------------

@@ -1,6 +1,7 @@
 #include "LayerTiles.h"
 
 #include <QColor>
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 
@@ -305,6 +306,37 @@ TilesPtr trimmed(const Tiles &tiles, const QRect &stage)
         copyIntoTile(cut.pixels, t.pixels, part.translated(-tile.topLeft()), QPoint(0, 0));
         if (!allFill(cut.pixels, cut.pixels.rect(), tiles.fill))
             out->tiles.append(std::move(cut));
+    }
+    finish(*out);
+    return out;
+}
+
+TilesPtr shifted(const Tiles &tiles, const QPoint &by)
+{
+    auto out = std::make_shared<Tiles>();
+    out->fill = tiles.fill;
+    out->key = freshKey();
+    QHash<QPair<int, int>, QImage> made; // the new tiles, by their place: one old tile lies across up to four
+    for (const Tile &t : tiles.tiles) {
+        const QRect moved = tileRect(t.x, t.y).translated(by);
+        for (int ty = floorDiv(moved.top(), kTile); ty <= floorDiv(moved.bottom(), kTile); ++ty)
+            for (int tx = floorDiv(moved.left(), kTile); tx <= floorDiv(moved.right(), kTile); ++tx) {
+                auto into = made.find(qMakePair(tx, ty));
+                if (into == made.end())
+                    into = made.insert(qMakePair(tx, ty), newTile(tiles.fill));
+                const QRect here = tileRect(tx, ty);
+                copyIntoTile(into.value(), t.pixels, here.intersected(moved).translated(-moved.topLeft()),
+                             here.topLeft() - moved.topLeft());
+            }
+    }
+    for (auto it = made.cbegin(); it != made.cend(); ++it) {
+        if (allFill(it.value(), it.value().rect(), tiles.fill))
+            continue;
+        Tile tile;
+        tile.x = it.key().first;
+        tile.y = it.key().second;
+        tile.pixels = it.value();
+        out->tiles.append(std::move(tile));
     }
     finish(*out);
     return out;

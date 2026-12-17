@@ -67,6 +67,9 @@ public:
     void refreshTiming();
     // A panel's artwork changed (clip thumbnails re-read the shared mip).
     void refreshThumbnails();
+    // A drag in Top View (round 4D2): what the timeline's clips are drawn through, and whether one is under way.
+    void setDrawnThrough(const std::function<void(const std::function<void()> &draw)> &through);
+    void setDragShown(bool on);
     // The workspace's selection, as a flat index over all scenes (-1: none).
     // Moves the playhead there. Emits nothing.
     void setSelectedPanel(int flatIndex);

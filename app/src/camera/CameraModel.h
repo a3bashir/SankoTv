@@ -191,9 +191,15 @@ struct View3D
     World world;
     bool exact2D = false;
     SetPicture picture = SetPicture::Shot;
+    // ART KEPT PAST THE STAGE (round 4D2; Figma C4-5 section 5, Way B, the user's answer 5): once any of the scene's
+    // camera keys turns, tilts or looks at something, every frame of the scene shows the art its drawings keep past
+    // their stage, so none of it comes into the picture in the middle of a shot. False: a still drawing at Depth 100 %
+    // ends at its stage, as in 2D.
+    bool keepsArt = false;
     bool operator==(const View3D &o) const
     {
-        return camera == o.camera && world == o.world && exact2D == o.exact2D && picture == o.picture;
+        return camera == o.camera && world == o.world && exact2D == o.exact2D && picture == o.picture
+            && keepsArt == o.keepsArt;
     }
 };
 
@@ -341,9 +347,86 @@ struct LayerKey
     double at = 0.0;
     LayerPose pose;
     Ease ease = Ease::EaseInOut; // the move that STARTS at this key
-    bool operator==(const LayerKey &o) const { return at == o.at && pose == o.pose && ease == o.ease; }
+    // HOW FAR IT STANDS IN A 3D SCENE'S SET AT THIS KEY (round 4D2, 2026-12-17; Figma C4-5 section 3, Way A, the user's
+    // answer 2: "a key that holds sideways and distance together"). A drawing's key and a folder's hold the Depth there
+    // (0.01 .. 2, the Layers panel's 1 % .. 200 %); a 3D layer's holds its model's distance (Model3D::distance's unit).
+    // 0: the key holds none, as every key before this round. Read in 3D scenes only: a 2D scene uses the layer's one
+    // Depth (or its model's one distance). Once one key of a layer holds a number, all its keys do (keysGivenDepth).
+    double depth = 0.0;
+    bool operator==(const LayerKey &o) const
+    {
+        return at == o.at && pose == o.pose && ease == o.ease && depth == o.depth;
+    }
     bool operator!=(const LayerKey &o) const { return !(*this == o); }
 };
+
+inline bool keysHoldDepth(const QVector<LayerKey> &keys)
+{
+    for (const LayerKey &k : keys)
+        if (k.depth > 0.0)
+            return true;
+    return false;
+}
+// Every key that holds no number gets `depth`: where the thing stood before its first key with one was made.
+inline void keysGivenDepth(QVector<LayerKey> &keys, double depth)
+{
+    for (LayerKey &k : keys)
+        if (k.depth <= 0.0)
+            k.depth = depth;
+}
+
+// The pose a part of the way from key `a` to key `b`: turn, size and opacity at `w` (the ease's), the place at `placeW`
+// (the same number, but for a walk in a 3D scene's set: below).
+inline LayerPose poseBetween(const LayerPose &a, const LayerPose &b, double w, double placeW)
+{
+    LayerPose p;
+    p.dx = a.dx + (b.dx - a.dx) * placeW;
+    p.dy = a.dy + (b.dy - a.dy) * placeW;
+    p.rotation = a.rotation + (b.rotation - a.rotation) * w;
+    p.scale = a.scale == b.scale || a.scale <= 0.0 || b.scale <= 0.0
+        ? (w < 1.0 ? a.scale : b.scale)
+        : std::exp(std::log(a.scale) + (std::log(b.scale) - std::log(a.scale)) * w);
+    p.opacity = a.opacity + (b.opacity - a.opacity) * w;
+    return p;
+}
+
+// The keys sorted by time, and the two that `at` is between (null: at or past the first or the last key, which is then
+// the other one alone).
+struct KeysAround
+{
+    const LayerKey *from = nullptr, *to = nullptr; // both: between them; `from` alone: that key's own pose
+    double w = 0.0;                                // the ease's weight from `from` to `to`
+};
+inline KeysAround keysAround(const QVector<LayerKey> &keys, double at)
+{
+    KeysAround around;
+    if (keys.isEmpty())
+        return around;
+    QVector<const LayerKey *> sorted;
+    sorted.reserve(keys.size());
+    for (const LayerKey &k : keys)
+        sorted.append(&k);
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const LayerKey *a, const LayerKey *b) { return a->at < b->at; });
+    around.from = sorted.first();
+    if (at <= sorted.first()->at)
+        return around;
+    around.from = sorted.last();
+    if (at >= sorted.last()->at)
+        return around;
+    int i = int(sorted.size()) - 2;
+    while (i > 0 && sorted.at(i)->at > at)
+        --i;
+    const double span = sorted.at(i + 1)->at - sorted.at(i)->at;
+    if (span <= 0.0) {
+        around.from = sorted.at(i + 1);
+        return around;
+    }
+    around.from = sorted.at(i);
+    around.to = sorted.at(i + 1);
+    around.w = easeCurve(around.from->ease, (at - around.from->at) / span);
+    return around;
+}
 
 // A layer's pose at `at` from its keys, sorted or not: before the first key that key's,
 // after the last the last's; between two, position, turn and opacity in a straight line
@@ -351,38 +434,48 @@ struct LayerKey
 // are even steps). No keys: the identity pose with `restOpacity`. Header-only (above).
 inline LayerPose poseFromKeys(const QVector<LayerKey> &keys, double at, double restOpacity)
 {
-    LayerPose rest;
-    rest.opacity = restOpacity;
-    if (keys.isEmpty())
+    const KeysAround k = keysAround(keys, at);
+    if (!k.from) {
+        LayerPose rest;
+        rest.opacity = restOpacity;
         return rest;
-    QVector<const LayerKey *> sorted;
-    sorted.reserve(keys.size());
-    for (const LayerKey &k : keys)
-        sorted.append(&k);
-    std::stable_sort(sorted.begin(), sorted.end(),
-                     [](const LayerKey *a, const LayerKey *b) { return a->at < b->at; });
-    if (at <= sorted.first()->at)
-        return sorted.first()->pose;
-    if (at >= sorted.last()->at)
-        return sorted.last()->pose;
-    int i = int(sorted.size()) - 2;
-    while (i > 0 && sorted.at(i)->at > at)
-        --i;
-    const LayerKey &a = *sorted.at(i);
-    const LayerKey &b = *sorted.at(i + 1);
-    const double span = b.at - a.at;
-    if (span <= 0.0)
-        return b.pose;
-    const double w = easeCurve(a.ease, (at - a.at) / span);
-    LayerPose p;
-    p.dx = a.pose.dx + (b.pose.dx - a.pose.dx) * w;
-    p.dy = a.pose.dy + (b.pose.dy - a.pose.dy) * w;
-    p.rotation = a.pose.rotation + (b.pose.rotation - a.pose.rotation) * w;
-    p.scale = a.pose.scale == b.pose.scale || a.pose.scale <= 0.0 || b.pose.scale <= 0.0
-        ? (w < 1.0 ? a.pose.scale : b.pose.scale)
-        : std::exp(std::log(a.pose.scale) + (std::log(b.pose.scale) - std::log(a.pose.scale)) * w);
-    p.opacity = a.pose.opacity + (b.pose.opacity - a.pose.opacity) * w;
-    return p;
+    }
+    return k.to ? poseBetween(k.from->pose, k.to->pose, k.w, k.w) : k.from->pose;
+}
+
+// THE SAME IN A 3D SCENE'S SET (round 4D2): between two keys that hold how far the thing stands, it WALKS - in a
+// straight line on the floor plan, its way in METRES on the ease's w. The key's numbers are not metres: a Depth a is the
+// card 5 m / a away, and dx is stage px, which are as many metres as the card is far. So the place goes by
+//   placeW = w D1 / (D0 (1 - w) + D1 w)          (D: how far, at the two keys)
+// and then so does the Depth (a straight line in 1 / D). Turn, size and opacity go by w, as ever. Two keys equally far:
+// placeW = w, exactly poseFromKeys. `restDepth`: what a key without the number stands for. `isDistance`: the numbers
+// are distances (a 3D layer's keys), not Depths. `*depth`: the Depth (or the distance) there.
+inline LayerPose poseInSet(const QVector<LayerKey> &keys, double at, double restOpacity, double restDepth, bool isDistance,
+                           double *depth)
+{
+    const KeysAround k = keysAround(keys, at);
+    if (!k.from) {
+        if (depth)
+            *depth = restDepth;
+        LayerPose rest;
+        rest.opacity = restOpacity;
+        return rest;
+    }
+    const double first = k.from->depth > 0.0 ? k.from->depth : restDepth;
+    const double last = k.to ? (k.to->depth > 0.0 ? k.to->depth : restDepth) : first;
+    if (!k.to || first == last) {
+        if (depth)
+            *depth = first;
+        return k.to ? poseBetween(k.from->pose, k.to->pose, k.w, k.w) : k.from->pose;
+    }
+    constexpr double kLeast = 1e-6; // (a Depth of 0 %: the horizon, as far as can be)
+    const double d0 = isDistance ? qMax(first, kLeast) : 1.0 / qMax(first, kLeast);
+    const double d1 = isDistance ? qMax(last, kLeast) : 1.0 / qMax(last, kLeast);
+    const double there = d0 + (d1 - d0) * k.w;
+    const double placeW = k.w >= 1.0 ? 1.0 : k.w * d1 / there;
+    if (depth)
+        *depth = k.w >= 1.0 ? last : k.w <= 0.0 ? first : isDistance ? there : 1.0 / there;
+    return poseBetween(k.from->pose, k.to->pose, k.w, placeW);
 }
 
 // One panel of a scene's layout as an edit will leave it (batch F1): its camera uid

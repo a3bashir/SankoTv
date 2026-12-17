@@ -1976,6 +1976,341 @@ void runCamera3DChecks(const QString &scratch, const Camera3DCheck &check, const
                       .arg(num(eye.place.x)).arg(num(eye.place.y)).arg(num(eye.place.z)));
         }
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // (c4d2) WHAT TOP VIEW DRAGS, THE KEY THAT HOLDS HOW FAR A THING STANDS, AND THE ART KEPT PAST THE STAGE IN A SCENE
+    // WHOSE CAMERA TURNS (round 4D2, 2026-12-17; Figma C4-5 with the user's answers 1, 2 and 5 of that day).
+    {
+        const QSize size(1920, 1080);
+        const QColor orange(240, 150, 60);
+        Scene scene;
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        panel->setLength(72, 24);
+        scene.panels << panel;
+        scene.camera.is3D = scene.camera.made3D = true;
+        const World set = sceneWorld(scene);
+        const double m = set.metresPerPixel();
+        const Ease eases[5] = {Ease::Linear, Ease::EaseIn, Ease::EaseOut, Ease::EaseInOut, Ease::Hold};
+        {
+            Layer made = makeRasterLayer(QStringLiteral("Hero"), size);
+            QPainter p(&made.image);
+            p.fillRect(QRect(860, 400, 200, 300), orange);
+            p.end();
+            made.pivot = QPointF(960, 550);
+            made.animate = true;
+            panel->layers << made;
+        }
+        Layer &hero = panel->layers[1];
+        auto walkKey = [](double at, double dx, double depth, Ease ease) {
+            LayerKey k;
+            k.at = at;
+            k.pose.dx = dx;
+            k.depth = depth;
+            k.ease = ease;
+            return k;
+        };
+        auto middleAt = [&](double at, Vec3 *l = nullptr, Vec3 *r = nullptr) { // the card's middle on the plan
+            Vec3 left, right;
+            if (!cardEnds(*panel, hero, at, set, &left, &right))
+                return Vec3(1e9, 0.0, 0.0);
+            if (l)
+                *l = left;
+            if (r)
+                *r = right;
+            return (left + right) * 0.5;
+        };
+        auto cameraKey = [&](double at, double pan, const Vec3 &place) {
+            CameraState3D s;
+            s.place = place;
+            s.pan = pan;
+            CameraKey k;
+            k.panelUid = panel->uid.value();
+            k.at = at;
+            k.ease = Ease::Hold;
+            k.state3D = s;
+            k.state = nearest2D(s, set);
+            return k;
+        };
+        // The shot as the app draws it: through the 3D camera where the 2D framing would not draw it exactly. (The app's own
+        // way there, layer3d's, is not linked here; the l4d2 slice goes through it.)
+        auto shotOfState = [](const Panel &of, const CameraState &s, const QSize &out, double at) {
+            if (!s.view3D || s.view3D->exact2D)
+                return renderShot(of, s, of.stage(), out, at);
+            Shot3DOptions options;
+            options.at = at;
+            options.keepsArt = s.view3D->keepsArt;
+            return renderShot3D(of, of.stage(), s.view3D->camera, s.view3D->world, {}, nullptr, out, options);
+        };
+
+        // (c4d2-1) KEYS WITHOUT THE NUMBER, as every one before this round.
+        {
+            quint32 lot = 4207u;
+            auto next = [&lot] {
+                lot = lot * 1664525u + 1013904223u;
+                return double(lot >> 8) / double(1 << 24);
+            };
+            int asked = 0, apart = 0, walked = 0;
+            for (int t = 0; t < 300; ++t) {
+                hero.keys.clear();
+                const int n = 2 + int(next() * 3.0);
+                for (int i = 0; i < n; ++i) {
+                    LayerKey k = walkKey((i + next()) / n, 400.0 * next() - 200.0, 0.0, eases[int(next() * 5.0) % 5]);
+                    k.pose.dy = 300.0 * next() - 150.0;
+                    k.pose.rotation = 90.0 * next() - 45.0;
+                    k.pose.scale = 0.5 + next();
+                    k.pose.opacity = next();
+                    hero.keys << k;
+                }
+                Layer numbered = hero;
+                for (LayerKey &k : numbered.keys)
+                    k.depth = 0.2 + 1.7 * next();
+                for (int f = 0; f < 72; f += 5) {
+                    const double at = panelAt(f, 72);
+                    const LayerPose plain = panel->layerPoseAt(hero, at);
+                    ++asked;
+                    apart += panel->layerPoseAt(hero, at, true) != plain || panel->layerPoseAt(numbered, at) != plain ? 1 : 0;
+                    const LayerPose walks = panel->layerPoseAt(numbered, at, true);
+                    walked += walks.dx != plain.dx ? 1 : 0;
+                    apart += walks.rotation != plain.rotation || walks.scale != plain.scale || walks.opacity != plain.opacity ? 1 : 0;
+                }
+            }
+            check(QStringLiteral("(c4d2-1) A KEY WITHOUT A DISTANCE PLAYS AS IT DID, in a 3D scene as in a 2D one, and a 2D scene does not "
+                                 "read the distance a key has: 300 layers of keys drawn by lot, every fifth frame, the same to the last "
+                                 "bit; a walk changes only the place - turn, size and opacity go as ever; control: with distances, a 3D "
+                                 "scene puts them elsewhere"),
+                  asked == 300 * 15 && apart == 0 && walked > 1500, // (before its first key and after its last a layer stands still)
+                  QStringLiteral("%1 asked, %2 apart, %3 walked").arg(asked).arg(apart).arg(walked));
+        }
+
+        // (c4d2-2) THE WALK: from 5 m, 1.5 m or so left, to 12.5 m at the right; and a model's from 4 to 9 m.
+        {
+            double worst = 0.0, worstModel = 0.0, plainOff = 0.0, sized = 0.0;
+            Layer statue = makeRasterLayer(QStringLiteral("Statue"), size);
+            statue.type = QStringLiteral("model3d");
+            statue.model.lens = 50.0;
+            statue.model.distance = 4.0;
+            statue.model.scale = 1.6;
+            statue.model.x = 120.0;
+            statue.model.y = 30.0;
+            statue.animate = true;
+            auto standsAt = [&](double at) {
+                const Layer::Model3D now = panel->modelInSet(statue, at);
+                return placementFromPhase3(now.orbit, now.tilt, now.roll, now.lens, now.distance, now.x, now.y, now.scale, Vec3(), set);
+            };
+            for (Ease e : eases) {
+                hero.keys = {walkKey(0.0, -300.0, 1.0, e), walkKey(1.0, 200.0, 0.4, e)};
+                statue.keys = {walkKey(0.0, -250.0, 4.0, e), walkKey(1.0, 420.0, 9.0, e)};
+                const Vec3 from = middleAt(0.0), to = middleAt(1.0), modelFrom = standsAt(0.0).centre, modelTo = standsAt(1.0).centre;
+                for (int f = 0; f < 72; ++f) {
+                    const double at = panelAt(f, 72), w = shotcam::ease(e, at);
+                    worst = qMax(worst, (middleAt(at) - (from + (to - from) * w)).length());
+                    const ModelPlacement stands = standsAt(at);
+                    Vec3 flat = stands.centre - (modelFrom + (modelTo - modelFrom) * w);
+                    flat.y = 0.0; // (its height is on the plan's other side: it goes with the way the base camera sees it)
+                    worstModel = qMax(worstModel, flat.length());
+                    sized = qMax(sized, qAbs(stands.scale - standsAt(0.0).scale));
+                    // The control: the key's own numbers on the ease's w, the way they would go without it.
+                    const double plainX = (-300.0 + 500.0 * w) * m / (1.0 - 0.6 * w), plainZ = -5.0 / (1.0 - 0.6 * w);
+                    plainOff = qMax(plainOff, (Vec3(plainX, 0.0, plainZ) - (from + (to - from) * w)).length());
+                }
+            }
+            const Vec3 from = middleAt(0.0), to = middleAt(1.0);
+            check(QStringLiteral("(c4d2-2) BETWEEN TWO KEYS A CARD AND A 3D MODEL WALK STRAIGHT THROUGH THE SET, the metres going by the key's "
+                                 "ease: a card from 5 m to 12.5 m and a model from 4 to 9 of its distances, on each of the five eases, "
+                                 "every frame on the straight line, within a millionth of a millimetre; the model keeps its size; control: "
+                                 "the key's bare numbers on the ease would bow more than half a metre off it"),
+                  worst < 1e-9 && worstModel < 1e-9 && sized < 1e-12 && plainOff > 0.5 && qAbs(from.z + 5.0) < 1e-9
+                      && qAbs(to.z + 12.5) < 1e-9 && qAbs(to.x - 200.0 * m / 0.4) < 1e-9,
+                  QStringLiteral("card %1 m, model %2 m, its size %3, the bare numbers %4 m; from %5,%6 to %7,%8").arg(num(worst))
+                      .arg(num(worstModel)).arg(num(sized)).arg(num(plainOff)).arg(num(from.x)).arg(num(from.z)).arg(num(to.x)).arg(num(to.z)));
+        }
+
+        // (c4d2-3) THE DRAWN PICTURE shows it where the plan says, from a camera that looks straight and from one turned.
+        {
+            hero.keys = {walkKey(0.0, -300.0, 1.0, Ease::Linear), walkKey(1.0, 200.0, 0.4, Ease::Linear)};
+            const QSize out(1920, 1080);
+            auto edgesOf = [&](const QImage &picture) { // the first and the last column of orange
+                const QImage x = picture.convertToFormat(QImage::Format_RGB32);
+                int first = -1, last = -1;
+                for (int c = 0; c < x.width(); ++c)
+                    for (int y = 0; y < x.height(); y += 4)
+                        if (near3(QColor(x.pixel(c, y)), orange, 60)) {
+                            first = first < 0 ? c : first;
+                            last = c;
+                            break;
+                        }
+                return QPair<int, int>(first, last);
+            };
+            QStringList lines;
+            double worst = 0.0, without = 0.0;
+            bool live = true;
+            for (double pan : {0.0, 18.0}) {
+                scene.camera.keys = {cameraKey(0.0, pan, pan == 0.0 ? Vec3() : Vec3(-1.2, 0.0, -0.5))};
+                for (int f : {0, 23, 47, 71}) {
+                    const double at = panelAt(f, 72);
+                    const CameraState s = evaluateAtPanel(scene, 0, f, fps, 0);
+                    live = live && s.view3D && !s.view3D->exact2D;
+                    if (!s.view3D)
+                        break;
+                    Vec3 left, right;
+                    middleAt(at, &left, &right);
+                    double ahead = 0.0, ahead2 = 0.0;
+                    const QRectF whole(QPointF(0, 0), QSizeF(out));
+                    const QPointF a = projectPoint(s.view3D->camera, set, left, whole, false, &ahead),
+                                  b = projectPoint(s.view3D->camera, set, right, whole, false, &ahead2);
+                    const auto drawn = edgesOf(shotOfState(*panel, s, out, at));
+                    worst = qMax(worst, qMax(qAbs(drawn.first - a.x()), qAbs(drawn.second + 1 - b.x())));
+                    live = live && ahead > 0.0 && ahead2 > 0.0 && drawn.first >= 0;
+                    if (pan != 0.0 && f == 71) { // the control: the same keys without their numbers
+                        const QVector<LayerKey> were = hero.keys;
+                        for (LayerKey &k : hero.keys)
+                            k.depth = 0.0;
+                        const auto plain = edgesOf(shotOfState(*panel, s, out, at));
+                        without = qAbs(plain.first - a.x());
+                        hero.keys = were;
+                    }
+                    lines << QStringLiteral("%1/%2: %3-%4").arg(num(pan)).arg(f).arg(drawn.first).arg(drawn.second);
+                }
+            }
+            check(QStringLiteral("(c4d2-3) THE SHOT SHOWS THE CARD WHERE IT HAS WALKED TO: in four frames of the walk, from the base camera "
+                                 "and from one turned and moved aside, its two sides are drawn where its place on the plan falls in the "
+                                 "frame, within 2 px of 1920; control: the same keys without their distances are drawn more than 100 px "
+                                 "away"),
+                  live && worst < 2.0 && without > 100.0,
+                  QStringLiteral("live %1, worst %2 px, without %3 px; %4").arg(live).arg(num(worst)).arg(num(without))
+                      .arg(lines.join(QStringLiteral(" "))));
+            // ...and what the note calls passed is asked at the place in the panel.
+            hero.keys = {walkKey(0.0, 0.0, 1.0, Ease::Linear), walkKey(1.0, 0.0, 2.0, Ease::Linear)};
+            CameraState3D nearerBy;
+            nearerBy.place = Vec3(0.0, 0.0, -3.0);
+            const QStringList first = passedCards(*panel, nearerBy, set, 0.0), last = passedCards(*panel, nearerBy, set, 1.0);
+            check(QStringLiteral("(c4d2-3) A CARD THAT WALKS PAST THE CAMERA IS PASSED FROM THEN ON: from 5 m to 2.5 m with the camera 3 m "
+                                 "ahead - not at the panel's start, and at its end"),
+                  first.isEmpty() && last == QStringList{QStringLiteral("Hero")},
+                  QStringLiteral("'%1' then '%2'").arg(first.join(QLatin1Char(',')), last.join(QLatin1Char(','))));
+        }
+
+        // (c4d2-4) THE NUMBERS OF A DRAG: whole percents both ways, and the point under the pen stays under it.
+        {
+            bool round = true;
+            for (int p = 1; p <= 200; ++p)
+                round = round && qAbs(depthAtMetres(metresAtDepth(p / 100.0, set), set) - p / 100.0) < 1e-12;
+            const double ends[4] = {depthAtMetres(0.3, set), depthAtMetres(1e7, set), depthAtMetres(6.25, set), depthAtMetres(6.21, set)};
+            double worst = 0.0;
+            int tried = 0;
+            for (double a : {0.3, 1.0, 1.7})
+                for (double toA : {0.25, 0.8, 2.0})
+                    for (double x : {-2.0, 0.4})
+                        for (double toX : {-3.0, 1.1}) {
+                            const double px = x * a / m; // where that point is drawn, stage px from the frame's centre
+                            worst = qMax(worst, qAbs((px + cardSlide(x, a, toX, toA, set)) * m / toA - toX));
+                            ++tried;
+                        }
+            check(QStringLiteral("(c4d2-4) A CARD'S DEPTH FOLLOWS THE PEN IN WHOLE PERCENTS, from 200 % at 2.5 m to 1 % far away, and the point "
+                                 "of it that was taken stays under the pen: 36 drags, within a billionth of a metre; 6.25 m and 6.21 m "
+                                 "are both 80 and 81 %, never between"),
+                  round && ends[0] == 2.0 && ends[1] == 0.01 && ends[2] == 0.8 && ends[3] == 0.81 && tried == 36 && worst < 1e-9,
+                  QStringLiteral("round %1, ends %2 %3 %4 %5, worst %6").arg(round).arg(num(ends[0])).arg(num(ends[1])).arg(num(ends[2]))
+                      .arg(num(ends[3])).arg(num(worst)));
+        }
+
+        // (c4d2-5) ART KEPT PAST THE STAGE (answer 5, Way B).
+        {
+            // A wall drawn 200 px past the frame each way, its margins then taken in: the stage ends where the wall goes on.
+            const QSize wide = size.grownBy(QMargins(200, 200, 200, 200));
+            Panel *walled = makeBlankPanel(wide);
+            walled->layers.removeLast();
+            Layer wall = makeRasterLayer(QStringLiteral("Wall"), wide);
+            wall.image.fill(QColor(90, 120, 150));
+            { // a pattern over its middle, or a picture that has shifted would look the same (the red run's finding)
+                QPainter p(&wall.image);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                for (int i = 0; i < 12; ++i)
+                    p.fillRect(QRectF(700.3 + 70 * i, 400.7 + 31 * i, 33.5, 47.5), QColor(240 - 15 * i, 60 + 12 * i, 90));
+            }
+            walled->layers << wall;
+            walled->margin = QMargins(200, 200, 200, 200);
+            walled->setLength(72, 24);
+            walled->marginTo(QMargins(), size);
+            Scene kept;
+            kept.panels << walled;
+            const World w = sceneWorld(kept);
+            struct Shot
+            {
+                QColor right;
+                QImage picture;
+                ArtExit marks;
+            };
+            auto shotOf = [&](bool is3D, const QVector<QPair<double, CameraState3D>> &keys, int f) {
+                kept.camera = SceneCamera();
+                kept.camera.is3D = is3D;
+                kept.camera.made3D = is3D;
+                for (const auto &k : keys) {
+                    CameraKey c;
+                    c.panelUid = walled->uid.value();
+                    c.at = k.first;
+                    c.ease = Ease::Hold;
+                    c.state3D = k.second;
+                    c.state = nearest2D(k.second, w);
+                    kept.camera.keys << c;
+                }
+                Shot s;
+                s.picture = shotOfState(*walled, evaluateAtPanel(kept, 0, f, fps, 0), QSize(960, 540), panelAt(f, 72))
+                                .convertToFormat(QImage::Format_RGB32);
+                s.right = QColor(s.picture.pixel(950, 270));
+                s.marks = artExit(kept, 0, fps, 0, walled->stage());
+                return s;
+            };
+            CameraState3D aside, inside, turned, looking;
+            aside.place = Vec3(150.0 * w.metresPerPixel(), 0.0, 0.0); // straight ahead, 150 px past the stage's right side
+            inside.place = Vec3(0.0, 0.0, -1.5);                     // straight ahead, the frame inside the stage
+            turned.pan = 8.0;
+            looking.hasTarget = true;
+            looking.target = Vec3(0.0, 0.0, -5.0);
+            const Shot alone = shotOf(true, {{0.0, aside}}, 0);
+            const Shot withTurn = shotOf(true, {{0.0, aside}, {0.5, turned}}, 0);
+            const Shot withTarget = shotOf(true, {{0.0, aside}, {0.5, looking}}, 0);
+            const Shot flat = shotOf(false, {{0.0, aside}}, 0);
+            const Shot in3D = shotOf(true, {{0.0, inside}}, 0), in2D = shotOf(false, {{0.0, inside}}, 0);
+            const Shot inTurning = shotOf(true, {{0.0, inside}, {0.5, turned}}, 0);
+            const QColor blue(90, 120, 150);
+            check(QStringLiteral("(c4d2-5) ART KEPT PAST THE STAGE SHOWS IN EVERY FRAME OF A SCENE WHOSE CAMERA TURNS: a wall drawn 200 px past "
+                                 "the stage, the camera straight ahead and 150 px aside - with another key that pans, or looks at "
+                                 "something, the wall goes on to the frame's side and nothing is marked; without one it ends at the stage "
+                                 "and is marked, as today, and a 2D scene's is as it was"),
+                  near3(withTurn.right, blue) && withTurn.marks.first != 0 && near3(withTarget.right, blue)
+                      && near3(alone.right, QColor(255, 255, 255)) && alone.marks.first == 0 && near3(flat.right, QColor(0, 0, 0))
+                      && flat.marks.first == 0,
+                  QStringLiteral("turning %1 marked from %2, looking %3, alone %4 marked from %5, 2D %6").arg(withTurn.right.name())
+                      .arg(withTurn.marks.first).arg(withTarget.right.name(), alone.right.name()).arg(alone.marks.first)
+                      .arg(flat.right.name()));
+            const Diff same = differ(in3D.picture, in2D.picture), sameTurning = differ(inTurning.picture, in2D.picture);
+            check(QStringLiteral("(c4d2-5) A SCENE JUST SWITCHED TO 3D IS PIXEL FOR PIXEL THE 2D ONE'S with such a wall, its frame inside the "
+                                 "stage; control: the frame 150 px aside is not"),
+                  same.count == 0 && sameTurning.most <= 2 && differ(alone.picture, in2D.picture).count > 1000,
+                  QStringLiteral("%1 px apart; in the turning scene %2 px, %3 at most").arg(same.count).arg(sameTurning.count)
+                      .arg(sameTurning.most));
+        }
+
+        // (c4d2-6) A DRAWING'S MAIN COLOUR, for its bar on the plan.
+        {
+            Layer art = makeRasterLayer(QStringLiteral("Art"), size);
+            QPainter p(&art.image);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(QPen(QColor(20, 20, 24), 6));
+            p.setBrush(QColor(60, 140, 90));
+            p.drawEllipse(QRectF(700, 300, 420, 380));
+            p.setBrush(QColor(200, 60, 60));
+            p.drawRect(QRectF(820, 420, 90, 90));
+            p.end();
+            const QColor most(mainColour(art));
+            const QRgb none = mainColour(makeRasterLayer(QStringLiteral("Empty"), size));
+            check(QStringLiteral("(c4d2-6) A DRAWING'S MAIN COLOUR IS THE ONE MOST OF IT HAS: a green figure with a red patch and dark lines is "
+                                 "green, and an empty drawing has none"),
+                  near3(most, QColor(60, 140, 90), 6) && qAlpha(none) == 0, QStringLiteral("%1, empty %2").arg(most.name()).arg(none));
+        }
+    }
 }
 
 // ===================================================================================================================

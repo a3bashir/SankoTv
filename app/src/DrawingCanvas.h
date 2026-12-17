@@ -332,6 +332,36 @@ public:
     };
     void setCameraPathProvider(std::function<CameraPathView(int key, const shotcam::Vec3 &place)> provider);
     static constexpr int kCamPathKey = 15; // a key's point in Top View, in hand or under the pointer (m_camDrag, m_camHover)
+    // WHAT ELSE TOP VIEW DRAGS (round 4D2; Figma C4-5 sections 1 to 3, approved 2026-12-17 with the user's five answers):
+    // the shot camera itself, a drawing's card and a 3D model, sideways and nearer or farther, never up or down. The
+    // same numbers as kCamPathKey's: in hand, or under the pointer with its purple outline.
+    static constexpr int kCamSelf = 16, kCamCard = 17, kCamModel = 18;
+    // ONE SUCH DRAG, AS FAR AS IT HAS GONE. Nothing of the project is changed while the pen is down: the page puts the
+    // move in only while a picture is drawn (setSetMoveShower: the plan here, the SHOTS clips at its own pace) and
+    // makes it one undo step when the pen lifts (cameraPathKeyMoved, shotCameraEditRequested, setThingMoved).
+    struct SetMove
+    {
+        int kind = -1;               // kCamPathKey, kCamSelf, kCamCard or kCamModel
+        int key = -1;                // a key's point: the key, in the scene's keys...
+        shotcam::Vec3 place;         // ...and where it stands now
+        shotcam::CameraState camera; // the camera itself: as it stands now
+        QString layer;               // a card or a model: the layer's id
+        QPointF slide;               // a card: how far its drawing has slid, stage px, before its folder's motion
+        bool away = false;           // a card has gone nearer or farther, to the Depth `depth`; a model has moved at all,
+        double depth = 0.0;          // ...to the distance `depth`
+        double x = 0.0, y = 0.0;     // ...and the offset x, y, frame px
+        bool moved() const { return away || !slide.isNull(); }
+    };
+    // `show(draw)`: calls `draw` with the drag's move in the project, and takes it out again.
+    void setSetMoveShower(std::function<void(const std::function<void()> &draw)> shower);
+    bool setDragUnderWay() const { return m_camDrag >= kCamPathKey; }
+    bool cancelSetDrag(); // an undo: the thing goes back, nothing is written. True: there was one
+    // THE DRAWING ITSELF MOVED by whole stage pixels, every drawing of its run alike (a card slid in Top View, its Animate
+    // off): as the Move tool moves a layer, what goes past the stage is kept, up to the 8,192 px a layer may hold (past it
+    // keptArtLimitReached). No undo step: the caller's. `layer`: of the panel on the canvas.
+    void shiftLayerArt(Layer *layer, const QPoint &by);
+    QPointF setThingForTest(const QString &layerId) const; // the middle of a card's bar or a model on the plan, widget px
+    QString setHoverForTest() const { return m_camHover >= kCamCard ? m_setHover : QString(); } // the outlined layer's id
     QPointF pathKeyForTest(int at) const;                        // a key's point as drawn, widget px (`at` in path.keys)
     QPointF setPointForTest(const shotcam::Vec3 &point) const;   // where a place of the set is drawn in the view that is on
     shotcam::CameraState3D exploreEyeForTest() const { return exploreEye(nullptr); }
@@ -1001,6 +1031,7 @@ public:
         int frame = 0;   // the playhead's frame in the panel
         int frames = 1;  // the panel's length
         int fps = 24;    // the project's rate, what `frame` and `frames` are counted at (batch I-2)
+        bool inSet = false; // a 3D scene: a key may say how far the layer stands, and it walks in the set (round 4D2)
     };
     void setMotionProvider(std::function<MotionView()> provider);
     void refreshMotion() { update(); }
@@ -1166,6 +1197,11 @@ signals:
     // place: the workspace moves the camera there at that key, one undo command.
     void setViewChanged();
     void cameraPathKeyMoved(int key, const shotcam::Vec3 &place);
+    // A DRAG IN TOP VIEW (round 4D2): as far as it has gone, at every move of the pen; over, however it ended (before the
+    // signal that says what it made, if it made anything); and a card or a 3D model let go at another place.
+    void setDragMoved(const DrawingCanvas::SetMove &move);
+    void setDragEnded();
+    void setThingMoved(const DrawingCanvas::SetMove &move);
     // A move or a paste landed past the 8,192 px a layer may hold (batch B1):
     // the part past it is not kept; the workspace says so at the pointer.
     void keptArtLimitReached();
@@ -2112,8 +2148,46 @@ private:
     shotcam::Vec3 m_planMiddle;
     double m_planScale = 100.0; // the stage's px for a metre
     int m_pathKey = -1;         // the key in hand, in the scene's keys
-    shotcam::Vec3 m_pathFrom, m_pathPress, m_pathLive;
+    shotcam::Vec3 m_pathFrom, m_pathLive;
     int m_pathHover = -1;       // in path.keys
+    // TOP VIEW'S CARDS, MODELS AND CAMERA (round 4D2). What the plan draws of a layer, and what is under a point.
+    struct PlanThing
+    {
+        int layer = -1;        // in the panel's layers
+        bool model = false;
+        bool locked = false;   // the layer's lock, or its folder's
+        QPolygonF shape;       // widget px: a card's bar from end to end (two points), a model's ground (its outline)
+        shotcam::Vec3 place;   // a card: the middle of its bar; a model: its centre
+    };
+    struct PlanHit
+    {
+        int kind = -1;         // as m_camDrag's
+        int point = -1;        // a key's point, in path.keys
+        int layer = -1;
+        bool refused = false;  // locked, or the camera without Animate: a press says why, and it is not outlined
+        shotcam::Vec3 place;
+    };
+    QVector<PlanThing> planThings(const shotcam::World &world, double at) const;
+    PlanHit planHitAt(const QPointF &widgetPos, const ShotCameraView &v, const CameraPathView &way) const;
+    QPolygonF cameraOnPlan(const shotcam::CameraState3D &camera, double wider = 0.0) const; // its body, widget px
+    shotcam::Vec3 planSlide(const QPointF &widgetPos, bool shift) const; // how far the pen has gone on the floor since the
+                                                                       // press (Shift: only sideways, or only in depth)
+    void setDragTo(const QPointF &widgetPos);                          // the thing in hand goes with the pen
+    void setDragOver();                                                // nothing is in hand any more
+    void setHoverAt(const QPointF &widgetPos);                         // what is under the pointer: outline and words
+    shotcam::Vec3 modelInHandAt() const;                               // where the pen has taken the model's centre
+    QString setThingWords() const;                                     // the status bar's: what is in hand or under the pen
+    std::function<void(const std::function<void()> &)> m_setMoveShower;
+    QString m_setHover;             // the layer under the pointer (m_camHover: kCamCard, kCamModel)
+    QString m_setHoverWords;        // ...or the camera, or a key's point: what the status bar says of it
+    SetMove m_setMove;              // the drag under way
+    QString m_setName;              // its layer's name
+    std::shared_ptr<Layer> m_setLayer; // the layer as it was at the press
+    shotcam::Vec3 m_setPress;       // where the pen went down on the floor,
+    double m_setDepth = 1.0;        // ...the card's Depth then,
+    shotcam::Vec3 m_setPlace;       // ...its place, or the model's centre,
+    QVector<shotcam::Vec3> m_setWas; // ...the bar's ends, or the ground's corners,
+    CameraPathView m_setWay;        // ...and the camera and its path
     mutable QString m_setViewPainted;
     bool m_camPicking = false; // Look At: the next press picks
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last

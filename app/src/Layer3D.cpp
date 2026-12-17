@@ -563,7 +563,7 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
     // Explore view's own order of the layers (round 4D; exploreOrder): a copy of the panel, its pixels shared.
     std::unique_ptr<Panel> ordered;
     if (view.picture == shotcam::SetPicture::Explore)
-        ordered = std::make_unique<Panel>(shotcam::exploreOrder(asked, view.camera, view.world));
+        ordered = std::make_unique<Panel>(shotcam::exploreOrder(asked, view.camera, view.world, at));
     const Panel &panel = ordered ? *ordered : asked;
     // THE SET: each 3D layer of the panel as a model where decision 7 stands it - when OpenGL can draw it. Without
     // (answer 10), or for a model that cannot be read, the layer's last picture stands as a card.
@@ -581,8 +581,16 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
                 const Layer &layer = panel.layers.at(i);
                 if (!layer.is3D())
                     continue;
-                if (const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr))
+                const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr);
+                if (!model)
+                    continue;
+                if (!layer.moves()) {
                     set.append(shotcam::setLayerFromPhase3(layer, i, *model, view.world, stage.frame));
+                    continue;
+                }
+                Layer there = layer; // where its keys stand it at this moment (round 4D2)
+                there.model = panel.modelInSet(layer, at);
+                set.append(shotcam::setLayerFromPhase3(there, i, *model, view.world, stage.frame));
             }
         } else {
             d->renderer.reset();
@@ -593,6 +601,7 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
     shotcam::Shot3DOptions options;
     options.at = at;
     options.cover = cover;
+    options.keepsArt = view.keepsArt; // the whole scene's drawings with the art they keep past the stage (round 4D2)
     options.picture = view.picture; // Explore view's, Top View's (round 4D), or the shot
     if (view.picture == shotcam::SetPicture::Explore) // each drawing behind what is nearer than it
         options.visibility = shotcam::Visibility::DepthTested;

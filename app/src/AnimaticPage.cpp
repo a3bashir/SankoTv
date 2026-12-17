@@ -1006,7 +1006,8 @@ QVariantMap AnimaticPage::shotCamDevrecState() const
     // Phase 2B: the layers off the picture plane in the playhead's panel.
     m.insert(QStringLiteral("shotCam.depthLayers"), it.panel->depthLayerCount());
     // Drawn layers the camera has reached (not drawn): a 3D scene's 3D camera, since round 4C2.
-    m.insert(QStringLiteral("shotCam.passedLayers"), int(shotcam::passedShown(*it.panel, camera).size()));
+    m.insert(QStringLiteral("shotCam.passedLayers"),
+             int(shotcam::passedShown(*it.panel, camera, shotcam::panelAt(frameIn, frames)).size()));
     return m;
 }
 
@@ -2112,6 +2113,18 @@ void AnimaticPage::refreshThumbnails()
     // path reads the panel itself.
     if (m_display && m_previewShown)
         m_display->update();
+}
+
+void AnimaticPage::setDrawnThrough(const std::function<void(const std::function<void()> &draw)> &through)
+{
+    if (m_timeline)
+        m_timeline->setDrawnThrough(through);
+}
+
+void AnimaticPage::setDragShown(bool on)
+{
+    if (m_timeline)
+        m_timeline->setKeepArtExits(on);
 }
 
 // THE WORKSPACE SELECTED A PANEL (in the strip, by a timeline click it

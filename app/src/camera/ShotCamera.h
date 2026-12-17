@@ -289,6 +289,9 @@ class LayerPlacer
 public:
     virtual ~LayerPlacer() = default;
     virtual bool placesCards() const = 0;
+    // Every drawing with the art it keeps past its stage, also a still one at Depth 100 % that the 2D camera places
+    // (round 4D2; View3D::keepsArt). A placer that places the cards has them so whatever this says.
+    virtual bool keepsArt() const { return false; }
     // A card of depth `a`: its stage pixels to the target's - a perspective transform once the camera turns, whose
     // third column is the distance in front of the camera. False: not drawn (passed, or wholly behind the camera).
     virtual bool place(double a, QTransform *stageToTarget) const = 0;
@@ -526,8 +529,9 @@ QuickFrames quickMove(QuickMove move, const CameraState &start,
 // bottom to top, by name.
 QStringList passedLayers(const Panel &panel, const CameraState &state);
 // The same, read from the camera the scene uses (round 4C2; Figma C4-4 section 4): a 3D scene's from its 3D camera
-// (passedCards) - the note, its hover list and the recorder -, not from the nearest 2D framing.
-QStringList passedShown(const Panel &panel, const CameraState &state);
+// (passedCards) - the note, its hover list and the recorder -, not from the nearest 2D framing. `at`: the place in the
+// panel, where a 3D scene's drawings may walk (round 4D2).
+QStringList passedShown(const Panel &panel, const CameraState &state, double at = 0.0);
 // The mode chip's words for them (the user's Q1): "Passed 'Bush'",
 // "Passed 'Bush', 'Leaves'", "Passed 3 layers"; empty for none.
 QString passedText(const QStringList &names);

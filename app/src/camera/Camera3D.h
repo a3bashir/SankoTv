@@ -22,6 +22,7 @@
 
 #include <QPointF>
 #include <QPolygonF>
+#include <QRgb>
 #include <QSize>
 #include <QSizeF>
 #include <QString>
@@ -187,13 +188,32 @@ struct ModelEyes
 };
 void setModelEyes(const ModelEyes &eyes);
 // A 3D LAYER'S MODEL AS A BOX OF THE SET (round 4D): its eight corners where decision 7 stands it - bit 0 of the index
-// its right side, bit 1 its top, bit 2 its front. False: no such model (or its file is not to be had).
-bool modelBox(const Layer &layer, const World &world, Vec3 corners[8]);
+// its right side, bit 1 its top, bit 2 its front. Where its keys stand it at `at` of the panel (round 4D2). False: no
+// such model (or its file is not to be had).
+bool modelBox(const Panel &panel, const Layer &layer, double at, const World &world, Vec3 corners[8]);
 // A DRAWING'S CARD AS A LINE ON THE FLOOR PLAN (round 4D; Top View): the two ends of its art - posed by its motion at
 // the place `at` of the panel - at the art's middle height, left to right as the base camera sees it. False: the
 // Background, a folder, a 3D layer, an empty drawing or one at the horizon (Depth 0 %).
 bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &world, Vec3 *left, Vec3 *right);
 
+// --- What Top View drags (round 4D2; Figma C4-5 sections 1 to 3, approved 2026-12-17) --------------------------------
+// A CARD'S DEPTH `away` metres in front of the base camera: in whole percents, from 200 % (2.5 m) to 1 % (0.01 .. 2) -
+// and how far a card of Depth `a` is (cardPoint's -z).
+double depthAtMetres(double away, const World &world);
+double metresAtDepth(double a, const World &world);
+// HOW MANY STAGE PIXELS A CARD SLIDES so that the point of it that stood `x` metres to the right at Depth `a` stands
+// `toX` metres to the right at Depth `toA`: its pixels are larger in the set the farther it is, and its height and its
+// size, as the base camera sees them, do not change (answer 1).
+double cardSlide(double x, double a, double toX, double toA, const World &world);
+// A 3D MODEL'S NUMBERS FOR ANOTHER PLACE ON THE FLOOR: placementFromPhase3 undone. The model as it stands at the place
+// `at` of the panel, its centre gone to `to` (its own height is kept: `to.y` is not read), its real size, its turn and
+// its lens as they are: its offset (`*x`, `*y`, frame px) and its `*distance` there. False: not in front of the base
+// camera, or it stands nowhere now (its file is not to be had).
+bool modelMovedTo(const Panel &panel, const Layer &layer, double at, const Vec3 &to, const World &world, double *x,
+                  double *y, double *distance);
+// A DRAWING'S MAIN COLOUR ("in the drawing's main colour", section 1): the mean of the colours most of its art has - of
+// a run, its first drawing with any. 0: nothing drawn.
+QRgb mainColour(const Layer &layer);
 // --- A scene's 3D camera (round 4B: the switch, Figma C4-1 section 1 and C4-2 with the user's answers) ---------------
 // THE SCENE'S SET: the world of its first panel's camera canvas and frame, at `lens` (the scene's, SceneCamera::lens3D).
 World sceneWorld(const Scene &scene, double lens);
@@ -352,8 +372,9 @@ bool cardToTarget(double a, const CameraState3D &state, const World &world, cons
 // the camera has gone past (behind its plane). A card at or behind the picture plane is never dropped short of it.
 double passedWithin(double a, const World &world);
 bool cardPassed(double a, const CameraState3D &state, const World &world);
-// The cards passed at `state`, bottom to top, by name (shotcam::passedLayers' 3D twin, for the bar's "Passed 'Bush'").
-QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world);
+// The cards passed at `state`, bottom to top, by name (shotcam::passedLayers' 3D twin, for the bar's "Passed 'Bush'"),
+// where they stand at the place `at` of the panel.
+QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world, double at = 0.0);
 
 // --- A drawing seen too near, and its cut edge (round 4C2; Figma C4-4, approved 2026-12-16) --------------------------
 // HOW MANY TIMES ITS OWN SIZE A DRAWING IS SHOWN by the 3D camera, from its own distance to it (section 4): how far its

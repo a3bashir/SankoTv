@@ -55,6 +55,8 @@ public:
     void setEveryPanel(const QString &layerName, int sceneNumber, int panelsWithName,
                        int inFolders);
     bool everyPanel() const; // on: a step sets the depth in every such panel
+    // A LAYER THAT WALKS IN A 3D SCENE (round 4D2): what is set is its key at the playhead, so the box is off, and says so.
+    void setKeyOnly(const QString &layerName);
 
     // Test hooks: the same paths the pointer and the keyboard take.
     int percentForTest() const;

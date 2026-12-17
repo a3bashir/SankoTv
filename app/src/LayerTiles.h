@@ -72,6 +72,9 @@ bool hasHidden(const Tiles &tiles, const QRect &stage);
 QRect hiddenBounds(const Tiles &tiles, const QRect &stage);
 // The same tiles without what lies outside `stage`, a new identity.
 TilesPtr trimmed(const Tiles &tiles, const QRect &stage);
+// The same art moved by whole pixels (round 4D2: a card dragged sideways in Top View), what lies past the stage with it:
+// every pixel exactly as it was, a new identity.
+TilesPtr shifted(const Tiles &tiles, const QPoint &by);
 // The identities: unique, and never one of QImage::cacheKey().
 qint64 freshKey();
 

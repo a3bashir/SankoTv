@@ -2095,6 +2095,19 @@ void AnimaticTimeline::setSelectedPanel(int flatIndex)
         m_canvas->update();
 }
 
+void AnimaticTimeline::setDrawnThrough(std::function<void(const std::function<void()> &draw)> through)
+{
+    m_drawnThrough = std::move(through);
+}
+
+void AnimaticTimeline::setKeepArtExits(bool keep)
+{
+    if (keep == m_keepArtExits)
+        return;
+    m_keepArtExits = keep;
+    refreshThumbnails();
+}
+
 void AnimaticTimeline::refreshThumbnails()
 {
     if (m_canvas)
@@ -2647,6 +2660,12 @@ QString AnimaticTimeline::timecode(int frame) const
 
 void AnimaticTimeline::renderCanvas(QPainter &p)
 {
+    if (m_drawnThrough && !m_inDrawnThrough) { // a drag in Top View is in the project while this is drawn (round 4D2)
+        m_inDrawnThrough = true;
+        m_drawnThrough([this, &p] { renderCanvas(p); });
+        m_inDrawnThrough = false;
+        return;
+    }
     p.setRenderHint(QPainter::Antialiasing, false);
     const int W = m_canvas->width();
     const int contentRight = W;
@@ -4187,7 +4206,7 @@ const AnimaticTimeline::ArtExits *AnimaticTimeline::artExitsOf(int sceneIndex) c
     const Scene *scene = m_scenes.value(sceneIndex);
     if (!scene || scene->camera.isEmpty())
         return nullptr;
-    if (m_artExitsTrusted) { // inside a paint, already checked at its start
+    if (m_artExitsTrusted || m_keepArtExits) { // inside a paint, already checked at its start; or a drag under way
         const auto it = m_artExits.constFind(scene);
         if (it != m_artExits.constEnd() && it->frames.size() == scene->panels.size())
             return &it.value();

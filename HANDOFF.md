@@ -1,5 +1,73 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-17 (20:45, after the full gate): CAMERA PHASE 4 ROUND 4D2 BUILT, GATED AND COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST: THE FIVE PARTS OF FIGMA C4-5 (DRAGGING THE CAMERA, CARDS AND 3D MODELS IN TOP VIEW; KEYS THAT HOLD A DISTANCE; EXPLORE VIEW'S PLAIN DRAG; ART KEPT PAST THE STAGE); FILE VERSION 14; RED RUNS RED-A, B, C (ENGINE) AND rA, rB, rC (WINDOWED); FULL GATE 4D2r1 GREEN (EVERY FAMILY, BOTH BUILDS; LIFECYCLE 2673/2673 TWICE); EXE 18:58:35, git 5128dde0f+dirty; TEST COPY "top view drags, 4D2", handtest_4D2.md; ROUND 4E NOT STARTED
+ROUND 4D2 WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-17): "If the full
+ gate is green in both builds, commit and push round 4D2 without waiting for my hand test, matching its hash list, git
+ status clean. Record in HANDOFF that 4D2 was committed without my hand test, at my request. Mark Figma C4-5 BUILT. Don't
+ start round 4E yet." 4D and 4D2 HAVE NOT BEEN TRIED BY HAND; 4C in part (no step failed, several not tested: the 05:52
+ section); hand test 4C2's list has not been run. Kept for the later check, do not delete or overwrite: handtest_4C.md,
+ handtest_4C2.md, handtest_4D.md and handtest_4D2.md (C:\Users\User\Documents\SankoTV-Design) with their copies in
+ C:\SankoTV-TestCopies ("character in the room, 4C", "courtyard, 4C2", "path and plan, 4D", "top view drags, 4D2").
+ The commit is the 25 files of app/build/_probe/split/gate_4D2r1.sha (made before the gate, checked again after it: 25 of
+ 25 the same, HEAD still 5128dde0f) and this file.
+
+BUILT, the user's answers 1 to 5 (the section below has them word for word):
+ 1. TOP VIEW: the camera by its body, a key's point, a card and a 3D model can be dragged, sideways and nearer or farther.
+    Under the pen a card and a model get a purple outline, all four the four-way pointer and their line in the status bar;
+    at the pen a readout; Shift keeps one direction; one undo step a drag ("Move Layer", "Move 3D Model", "Move Camera").
+    A card's distance is its Depth, in whole percents, and it keeps its size as the base camera sees it. A card in a
+    folder takes the whole folder nearer or farther; sideways only itself goes. Locks refuse and say so; Esc, or Ctrl+Z
+    with the pen down, only puts the drag back. NOTHING IS WRITTEN WHILE THE PEN IS DOWN: StoryboardPage::withSetMove puts
+    the drag's move into the project only while a picture is drawn.
+ 2. WITH THE LAYER'S ANIMATE ON a drag makes or updates the key at the playhead, and the key holds sideways and distance
+    together (LayerKey::depth), for cards, folders and 3D models. Between two keys the thing walks STRAIGHT through the
+    set, its metres going by the ease (shotcam::poseInSet). The Layers panel's Depth number is the one at the playhead,
+    and the Depth popover edits that key. Ungroup gives each card the folder's walk in its own keys, Depth within 1 %.
+ 3. FILE VERSION 14 only for a project in which a key holds a distance; every other one is saved as before.
+ 4. EXPLORE VIEW: a plain drag goes round, as with R held.
+ 5. ART KEPT PAST THE STAGE, way B: View3D::keepsArt = sceneCameraTurns(scene).
+
+MY CHOICES WHERE C4-5 WAS SILENT, for the user to hear: a drag does not change the active layer; of cards lying over each
+ other the active one is taken, then an unlocked one, then the topmost; the room yields to the model standing in it; the
+ bars of dark drawings are lightened; the plan's bar is as wide as the art with what is kept past the stage; a model is
+ stopped 0.25 m in front of the base camera; Stay inside artwork holds the camera's own drag but not a key's point; the
+ Depth popover of a walking layer has no every-panel box; after the last camera key the camera stands on that key's
+ point, so taken in the middle it moves that key even with Animate on: for a new key take the camera by its back.
+WHAT FOLLOWS FROM THE ANSWERS: a card that walks towards the camera does not grow as the base camera sees it (a size key
+ does that), a 3D model does. Existing 3D scenes whose 3D layers already had place keys now move by them (until now those
+ keys did nothing there). A moving folder carries no model yet (round 4F), though after Ungroup the model has its keys.
+
+A FAULT FOUND BY A CHECK AND MENDED: the Layers panel's Depth numbers stayed as they were when the scene was switched
+ between 2D and 3D (StoryboardPage::refreshCameraViews now syncs them).
+
+CHECKS, NEW: (c4d2-1) to (c4d2-6), 8 checks in the Camera family; (l4d2) and (l4d2-1) to (l4d2-10), 20 checks, slice
+ SANKO_LIFECYCLE_ONLY=l4d2 (with the Camera tool's pass after it, 101 in all). Every one was seen red.
+CHECKS CHANGED ON PURPOSE, the old wording kept in the code beside the new:
+  Top View's mode label, old: "the set from above: drag a key's point to move the camera there"
+                         new: "the set from above: drag the camera, a key's point, a card or a 3D model"
+  (l4d-3) old: "a plain drag does nothing"; new: a plain drag moves the eye exactly as the same drag with R held.
+  (l4d-4) old: card colour 0xb3, 0xb3, 0xb3 and "the drawing is a grey bar where its card stands, as wide as its art";
+          new: its main colour, 221, 144, 90 under the camera's cone; control: the old grey is gone.
+  (l3l), (ga-9) old: "kFileVersionNewest == ProjectIO::kFileVersionCameraPath"; new: "== ProjectIO::kFileVersionDepthKeys",
+          and (ga-9) holds that it is 14.
+ RED RUNS, all restored with the Edit tool and hash-checked: the engine's A, B and C; rA (13 breaks: 11 of l4d2 and 2 of
+ l4d red), rB (10 breaks: 8 and 4 red, with (l3l) and (ga-9)), rC. In rB one break stayed green: a card with keys OF ITS
+ OWN inside a walking folder was not covered by the Ungroup check. The check was widened, and went red in rC.
+
+THE RUNS: quick check (18:11 to 18:51): eight families green, Lifecycle 2669/4 red: (lb), (lb1), (lb2) and (cx8). The
+ witness shows that the Claude window had the front from 18:11 to 18:48 without a break (it stood on the Dell; nothing
+ covered the Cintiq; the PC's last input was at 17:45). The first three ask for the front; that (cx8)'s tooltip closed
+ for the same reason is likely, not proven. The same exe in two fresh slices, with the front: all four green. Nothing
+ was relaxed. FULL GATE (tag 4D2r1, 18:55 to 20:35, 6017 s): EVERY FAMILY GREEN IN BOTH BUILDS - QuickShape 19,
+ DevRecorder 59, CanvasEdge 74, CanvasSize 170, BrushLibrary 187, PaintPixel 13, CanvasBrush 3, Lifecycle 2673, Camera
+ 492.
+
+EXE: app/build/Release/SankoTV.exe, 18:58:35, sha256 b15abf0198b7d084075712fa00354da2747b8751aebbada4a1ef8237da614856,
+ stamp 5128dde0f+dirty, Dec 17 2026 18:58:12. COPY: "TEST COPY - top view drags, 4D2" (file version 13): 4D's ROOM,
+ COURTYARD and STREET made afresh. LIST: Documents\SankoTV-Design\handtest_4D2.md, ten steps.
+
+NEXT: nothing is started. Round 4E waits for the user's word.
+
 ## STATUS 2026-12-17 (13:50): CAMERA PHASE 4 ROUND 4D COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST; A NEW RULE: NEVER MOVE, MINIMISE, RESIZE OR CLOSE A WINDOW OF THE USER'S; FIGMA C4-5 ANSWERED; ROUND 4D2 (ITS FIVE PARTS) STARTED
 ROUND 4D WAS COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST. The user's word (2026-12-17): "I'm skipping
  the hand tests this time only. Commit round 4D on my word, without a hand test. Record in HANDOFF that 4D was committed

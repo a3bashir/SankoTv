@@ -121,17 +121,19 @@ ArtExit artExit3D(const Scene &scene, int panelIndex, int fps, int filmStart, co
         const World &world = s.view3D->world;
         const double at = panelAt(f, frames);
         // Aimed straight ahead, the shot draws a still drawing on the picture plane as the 2D camera does: without what
-        // it keeps past the stage (paintLayers) - so there the stage is where it ends.
+        // it keeps past the stage (paintLayers) - so there the stage is where it ends. Not in a scene whose camera turns
+        // anywhere: all its frames show what the drawings keep (round 4D2, View3D::keepsArt).
         CameraState flat;
         double lensTimes = 1.0;
-        const bool straight = to2D(camera, world, &flat, &lensTimes);
+        const bool straight = !s.view3D->keepsArt && to2D(camera, world, &flat, &lensTimes);
         bool off = false;
         for (int i = 0; i < panel.layers.size(); ++i) {
             const Layer &stored = panel.layers.at(i);
             if (stored.is3D() || !panel.layerDrawn(stored) || stored.type == QLatin1String("background")
                 || stored.type == QLatin1String("group"))
                 continue;
-            const bool kept = !straight || panel.effectiveParallax(stored) != 1.0 || !panel.motionAt(stored, at).isIdentity();
+            const bool kept = !straight || panel.depthInSet(stored, at) != 1.0
+                || !panel.motionAt(stored, at, true).isIdentity();
             const QVector<CutEdge> edges = cutEdgesOf(panel.layerHasRun(stored)
                                                           ? stored.asDrawing(panel.drawingAtPlace(stored, at)) : stored, kept);
             bool shows = false;
@@ -535,6 +537,7 @@ CameraState evaluate(const Scene &scene, double sceneFrame, int fps,
         auto view = std::make_shared<View3D>();
         view->world = sceneWorld(scene);
         view->camera = evaluateScene3D(scene, sceneFrame, fps, filmStart);
+        view->keepsArt = sceneCameraTurns(scene); // (round 4D2: one of its keys turns, tilts or looks at something)
         CameraState s = nearest2D(view->camera, view->world);
         s.view3D = view;
         return s;
@@ -612,12 +615,14 @@ CameraState evaluateAtPanel(const Scene &scene, int panelIndex,
     if (s.view3D) {
         // WHETHER THE 2D FRAMING DRAWS THIS FRAME EXACTLY (View3D::exact2D): aimed straight ahead with the set's lens,
         // short of the picture plane, its frame inside the stage (beyond it the 3D camera sees the white backdrop, the
-        // 2D one black), and no model in the panel (a 3D layer is drawn live in the set). Then a 2D scene switched to
-        // 3D is drawn by exactly the paths it was drawn by before.
+        // 2D one black), no model in the panel (a 3D layer is drawn live in the set) and no drawing that walks in the set
+        // (round 4D2: the 2D paths read its one Depth). Then a 2D scene switched to 3D is drawn by exactly the paths it
+        // was drawn by before.
         auto view = std::make_shared<View3D>(*s.view3D);
         CameraState twin;
         double lensTimes = 0.0;
-        bool exact = to2D(view->camera, view->world, &twin, &lensTimes) && lensTimes == 1.0 && !panelHasModels(panel);
+        bool exact = to2D(view->camera, view->world, &twin, &lensTimes) && lensTimes == 1.0 && !panelHasModels(panel)
+            && !panel.cardsWalk();
         if (exact) {
             const Stage stage = panel.stage();
             const QRectF stageRect(QPointF(0, 0), QSizeF(stage.canvas));
@@ -1367,11 +1372,11 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         // instead of its stage-size pixels enlarged. Every other layer, and a 3D layer at or under its
         // own size, as before.
         // (The 3D camera's cards, round 4A, with their kept art at every depth: a turned camera can see past the
-        // stage's edge at the picture plane too.)
+        // stage's edge at the picture plane too - and so every frame of a scene whose camera turns, round 4D2.)
         QRect extent(QPoint(0, 0), layer.pixelSize());
+        const bool kept = a != 1.0 || !motion.isIdentity() || placesCards || (placer && placer->keepsArt());
         const QImage mip = layer.sharpAt(scale) ? layer.modelSharp
-            : a != 1.0 || !motion.isIdentity() || placesCards ? layerKeptMip(layer, scale, &extent)
-                                                              : layerMip(layer, scale);
+            : kept ? layerKeptMip(layer, scale, &extent) : layerMip(layer, scale);
         if (mip.isNull())
             continue;
         const QTransform mipToTarget =
@@ -1444,7 +1449,16 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
             << bits(c.tilt) << bits(c.roll) << bits(c.lens) << quint64(c.hasTarget ? 1 : 0) << bits(c.target.x)
             << bits(c.target.y) << bits(c.target.z) << bits(w.plane) << bits(w.lens) << bits(w.frame.width())
             << bits(w.frame.height()) << bits(w.centre.x()) << bits(w.centre.y())
-            << quint64(state.view3D->picture); // the shot, or one of the canvas's own two views (round 4D)
+            << quint64(state.view3D->picture) // the shot, or one of the canvas's own two views (round 4D)
+            << quint64(state.view3D->keepsArt ? 1 : 0);
+        // Where each model stands (round 4D2): Top View moves a model in the set, and its layer's own picture - which the
+        // fingerprint reads - is drawn again only when the pen lifts.
+        for (const Layer &layer : panel.layers)
+            if (layer.is3D()) {
+                const Layer::Model3D &m = layer.model;
+                key << quint64(0x4d33ull) << bits(m.orbit) << bits(m.tilt) << bits(m.roll) << bits(m.lens)
+                    << bits(m.distance) << bits(m.x) << bits(m.y) << bits(m.scale);
+            }
     }
     // The keys themselves are in the fingerprint (Panel::appendMotion); the time only
     // where a layer moves, so a still panel's pictures are one entry whatever `at`.
@@ -2140,9 +2154,9 @@ QStringList passedLayers(const Panel &panel, const CameraState &state)
     return out;
 }
 
-QStringList passedShown(const Panel &panel, const CameraState &state)
+QStringList passedShown(const Panel &panel, const CameraState &state, double at)
 {
-    return state.view3D ? passedCards(panel, state.view3D->camera, state.view3D->world) : passedLayers(panel, state);
+    return state.view3D ? passedCards(panel, state.view3D->camera, state.view3D->world, at) : passedLayers(panel, state);
 }
 
 QString passedText(const QStringList &names)

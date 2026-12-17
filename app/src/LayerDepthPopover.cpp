@@ -264,6 +264,16 @@ bool LayerDepthPopover::everyPanel() const
     return m_everyBox->isEnabled() && m_everyBox->isChecked();
 }
 
+void LayerDepthPopover::setKeyOnly(const QString &layerName)
+{
+    const QChar l(0x2018), r(0x2019);
+    m_everyBox->setChecked(false);
+    m_everyBox->setEnabled(false);
+    showEveryPanel();
+    m_everyLine->setText(l + layerName + r + QStringLiteral(" walks in this scene: its depth is in its keys"));
+    m_foot->setText(QStringLiteral("One undo step when you let go. Only the key at the playhead changes."));
+}
+
 void LayerDepthPopover::showEveryPanel()
 {
     const QChar l(0x2018), r(0x2019);

@@ -11,6 +11,7 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <limits>
 
 // WHY PHASE 2'S DEPTH MATHS IS A PINHOLE CAMERA (the derivation the round's checks hold the code to).
 // A layer of depth a under the 2D camera (c, z) puts its pixel p at q = c + (a (c0 - c) + (p - c0)) / d with
@@ -105,11 +106,62 @@ QRect artBoxOf(const Layer &layer)
     return QRect();
 }
 
-// Where a 3D layer's model stands, when its distance is known (its own, or the one it is fitted with).
-bool standsAt(const Layer &layer, const World &world, ModelPlacement *out)
+// The same with what the drawing keeps past its stage, the stage's px (round 4D2): what Top View draws of a card, so that
+// one dragged over the stage's edge is as wide on the plan as it is, and never gone from it.
+QRect artBoxWithKept(const Panel &panel, const Layer &layer)
 {
-    if (!layer.is3D() || !g_modelEyes.distance)
+    static QHash<qint64, QRect> kept; // by the tiles and where the stage lies on them (under g_artMutex)
+    const int n = layer.hasRun() ? int(layer.drawings.size()) : 1;
+    for (int i = 0; i < n; ++i) {
+        const LayerPixels &px = layer.pixelsOf(i);
+        QRect box = artBoxOf(px);
+        if (px.tiles && px.hasPixels()) {
+            const QRect stage(-panel.frameAt(), px.pixelSize());
+            const qint64 key = px.tiles->key ^ qint64(qHash(stage.topLeft(), qHash(stage.size())));
+            QRect hidden;
+            bool known = false;
+            {
+                QMutexLocker lock(&g_artMutex);
+                const auto it = kept.constFind(key);
+                known = it != kept.constEnd();
+                if (known)
+                    hidden = it.value();
+            }
+            if (!known) {
+                hidden = layertiles::hiddenBounds(*px.tiles, stage);
+                QMutexLocker lock(&g_artMutex);
+                if (kept.size() > 1024)
+                    kept.clear();
+                kept.insert(key, hidden);
+            }
+            if (!hidden.isEmpty())
+                box = box.isEmpty() ? hidden.translated(panel.frameAt()) : box.united(hidden.translated(panel.frameAt()));
+        }
+        if (!box.isEmpty())
+            return box;
+    }
+    return QRect();
+}
+
+// A 3D layer with its model where its keys stand it at `at` of the panel (round 4D2, Panel::modelInSet); the layer
+// itself when its keys move nothing. `there` holds the copy.
+const Layer &standing(const Panel &panel, const Layer &layer, double at, Layer *there)
+{
+    if (!layer.is3D() || !layer.moves())
+        return layer;
+    *there = layer;
+    there->model = panel.modelInSet(layer, at);
+    return *there;
+}
+
+// Where a 3D layer's model stands at `at` of its panel, when its distance is known (its own, or the one it is fitted
+// with).
+bool standsAt(const Panel &panel, const Layer &asked, double at, const World &world, ModelPlacement *out)
+{
+    if (!asked.is3D() || !g_modelEyes.distance)
         return false;
+    Layer there;
+    const Layer &layer = standing(panel, asked, at, &there);
     const double distance = g_modelEyes.distance(layer, world.frame.toSize());
     if (!(distance > 0.0))
         return false;
@@ -633,12 +685,12 @@ bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &
     if (layer.type == QLatin1String("group") || layer.type == QLatin1String("background"))
         return false;
     ModelPlacement stands;
-    if (standsAt(layer, world, &stands)) {
+    if (standsAt(panel, layer, at, world, &stands)) {
         *place = centre ? stands.centre : stands.centre + stands.turn.map(on) * stands.scale;
         return true;
     }
     // A drawing on its card (or a 3D layer whose model is not to be had: its picture's card, as the shot draws it).
-    const double a = panel.effectiveParallax(layer);
+    const double a = panel.depthInSet(layer, at);
     if (!(a > 0.0))
         return false; // the horizon
     const QPointF c0 = panel.stage().frameCentre();
@@ -649,15 +701,15 @@ bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &
             return false;
         p = QRectF(art).center();
     }
-    *place = cardPoint(a, panel.motionAt(layer, at).map(p), world, c0);
+    *place = cardPoint(a, panel.motionAt(layer, at, true).map(p), world, c0);
     return true;
 }
 
-bool modelBox(const Layer &layer, const World &world, Vec3 corners[8])
+bool modelBox(const Panel &panel, const Layer &layer, double at, const World &world, Vec3 corners[8])
 {
     ModelPlacement stands;
     Vec3 half;
-    if (!g_modelEyes.half || !standsAt(layer, world, &stands) || !g_modelEyes.half(layer, &half))
+    if (!g_modelEyes.half || !standsAt(panel, layer, at, world, &stands) || !g_modelEyes.half(layer, &half))
         return false;
     for (int i = 0; i < 8; ++i)
         corners[i] = stands.centre
@@ -670,15 +722,105 @@ bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &wo
 {
     if (layer.is3D() || layer.type == QLatin1String("group") || layer.type == QLatin1String("background"))
         return false;
-    const double a = panel.effectiveParallax(layer);
-    const QRectF art = artBoxOf(layer);
+    const double a = panel.depthInSet(layer, at);
+    const QRectF art = artBoxWithKept(panel, layer);
     if (!(a > 0.0) || art.isEmpty())
         return false;
-    const QRectF posed = panel.motionAt(layer, at).mapRect(art);
+    const QRectF posed = panel.motionAt(layer, at, true).mapRect(art);
     const QPointF c0 = panel.stage().frameCentre();
     *left = cardPoint(a, QPointF(posed.left(), posed.center().y()), world, c0);
     *right = cardPoint(a, QPointF(posed.right(), posed.center().y()), world, c0);
     return true;
+}
+
+double depthAtMetres(double away, const World &world)
+{
+    const double a = away > 0.0 ? world.plane / away : kMaxParallax;
+    return qBound(1, qRound(qMin(a, kMaxParallax) * 100.0), qRound(kMaxParallax * 100.0)) / 100.0;
+}
+
+double metresAtDepth(double a, const World &world)
+{
+    return a > 0.0 ? world.plane / a : std::numeric_limits<double>::infinity();
+}
+
+double cardSlide(double x, double a, double toX, double toA, const World &world)
+{
+    const double m = world.metresPerPixel(); // (cardPoint: x = px * m / a)
+    return m > 0.0 ? (toX * toA - x * a) / m : 0.0;
+}
+
+bool modelMovedTo(const Panel &panel, const Layer &layer, double at, const Vec3 &to, const World &world, double *x,
+                  double *y, double *distance)
+{
+    if (!layer.is3D() || !g_modelEyes.distance)
+        return false;
+    Layer there;
+    const Layer &now = standing(panel, layer, at, &there);
+    const Layer::Model3D &m = now.model;
+    const double s = m.scale > 0.0 ? m.scale : 1.0;
+    const double lens = m.lens > 0.0 ? world.lens / m.lens : 1.0;
+    const double f = world.frame.width() * world.lens / kFrameWidth3DMm;
+    const double was = g_modelEyes.distance(now, world.frame.toSize()) / s * lens; // metres in front of the base camera,
+    const double away = -to.z;                                                     // as placementFromPhase3's
+    if (!(was > 0.0) || !(away > 0.0) || !(f > 0.0) || !(lens > 0.0))
+        return false;
+    *distance = away * s / lens;
+    *x = to.x * f / away;
+    *y = m.y * was / away; // (its height in metres, -y / f * was, stays)
+    return true;
+}
+
+QRgb mainColour(const Layer &layer)
+{
+    static QHash<qint64, QRgb> kept; // by the drawing's identity, as the art's boxes (under their lock)
+    const int n = layer.hasRun() ? int(layer.drawings.size()) : 1;
+    for (int i = 0; i < n; ++i) {
+        const LayerPixels &px = layer.pixelsOf(i);
+        const QRect box = artBoxOf(px);
+        if (box.isEmpty())
+            continue;
+        const qint64 key = px.placedKey();
+        {
+            QMutexLocker lock(&g_artMutex);
+            const auto it = kept.constFind(key);
+            if (it != kept.constEnd())
+                return it.value();
+        }
+        // Looked at in at most 200 x 200 places of the art, its colours in boxes of 32 levels: the fullest one's mean.
+        struct Box
+        {
+            double r = 0.0, g = 0.0, b = 0.0, weight = 0.0;
+        };
+        QVector<Box> boxes(512);
+        const QImage image = px.pixels();
+        const int stepX = qMax(1, box.width() / 200), stepY = qMax(1, box.height() / 200);
+        for (int y = box.top(); y <= box.bottom(); y += stepY)
+            for (int x = box.left(); x <= box.right(); x += stepX) {
+                const QRgb c = image.pixel(x, y); // (not premultiplied)
+                const double a = qAlpha(c) / 255.0;
+                if (a < 0.1)
+                    continue;
+                Box &in = boxes[(qRed(c) >> 5) * 64 + (qGreen(c) >> 5) * 8 + (qBlue(c) >> 5)];
+                in.r += qRed(c) * a;
+                in.g += qGreen(c) * a;
+                in.b += qBlue(c) * a;
+                in.weight += a;
+            }
+        const Box *most = &boxes.constFirst();
+        for (const Box &in : std::as_const(boxes))
+            if (in.weight > most->weight)
+                most = &in;
+        if (!(most->weight > 0.0)) // (art thinner than the steps between the places)
+            return qRgb(0, 0, 0);
+        const QRgb colour = qRgb(qRound(most->r / most->weight), qRound(most->g / most->weight), qRound(most->b / most->weight));
+        QMutexLocker lock(&g_artMutex);
+        if (kept.size() > 1024)
+            kept.clear();
+        kept.insert(key, colour);
+        return colour;
+    }
+    return 0;
 }
 
 TargetPlace targetPlace(const Scene &scene, const CameraState3D &state, int panelIndex, double at, const World &world)
@@ -703,7 +845,7 @@ TargetPlace targetPlace(const Scene &scene, const CameraState3D &state, int pane
                 return found;
             }
             if (i == panelIndex && !layer.is3D() && layer.type != QLatin1String("group")
-                && layer.type != QLatin1String("background") && !(panel->effectiveParallax(layer) > 0.0))
+                && layer.type != QLatin1String("background") && !(panel->depthInSet(layer, at) > 0.0))
                 found.atHorizon = true;
         }
     }
@@ -779,12 +921,14 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
     for (int i = 0; i < panel.layers.size(); ++i) {
         const Layer &layer = panel.layers.at(i);
         ModelPlacement stands;
-        if (!layer.is3D() || !panel.layerDrawn(layer) || !g_modelEyes.meets || !standsAt(layer, world, &stands))
+        if (!layer.is3D() || !panel.layerDrawn(layer) || !g_modelEyes.meets
+            || !standsAt(panel, layer, at, world, &stands))
             continue;
         asCard[i] = false;
         double along = 0.0;
         Vec3 on, half;
-        if (g_modelEyes.meets(layer, world, from, way, &along, &on, &half)
+        Layer there;
+        if (g_modelEyes.meets(standing(panel, layer, at, &there), world, from, way, &along, &on, &half)
             && (nearestModel < 0 || along < modelAlong)) {
             nearestModel = i;
             modelAlong = along;
@@ -797,7 +941,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         const Layer &layer = panel.layers.at(i);
         if (i == nearestModel) {
             ModelPlacement stands;
-            standsAt(layer, world, &stands);
+            standsAt(panel, layer, at, world, &stands);
             hit.layer = i;
             hit.ahead = modelAlong;
             hit.place = from + way * modelAlong;
@@ -814,7 +958,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         if (!asCard.at(i) || layer.type == QLatin1String("group") || layer.type == QLatin1String("background")
             || !panel.layerDrawn(layer) || !(panel.layerOpacityAt(layer, at) > 0.0))
             continue;
-        const double a = panel.effectiveParallax(layer);
+        const double a = panel.depthInSet(layer, at);
         if (cardPassed(a, state, world) || !(way.z < -1e-12))
             continue; // behind the camera, or never met (every card stands across -Z)
         const double along = a > 0.0 ? (-world.plane / a - from.z) / way.z : 1.0;
@@ -824,7 +968,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         const Vec3 there = a > 0.0 ? from + way * along : way * (world.plane / -way.z);
         const QPointF posed = c0 + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m);
         bool undone = false;
-        const QTransform back = panel.motionAt(layer, at).inverted(&undone);
+        const QTransform back = panel.motionAt(layer, at, true).inverted(&undone);
         if (!undone)
             continue;
         const QPointF p = back.map(posed);
@@ -844,7 +988,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         hit.ahead = along;
         hit.place = there;
         hit.on = Vec3(p.x() - c0.x(), p.y() - c0.y(), 0.0);
-        const QPolygonF art = panel.motionAt(layer, at).map(QPolygonF(QRectF(artBoxOf(layer))));
+        const QPolygonF art = panel.motionAt(layer, at, true).map(QPolygonF(QRectF(artBoxOf(layer))));
         QVector<Vec3> corners;
         for (const QPointF &corner : art)
             corners.append(cardPoint(a, corner, world, c0));
@@ -998,7 +1142,7 @@ void setBounds(const Panel &panel, double at, const World &world, const CameraPa
         if (!panel.layerDrawn(layer))
             continue;
         Vec3 corners[8], left, right;
-        if (modelBox(layer, world, corners)) {
+        if (modelBox(panel, layer, at, world, corners)) {
             for (const Vec3 &p : corners)
                 take(p);
         } else if (cardEnds(panel, layer, at, world, &left, &right) && -left.z <= kSetReach * world.plane) {
@@ -1501,12 +1645,12 @@ bool cardPassed(double a, const CameraState3D &state, const World &world)
     return !(ahead > 0.0);
 }
 
-QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world)
+QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world, double at)
 {
     QStringList names;
     for (const Layer &layer : panel.layers)
         if (panel.layerDrawn(layer) && !layer.is3D() && layer.type != QLatin1String("background")
-            && cardPassed(panel.effectiveParallax(layer), state, world))
+            && cardPassed(panel.depthInSet(layer, at), state, world))
             names.append(layer.name);
     return names;
 }
@@ -1554,7 +1698,7 @@ bool cardShown(const Panel &panel, const Layer &layer, double at, const CameraSt
 {
     return !layer.is3D() && layer.type != QLatin1String("background") && layer.type != QLatin1String("group")
         && panel.layerDrawn(layer) && panel.layerOpacityAt(layer, at) > 0.0
-        && !cardPassed(panel.effectiveParallax(layer), state, world);
+        && !cardPassed(panel.depthInSet(layer, at), state, world);
 }
 
 } // namespace
@@ -1566,9 +1710,9 @@ double drawingTimes(const Panel &panel, const Layer &layer, double at, const Cam
     const QRect box = artBoxOf(layer.pixelsOf(panel.drawingAtPlace(layer, at)));
     if (box.isEmpty())
         return 0.0;
-    const double a = panel.effectiveParallax(layer);
+    const double a = panel.depthInSet(layer, at);
     const CardInEye card(a, state, world, panel.stage().frameCentre());
-    const QTransform motion = panel.motionAt(layer, at);
+    const QTransform motion = panel.motionAt(layer, at, true);
     // What of its art's box is in the frame: the box's corners, cut by the near side and the frame's four.
     QVector<Vec3> shown;
     for (const QPointF &corner : {QPointF(box.left(), box.top()), QPointF(box.left() + box.width(), box.top()),
@@ -1620,10 +1764,10 @@ bool cardLineShows(const Panel &panel, int index, double at, const QPointF &from
     if (index < 0 || index >= panel.layers.size() || !cardShown(panel, panel.layers.at(index), at, state, world))
         return false;
     const Layer &layer = panel.layers.at(index);
-    const CardInEye card(panel.effectiveParallax(layer), state, world, stageCentre);
+    const CardInEye card(panel.depthInSet(layer, at), state, world, stageCentre);
     if (!(card.halfW > 0.0) || !(card.halfH > 0.0))
         return false;
-    const QTransform motion = panel.motionAt(layer, at);
+    const QTransform motion = panel.motionAt(layer, at, true);
     const Vec3 p = card.at(motion.map(from)), q = card.at(motion.map(to));
     // The part of it half a frame pixel or more inside the frame.
     const double w = card.halfW * (1.0 - 1.0 / world.frame.width()), h = card.halfH * (1.0 - 1.0 / world.frame.height());
@@ -1642,13 +1786,14 @@ bool cardLineShows(const Panel &panel, int index, double at, const QPointF &from
         return false;
     // A SOLID 3D MODEL ABOVE IT IN THE LIST hides what is behind it on the picture (Layer Order): asked at points along
     // what shows, the first that nothing covers ends it.
-    QVector<const Layer *> models;
+    QVector<Layer> models; // (where their keys stand them at `at`)
     for (int i = index + 1; i < panel.layers.size(); ++i) {
         const Layer &above = panel.layers.at(i);
         ModelPlacement stands;
+        Layer there;
         if (above.is3D() && panel.layerDrawn(above) && panel.layerOpacityAt(above, at) > 0.999 && g_modelEyes.meets
-            && standsAt(above, world, &stands))
-            models.append(&above);
+            && standsAt(panel, above, at, world, &stands))
+            models.append(standing(panel, above, at, &there));
     }
     if (models.isEmpty())
         return true;
@@ -1660,8 +1805,8 @@ bool cardLineShows(const Panel &panel, int index, double at, const QPointF &from
         bool covered = false;
         double along = 0.0;
         Vec3 on, half;
-        for (const Layer *model : std::as_const(models))
-            covered = covered || g_modelEyes.meets(*model, world, state.place, way, &along, &on, &half);
+        for (const Layer &model : std::as_const(models))
+            covered = covered || g_modelEyes.meets(model, world, state.place, way, &along, &on, &half);
         if (!covered)
             return true;
     }
@@ -1671,9 +1816,9 @@ bool cardLineShows(const Panel &panel, int index, double at, const QPointF &from
 bool frameOnCard(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
                  const QPointF &stageCentre, QRectF *reach)
 {
-    const double a = panel.effectiveParallax(layer), m = world.metresPerPixel();
+    const double a = panel.depthInSet(layer, at), m = world.metresPerPixel();
     bool undone = false;
-    const QTransform back = panel.motionAt(layer, at).inverted(&undone);
+    const QTransform back = panel.motionAt(layer, at, true).inverted(&undone);
     if (!undone || !(m > 0.0) || !(state.lens > 0.0))
         return false;
     const double w = kFrameWidth3DMm / state.lens / 2.0, h = w * world.frame.height() / world.frame.width();

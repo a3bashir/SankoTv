@@ -1013,8 +1013,14 @@ public:
     void reportLayerMotion(const QString &what, const Panel *panel, int layerIndex);
     // The key of `layer` (of the panel on the canvas) on the playhead's frame, or -1.
     int layerKeyAtPlayhead(const Panel &panel, const Layer &layer) const;
-    // Writes the key at the playhead in place (no undo step: the caller's).
-    bool writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot);
+    // Writes the key at the playhead in place (no undo step: the caller's). `depth` (round 4D2): how far the thing stands
+    // in a 3D scene's set at that key - a Depth, a 3D layer's distance. 0: not said; a key that held a number keeps it,
+    // and a new one among keys that hold them takes the one it has there.
+    bool writeLayerKeyAtPlayhead(Panel *panel, int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot,
+                                 double depth = 0.0);
+    // What a key without that number stands for, and the number a layer's keys give at a place of the panel.
+    double restKeyDepth(const Panel &panel, const Layer &layer) const;
+    double keyDepthAt(const Panel &panel, const Layer &layer, double at) const;
     // The opacity slider's value for the active layer: its keyed opacity at the playhead
     // when it animates.
     int activeLayerOpacityPercent(const Panel *panel) const;
@@ -1410,6 +1416,7 @@ private:
         shotcam::LayerKey key;
         QPointF place;
         bool group = false; // a group's key (round GA-a): it pastes on groups only (the user's answer 4 to GA-1)
+        bool model = false; // a 3D layer's: its distance (round 4D2) pastes on a 3D layer only, a Depth on the others
     };
     LayerKeyClip m_layerKeyClip;
 
@@ -1620,6 +1627,23 @@ private:
     DrawingCanvas::CameraPathView cameraPathView(int key, const shotcam::Vec3 &place) const;
     void cameraKeyMovedTo(int key, const shotcam::Vec3 &place);
     void cameraSetViewButton(DrawingCanvas::SetView view);
+    // WHAT TOP VIEW DRAGS (round 4D2; Figma C4-5): the move under way, put into the project only while a picture is drawn
+    // and taken out again - the canvas's plan, and at most every 120 ms the SHOTS clips, the strip and the Depth badges -
+    // and kept, one undo step, when the pen lifts. `applySetMove`: a card's or a model's, written into `panel`.
+    void withSetMove(const std::function<void()> &draw);
+    bool applySetMove(Panel *panel, const DrawingCanvas::SetMove &move);
+    void setDragMoved(const DrawingCanvas::SetMove &move);
+    void setDragEnded();
+    void setThingMoved(const DrawingCanvas::SetMove &move);
+    void showSetMove();
+    DrawingCanvas::SetMove m_setMove;
+    bool m_setMoveShown = false; // in the project now (withSetMove)
+    QTimer *m_setMoveTimer = nullptr;
+    // The Layers panel's Depth numbers as they are at the playhead (a 3D scene's keys may change them), without building
+    // the list again unless a badge comes or goes.
+    void syncDepthBadges();
+    bool m_depthBadgesInSet = false; // they were last shown in a 3D scene
+    double shownDepth(const Panel &panel, const Layer &layer) const;
     const Scene *m_setViewScene = nullptr; // the scene either view was turned on in (compared only)
     void cameraDeleteKeyAt(int sceneIndex, int keyIndex);
     void cameraCopyFraming(int sceneIndex, int keyIndex);
