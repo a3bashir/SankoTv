@@ -184,6 +184,93 @@ Panel exploreOrder(const Panel &panel, const CameraState3D &eye, const World &wo
     return seen;
 }
 
+namespace {
+// THE SET AS THE GRAPHICS CARD GETS IT: its models, and - Depth-Tested, or a drawing that says so - the cards that hide
+// behind them, each with its layer's index. (Round 4E1b: taken out of renderShot3D as it was, so that the Drawing
+// view's hidden parts - hiddenParts - are worked out by the film's own code.)
+void setForGraphicsCard(const Panel &panel, const Stage &stage, const CameraState3D &state, const World &world,
+                        const QVector<SetLayer> &set, const Shot3DOptions &options, bool explore,
+                        QVector<sanko3d::SetModel> *models, QVector<int> *modelIndex, QVector<sanko3d::SetCard> *cards,
+                        QVector<int> *cardIndex)
+{
+    for (const SetLayer &s : set) {
+        if (!s.model || s.index < 0 || s.index >= panel.layers.size() || !panel.layerDrawn(panel.layers.at(s.index)))
+            continue;
+        sanko3d::SetModel m;
+        m.model = s.model;
+        m.place = modelToSet(s.placement);
+        m.view = s.look;
+        models->append(m);
+        modelIndex->append(s.index);
+    }
+    if (options.visibility != Visibility::DepthTested && options.layerHides.isEmpty())
+        return;
+    const QPointF stageCentre = stage.frameCentre();
+    const QRectF rect(QPointF(0, 0), QSizeF(stage.canvas));
+    const QPointF c = rect.center();
+    for (int i = 0; i < panel.layers.size(); ++i) {
+        const Layer &layer = panel.layers.at(i);
+        if (!isCard(layer) || !panel.layerDrawn(layer))
+            continue;
+        const int own = i < options.layerHides.size() ? options.layerHides.at(i) : -1;
+        const bool hides = own >= 0 ? own == 1 : options.visibility == Visibility::DepthTested;
+        if (!hides)
+            continue;
+        const double a = panel.effectiveParallax(layer);
+        CardPlane plane; // a card that does not stand (round 4E): its own plane
+        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
+        if (!explore && (turned ? planePassed(plane, state) : cardPassed(a, state, world)))
+            continue;
+        // Its plane, five times the stage each way (only the plane counts: a moving card stays on it); the
+        // horizon very far away.
+        const double depth = a > 0.0 ? a : 1e-6;
+        sanko3d::SetCard card;
+        const QPointF corners[4] = {c + (rect.topLeft() - c) * 5.0, c + (rect.topRight() - c) * 5.0,
+                                    c + (rect.bottomRight() - c) * 5.0, c + (rect.bottomLeft() - c) * 5.0};
+        for (int k = 0; k < 4; ++k) {
+            const QPointF corner = corners[k] + (stageCentre - c);
+            const Vec3 p = turned ? plane.point(corner) : cardPoint(depth, corner, world, stageCentre);
+            card.corners[k] = QVector3D(float(p.x), float(p.y), float(p.z));
+        }
+        cards->append(card);
+        cardIndex->append(i);
+    }
+}
+} // namespace
+
+QHash<int, QImage> hiddenParts(const Panel &panel, const Stage &stage, const CameraState3D &state, const World &world,
+                               const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
+                               const QRectF &frame, const Shot3DOptions &options, QString *error)
+{
+    QHash<int, QImage> hidden;
+    if (!renderer || set.isEmpty() || out.isEmpty() || frame.isEmpty() || stage.canvas.isEmpty())
+        return hidden;
+    QVector<sanko3d::SetModel> models;
+    QVector<int> modelIndex;
+    QVector<sanko3d::SetCard> cards;
+    QVector<int> cardIndex;
+    setForGraphicsCard(panel, stage, state, world, set, options, false, &models, &modelIndex, &cards, &cardIndex);
+    if (models.isEmpty() || cards.isEmpty())
+        return hidden;
+    // The film's lens for a frame at `frame` in the picture: the frame where `frame` says, the picture round it what
+    // the same camera sees past it.
+    sanko3d::SetView view;
+    view.toEye = setToEye(state);
+    view.focal = lensPixels(state, world, frame, false);
+    view.centre = frame.center();
+    view.size = out;
+    QString why;
+    const sanko3d::SetPictures pictures = renderer->drawSet(models, view, cards, options.edgeTimes, false, &why);
+    if (pictures.hidden.size() != cards.size()) {
+        if (error)
+            *error = why;
+        return hidden;
+    }
+    for (int k = 0; k < cards.size(); ++k)
+        hidden.insert(cardIndex.at(k), pictures.hidden.at(k));
+    return hidden;
+}
+
 QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D &state, const World &world,
                     const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
                     const Shot3DOptions &options, Shot3DStats *stats, QString *error)
@@ -225,52 +312,12 @@ QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D 
     // THE SET: its models and, Depth-Tested, the cards that hide behind them.
     clock.start();
     if (renderer && !set.isEmpty()) {
+        // (Round 4E1b: worked out in setForGraphicsCard, which hiddenParts shares.)
         QVector<sanko3d::SetModel> models;
         QVector<int> modelIndex;
-        for (const SetLayer &s : set) {
-            if (!s.model || s.index < 0 || s.index >= panel.layers.size()
-                || !panel.layerDrawn(panel.layers.at(s.index)))
-                continue;
-            sanko3d::SetModel m;
-            m.model = s.model;
-            m.place = modelToSet(s.placement);
-            m.view = s.look;
-            models.append(m);
-            modelIndex.append(s.index);
-        }
         QVector<sanko3d::SetCard> cards;
         QVector<int> cardIndex;
-        if (options.visibility == Visibility::DepthTested || !options.layerHides.isEmpty()) {
-            const QRectF rect(QPointF(0, 0), QSizeF(stage.canvas));
-            const QPointF c = rect.center();
-            for (int i = 0; i < panel.layers.size(); ++i) {
-                const Layer &layer = panel.layers.at(i);
-                if (!isCard(layer) || !panel.layerDrawn(layer))
-                    continue;
-                const int own = i < options.layerHides.size() ? options.layerHides.at(i) : -1;
-                const bool hides = own >= 0 ? own == 1 : options.visibility == Visibility::DepthTested;
-                if (!hides)
-                    continue;
-                const double a = panel.effectiveParallax(layer);
-                CardPlane plane; // a card that does not stand (round 4E): its own plane
-                const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
-                if (!explore && (turned ? planePassed(plane, state) : cardPassed(a, state, world)))
-                    continue;
-                // Its plane, five times the stage each way (only the plane counts: a moving card stays on it); the
-                // horizon very far away.
-                const double depth = a > 0.0 ? a : 1e-6;
-                sanko3d::SetCard card;
-                const QPointF corners[4] = {c + (rect.topLeft() - c) * 5.0, c + (rect.topRight() - c) * 5.0,
-                                            c + (rect.bottomRight() - c) * 5.0, c + (rect.bottomLeft() - c) * 5.0};
-                for (int k = 0; k < 4; ++k) {
-                    const QPointF corner = corners[k] + (placer.stageCentre - c);
-                    const Vec3 p = turned ? plane.point(corner) : cardPoint(depth, corner, world, placer.stageCentre);
-                    card.corners[k] = QVector3D(float(p.x), float(p.y), float(p.z));
-                }
-                cards.append(card);
-                cardIndex.append(i);
-            }
-        }
+        setForGraphicsCard(panel, stage, state, world, set, options, explore, &models, &modelIndex, &cards, &cardIndex);
         if (!models.isEmpty()) {
             sanko3d::SetView view;
             view.toEye = setToEye(state);

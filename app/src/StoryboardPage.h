@@ -1667,6 +1667,13 @@ private:
     void setDragMoved(const DrawingCanvas::SetMove &move);
     void setDragEnded();
     void setThingMoved(const DrawingCanvas::SetMove &move);
+    // TOP VIEW CHOOSES (round 4E1b; Figma C4-7, approved 2026-12-19 with the user's answers): a card or a 3D model pressed
+    // there is selected in the Layers panel as a click on its row would select it - with Ctrl added or taken out; one of
+    // several selected keeps them all selected (it becomes the layer drawn on, and the one dragged) - its folder opened
+    // and the list scrolled to its row. Let go without a move: that layer alone.
+    void setThingPressed(const QString &layerId, Qt::KeyboardModifiers modifiers);
+    void setThingClicked(const QString &layerId);
+    void showLayerRow(int index); // the Layers list scrolled to the row, now and once the rows have their places
     void showSetMove();
     DrawingCanvas::SetMove m_setMove;
     bool m_setMoveShown = false; // in the project now (withSetMove)

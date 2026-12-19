@@ -400,6 +400,10 @@ struct CardPlane
 };
 // How the layer's card sits: a drawing in a folder, the folder's way; Stands for anything but a drawing.
 CardWay cardWayOf(const Panel &panel, const Layer &layer);
+// HIDE BEHIND 3D OBJECTS, ITS OWN CHOICE (round 4E1b; Figma C4-6 section 3, the user's answer 4 of 2026-12-19): a drawing
+// in a folder, the folder's (its own can no longer differ); a folder, its own; else the drawing's - -1 the scene's,
+// 1 hides, 0 never (Layer::hides3D). -1 for the Background and a 3D layer.
+int hides3DOf(const Panel &panel, const Layer &layer);
 // Whether any drawn card of the panel does not stand (the 2D camera's way then cannot draw the shot).
 bool anyCardTurns(const Panel &panel);
 // The box of the art the way turns about, stage px: every drawing of the layer together, or of every drawing in its

@@ -60,6 +60,20 @@ __declspec(noinline) void frWatchdogShortBlock(int ms)
     ::Sleep(DWORD(ms));
     g_frBlocks -= 1;
 }
+// ROUND 4E1b (2026-12-19, the user's answer 8): two callers that mark a project unsaved, named in the record's stack. Work
+// after the call keeps each frame on the stack (a call at the very end could be made a jump, the caller's frame gone).
+__declspec(noinline) void urMarksUnsavedFirst(devrec::Recorder *rec)
+{
+    rec->logUnsaved({{QStringLiteral("signal"), QStringLiteral("Test::first()")}});
+    ++g_frBlocks;
+}
+__declspec(noinline) void urMarksUnsavedSecond(devrec::Recorder *rec)
+{
+    g_frBlocks += 3;
+    rec->logUnsaved({{QStringLiteral("signal"), QStringLiteral("Test::second()")},
+                     {QStringLiteral("step"), QStringLiteral("Brush Stroke")}});
+    g_frBlocks -= 2;
+}
 #endif
 
 static int failures = 0;
@@ -1003,6 +1017,61 @@ int main(int argc, char **argv)
         check(summary12.contains(QLatin1String("-- freezes over 500 ms"))
                   && summary12.contains(QLatin1String("frWatchdogLongBlock")),
               "(fr-w4) the summary lists the freeze, with the stack seen most");
+    }
+
+    // --- 12b. WHAT FIRST MARKS A PROJECT UNSAVED (round 4E1b, the user's answer 8 of 2026-12-19) -------------------
+    // A "*" in the title that no input explained: the host now tells the recorder when its project first becomes unsaved,
+    // with the signal that did it, and the record adds the call stack - read on the calling thread as bare addresses and
+    // named by the writer. Two callers of this test's own, never inlined: each named in its own record and not in the
+    // other's (the control), the addresses and the exe's name taken out, both listed in the summary.
+    {
+        const QString root12b = root + QStringLiteral("/unsaved");
+        rec->setOutputRoot(root12b);
+        activate(&window);
+        rec->startRecording();
+        const QString dir12b = rec->sessionDir();
+        settle(200);
+        urMarksUnsavedFirst(rec);
+        settle(100);
+        urMarksUnsavedSecond(rec);
+        settle(300);
+        rec->stopRecording();
+        rec->setOutputRoot(root);
+        QVector<QJsonObject> marks;
+        for (const QJsonObject &o : records(dir12b))
+            if (o.value(QLatin1String("type")).toString() == QLatin1String("unsaved"))
+                marks << o;
+        auto names = [&](int i, const char *what) {
+            QStringList all;
+            if (i < marks.size())
+                for (const QJsonValue &v : marks.at(i).value(QLatin1String(what)).toArray())
+                    all << v.toString();
+            return all.join(QLatin1Char('\n'));
+        };
+        const QString app0 = names(0, "appFrames"), app1 = names(1, "appFrames");
+        const bool two = marks.size() == 2
+            && marks.at(0).value(QLatin1String("signal")).toString() == QLatin1String("Test::first()")
+            && marks.at(1).value(QLatin1String("signal")).toString() == QLatin1String("Test::second()")
+            && marks.at(1).value(QLatin1String("step")).toString() == QLatin1String("Brush Stroke");
+        const bool named = app0.contains(QLatin1String("urMarksUnsavedFirst")) && !app0.contains(QLatin1String("urMarksUnsavedSecond"))
+            && app1.contains(QLatin1String("urMarksUnsavedSecond")) && !app1.contains(QLatin1String("urMarksUnsavedFirst"))
+            && app0.contains(QLatin1String("DevRecorderTest.cpp:"));
+        const bool tidy = marks.size() == 2 && !marks.at(0).contains(QLatin1String("addresses"))
+            && !marks.at(0).contains(QLatin1String("exe")) && names(0, "frames").count(QLatin1Char('\n')) >= 2;
+        QFile sum12b(dir12b + QStringLiteral("/summary.txt"));
+        const QString summary12b = sum12b.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(sum12b.readAll()) : QString();
+        const bool listed = summary12b.contains(QLatin1String("-- what first marked the project unsaved"))
+            && summary12b.contains(QLatin1String("Test::second(); Brush Stroke"))
+            && summary12b.contains(QLatin1String("urMarksUnsavedFirst"));
+        check(two && named && tidy && listed,
+              "(ur-1) WHAT FIRST MARKS A PROJECT UNSAVED: each call is an \"unsaved\" record with the host's signal (and "
+              "step), and the call stack that led to it named by the writer - its own caller with file and line, and not the "
+              "other's (the control); the bare addresses taken out; both listed in the summary",
+              QStringLiteral("%1 records; first: %2; second: %3; tidy %4; in the summary %5")
+                  .arg(marks.size()).arg(app0.section(QLatin1Char('\n'), 0, 1).replace(QLatin1Char('\n'), QLatin1String(" | ")))
+                  .arg(app1.section(QLatin1Char('\n'), 0, 1).replace(QLatin1Char('\n'), QLatin1String(" | ")))
+                  .arg(tidy).arg(listed));
     }
 
     // --- 13. THE SCREENSHOTS KEPT (round FR, the user's answer 7) ------------

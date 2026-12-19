@@ -4,6 +4,7 @@
 
 #ifdef SANKOTV_DEV_RECORDER
 #include "devrecorder/DevRecorder.h" // TEMP dev tool; see that header to remove
+#include <QMetaMethod>               // the signal that first marks a project unsaved, named for the recorder (4E1b)
 // THE GENERATED GIT-HEAD HEADER MUST BE INCLUDED IN THIS FILE. The
 // SANKOTV_GIT_HEAD macro is consumed by an #ifdef in THIS translation
 // unit (the HostInfo built in the constructor below); for months it was
@@ -3663,6 +3664,30 @@ void MainWindow::markDirty()
     m_dirty = true;
     setWindowModified(true);
     updateSavedIndicator();
+#ifdef SANKOTV_DEV_RECORDER
+    // WHAT FIRST MARKED IT UNSAVED (round 4E1b, the user's answer 8 of 2026-12-19: a "*" that no input explained), for
+    // the Dev Recorder - a developer tool, it must not ship (BEFORE SELLING item 21): the signal that called here (when
+    // one did), the undo step it reported, whether it was a change the history cannot take back; the recorder adds the
+    // call stack.
+    if (auto *rec = devrec::Recorder::instance(); rec && rec->isRecording()) {
+        QVariantMap data;
+        if (QObject *from = sender()) {
+            const QMetaObject *meta = from->metaObject();
+            data.insert(QStringLiteral("sender"), QString::fromLatin1(meta->className())
+                                                      + (from->objectName().isEmpty()
+                                                             ? QString()
+                                                             : QStringLiteral(" '%1'").arg(from->objectName())));
+            const int index = senderSignalIndex();
+            if (index >= 0)
+                data.insert(QStringLiteral("signal"), QString::fromLatin1(meta->className()) + QStringLiteral("::")
+                                                          + QString::fromLatin1(meta->method(index).methodSignature()));
+            if (from == m_undoStack && m_undoStack->index() > 0)
+                data.insert(QStringLiteral("step"), m_undoStack->text(m_undoStack->index() - 1));
+        }
+        data.insert(QStringLiteral("offStack"), m_offStackDirty);
+        rec->logUnsaved(data);
+    }
+#endif
 }
 
 void MainWindow::markDirtyOffStack()

@@ -164,6 +164,12 @@ public slots:
     // A host event of the app's own (Phase 1B: "shotCamEdit", one per shot
     // camera edit). Recorded only while recording, like every other event.
     void logEvent(const QString &type, const QVariantMap &data);
+    // THE FIRST UNSAVED MARK (round 4E1b, the user's answer 8 of 2026-12-19: a "*" in the title that no input
+    // explained). The host calls this when its document goes from saved to unsaved, with what it knows (the signal
+    // that did it, the step); the record "unsaved" adds the call stack that led here - read on the calling thread as
+    // bare addresses, named on the writer's thread: "frames" (all) and "appFrames" (the app's own, in order). A
+    // developer tool like the rest of the recorder: it must not ship (BEFORE SELLING item 21).
+    void logUnsaved(const QVariantMap &data);
     // The host's words for an action, merged into its "action" record (the
     // undo history's "Undo Move Camera" for Edit > Undo). Asked BEFORE the
     // action runs - for a shortcut and for a menu click alike - so it

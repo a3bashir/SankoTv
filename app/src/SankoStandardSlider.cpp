@@ -217,16 +217,21 @@ void SankoStandardSlider::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
+    // GREYED (round 4E1b; Figma C4-6 section 3, approved 2026-12-19 with the user's answer 3 - the first standard
+    // slider ever switched off, the Depth of a card that sits on a surface): its words in the off grey #666666, its
+    // fill the accent at 30 % with no sheen, and no dragger. Its tooltip says why (the owner's).
+    const bool off = !isEnabled();
+    const QColor words = off ? QColor(0x66, 0x66, 0x66) : QColor(0xcc, 0xcc, 0xcc);
 
     // The label, and the value at the track's right end.
     if (!m_label.isEmpty()) {
         p.setFont(m_labelFont);
-        p.setPen(QColor(0xcc, 0xcc, 0xcc));
+        p.setPen(words);
         p.drawText(QPointF(0, QFontMetrics(m_labelFont).ascent()), m_label);
     }
     if (m_kind == Kind::Value) {
         p.setFont(m_valueFont);
-        p.setPen(QColor(0xcc, 0xcc, 0xcc));
+        p.setPen(words);
         p.drawText(QRectF(width() - kValueBoxW, kValueBoxTop, kValueBoxW, kValueBoxH),
                    Qt::AlignRight | Qt::AlignVCenter, valueText());
     } else if (m_swatch.isValid()) {
@@ -248,7 +253,12 @@ void SankoStandardSlider::paintEvent(QPaintEvent *)
         p.setBrush(QColor(0x33, 0x33, 0x33));
         p.drawRoundedRect(track, 2, 2);
         const QRectF fill = fillRect();
-        if (!fill.isEmpty()) {
+        if (!fill.isEmpty() && off) {
+            QColor faint = SankoTheme::kPurple;
+            faint.setAlphaF(0.3f);
+            p.setBrush(faint);
+            p.drawRoundedRect(fill, 1, 1);
+        } else if (!fill.isEmpty()) {
             QLinearGradient purple(fill.left(), 0, fill.right(), 0); // dark at the left, light at the right
             purple.setColorAt(0.0, QColor(75, 67, 151)); // #4b4397
             purple.setColorAt(1.0, SankoTheme::kPurple);
@@ -269,16 +279,18 @@ void SankoStandardSlider::paintEvent(QPaintEvent *)
         p.drawRect(stopTickRect(i));
     }
 
-    // The dragger.
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0xb3, 0xb3, 0xb3));
-    p.drawRoundedRect(draggerRect(), 1, 1);
+    // The dragger (none while greyed).
+    if (!off) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0xb3, 0xb3, 0xb3));
+        p.drawRoundedRect(draggerRect(), 1, 1);
+    }
 
-    // The stops' names under the track; the one the value is at lilac.
+    // The stops' names under the track; the one the value is at lilac (greyed: all in the off grey).
     if (!m_stops.isEmpty()) {
         p.setFont(m_stopFont);
         for (int i = 0; i < m_stops.size() && i < m_stopNames.size(); ++i) {
-            p.setPen(m_stops.at(i).value == m_value ? QColor(0xd9, 0xd4, 0xff) : QColor(0x8a, 0x8a, 0x8a));
+            p.setPen(off ? words : m_stops.at(i).value == m_value ? QColor(0xd9, 0xd4, 0xff) : QColor(0x8a, 0x8a, 0x8a));
             p.drawText(m_stopNames.at(i), Qt::AlignCenter, m_stops.at(i).name);
         }
     }

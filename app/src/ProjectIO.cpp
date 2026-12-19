@@ -1671,8 +1671,9 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                 if (layer.parallax != 1.0)
                     layerObj[QStringLiteral("parallax")] = layer.parallax;
                 // HIDE BEHIND 3D OBJECTS (round 4E): a drawing's own choice, only when it has one (version 15).
-                if (layer.hides3D >= 0 && !layer.is3D() && layer.type != QLatin1String("background")
-                    && layer.type != QLatin1String("group")) {
+                // (A folder's too since round 4E1b - the user's answer 4 to Figma C4-6 - which its drawings follow.
+                // Until then also `&& layer.type != QLatin1String("group")`.)
+                if (layer.hides3D >= 0 && !layer.is3D() && layer.type != QLatin1String("background")) {
                     layerObj[QStringLiteral("hides3D")] = layer.hides3D == 1;
                     anyCards = true;
                 }

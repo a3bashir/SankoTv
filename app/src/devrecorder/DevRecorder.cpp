@@ -371,6 +371,7 @@ public slots:
         m_pins.clear();
         m_freezeSums.clear();
         m_titles.clear();
+        m_unsaved.clear();
         m_counts.clear();
         m_markers.clear();
         m_recent.clear();
@@ -460,6 +461,33 @@ private:
             m_titles.append(QStringLiteral("t=%1 ms  \"%2\"")
                                 .arg(r.t, 0, 'f', 0)
                                 .arg(r.data.value(QLatin1String("title")).toString()));
+        } else if (r.type == QLatin1String("unsaved")) {
+            // THE FIRST UNSAVED MARK (round 4E1b): its call stack named here, off the app's thread - every frame, and
+            // the app's own in order (the exe's file name came with the record).
+            const QString exe = r.data.take(QLatin1String("exe")).toString();
+            QJsonArray frames, appFrames;
+            for (const QJsonValue &v : r.data.take(QLatin1String("addresses")).toArray()) {
+                bool ok = false;
+                const quint64 address = v.toString().mid(2).toULongLong(&ok, 16);
+                if (!ok)
+                    continue;
+                const QString name = nameOfAddress(address);
+                frames.append(name);
+                if (!exe.isEmpty() && name.startsWith(exe + QLatin1Char('!')))
+                    appFrames.append(name);
+            }
+            r.data.insert(QLatin1String("frames"), frames);
+            r.data.insert(QLatin1String("appFrames"), appFrames);
+            if (m_unsaved.size() < 50) {
+                QStringList what;
+                for (const char *key : {"signal", "step", "sender"})
+                    if (!r.data.value(QLatin1String(key)).toString().isEmpty())
+                        what << r.data.value(QLatin1String(key)).toString();
+                QString line = QStringLiteral("t=%1 ms  %2").arg(r.t, 0, 'f', 0).arg(what.join(QLatin1String("; ")));
+                for (int i = 0; i < qMin(8, int(appFrames.size())); ++i)
+                    line += QStringLiteral("\n      ") + appFrames.at(i).toString();
+                m_unsaved.append(line);
+            }
         }
         // Bookkeeping for the summary.
         m_counts[r.type]++;
@@ -658,6 +686,9 @@ private:
         ts << "\n-- window titles --\n";
         for (const QString &title : m_titles)
             ts << title << "\n";
+        ts << "\n-- what first marked the project unsaved, each time (the app's own frames) --\n";
+        for (const QString &mark : m_unsaved)
+            ts << mark << "\n";
         ts << "\n-- ISSUE MARKERS (" << m_markers.size() << ") --\n";
         for (const Marker &m : m_markers) {
             ts << "\n=== marker at t=" << QString::number(m.t, 'f', 2)
@@ -711,6 +742,7 @@ private:
     QVector<QPair<double, double>> m_pins; // the freezes' windows: from, until (infinite while one lasts)
     QVector<FreezeSum> m_freezeSums;
     QStringList m_titles;
+    QStringList m_unsaved; // round 4E1b: the first unsaved marks, for the summary
     QTimer *m_drainTimer = nullptr;
     QMap<QString, qint64> m_counts;
     QVector<Marker> m_markers;
@@ -1687,6 +1719,17 @@ void Recorder::enqueueFromHandler(const QJsonObject &o)
 void Recorder::logEvent(const QString &type, const QVariantMap &data)
 {
     enqueue(type, QJsonObject::fromVariantMap(data));
+}
+
+void Recorder::logUnsaved(const QVariantMap &data)
+{
+    // The stack from the caller up (this function left out), unnamed: the names are looked up by the writer, off the
+    // app's thread (the first look loads the app's symbols, which takes a while). The exe's file name goes with it, to
+    // tell the app's own frames - read here, on the app's thread; the writer takes both out.
+    QJsonObject o = QJsonObject::fromVariantMap(data);
+    o.insert(QLatin1String("addresses"), QJsonArray::fromStringList(callStackHere(1)));
+    o.insert(QLatin1String("exe"), QFileInfo(QCoreApplication::applicationFilePath()).fileName());
+    enqueue(QStringLiteral("unsaved"), o);
 }
 
 void Recorder::hookMenu(QMenu *menu)

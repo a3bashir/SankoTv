@@ -1756,6 +1756,15 @@ CardWay cardWayOf(const Panel &panel, const Layer &layer)
     return way >= 1 && way <= 3 ? CardWay(way) : CardWay::Stands;
 }
 
+int hides3DOf(const Panel &panel, const Layer &layer)
+{
+    if (layer.is3D() || layer.type == QLatin1String("background"))
+        return -1;
+    const Layer *folder = panel.groupOf(layer);
+    const int own = folder ? folder->hides3D : layer.hides3D;
+    return own == 0 || own == 1 ? own : -1;
+}
+
 bool anyCardTurns(const Panel &panel)
 {
     for (const Layer &layer : panel.layers)

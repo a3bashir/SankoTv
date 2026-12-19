@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QCursor>
 #include <QHash>
+#include <QRegion>
 #include <QImage>
 #include <QPainterPath>
 #include <QPixmap>
@@ -35,6 +36,9 @@
 
 struct Layer;
 struct Panel;
+namespace shotcam {
+struct PoseOverride; // camera/ShotCamera.h (round 4E1b: paintPosedOnion)
+}
 class QContextMenuEvent;
 class QDragEnterEvent;
 class QMimeData;
@@ -119,6 +123,17 @@ public:
     };
     void setDrawingGhosts(const QVector<OnionGhost> &ghosts);
     const QVector<OnionGhost> &drawingGhostsForTest() const { return m_drawingGhosts; }
+    // How the last paint drew them (round 4E1b): "posed" (where the layer stands at the playhead), "drawn" (as drawn,
+    // the Drawing view), or "" (none painted).
+    QString onionPaintedForTest() const { return m_onionPainted; }
+    // The Drawing view's hidden parts in a Depth-Tested scene (round 4E1b): as the next paint will use them, by layer
+    // index (empty: none hidden), and how often they were worked out.
+    QHash<int, QRegion> drawingHiddenForTest()
+    {
+        const QHash<int, QRegion> *h = drawingViewHidden();
+        return h ? *h : QHash<int, QRegion>();
+    }
+    int drawingHiddenBuildsForTest() const { return m_hiddenBuilds; }
     // A drawing's own pixels as a ghost: `tint` wherever it has anything, as opaque as it is.
     static QPixmap drawingGhost(const QImage &pixels, const QColor &tint);
     // A ghost in another colour, made where it lies (2026-11-27): every pixel takes `tint`
@@ -369,6 +384,8 @@ public:
     QPointF setPointForTest(const shotcam::Vec3 &point) const;   // where a place of the set is drawn in the view that is on
     shotcam::CameraState3D exploreEyeForTest() const { return exploreEye(nullptr); }
     QString setViewPaintedForTest() const { return m_setViewPainted; } // "explore", "top", or none: the last paint
+    QStringList planOutlinedForTest() const { return m_planOutlined; }  // Top View's last paint: the layers outlined white
+    QStringList selectedLayerIdsForTest() const { return m_selectedLayerIds; }
     QPointF shotCameraTargetForTest() const; // the ring's centre as drawn, widget px (null: not drawn)
     bool shotCamera3DForTest() const;
     QPointF camera3DCentreForTest() const;                     // the gizmo's centre, widget px
@@ -379,6 +396,18 @@ public:
     bool camera3DRingsPaintedForTest() const { return m_cam3DRingsPainted; }
     void cancelShotCameraDragForTest() { shotCameraCancelDrag(); }
     void setShotCameraProvider(std::function<ShotCameraView()> provider);
+    // A DEPTH-TESTED SCENE (round 4E1b): the page's word for the Drawing view's hidden parts - whether the panel's scene
+    // has the 3D camera with its drawings Depth-Tested, and its world. Asked at a paint of a panel with a 3D model, so
+    // light: no camera is evaluated (shotCameraView is not).
+    struct DepthTestedScene
+    {
+        bool on = false;
+        shotcam::World world;
+    };
+    void setDepthTestedSceneProvider(std::function<DepthTestedScene()> provider)
+    {
+        m_depthTestedScene = std::move(provider);
+    }
     void refreshShotCamera() { update(); }
     // STAGE MODE (batch 6c, Figma MARGIN-1): the Camera tool's other mode, the
     // page's session. Eight white handles outside the stage's edge propose new
@@ -640,7 +669,10 @@ public:
     // same transform lands on each, in place.
     void setSelectedLayerIds(const QStringList &ids)
     {
+        const bool changed = ids != m_selectedLayerIds;
         m_selectedLayerIds = ids;
+        if (changed && m_setView == SetView::Top) // Top View outlines the selected layers (round 4E1b, Figma C4-7)
+            update();
     }
     // Fit Screen: centre the SHOT in the viewport and fit it fully with a
     // small margin, whatever the current zoom/pan (rotation/flip untouched).
@@ -1205,6 +1237,12 @@ signals:
     void setDragMoved(const DrawingCanvas::SetMove &move);
     void setDragEnded();
     void setThingMoved(const DrawingCanvas::SetMove &move);
+    // TOP VIEW CHOOSES (round 4E1b; Figma C4-7, approved 2026-12-19 with the user's answers): a press on a card or a 3D
+    // model there - taken, or refused as locked - names its layer with the keys held, before anything is taken (the page
+    // selects it in the Layers panel; with Ctrl nothing is dragged); and a press let go where it went down, nothing moved
+    // (a locked one's press at once: it is never dragged) - the page then selects that layer alone.
+    void setThingPressed(const QString &layerId, Qt::KeyboardModifiers modifiers);
+    void setThingClicked(const QString &layerId);
     // A move or a paste landed past the 8,192 px a layer may hold (batch B1):
     // the part past it is not kept; the workspace says so at the pointer.
     void keptArtLimitReached();
@@ -1524,13 +1562,30 @@ private:
     // normal repaint is then paper+below, the live active layer, above —
     // instead of re-drawing the whole stack every frame. Rebuilt lazily when
     // the keys change or after invalidateComposite().
-    void ensureComposite();
+    // (`hidden`, round 4E1b: each drawing's hidden part in a Depth-Tested scene, left out - drawingViewHidden.)
+    void ensureComposite(const QHash<int, QRegion> *hidden = nullptr);
     QImage m_compBelow;
     QImage m_compAbove;
     bool m_compValid = false;
     Panel *m_compPanel = nullptr;
     int m_compActive = -1;
     int m_compCount = -1;
+    QVector<quint64> m_compHiddenKey; // the hidden parts the caches were built with (round 4E1b)
+    // THE DRAWING VIEW OF A DEPTH-TESTED SCENE (round 4E1b; Figma C4-6 section 3, the user's answer 5 of 2026-12-19):
+    // what the film hides at the base framing is hidden - each drawing that hides behind 3D objects, where a model
+    // nearer the camera covers it - and the drawing under the pen shows its hidden part at 30 %. By layer index, canvas
+    // px; worked out by the film's own code (shotcam::hidden3D) for the panel as drawn, and again only when the set,
+    // the Depths, the choices or the stage change - never for a stroke. Null: the Drawing view hides nothing (a Layer
+    // Order scene, a 2D scene, no 3D model, no OpenGL).
+    const QHash<int, QRegion> *drawingViewHidden();
+    struct HiddenParts
+    {
+        QVector<quint64> key;
+        QHash<int, QRegion> regions;
+        bool any = false;
+    };
+    HiddenParts m_hiddenParts;
+    int m_hiddenBuilds = 0;
     QRect m_lastCompositeInvalidatedRect;
 
     void liftDefaultTransformBox(); // Move tool: box around selection/artwork
@@ -1739,6 +1794,9 @@ private:
 
     bool m_onionSkin = false;
     QVector<OnionGhost> m_drawingGhosts; // the run's drawings before and after (batch I-2)
+    mutable QString m_onionPainted;      // how the last paint drew them (onionPaintedForTest)
+    mutable qint64 m_noteBlankKey = -1;  // the Move tool's note: the drawing it last read (contentKey)...
+    mutable bool m_noteBlank = false;    // ...and whether it was blank (round 4E1b)
     QRect m_ltPrevRect;
     QRect m_ltNextRect;
 
@@ -1954,6 +2012,7 @@ private:
 
     // The shot camera's tool (Phase 1B; see setShotCameraProvider).
     std::function<ShotCameraView()> m_shotCamProvider;
+    std::function<DepthTestedScene()> m_depthTestedScene; // round 4E1b
     ShotCameraView shotCameraView() const;
     // LAYER MOTION (batch I-1): see setMotionProvider.
     enum PoseDrag { PoseNone, PoseMove, PoseScale, PoseRotate, PosePivot };
@@ -1974,6 +2033,11 @@ private:
     QPolygonF poseQuad(const shotcam::LayerPose &pose) const; // the art's box posed, stage px
     PoseDrag poseHit(const QPointF &widgetPos) const;
     void paintPoseGhosts(QPainter &painter) const; // canvas space: copies at the other keys, the path
+    // THE ONION SKIN WHERE THE LAYER STANDS (round 4E1b; Figma C4-6, the user's answer 1): the selected layer's
+    // drawings before and after, through the layer's own place at `at` in `drawn` (shotcam::layerPlacement), in
+    // canvas space. False: the layer is not drawn there, and no ghost was painted.
+    bool paintPosedOnion(QPainter &painter, const Panel &drawn, const shotcam::CameraState &state, double at,
+                         const shotcam::PoseOverride &override) const;
     void paintPoseBox(QPainter &painter) const;    // widget space: the box, the pivot, the chip
     QString poseChipText() const;
     // THE POSING PIVOT BY HAND (round GA-b, reworked; see posePivotOnForTest).
@@ -2192,6 +2256,7 @@ private:
     QVector<shotcam::Vec3> m_setWas; // ...the bar's ends, or the ground's corners,
     CameraPathView m_setWay;        // ...and the camera and its path
     mutable QString m_setViewPainted;
+    QStringList m_planOutlined; // the layers Top View's last paint outlined white, as selected (round 4E1b)
     bool m_camPicking = false; // Look At: the next press picks
     QString m_camPickPrompt;   // (round 4E: On a Surface's words while it picks; empty: Look At's)
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last

@@ -191,6 +191,8 @@ struct Layer : LayerPixels
     // its scene's Layer Order / Depth-Tested (SceneCamera::depthTested) - -1 the scene's, 1 hidden behind the 3D
     // objects nearer the camera, 0 never (an FX layer on top in a Depth-Tested scene). Held only while it differs from
     // the scene's when chosen; a 2D scene does not read it. Saved as "hides3D" when not -1 (version 15).
+    // A folder's since round 4E1b (the user's answer 4 to Figma C4-6): its drawings follow it, their own kept for when
+    // they leave (shotcam::hides3DOf).
     int hides3D = -1;
     // THE CARD'S WAY IN A 3D SCENE (round 4E; Figma C4-1 section 5, C4-6 section 4): 0 Stands (as before every round
     // 4E), 1 Lies Flat, 2 Faces the Camera, 3 On a Surface. A folder's drawings follow the folder's. Chosen in the Depth

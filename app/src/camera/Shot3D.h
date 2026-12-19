@@ -20,6 +20,7 @@
 #include "Model3D.h"
 #include "View3D.h"
 
+#include <QHash>
 #include <QImage>
 #include <QMatrix4x4>
 #include <QSize>
@@ -90,5 +91,15 @@ QImage renderShot3D(const Panel &panel, const Stage &stage, const CameraState3D 
                     const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
                     const Shot3DOptions &options = Shot3DOptions(), Shot3DStats *stats = nullptr,
                     QString *error = nullptr);
+
+// THE HIDDEN PARTS (round 4E1b; Figma C4-6 section 3, the user's answer 5 of 2026-12-19): for each drawing that hides
+// behind 3D objects at `state` (`options`: the scene's Depth-Tested and each drawing's own choice), where a model nearer
+// the camera covers it - by its layer's index, Format_Grayscale8 pictures of `out` pixels, 255 where hidden - with the
+// frame drawn at `frame` in that picture (the rest of it what the same camera sees past the frame). The film's own
+// work (renderShot3D masks the same cards). The Drawing view asks it for the base framing in the canvas's pixels.
+// Empty without a model, a card that hides, or the renderer.
+QHash<int, QImage> hiddenParts(const Panel &panel, const Stage &stage, const CameraState3D &state, const World &world,
+                               const QVector<SetLayer> &set, sanko3d::ModelRenderer *renderer, const QSize &out,
+                               const QRectF &frame, const Shot3DOptions &options, QString *error = nullptr);
 
 } // namespace shotcam

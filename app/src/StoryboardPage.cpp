@@ -563,6 +563,19 @@ public:
     }
 
 protected:
+    // Esc closes it with no press left behind (round 4E1b, the user's point 4: as the Ease popover's of round 4D). Closed
+    // by a key with the pen elsewhere - on the tools bar's Select that opened it - Qt would hand the next press that closes
+    // a menu on to the canvas under it. (Qt clears the mark before each press it gives the flyout: shown again, a press
+    // outside it is handled as before.)
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Escape) {
+            setAttribute(Qt::WA_NoMouseReplay, true);
+            close();
+            return;
+        }
+        QWidget::keyPressEvent(e);
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -2736,6 +2749,19 @@ protected:
         if (onHidden)
             onHidden();
     }
+    // Esc closes it with no press left behind (round 4E1b, the user's point 4: as the Ease popover's of round 4D and the
+    // Depth popover's). Closed by a key with the pen elsewhere - on the bar's Quick Move that opened it - Qt would hand the
+    // next press that closes a menu on to the canvas under it. (Qt clears the mark before each press it gives the popover:
+    // shown again, a press outside it is handled as before.)
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Escape) {
+            setAttribute(Qt::WA_NoMouseReplay, true);
+            close();
+            return;
+        }
+        QFrame::keyPressEvent(e);
+    }
 };
 
 // The Quick Move popovers' look (the 2D camera's and, since round 4C, the 3D camera's: one sheet), with the first part of
@@ -2892,6 +2918,7 @@ StoryboardPage::StoryboardPage(QWidget *parent)
     // A 3D scene's frames (Camera Phase 4, round 4B) are drawn through its camera by the 3D layers' host, wherever a
     // shot is drawn: the canvas, the preview, the clips, the strip and the exports.
     shotcam::setDraw3D(&layer3d::drawShot3D);
+    shotcam::setHidden3D(&layer3d::drawHidden3D); // the Drawing view's hidden parts (round 4E1b)
     shotcam::setModelEyes({&layer3d::modelDistance, &layer3d::rayMeetsModel, // Look At (round 4C)
                            &layer3d::modelHalf,                              // Top View's floor plan (round 4D)
                            &layer3d::rayMeetsFace});                         // the cards' surfaces (round 4E)
@@ -5995,6 +6022,15 @@ QWidget *StoryboardPage::createCameraPanel()
     // The canvas asks for the camera through the provider; its drags and
     // refusals come back here.
     m_canvas->setShotCameraProvider([this] { return shotCameraView(); });
+    // The Drawing view of a Depth-Tested scene (round 4E1b; Figma C4-6 section 3, the user's answer 5): its world.
+    m_canvas->setDepthTestedSceneProvider([this] {
+        DrawingCanvas::DepthTestedScene d;
+        if (const Scene *scene = currentScene(); scene && scene->camera.is3D && scene->camera.depthTested) {
+            d.on = true;
+            d.world = shotcam::sceneWorld(*scene);
+        }
+        return d;
+    });
     // LAYER MOTION (batch I-1): where the playhead is in the panel; the Move box's key.
     m_canvas->setMotionProvider([this] { return motionView(); });
     connect(m_canvas, &DrawingCanvas::layerPoseEdited, this,
@@ -6027,6 +6063,8 @@ QWidget *StoryboardPage::createCameraPanel()
     connect(m_canvas, &DrawingCanvas::setDragMoved, this, &StoryboardPage::setDragMoved);
     connect(m_canvas, &DrawingCanvas::setDragEnded, this, &StoryboardPage::setDragEnded);
     connect(m_canvas, &DrawingCanvas::setThingMoved, this, &StoryboardPage::setThingMoved);
+    connect(m_canvas, &DrawingCanvas::setThingPressed, this, &StoryboardPage::setThingPressed); // (round 4E1b)
+    connect(m_canvas, &DrawingCanvas::setThingClicked, this, &StoryboardPage::setThingClicked);
     connect(m_canvas, &DrawingCanvas::setViewChanged, this, [this] {
         if (m_syncCamera3DBar)
             m_syncCamera3DBar();
@@ -7810,13 +7848,15 @@ void StoryboardPage::refreshCameraViews(Scene *scene)
 namespace {
 // HIDE BEHIND 3D OBJECTS (round 4E; Figma C4-1 section 6, decision 9): whether a drawing hides behind the 3D objects
 // nearer the camera - its own choice, else its scene's Layer Order / Depth-Tested. Never in a scene without the 3D
-// camera, nor the Background, a folder or a 3D layer.
-bool hidesBehind3D(const Scene *scene, const Layer &layer)
+// camera, nor the Background or a 3D layer.
+// (Round 4E1b; Figma C4-6 section 3, the user's answer 4 of 2026-12-19: a folder has the choice too, and a drawing in
+// it follows the folder's - shotcam::hides3DOf. Until then a folder never hid and each drawing in it chose alone.)
+bool hidesBehind3D(const Scene *scene, const Panel &panel, const Layer &layer)
 {
-    if (!scene || !scene->camera.is3D || layer.is3D() || layer.type == QLatin1String("background")
-        || layer.type == QLatin1String("group"))
+    if (!scene || !scene->camera.is3D || layer.is3D() || layer.type == QLatin1String("background"))
         return false;
-    return layer.hides3D >= 0 ? layer.hides3D == 1 : scene->camera.depthTested;
+    const int own = shotcam::hides3DOf(panel, layer);
+    return own >= 0 ? own == 1 : scene->camera.depthTested;
 }
 } // namespace
 
@@ -7856,6 +7896,10 @@ QString StoryboardPage::hides3DRefusal(int index) const
     const Scene *scene = currentScene();
     if (!scene || !scene->camera.is3D)
         return QStringLiteral("Scene %1 does not use the 3D camera").arg(scene ? scene->number : 0);
+    // A drawing in a folder follows the folder's choice (round 4E1b, the user's answer 4 to Figma C4-6).
+    if (const Layer *folder = panel->groupOf(layer))
+        return QChar(0x2018) + layer.name + QChar(0x2019) + QStringLiteral(" follows its folder ") + QChar(0x2018)
+            + folder->name + QChar(0x2019);
     return QString();
 }
 
@@ -7863,18 +7907,25 @@ void StoryboardPage::layerToggleHides3D(int index)
 {
     Panel *panel = currentPanel();
     const Scene *scene = currentScene();
-    if (!panel || !scene || index < 0 || index >= panel->layers.size() || isGroupLayer(panel->layers.at(index))
-        || !hides3DRefusal(index).isEmpty())
+    if (!panel || !scene || index < 0 || index >= panel->layers.size() || !hides3DRefusal(index).isEmpty())
         return;
     // (Read before the step: the push may hand the panel another list - memory note "Undo Replaces the Layer List".)
-    const bool hides = !hidesBehind3D(scene, panel->layers.at(index));
+    // (A folder's row too since round 4E1b: the folder's choice, which its drawings follow.)
+    const bool hides = !hidesBehind3D(scene, *panel, panel->layers.at(index));
+    const bool folder = isGroupLayer(panel->layers.at(index));
     const QString name = QChar(0x2018) + panel->layers.at(index).name + QChar(0x2019);
     const QVector<Layer> before = panel->layers;
     const int beforeActive = panel->activeLayerIndex;
-    // Its own choice against the scene's; agreeing with the scene again, it follows the scene again.
+    // Its own choice against the scene's; agreeing with the scene again, it follows the scene again. (A drawing's own
+    // choice in a folder is kept for when it leaves, as its Depth is.)
     panel->layers[index].hides3D = hides == scene->camera.depthTested ? -1 : (hides ? 1 : 0);
     pushLayerCommand(panel, before, beforeActive, QStringLiteral("Hide Behind 3D Objects"));
-    sayNote(hides ? name + QStringLiteral(" hides behind 3D objects") : name + QStringLiteral(" stays on top of 3D objects"));
+    if (folder)
+        sayNote(hides ? name + QStringLiteral("'s drawings hide behind 3D objects")
+                      : name + QStringLiteral("'s drawings stay on top of 3D objects"));
+    else
+        sayNote(hides ? name + QStringLiteral(" hides behind 3D objects")
+                      : name + QStringLiteral(" stays on top of 3D objects"));
     rebuildLayerPanel();
     if (m_canvas)
         m_canvas->refreshShotCamera();
@@ -8114,7 +8165,7 @@ void StoryboardPage::syncHideMarks()
         if (i < 0 || i >= panel->layers.size())
             continue;
         const bool marked = row->findChild<QLabel *>(QStringLiteral("layerHides3DMark")) != nullptr;
-        if (marked != hidesBehind3D(scene, panel->layers.at(i))) {
+        if (marked != hidesBehind3D(scene, *panel, panel->layers.at(i))) {
             rebuildLayerPanel(); // one comes or goes: the list is built with them as they are now
             return;
         }
@@ -8675,6 +8726,87 @@ void StoryboardPage::setDragEnded()
     if (Panel *panel = currentPanel(); panel && m_currentPanel >= 0 && m_currentPanel < m_panelThumbImages.size())
         m_panelThumbImages.at(m_currentPanel)->setPixmap(stripThumbPixmap(panel));
     syncDepthBadges();
+}
+
+void StoryboardPage::setThingPressed(const QString &layerId, Qt::KeyboardModifiers modifiers)
+{
+    Panel *panel = currentPanel();
+    if (!panel || !m_canvas)
+        return;
+    int index = -1, folder = -1;
+    for (int i = 0; i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == layerId)
+            index = i;
+    if (index < 0)
+        return;
+    const QString folderId = panel->layers.at(index).groupId;
+    for (int i = 0; i < panel->layers.size() && !folderId.isEmpty(); ++i)
+        if (panel->layers.at(i).id == folderId && isGroupLayer(panel->layers.at(i)))
+            folder = i;
+    // ITS FOLDER OPENS to show its row (the user's answer 2), as the folder's arrow opens it: no undo step.
+    if (folder >= 0 && !panel->layers.at(folder).groupExpanded) {
+        panel->layers[folder].groupExpanded = true;
+        rebuildLayerPanel();
+    }
+    // Lit: selected, or in a selected folder. Kept only when SEVERAL are selected (answer 3); a card of a folder that is
+    // selected alone gets its own row (answer 2).
+    const QVector<int> selected = selectedLayers();
+    const bool lit = m_layerSelection.contains(index) || (folder >= 0 && m_layerSelection.contains(folder));
+    if (modifiers & Qt::ControlModifier) { // added, or taken out - as a Ctrl+click on its row (answer 3)
+        layerRowClicked(index, Qt::ControlModifier);
+    } else if (lit && selected.size() > 1) {
+        // ONE OF SEVERAL SELECTED (answer 3): they all stay selected; it is the layer drawn on, and the one dragged.
+        m_canvas->commitQuickShape();
+        panel->activeLayerIndex = index;
+        m_layerAnchor = index;
+        updateLayerSelectionUi();
+        m_canvas->refreshTransformBox();
+    } else {
+        layerRowClicked(index, Qt::NoModifier); // that layer alone, as a click on its row
+    }
+    showLayerRow(index);
+}
+
+void StoryboardPage::setThingClicked(const QString &layerId)
+{
+    Panel *panel = currentPanel();
+    if (!panel)
+        return;
+    for (int i = 0; i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == layerId) {
+            const QVector<int> selected = selectedLayers();
+            if (selected.size() != 1 || selected.constFirst() != i || panel->activeLayerIndex != i)
+                layerRowClicked(i, Qt::NoModifier); // a click without a move: that layer alone (answer 3)
+            // (Its row is in view already: the press that began the click showed it - setThingPressed. A second
+            // showLayerRow here hid the loss of that one from its red run, RED4E1b-17, and was taken out.)
+            return;
+        }
+}
+
+void StoryboardPage::showLayerRow(int index)
+{
+    if (!m_layerListScroll)
+        return;
+    auto show = [this](int at) {
+        if (!m_layerListScroll)
+            return;
+        if (QWidget *inside = m_layerListScroll->widget(); inside && inside->layout())
+            inside->layout()->activate(); // (rows rebuilt for an opened folder have no place yet)
+        for (QWidget *row : std::as_const(m_layerRows))
+            if (row->property("layerIndex").toInt() == at) {
+                m_layerListScroll->ensureWidgetVisible(row, 0, 0);
+                return;
+            }
+    };
+    show(index);
+    const Panel *panel = currentPanel();
+    const QString id = panel && index >= 0 && index < panel->layers.size() ? panel->layers.at(index).id : QString();
+    QTimer::singleShot(0, this, [this, id, show] { // once the list has its new size
+        const Panel *now = currentPanel();
+        for (int i = 0; now && i < now->layers.size(); ++i)
+            if (now->layers.at(i).id == id)
+                show(i);
+    });
 }
 
 void StoryboardPage::setThingMoved(const DrawingCanvas::SetMove &move)
@@ -18912,8 +19044,9 @@ void StoryboardPage::rebuildLayerPanel()
 
         // THE HIDE BEHIND 3D OBJECTS MARK (round 4E; Figma C4-1 section 6, question 9): on every row that hides behind
         // 3D objects, by its scene's setting or its own, in the 3D mark's style - 18 x 14, a card with a block in front
-        // of its corner (the user's Figma 839:941, drawn as it is there).
-        if (hidesBehind3D(currentScene(), layer)) {
+        // of its corner (the user's Figma 839:941, drawn as it is there). (Round 4E1b: on a folder's row as well, by its
+        // own choice, and on each of its drawings' rows that hides by it - the user's answer 4 to Figma C4-6.)
+        if (hidesBehind3D(currentScene(), *panel, layer)) {
             auto *mark = new QLabel;
             mark->setObjectName(QStringLiteral("layerHides3DMark"));
             mark->setFixedSize(18, 14);
@@ -19279,11 +19412,14 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
     // HIDE BEHIND 3D OBJECTS (round 4E; Figma C4-1 section 6, decision 9): after Depth..., ticked when the layer hides
     // behind 3D objects - by its scene's setting or its own. Greyed, saying why, on the Background, a 3D layer and in a
     // scene without the 3D camera. (A folder's row has none until the user answers C4-6's question 4.)
-    if (!isGroupLayer(panel->layers.at(index))) {
+    // (Round 4E1b, the user's answer 4 to Figma C4-6: a folder's row has it - the folder's choice, its drawings follow
+    // it - and a drawing's row in a folder has it greyed, saying it follows its folder. Until then:
+    // `if (!isGroupLayer(panel->layers.at(index))) {`.)
+    {
         QAction *hides = menu.addAction(QStringLiteral("Hide Behind 3D Objects"));
         hides->setObjectName(QStringLiteral("layerMenuHides3D"));
         hides->setCheckable(true);
-        hides->setChecked(hidesBehind3D(currentScene(), panel->layers.at(index)));
+        hides->setChecked(hidesBehind3D(currentScene(), *panel, panel->layers.at(index)));
         const QString why = hides3DRefusal(index);
         sankoGreyWithReason(&menu, hides, why, !why.isEmpty());
         connect(hides, &QAction::triggered, this, [this, index] { layerToggleHides3D(index); });

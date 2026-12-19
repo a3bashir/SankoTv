@@ -1571,12 +1571,17 @@ protected:
     }
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (event->key() == Qt::Key_Escape)
+        // Closed by a key with the pen elsewhere - on the field that opened it - Qt would hand the next press that closes
+        // a menu on to the canvas under it: never replayed (round 4E1b, the user's point 4; as the Ease popover's of round
+        // 4D). Made anew each time it opens (WA_DeleteOnClose).
+        if (event->key() == Qt::Key_Escape) {
+            setAttribute(Qt::WA_NoMouseReplay, true);
             close();
-        else if (event->key() == Qt::Key_Return
+        } else if (event->key() == Qt::Key_Return
                  || event->key() == Qt::Key_Enter) {
             if (m_hover >= 0)
                 m_owner->choose(m_hover);
+            setAttribute(Qt::WA_NoMouseReplay, true);
             close();
         } else if (event->key() == Qt::Key_Down
                    || event->key() == Qt::Key_Up) {

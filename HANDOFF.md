@@ -1,5 +1,257 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-20 (00:20): ROUND 4E1b COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("THIS TIME ONLY"); handtest_4E1b.md AND ITS TEST COPY KEPT FOR A LATER CHECK; ROUND 4E2 NEXT, THE MENU GUARD FIRST
+THE USER'S WORD (pasted 2026-12-20, verbatim):
+"I'm skipping the hand test for 4E1b, this time only. Commit round 4E1b on my word, without a hand test. Record in
+HANDOFF that 4E1b was committed without my hand test, at my request, and keep handtest_4E1b.md and its TEST COPY for a
+later check.
+Your choices in 4E1b where my answers were silent stand.
+My answer to your question: yes, add the one app-wide guard so a menu closed by a key never leaves a press behind, with
+its own check (a control and a red run), at the start of round 4E2.
+If the tree is still exactly what the green 4E1b gate built and tested:
+1. Commit and push round 4E1b and its HANDOFF notes, matching its hash list, git status clean. Mark Figma C4-6 and C4-7
+   BUILT.
+2. Then start Camera Phase 4, round 4E2, following the UI skill, as in phase4-plan.md, Figma C4-1 and C4-6, and my
+   recorded answers:
+   a. The menu guard above, first.
+   b. Draw Through the Camera (View > Draw Through the Camera): draw on a card while seeing the shot through the camera,
+      each stroke carried back onto the card's own paper. It never writes a camera key.
+   c. Drawing on an animated layer where it stands in the shot (C4-6 answer 2), and drawing front-on on a card that lies
+      flat or sits on a surface, with the set seen from that card's side (C4-1 section 5, C4-6 answer 6).
+   d. Frame-by-frame drawing layers as cards in a 3D scene (my answer 5 of 16 December): each drawing frame shows on its
+      card in the canvas, preview, SHOTS clips, panel strip and exports; new frames can be drawn through the camera,
+      with onion skins while drawing.
+   e. One Figma proposal in area 003 first, for everything 4E2 shows on screen that C4-1 and C4-6 don't already draw.
+      Stop for my answers on those parts only, and build the rest meanwhile.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+   green in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list (handtest_4E2.md). Add to that list
+   at most five steps from handtest_4E1b.md, the ones most worth seeing by hand, the Boat's onion skin (feedback item 2)
+   among them, since I skipped that hand test. Keep every existing check; if an older check must change on purpose, keep
+   its old wording beside the new and tell me. Don't commit 4E2 until my hand test passes. Don't start round 4F yet.
+   Leave all my windows alone, as recorded; if one covers the test screen, list them all, stop and report.
+No tool calls at all while a slice, a red run, the quick check or the gate is running, including loading a tool or
+reading an output file. Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+THE TREE CHECKED BEFORE THE COMMIT (00:17): git status showed only the 25 sources of round4E1b_gate.sha and HANDOFF.md,
+ nothing untracked outside app/build; `sha256sum -c round4E1b_gate.sha`: 27 of 27 OK (the 25 sources and both exes the
+ gate built, Release 22:24:15 a05fcf3f..., Debug 22:26:45 c085c24b...). No source was edited from the row-reading change
+ (21:38, built 21:39) to the gate's end (00:04); after it only red run 17's plant and restore in StoryboardPage.cpp,
+ hash-checked OK. HEAD = origin/master = dabbac2eb before this commit.
+ROUND 4E1b COMMITTED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("this time only"). KEPT FOR A LATER CHECK:
+ C:\Users\User\Documents\SankoTV-Design\handtest_4E1b.md and C:\SankoTV-TestCopies\TEST COPY - top view selection, 4E1b
+ (and the earlier "TEST COPY - onion and hidden parts, 4E1b"). My 4E1b choices where the answers were silent stand (the
+ user's word). Figma C4-6 and C4-7 are marked BUILT right after this commit is pushed (recorded in 4E2's notes).
+THE USER'S ANSWER TO THE MENU QUESTION: yes - one app-wide guard so a menu closed by a key never leaves a press behind,
+ with its own check (a control and a red run), FIRST in round 4E2.
+NEXT: round 4E2 (a menu guard; b Draw Through the Camera; c drawing an animated layer where it stands, and front-on on a
+ flat or surface card; d frame-by-frame layers as cards in 3D; e one Figma proposal in area 003 for what C4-1 and C4-6
+ do not draw, stop for those answers only and build the rest). handtest_4E2.md gets at most five steps from
+ handtest_4E1b.md, the Boat's onion skin among them. 4E2 not committed before the user's hand test. Round 4F NOT STARTED.
+
+## STATUS 2026-12-20 (00:12): ROUND 4E1b FINISHED - C4-7 BUILT AS ANSWERED, THREE POPOVERS' ESC MENDED, THE DEV RECORDER'S "UNSAVED" LINE; QUICK CHECK quick_4E1b3 AND FULL GATE 4E1b3 GREEN (EVERY FAMILY, BOTH BUILDS); EXE STAMP, TEST COPY AND handtest_4E1b.md READY; NOTHING COMMITTED - IT WAITS FOR THE USER'S HAND TEST
+THE USER'S WORD (pasted 2026-12-19, verbatim): "Yes. I've closed File Explorer and every other window on the Cintiq; only
+the desktop shows there now, and the Claude window is on the Dell. Start the rerun and go through my message in the order
+you listed (1 to 6). If the screen guard refuses again, list every window it finds on the Cintiq in one go, not only the
+first, then stop and report, and leave them all alone. No tool calls at all while a slice, a red run, the quick check or
+the gate is running, including loading a tool or reading an output file. Don't use Figma or any other window while the
+quick check or the gate runs. If anything failed or the build is wrong, commit nothing and report. ALL DONE when
+finished, and send a notification." (The message it answers is the 19:52 section below.)
+1 THE RERUN of quick_4E1b's three failures on the 18:35 exes, the screen clear (tag rerun3): CanvasSizeLock 170/170 with
+ (j); slice panels 57/57 with (po1); slice pmb 14/14 with (pmb1). All green: they were strokes that did not land while
+ another program held the foreground.
+2 C4-7 BUILT AS ANSWERED (all edits with the Edit tool; line endings kept):
+ - DrawingCanvas::paintTopView: the selected layers' WHITE 2 px line round their shape on the plan (a card's band, a 3D
+   model's box), drawn AFTER the camera's faint view (found by the slice's first run: under that purple it read lavender,
+   about 234,232,254). The hover's 1.5 px purple outline unchanged; both show on a selected thing under the pen.
+ - A press on a card or a model in Top View (shotCameraPress -> StoryboardPage::setThingPressed): Ctrl adds or takes away
+   (as a Ctrl+click on its row) and drags nothing; a press on one of several selected keeps them all and drags only it;
+   otherwise it is selected alone; a closed folder holding it is opened; the Layers list scrolled to its row
+   (showLayerRow, at the press only - the click's second call was taken out: it hid red run 17). A click (nothing moved,
+   within 3 px: shotCameraFinishDrag -> setThingClicked) selects it alone. A locked one: selected, its drag refused
+   ("Hero is locked", amber). The camera, a key's point and the empty floor leave the selection.
+3 THE POPOVERS' ESC (point 4): the same fault as the Depth popover's in QuickPopover (the 2D and the 3D camera's Quick
+ Move, one class: keyPressEvent), RoundedPopupFrame (the Shapes flyout) and the Studio DropdownPopup (the dialogs'
+ dropdown list, by Esc AND by Enter, a pick): each sets WA_NoMouseReplay before close(). Already safe: EasePopover (with
+ Repeat's, 4D), LayerDepthPopover (4E1b), Model3DSlideBox (closeNow). A PROBE (judges nothing) found a plain QMenu closed
+ with Esc, the pen elsewhere, LEAVES THE PRESS ("steps 1 'Brush Stroke'"): menus are not popovers, so NOT CHANGED - put to
+ the user (an app-wide guard marking every popup WA_NoMouseReplay on a key would mend every menu).
+4 THE DEV RECORDER'S "UNSAVED" LINE (answer 8; dev-only, must not ship: BEFORE SELLING 21): MainWindow::markDirty, on the
+ false -> true change only, hands the recorder the signal, the undo step and the call stack (FreezeWatchdog's
+ callStackHere / nameOfAddress); an "unsaved" record in events.jsonl with frames and appFrames, and in summary.txt the
+ section "-- what first marked the project unsaved, each time (the app's own frames) --".
+NEW CHECKS (slice l4e1b now 117 checks, 92 s; both new passes also in the full run): run4e1bTopViewPass (writeTopSet now
+ has FORTY hidden layers, so the Layers list must scroll): (l4e1b-t) the set; (t1) a press selects, the list scrolls to
+ the row (control: before it the row out of view, the list at its top); (t2) the white line round Hero's bar, the
+ figure's box and, with the folder selected, its cards; both outlines under the pen (control: no white line on what is
+ not selected); (t3) a closed folder's card; (t4) Ctrl adds and takes away and drags nothing; (t5) one of several; (t6)
+ the floor, the refused camera ("Turn on Animate ...") and Key 2's point leave the selection; (t7) locked.
+ run4e1bEscPass: (u1) the recorder's record in the app; (e1) the 2D Quick Move, (e2) the Shapes flyout, (e3) the dropdown
+ by Esc, (e3b) by Enter, (e4) the 3D Quick Move - each opened the user's way, closed with a real key, then a click that
+ closes a menu over the canvas: no stroke (control: the same click with no menu paints one); the PROBE. DevRecorderTest
+ (ur-1): two records each name their own caller (control: not the other's).
+NO EXISTING CHECK CHANGED in this part (only (l4e-9), recorded in the 19:21 section). ONE NEW CHECK'S READING CHANGED
+ after the first quick check (quick_4E1b2: ProjectLifecycle 2740/2742, (t1) and (t3) "row 0" with the list scrolled 0 ->
+ 1574 px, as in the slice where they passed): rowInView took the FIRST visible row of the layer and wanted it wholly in
+ view; it now takes the newest (as the older checks' clickInLayersList does), counts it in view when as much of it as the
+ view can hold is shown, and prints what it saw. The first failure's own cause is not proven (it printed nothing of the
+ row). Red run 17 was run again with the new reading: red ("0 px of it shown", scrolled 0 -> 0).
+RED RUNS RED4E1b-11 TO 25 (each by Edit, built, run, restored by Edit, hashed against red4e1b_before3.sha / _before4.sha /
+ round4E1b_gate.sha): 11 white lines not drawn -> (t2); 12 Ctrl treated as a plain press -> (t4) (and t5-t7); 13 one of
+ several not kept -> (t5); 14 the click's selection gone -> (t5); 15 a locked press not selecting -> (t7); 16 the folder
+ not opened -> (t3); 17 the list not scrolled -> (t1) and (t3) (masked at first by the click's own showLayerRow, which was
+ taken out; then red twice, the second time with the new reading); 18 the canvas's Ctrl return gone -> (t4); 19
+ QuickPopover without the attribute -> (e1) and (e4); 20 RoundedPopupFrame -> (e2); 21 Dropdown Esc -> (e3); 22 Dropdown
+ Enter -> (e3b); 23 no logUnsaved call -> (u1); 24 frames unnamed -> (u1) and (ur-1); 25 the floor, the camera and a
+ key's point selecting -> (t6).
+SLICES (build 20:51): l4e1b 117/117, l4d 95/95, l4d2 101/101, l4e 114/114, DevRecorderTest PASS.
+QUICK CHECK quick_4E1b3 (21:41-22:21, 2385 s): every family green - QuickShapeGeometryLock 19, DevRecorderTest 60,
+ CanvasEdgeLock 74, BrushLibraryTest 187, PaintPixelLock 13, CanvasBrushLock 3, CanvasSizeLock 170, ProjectLifecycle
+ 2742, CameraTest 492.
+FULL GATE 4E1b3 (22:21 - 00:04, 6187 s, normal mode, clean builds): FAMILIES FAILING Release 0, Debug 0 (the same counts
+ in both). The witness: the screen clear throughout; the Claude window on the Dell.
+EXE STAMP: Release SankoTV.exe 2026-12-19 22:24:15, sha256 a05fcf3f...; its strings "dabbac2eb+dirty" and "Dec 19 2026
+ 22:23:52" (stamp4E1b.py). Debug 22:26:45, c085c24b.... round4E1b_gate.sha: the 25 changed sources and both exes (the
+ sources and exes checked against it after the last red run: all OK).
+THE COPY: C:\SankoTV-TestCopies\TEST COPY - top view selection, 4E1b (makecopy_4E1b.sh; runMake4e1bCopy now adds Right,
+ a yellow card, to the folder Pair and keeps the folder CLOSED): ROOM (3D, Layer Order): Statue (3D), Wall, Hero, Left,
+ Right, Pair; HARBOUR (2D): Kite (2 drawings), Boat (2 drawings, 3 keys). Read back from the file; file version 11.
+HAND-TEST LIST: C:\Users\User\Documents\SankoTV-Design\handtest_4E1b.md (14 steps: Top View steps 1-8, the Boat 9, hidden
+ parts 10, the folder's Hide Behind 11, a card on a surface 12, Esc on every popover 13).
+MY CHOICES WHERE THE ANSWERS WERE SILENT (they stand, point 6): a press on one of several makes it the layer drawn on;
+ Ctrl+press makes the pressed layer the one drawn on (as Ctrl+click on its row); a locked one's press counts as its click;
+ a folder's cards get the white line when the folder is selected; a click = nothing moved and within 3 px; opening a
+ folder from Top View is UI state (no undo step, not unsaved); the list scrolls on the press only.
+NEXT: the user's hand test 4E1b (read it from the recording). Commit 4E1b only when it passes; mark C4-6 and C4-7 BUILT in
+ Figma at that commit. Round 4E2 NOT STARTED. The QMenu question waits for the user's word.
+
+## STATUS 2026-12-19 (19:52): THE USER'S ANSWERS TO FIGMA C4-7 (C4-7 MARKED APPROVED) AND FIVE MORE POINTS RECORDED; THE RERUN OF THE THREE QUICK-CHECK FAILURES REFUSED AGAIN - A FILE EXPLORER WINDOW COVERS THE CHECKS' SCREEN - SO STOPPED AND REPORTED; NOTHING RUN, NOTHING OF 4E1b COMMITTED
+THE USER'S WORD (pasted 2026-12-19, verbatim):
+"Yes. I've cleared the Cintiq: Edge, ChatGPT and Chrome are closed, the Claude window is on the Dell, and I'm leaving the
+PC alone. First rerun the three checks that failed in quick_4E1b ((j) in CanvasSizeLock, (po1) and (pmb1)) on the clear
+screen. If any still fails, stop and report.
+My answers to Figma C4-7. Record them in HANDOFF and mark C4-7 APPROVED:
+1. The highlight: the other way, a white 2 px outline round the selected thing's shape on the plan, as the FRAMES lane's
+   selection. The pointer's 1.5 px purple outline stays as today; a selected thing under the pointer shows both.
+2. A card in a folder, pressed in Top View: its own row is selected and the folder opens to show it. Dragging nearer or
+   farther still moves the folder's cards together, as in 4D2.
+3. Several layers: Ctrl+press adds a layer to the selection or takes it away and drags nothing; a press on one of
+   several selected keeps them all selected and drags only that one; a click without a move then selects it alone.
+The rest of C4-7 as drawn: a locked layer is selected too but still refuses a drag; a press on the camera, a key's point
+or the empty floor leaves the selection as it is; the Layers list scrolls to the selected row.
+Also:
+4. The Depth popover's Esc fix: check the Quick Move and Repeat popovers, and any other popover, for the same fault.
+   Where it is the same fault, fix it the same way, each with its own check that fails without the fix.
+5. Answer 8: yes to your proposal, a Dev Recorder line naming what first marks a project unsaved. It is a dev-only tool
+   like the rest of the Dev Recorder and must not ship (BEFORE SELLING item 21).
+6. Your choices in 4E1b where my answers were silent stand.
+Then finish round 4E1b, following the UI skill: build C4-7 as answered, with checks with controls and red runs, none
+judged by the clock; then the quick check again and the full gate before stopping (every family green in both builds);
+the exe stamp; the TEST COPY, extended if needed so it shows the Top View selection with a folder and a 3D model; and
+handtest_4E1b.md, including the Top View selection steps. Keep every existing check; if an older check must change on
+purpose, keep its old wording beside the new and tell me. Mark C4-6 and C4-7 BUILT when 4E1b is committed. Don't commit
+4E1b until my hand test passes. Don't start round 4E2 yet. Leave all my windows alone, as recorded; if one covers the
+test screen, stop and report, as you did.
+No tool calls at all while a slice, a red run, the quick check or the gate is running, including loading a tool or
+reading an output file. Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+
+DONE: Figma C4-7 marked APPROVED (wrapper 913:762 and title 913:763 renamed "APPROVED 2026-12-19 C4-7 - ... approved
+ with your answers on 2026-12-19; built in round 4E1b, not yet"; a box "4 · Approved 2026-12-19, with your answers"
+ (920:762, cloned from C4-6's 909:762) holds answers 1-3 and "the rest as drawn", and says answer 1 is not the band drawn
+ in section 1). The wrapper now ends at y 24694; the next frame goes at about y 24854.
+THE USER'S DECISIONS FOR THE REST OF 4E1b (from the word above): C4-7 built with the WHITE 2 px outline (not the band),
+ the hover's 1.5 px purple outline unchanged and both shown on a selected thing under the pointer; a folder's card
+ selects its own row and opens the folder (the depth drag still moves the folder's cards together, as 4D2); Ctrl+press
+ adds / takes away and drags nothing; a press on one of several selected keeps the selection and drags only it; a click
+ without a move selects it alone; a locked layer is selected but refuses its drag; the camera, a key's point or the
+ empty floor leave the selection; the Layers list scrolls to the row. ALSO: every popover checked for the Depth
+ popover's Esc fault, each found mended the same way with its own check that fails without it; the Dev Recorder line
+ naming what first marks a project unsaved (dev-only, must not ship: BEFORE SELLING item 21); my 4E1b choices stand.
+THE RERUN, REFUSED (19:50:41): with_clear_screen.sh exit 77, "COVERS the checks' screen: explorer (CabinetWClass) at
+ 294,184 1439x723" (not in front; most likely it was under Edge at the first refusal). Nothing started. Stopped as the
+ user's rule says; no window touched.
+NEXT (when the user says the screen is clear): the rerun of the three on the 18:35 exes (CanvasSizeLock whole; slices
+ panels and pmb, tag rerun2); if any still fails, stop and report; then C4-7, the popovers' Esc, the Dev Recorder line,
+ checks and red runs, quick check, full gate, stamp, copy (Top View selection with a folder and a 3D model),
+ handtest_4E1b.md.
+
+## STATUS 2026-12-19 (19:21): ROUND 4E1b BUILT BUT FOR ANSWER 9 (FIGMA C4-7 WAITS FOR THE USER'S THREE ANSWERS); SLICE l4e1b 103/103 WITH (ct); RED RUNS RED4E1b-1 TO 10; AN OLD FAULT OF THE DEPTH POPOVER'S ESC FOUND AND MENDED; QUICK CHECK quick_4E1b: 7 FAMILIES GREEN, 2 RED (THREE STROKES THAT NEVER LANDED, WHILE ANOTHER PROGRAM HELD THE FOREGROUND); THEIR RERUN AND THE FULL GATE NOT STARTED - AN EDGE WINDOW COVERS THE CHECKS' SCREEN, SO I STOPPED AS THE USER'S RULE SAYS; NOTHING OF 4E1b COMMITTED
+DONE FROM THE USER'S WORD OF 2026-12-19 (the 17:15 section below): round 4E committed as dabbac2eb and PUSHED (the 17:15
+ header's "PUSHED" is now true); Figma C4-6 marked APPROVED; Figma C4-7 drawn for request 9 (wrapper 913:762, area 003,
+ x 19973 y 22944, 1660 x 1551): "Top View shows the layers selected in the Layers panel, and a press there selects them".
+ ITS THREE QUESTIONS (my recommendation first): 1 the highlight on the plan - a band in the accent at 28 % with a 1.5 px
+ accent edge, under the drawing (or white 2 px); 2 a folder's card pressed - its own row selected and the folder opened
+ (or the folder's row); 3 Ctrl+press adds or takes away and drags nothing, a press on one of several selected keeps the
+ selection and drags only it, a click without a move selects it alone (or every press selects it alone, Ctrl nothing).
+ Answer 9 is NOT built: it waits for these answers.
+ROUND 4E1b, WHAT IT DOES (answers 1, 3, 4, 5 of C4-6; all edits with the Edit tool):
+ 1 THE ONION SKIN WHERE THE LAYER STANDS: in the Move tool's and the Camera tool's views each ghost goes through the
+   layer's placement at the playhead (shotcam::layerPlacement; DrawingCanvas::paintPosedOnion), so it lines up with the
+   drawing under the pen; the Drawing view draws the ghosts where drawn, as before. MY CHOICE: the 3D camera's own view
+   (paintCamera3DView) draws no ghosts. The Move tool's note: "... frame 13 · drawing 3 of 3 ..." and " (blank)" at its end
+   while the drawing under the playhead is empty.
+ 3 A CARD ON A SURFACE: its Depth popover's slider and field greyed, their tooltip "'Hero' sits on a surface: its place is
+   the surface's"; the keyboard stays in the popover (Esc closes it). The greyed SankoStandardSlider: label #666666, the
+   fill at 30 %, no dragger.
+ 4 A FOLDER'S HIDE BEHIND 3D OBJECTS: the folder's row has the entry (the folder's choice, shotcam::hides3DOf); a member's
+   entry greyed, "'Left' follows its folder 'Pair'"; the mark on the folder's row and on each row that hides; saved for
+   folders (ProjectIO). MY CHOICE: a member keeps its own value, unused, for when it leaves the folder.
+ 5 A DEPTH-TESTED SCENE'S DRAWING VIEW hides what the film hides at the base framing (the panel unanimated): masks from
+   shotcam::hidden3D, made regions cut at half (MY CHOICE: a hard edge at 50 %), worked out again only when the set's key
+   changes (never for a stroke); the card under the pen shows its hidden part at 30 % (kHiddenUnderPen). Layer Order: as
+   before. (Found by the slice's first run: QBitmap::fromImage turned a createMaskFromColor mask inside out - the cards
+   were drawn only BEHIND the statue; the region is now made from row runs, QRegion::setRects.)
+ ALSO MENDED (small and clear, as round 4D's Ease popover): THE DEPTH POPOVER'S ESC left Qt's replay flag set when the last
+  press was outside it (on the badge that opened it), so the next click that closed a menu over the canvas reached the
+  canvas (a stroke, or "Move Camera"). Found by (ct), run after the new pass. LayerDepthPopover::keyPressEvent now sets
+  WA_NoMouseReplay before close(). Check (l4e1b-8b), red RED4E1b-4.
+ ANSWER 8 (the "*" at 6485.8 s of the second 4D recording, session 20261218-113529): CAUSE NOT FOUND, NOT FIXED. Read: not
+  the off-stack mark, not an undo push, not the stack's setIndex - so a plain markDirty from the canvas's
+  contentChanged / layersChanged with no input. SankoTV was not the active window from 6375 to 6493.878 s; the pointer
+  came back over the canvas 18 ms after the mark; the recorder's state poll changed then: layers.dense 4 -> 5, denseMB
+  32 -> 40, shotCam.soft false -> true (a layer's pixels made dense, as a repaint after a wake does). PROPOSAL (not built):
+  a Dev Recorder line naming the caller when a project first becomes unsaved, so the next one says where it came from.
+THE CHANGED OLD CHECK (l4e-9), kept old beside new in the code:
+ OLD: "(l4e-9) IN A 2D SCENE the entry is greyed on a drawing, its tooltip \"Scene 2 does not use the 3D camera\"; a
+  folder's row menu has no entry; no row has the mark" (it asked `&& !pair.there`).
+ NEW: "(l4e-9) IN A 2D SCENE the entry is greyed on a drawing and on a folder's row, its tooltip \"Scene 2 does not use
+  the 3D camera\"; no row has the mark" (it asks pair.there, greyed, the same tooltip). Positive control (l4e1b-7): in a
+  3D scene the folder's entry is live and ticked. Red RED4E1b-10 (the folder's entry taken away) turned it red.
+THE NEW SLICE l4e1b (SANKO_LIFECYCLE_ONLY=l4e1b: run4e1bMotionPass, run4e1bSetPass, then (ct); 103 checks, 45 s; both
+ passes also in the full run after run4eCardsPass): (l4e1b-1) to (l4e1b-5b) the Harbour's Boat (drawn frame by frame AND
+ walking) - item 2's five "Required improvement" points: the film, preview and export at frames 1, 7 and 19; a real N at
+ frame 13 makes a blank drawing and keeps the keys (control: Duplicate copies); undo, Duplicate, Delete Frame, save and
+ reopen keep both; blank frames stay blank; the onion ghost in each view (Kite control); the Move note. (l4e1b-6) the
+ Drawing view (Layer Order control; inner pixels of the Wall under the pen at 0.297, all 4435 in 0.2..0.4; the edge ring
+ counted apart, 938 of 1056; a stroke works nothing out, a Depth change once). (l4e1b-7) the folder's entry (Wall
+ control), undo / redo, save and reopen. (l4e1b-8) Hero On a Surface greyed (opened by its row menu's Depth... - a layer
+ at 100 % has no badge; Wall control). (l4e1b-8b) Esc leaves no press behind (control: the same click with no menu paints).
+RED RUNS (each break by Edit, built, run, restored by Edit; sha256 of the five files compared with red4e1b_before.sha and
+ red4e1b_before2.sha: all OK; no "RED4E1b" left):
+ A (exe 18:26:54): RED-1 ghosts not placed -> (l4e1b-5); RED-2 " (blank)" gone -> (l4e1b-5b); RED-3 Depth not greyed ->
+  (l4e1b-8); RED-4 Esc without WA_NoMouseReplay -> (l4e1b-8b) (a "Brush Stroke"); RED-5 no hidden parts -> (l4e1b-6) x4;
+  RED-9 a folder's choice not saved -> (l4e1b-7) save. 9 red, each its own.
+ B (18:28:28): RED-6 the folder ignored -> (l4e1b-7) x3; RED-7 0 % under the pen -> the 30 % check (0.000); RED-8 worked
+  out on every paint -> "not for a stroke" (13 -> 30) and its control. 6 red.
+ C (18:29:58): RED-10 no entry on a folder's row -> (l4e-9) and (l4e1b-7) x4.
+QUICK CHECK quick_4E1b (18:39-19:21, 2525 s; exe 18:35:00, lifecycle 18:35:40): GREEN QuickShapeGeometryLock 19,
+ DevRecorderTest 59, CanvasEdgeLock 74, BrushLibraryTest 187, PaintPixelLock 13, CanvasBrushLock 3, CameraTest 492. RED:
+ CanvasSizeLock 169/170 - (j) "5000 px stroke footprint" (0 corners; the 500 and 2048 px strokes passed); ProjectLifecycle
+ 2726/2728 - (po1) "each stroke draws (one step each)" [steps 1 -> 2] and (pmb1) [the stroke for (pmb8) 0]. All three
+ are strokes that did not land; no 4E1b change touches stroke input. THE WITNESS: the screen was clear at the start, but
+ the foreground was ChatGPT for about 100 of its looks and Edge once. NOT CONCLUDED: the rerun of the three on this build
+ (CanvasSizeLock, slices panels and pmb) was refused by with_clear_screen.sh (exit 77): "COVERS the checks' screen:
+ msedge (Chrome_WidgetWin_1) at -8,-8 1936x1048 front". Stopped there; no window touched.
+THE COPY: C:\SankoTV-TestCopies\TEST COPY - onion and hidden parts, 4E1b (makecopy_4E1b.sh, SANKO_LIFECYCLE_ONLY=make4e1b):
+ scene 1 ROOM (3D, Layer Order): Statue (a 1.8 m box figure, 5 m away), Wall 50 %, Hero 100 %, folder Pair 50 % with
+ Left; scene 2 HARBOUR (2D): Kite (2 drawings, no keys), Boat (2 drawings: red sail up frames 1-12, blue sail down from
+ 13; 3 Linear keys at frames 1, 25, 37). Read back from the file.
+NEXT (when the checks' screen is clear and the user says so): rerun the three (CanvasSizeLock; slices panels, pmb); the
+ full gate (every family green in both builds); the exe stamp; handtest_4E1b.md. Answer 9 after the user's C4-7 answers.
+ Nothing of 4E1b is committed before the user's hand test. C4-6 marked BUILT at 4E1b's commit. Round 4E2 NOT STARTED.
+
 ## STATUS 2026-12-19 (17:15): HAND TEST 4E READ FROM THE RECORDING (THE RIGHT BUILD, NO STEP FAILED; STEP 5 IN PART, STEP 6'S ESC NOT TRIED); THE USER'S ANSWERS TO FIGMA C4-6 (ALL AS RECOMMENDED) AND A NEW REQUEST (TOP VIEW SHOWS THE SELECTED LAYERS); ROUND 4E COMMITTED (THIS COMMIT) AND PUSHED; ROUND 4E1b NEXT
 THE USER'S WORD (pasted 2026-12-19, verbatim):
 "Hand test 4E done: all steps looked right, with one request (point 9 below). Read every Dev Recorder session made after

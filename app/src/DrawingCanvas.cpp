@@ -2358,6 +2358,20 @@ void DrawingCanvas::shotCameraPress(const QPointF &widgetPos, Qt::KeyboardModifi
         const PlanHit hit = planHitAt(widgetPos, v, way);
         if (hit.kind < 0)
             return;
+        // A CARD OR A 3D MODEL PRESSED IS CHOSEN (round 4E1b; Figma C4-7 as answered): the page selects its layer in the
+        // Layers panel before anything is taken - a locked one too, whose press is its click as it is never dragged; with
+        // Ctrl it is added to the selection or taken out of it, and nothing is dragged. The camera, a key's point and the
+        // floor leave the selection as it is.
+        if ((hit.kind == kCamCard || hit.kind == kCamModel) && hit.layer >= 0) {
+            const QString id = m_panel->layers.at(hit.layer).id;
+            emit setThingPressed(id, mods);
+            if (!m_panel || hit.layer >= m_panel->layers.size() || m_panel->layers.at(hit.layer).id != id)
+                return; // (the page changed the layers: nothing more of this press)
+            if (mods & Qt::ControlModifier)
+                return;
+            if (hit.refused)
+                emit setThingClicked(id);
+        }
         if (hit.kind == kCamPathKey ? way.locked : hit.refused) {
             if (hit.layer < 0) {
                 emit shotCameraEditRefused();
@@ -2493,6 +2507,9 @@ void DrawingCanvas::shotCameraFinishDrag()
         const bool point = move.kind == kCamPathKey && move.place != m_pathFrom;
         const bool camera = move.kind == kCamSelf && m_camPointer != m_camPressWidget && move.camera.view3D
             && m_camLive != m_camStart;
+        // A card or a model let go where it was pressed, nothing moved: a click (round 4E1b) - that layer alone.
+        const bool clicked = (move.kind == kCamCard || move.kind == kCamModel) && !move.moved()
+            && QLineF(m_camPointer, m_camPressWidget).length() < 3.0;
         setDragOver();
         if (point)
             emit cameraPathKeyMoved(move.key, move.place);
@@ -2500,6 +2517,8 @@ void DrawingCanvas::shotCameraFinishDrag()
             emit shotCameraEditRequested(move.camera, ShotCameraMove);
         else if (move.moved())
             emit setThingMoved(move);
+        else if (clicked)
+            emit setThingClicked(move.layer);
         return;
     }
     if (m_camDrag == kCamTarget) { // the target's ring let go: the camera looks at what is there (round 4C)
@@ -3081,9 +3100,25 @@ QString DrawingCanvas::poseChipText() const
         return QString();
     const MotionView mv = motionView();
     const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
-    const QString frame = QStringLiteral("frame %1").arg(mv.frame + 1);
+    // THE DRAWING UNDER THE PLAYHEAD (round 4E1b; Figma C4-6 section 2, the user's answer 1 of 2026-12-19): on a layer
+    // drawn frame by frame, which of its drawings is on the canvas - "Boat · frame 3 · drawing 2 of 2 · between key 1
+    // and key 2" - and " (blank)" after the note while that drawing is empty, so that a new frame (blank on purpose)
+    // reads as one. A layer without a run says what it said before.
+    QString frame = QStringLiteral("frame %1").arg(mv.frame + 1);
+    QString blank;
+    if (m_panel && m_panel->layerHasRun(*layer)) {
+        frame += dot + QStringLiteral("drawing %1 of %2").arg(layer->shown + 1).arg(layer->drawingCount());
+        const LayerPixels &px = *layer; // the drawing on the canvas
+        if (px.contentKey() != m_noteBlankKey || px.contentKey() == 0) {
+            m_noteBlankKey = px.contentKey();
+            m_noteBlank = px.blank();
+        }
+        if (m_noteBlank)
+            blank = QStringLiteral(" (blank)");
+    }
     if (layer->keys.isEmpty())
-        return layer->name + dot + QStringLiteral("no keys yet") + dot + QStringLiteral("drag to set one at ") + frame;
+        return layer->name + dot + QStringLiteral("no keys yet") + dot + QStringLiteral("drag to set one at ") + frame
+            + blank;
     QVector<shotcam::LayerKey> keys = layer->keys;
     std::stable_sort(keys.begin(), keys.end(),
                      [](const shotcam::LayerKey &a, const shotcam::LayerKey &b) { return a.at < b.at; });
@@ -3095,16 +3130,39 @@ QString DrawingCanvas::poseChipText() const
             QString t = layer->name + dot + QStringLiteral("key %1 of %2").arg(i + 1).arg(n) + dot + frame;
             if (i + 1 < n)
                 t += dot + shotcam::easeLabel(keys.at(i).ease) + QStringLiteral(" to key %1").arg(i + 2);
-            return t;
+            return t + blank;
         }
     if (here < keys.first().at * frames)
-        return layer->name + dot + frame + dot + QStringLiteral("before key 1");
+        return layer->name + dot + frame + dot + QStringLiteral("before key 1") + blank;
     if (here > keys.last().at * frames)
-        return layer->name + dot + frame + dot + QStringLiteral("after key %1").arg(n);
+        return layer->name + dot + frame + dot + QStringLiteral("after key %1").arg(n) + blank;
     int i = 0;
     while (i + 1 < n && keys.at(i + 1).at * frames < here)
         ++i;
-    return layer->name + dot + frame + dot + QStringLiteral("between key %1 and key %2").arg(i + 1).arg(i + 2);
+    return layer->name + dot + frame + dot + QStringLiteral("between key %1 and key %2").arg(i + 1).arg(i + 2) + blank;
+}
+
+bool DrawingCanvas::paintPosedOnion(QPainter &painter, const Panel &drawn, const shotcam::CameraState &state, double at,
+                                    const shotcam::PoseOverride &override) const
+{
+    QTransform toStage;
+    if (!m_panel || !shotcam::layerPlacement(drawn, m_panel->activeLayerIndex, state, stage(), at, override, &toStage))
+        return false;
+    // The ghosts are stage-sized, as the layer's own picture: through the same transform, over the canvas rect.
+    painter.save();
+    painter.setTransform(toStage * painter.transform());
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const QRectF canvasR(QPointF(0, 0), QSizeF(canvasSize()));
+    bool painted = false;
+    for (const OnionGhost &ghost : std::as_const(m_drawingGhosts)) {
+        if (ghost.pixmap.isNull())
+            continue;
+        painter.setOpacity(ghost.opacity);
+        painter.drawPixmap(canvasR, ghost.pixmap, QRectF(ghost.pixmap.rect()));
+        painted = true;
+    }
+    painter.restore();
+    return painted;
 }
 
 // The faint copies of the layer at its other keys (canvas space), with the Move tool only
@@ -4465,6 +4523,50 @@ QPolygonF roundBar(const QLineF &bar, double by)
     return QPolygonF({bar.p1() - u - n, bar.p2() + u - n, bar.p2() + u + n, bar.p1() - u + n});
 }
 
+// A convex outline `by` px further in, each edge kept parallel to its own (round 4E1b: a selected 3D model's white line
+// on the plan, inside the pointer's purple one). Empty when the outline is too small to go that far in.
+QPolygonF insetConvex(const QPolygonF &outline, double by)
+{
+    const int n = outline.size();
+    if (n < 3)
+        return QPolygonF();
+    auto area = [](const QPolygonF &p) {
+        double twice = 0.0;
+        for (int i = 0; i < p.size(); ++i) {
+            const QPointF a = p.at(i), b = p.at((i + 1) % p.size());
+            twice += a.x() * b.y() - a.y() * b.x();
+        }
+        return twice / 2.0;
+    };
+    const double whole = area(outline);
+    if (std::abs(whole) < 1e-6)
+        return QPolygonF();
+    const double inwards = whole > 0.0 ? 1.0 : -1.0;
+    QVector<QLineF> edges;
+    for (int i = 0; i < n; ++i) {
+        const QPointF a = outline.at(i), b = outline.at((i + 1) % n);
+        const double len = QLineF(a, b).length();
+        if (len < 1e-6)
+            continue;
+        const QPointF in(-(b.y() - a.y()) / len * by * inwards, (b.x() - a.x()) / len * by * inwards);
+        edges << QLineF(a + in, b + in);
+    }
+    if (edges.size() < 3)
+        return QPolygonF();
+    QPolygonF moved;
+    for (int i = 0; i < edges.size(); ++i) {
+        const QLineF &before = edges.at((i + edges.size() - 1) % edges.size()), &after = edges.at(i);
+        QPointF corner;
+        if (before.intersects(after, &corner) == QLineF::NoIntersection)
+            corner = after.p1(); // (two edges in one line)
+        if (!outline.containsPoint(corner, Qt::OddEvenFill))
+            return QPolygonF(); // gone through the middle: too small
+        moved << corner;
+    }
+    const double left = area(moved);
+    return left * whole > 0.0 && std::abs(left) < std::abs(whole) ? moved : QPolygonF();
+}
+
 // The drawing's main colour for its bar; one too dark for the plan's dark ground is made lighter, its hue kept.
 QColor barColour(QRgb main)
 {
@@ -5272,6 +5374,28 @@ void DrawingCanvas::paintTopView(QPainter &painter, const ShotCameraView &v, con
             painter.setPen(QPen(barColour(shotcam::mainColour(m_panel->layers.at(thing.layer))), 4.0, Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(barOnScreen(thing.shape.at(0), thing.shape.at(1)));
         }
+    // SELECTED IN THE LAYERS PANEL (round 4E1b; Figma C4-7, the user's answer 1 of 2026-12-19): a white line 2 px wide
+    // round the thing's shape, as the FRAMES lane's selection - the layers selected, and a selected folder's own. It lies
+    // just inside where the pointer's purple outline goes (that one as before), so a selected thing under the pointer
+    // shows both: a card's oblong 1.75 to 3.75 px from its middle line, a model's outline 0.75 to 2.75 px in. Found here,
+    // drawn after what the camera sees: under that faint purple it was lavender, not white (the slice's first run).
+    m_planOutlined.clear();
+    QVector<QPolygonF> selectedLines;
+    for (const PlanThing &thing : things) {
+        const Layer &layer = m_panel->layers.at(thing.layer);
+        if (!m_selectedLayerIds.contains(layer.id) && (layer.groupId.isEmpty() || !m_selectedLayerIds.contains(layer.groupId)))
+            continue;
+        QPolygonF line;
+        if (thing.model) {
+            line = insetConvex(thing.shape, 1.75);
+            if (line.isEmpty())
+                line = thing.shape; // too small to go in: on its edge
+        } else {
+            line = roundBar(barOnScreen(thing.shape.at(0), thing.shape.at(1)), 2.75);
+        }
+        selectedLines << line;
+        m_planOutlined << layer.id;
+    }
     // IN HAND, OR UNDER THE POINTER: the purple outline.
     {
         const bool inHand = m_camDrag == kCamCard || m_camDrag == kCamModel;
@@ -5292,6 +5416,11 @@ void DrawingCanvas::paintTopView(QPainter &painter, const ShotCameraView &v, con
     painter.setPen(QPen(QColor(kCamAccent.red(), kCamAccent.green(), kCamAccent.blue(), 150), 1.0));
     painter.setBrush(QColor(kCamAccent.red(), kCamAccent.green(), kCamAccent.blue(), 40));
     painter.drawPolygon(hullOf(sight));
+    // The selected ones' white lines (above), over what the camera sees.
+    painter.setPen(QPen(Qt::white, 2.0, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    for (const QPolygonF &line : std::as_const(selectedLines))
+        painter.drawPolygon(line);
     // THE PATH, the camera, its keys, what it looks at.
     auto pathLines = [&](const shotcam::CameraPath &path) {
         for (const shotcam::CameraPath::Move &move : path.moves) {
@@ -11428,13 +11557,15 @@ bool DrawingCanvas::eventFilter(QObject *object, QEvent *event)
 // the direct loop step for step (paper first, per-layer group-aware
 // effective opacity, SourceOver) so the cached and direct paths render the
 // same stack identically.
-void DrawingCanvas::ensureComposite()
+void DrawingCanvas::ensureComposite(const QHash<int, QRegion> *hidden)
 {
     SANKO_REQUIRE_PANEL(); // only paintEvent calls this, after its own gate
     const int active = m_panel ? m_panel->activeLayerIndex : -1;
     const int count = m_panel ? m_panel->layers.size() : 0;
+    // (Round 4E1b: and the hidden parts they leave out - none outside a Depth-Tested scene.)
+    const QVector<quint64> hiddenKey = hidden ? m_hiddenParts.key : QVector<quint64>();
     if (m_compValid && m_compPanel == m_panel && m_compActive == active
-        && m_compCount == count)
+        && m_compCount == count && m_compHiddenKey == hiddenKey)
         return;
     ensurePanelCpuCoherent(m_panel, BrushCoherenceTrigger::CompositeCache);
     const QSize cs = canvasSize();
@@ -11470,7 +11601,17 @@ void DrawingCanvas::ensureComposite()
                 continue;
             QPainter &p = i < active ? below : above;
             p.setOpacity(effOpacity);
-            p.drawImage(0, 0, layer.image);
+            // A DEPTH-TESTED SCENE (round 4E1b, the user's answer 5 to Figma C4-6): a drawing that hides, without
+            // its part a nearer 3D model covers at the base framing.
+            const auto h = hidden ? hidden->constFind(i) : QHash<int, QRegion>::const_iterator();
+            if (hidden && h != hidden->cend()) {
+                p.save();
+                p.setClipRegion(QRegion(QRect(QPoint(0, 0), cs)) - *h);
+                p.drawImage(0, 0, layer.image);
+                p.restore();
+            } else {
+                p.drawImage(0, 0, layer.image);
+            }
         }
         if (!paperDone) // only the Background layer: the paper over it all the same
             tintPaper(below, QRectF(QPointF(0, 0), QSizeF(cs)));
@@ -11479,6 +11620,98 @@ void DrawingCanvas::ensureComposite()
     m_compPanel = m_panel;
     m_compActive = active;
     m_compCount = count;
+    m_compHiddenKey = hiddenKey;
+}
+
+const QHash<int, QRegion> *DrawingCanvas::drawingViewHidden()
+{
+    // Only a scene with the 3D camera, its drawings Depth-Tested, and a 3D model in the panel (the cheap test first).
+    if (!m_panel || !m_depthTestedScene || !shotcam::panelHasModels(*m_panel))
+        return nullptr;
+    const DepthTestedScene scene = m_depthTestedScene();
+    if (!scene.on)
+        return nullptr;
+    const shotcam::Stage st = stage();
+    const QSize cs = canvasSize();
+    if (st.frame.isEmpty() || cs.isEmpty())
+        return nullptr;
+    const shotcam::World &world = scene.world;
+    // Everything the hidden parts depend on - the set, each drawing's Depth, way and choice, the stage - and nothing of
+    // the drawings' pixels, so that a stroke never works them out again.
+    auto bits = [](double d) {
+        quint64 b = 0;
+        memcpy(&b, &d, sizeof(b));
+        return b;
+    };
+    QVector<quint64> key;
+    key << m_panel->uid.value() << quint64(cs.width()) << quint64(cs.height()) << quint64(st.frame.width())
+        << quint64(st.frame.height()) << quint64(st.origin.x()) << quint64(st.origin.y()) << bits(world.plane)
+        << bits(world.lens) << quint64(world.frame.width()) << quint64(world.frame.height()) << bits(world.centre.x())
+        << bits(world.centre.y());
+    for (const Layer &layer : m_panel->layers) {
+        key << quint64(qHash(layer.id)) << quint64(m_panel->layerDrawn(layer) ? 1 : 0) << quint64(layer.is3D() ? 1 : 0)
+            << bits(m_panel->effectiveParallax(layer)) << quint64(shotcam::hides3DOf(*m_panel, layer) + 2)
+            << quint64(shotcam::cardWayOf(*m_panel, layer)) << quint64(qHash(layer.groupId));
+        if (const Layer *folder = m_panel->groupOf(layer)) { // a folder's card sits where the folder's does
+            key << quint64(folder->floorOnModel ? 1 : 0) << bits(folder->cardFloor);
+            for (double s : folder->surface)
+                key << bits(s);
+        }
+        key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
+        for (double s : layer.surface)
+            key << bits(s);
+        if (layer.is3D()) {
+            const Layer::Model3D &m = layer.model;
+            key << quint64(qHash(m.file)) << bits(m.orbit) << bits(m.tilt) << bits(m.roll) << bits(m.lens)
+                << bits(m.distance) << bits(m.x) << bits(m.y) << bits(m.scale);
+        }
+    }
+    if (key != m_hiddenParts.key) {
+        m_hiddenParts = HiddenParts();
+        m_hiddenParts.key = key;
+        ++m_hiddenBuilds;
+        // The panel as drawn: nothing walks, nothing moves (the Drawing view draws every layer where it was drawn).
+        Panel still = *m_panel;
+        for (Layer &layer : still.layers)
+            layer.animate = false;
+        // The base framing: the camera that sees the stage's frame front-on, the frame where the canvas has it.
+        shotcam::View3D base;
+        base.world = world;
+        base.camera = shotcam::from2D(shotcam::toCameraSpace(still, shotcam::neutral(st)), world);
+        base.depthTested = true;
+        const QPointF c = st.frameCentre();
+        const QRectF frame(c.x() - st.frame.width() / 2.0, c.y() - st.frame.height() / 2.0, st.frame.width(),
+                           st.frame.height());
+        const QHash<int, QImage> masks = shotcam::hidden3D(still, st, base, cs, frame);
+        for (auto it = masks.cbegin(); it != masks.cend(); ++it) {
+            // 255 where hidden (Format_Grayscale8): to a region - the half way the line between - row by row, each run
+            // of hidden pixels one rectangle a pixel high (y-x sorted, none touching: as QRegion::setRects asks).
+            // (Not through QBitmap::fromImage: a createMaskFromColor mask has the colour table black, white, which
+            // fromImage turns inside out - the 4E1b slice's first run drew the cards only behind the statue.)
+            const QImage mono = it.value().convertToFormat(QImage::Format_Grayscale8);
+            QVector<QRect> runs;
+            for (int y = 0; y < mono.height(); ++y) {
+                const uchar *row = mono.constScanLine(y);
+                for (int x = 0; x < mono.width();) {
+                    if (row[x] < 128) {
+                        ++x;
+                        continue;
+                    }
+                    const int from = x;
+                    while (x < mono.width() && row[x] >= 128)
+                        ++x;
+                    runs.append(QRect(from, y, x - from, 1));
+                }
+            }
+            QRegion region;
+            region.setRects(runs.constData(), int(runs.size()));
+            if (!region.isEmpty()) {
+                m_hiddenParts.regions.insert(it.key(), region);
+                m_hiddenParts.any = true;
+            }
+        }
+    }
+    return m_hiddenParts.any ? &m_hiddenParts.regions : nullptr;
 }
 
 // --- Workspace grid (gutter-only, screen-space) ----------------------------
@@ -11829,6 +12062,7 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
 
     // EXPLORE VIEW and TOP VIEW (round 4D): the whole canvas is the set, not the panel - none of what follows.
     m_setViewPainted.clear();
+    m_planOutlined.clear(); // (round 4E1b: only Top View's paint outlines)
     if (m_setView != SetView::Camera) {
         if (const ShotCameraView v = shotCameraView(); setViewNow(v) != SetView::Camera) {
             m_cam3DViewPainted = false;
@@ -12130,7 +12364,30 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     // looks through the camera - the frame holds still at the base framing and the set moves under it; round the frame,
     // what a wider lens shows, under the frame's 40 % dim (paintShotCamera). Without the 3D drawing (the lock targets),
     // the stage as below.
+    // A DEPTH-TESTED SCENE'S DRAWING VIEW (round 4E1b; Figma C4-6 section 3, the user's answer 5 of 2026-12-19): a drawing
+    // that hides behind 3D objects is drawn without the part a nearer model covers at the base framing (`hidden`,
+    // drawingViewHidden), and the one under the pen with that part at 30 %, so the artist still sees what they draw
+    // there. Without hidden parts, as before.
+    auto paintLayerHiding = [&](const Layer &layer, int index, double effOpacity, const QHash<int, QRegion> *hidden) {
+        constexpr double kHiddenUnderPen = 0.3;
+        const auto h = hidden ? hidden->constFind(index) : QHash<int, QRegion>::const_iterator();
+        if (!hidden || h == hidden->cend()) {
+            paintLayerContent(layer, effOpacity);
+            return;
+        }
+        painter.save();
+        painter.setClipRegion(QRegion(canvasRi) - *h, Qt::IntersectClip);
+        paintLayerContent(layer, effOpacity);
+        painter.restore();
+        if (index != activeIdx)
+            return;
+        painter.save();
+        painter.setClipRegion(*h, Qt::IntersectClip);
+        paintLayerContent(layer, effOpacity * kHiddenUnderPen);
+        painter.restore();
+    };
     m_cam3DViewPainted = false;
+    m_onionPainted.clear();
     if (shotCamera3D(depthCam) && paintCamera3DView(painter, depthCam, motionAt)) {
         // (drawn)
     } else if (depthView || poseView) {
@@ -12153,18 +12410,30 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
                            depthView ? shotCameraShownState(depthCam) : shotcam::neutral(stage()), stage(),
                            T.inverted().mapRect(QRectF(event->rect())) & canvasR, m_paperColor, motionAt,
                            override);
+        // THE ONION SKIN WHERE THE LAYER STANDS (round 4E1b; Figma C4-6 section 2, the user's answer 1 of 2026-12-19):
+        // in the Move tool's view of an animated layer and in the Camera tool's view, each ghost goes through the
+        // layer's own place at the playhead - its keys' motion, the box's pose while it is dragged, its depth for the
+        // camera - the one transform its drawing was just drawn through, so that it lines up with the drawing under
+        // the pen. Until 4E1b the Move tool's view had none and the Camera tool's drew them where they were drawn
+        // (real-world feedback item 2). The Drawing view, below, still draws them as drawn.
+        if (m_onionSkin && !m_drawingGhosts.isEmpty()
+            && paintPosedOnion(painter, walked ? *walked : *m_panel,
+                               depthView ? shotCameraShownState(depthCam) : shotcam::neutral(stage()), motionAt,
+                               override))
+            m_onionPainted = QStringLiteral("posed");
         if (poseView)
             paintPoseGhosts(painter);
         painter.restore();
     } else if (!m_xformActive && !m_lightTable && activeIdx >= 0
         && activeIdx < m_panel->layers.size()) {
-        ensureComposite();
+        const QHash<int, QRegion> *hidden = drawingViewHidden(); // (round 4E1b: a Depth-Tested scene's)
+        ensureComposite(hidden);
         painter.drawImage(0, 0, m_compBelow); // white paper + layers below
         const Layer &active = m_panel->layers.at(activeIdx);
         const double effOpacity = m_panel->layerEffectiveOpacity(active);
         if (!isGroupLayer(active) && m_panel->layerEffectivelyVisible(active)
             && !active.image.isNull() && effOpacity > 0.0)
-            paintLayerContent(active, effOpacity);
+            paintLayerHiding(active, activeIdx, effOpacity, hidden);
         if (active.type == QLatin1String("background")) // the live Background layer (batch E)
             tintPaper(painter, canvasR);
         painter.setOpacity(1.0);
@@ -12173,6 +12442,7 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         painter.fillRect(canvasR, Qt::white);
         bool lightTableDrawn = false;
         bool paperDone = false; // the stage background (batch E), after the Background layer
+        const QHash<int, QRegion> *hidden = drawingViewHidden(); // (round 4E1b: a Depth-Tested scene's)
         for (const Layer &layer : m_panel->layers) {
             if (!paperDone && layer.type != QLatin1String("background")) {
                 tintPaper(painter, canvasR);
@@ -12191,7 +12461,7 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
             if (!m_panel->layerEffectivelyVisible(layer) || layer.image.isNull()
                 || effOpacity <= 0.0)
                 continue;
-            paintLayerContent(layer, effOpacity);
+            paintLayerHiding(layer, int(&layer - m_panel->layers.constData()), effOpacity, hidden);
         }
         if (!paperDone)
             tintPaper(painter, canvasR);
@@ -12206,7 +12476,11 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     // under the playhead (batch I-2), in the order the page gave them. (The previous panel's
     // ghost that was painted here first went with OS-1, 2026-11-27: the Light Table's now.)
     // (Not over the set seen through a 3D camera, round 4B: the ghosts are the stage's, not the camera's.)
-    if (m_onionSkin && !m_drawingGhosts.isEmpty() && !poseMode() && !m_cam3DViewPainted) {
+    // (Round 4E1b: the Move tool's posed view and the Camera tool's view have drawn them where the layer stands,
+    // above; here only the views that draw the layers as drawn. Until then: `&& !poseMode()`, which left the Camera
+    // tool's view drawing them here, unposed.)
+    if (m_onionSkin && !m_drawingGhosts.isEmpty() && !poseView && !depthView && !m_cam3DViewPainted) {
+        m_onionPainted = QStringLiteral("drawn");
         painter.save();
         painter.setClipRect(canvasRi, Qt::IntersectClip);
         for (const OnionGhost &ghost : std::as_const(m_drawingGhosts)) {

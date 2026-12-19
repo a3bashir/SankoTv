@@ -83,6 +83,8 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    // Esc closes it with no press left behind (round 4E1b, as the Ease popover's in round 4D).
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     void showValue(int percent);
@@ -98,6 +100,7 @@ private:
     QLabel *m_foot = nullptr;
     QList<QAbstractButton *> m_cardButtons; // by way, 0 .. 3 (round 4E)
     QString m_layerName;
+    QString m_cardName; // the layer's name, from the start (round 4E1b)
     int m_sceneNumber = 0;
     int m_panelsWithName = 1;
     int m_inFolders = 0;

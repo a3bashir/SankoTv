@@ -71593,8 +71593,8 @@ void run4ePass(const QString &scratch)
               QStringLiteral("saved %1, version %2").arg(plainOk).arg(plainRoot.value(QStringLiteral("version")).toInt()));
     }
 
-    // ---- (l4e-9) A SCENE WITHOUT THE 3D CAMERA: a drawing's entry greyed, saying why; a folder's row has none (C4-6's
-    // question 4 waits for the user); no mark on any row.
+    // ---- (l4e-9) A SCENE WITHOUT THE 3D CAMERA: a drawing's entry greyed, saying why; a folder's row too since round 4E1b
+    // (the user's answer 4 to C4-6; until then it had none while C4-6's question 4 waited); no mark on any row.
     {
         emit rp->animatic->panelSelectRequested(1); // the film's second panel: scene 2's
         pump(300);
@@ -71622,12 +71622,18 @@ void run4ePass(const QString &scratch)
             const QLabel *rowName = row ? row->findChild<QLabel *>(QStringLiteral("layerName")) : nullptr;
             markRows << QStringLiteral("%1 (shown %2)").arg(rowName ? rowName->text() : QStringLiteral("?")).arg(m->isVisible());
         }
-        check(QStringLiteral("(l4e-9) IN A 2D SCENE the entry is greyed on a drawing, its tooltip \"Scene 2 does not use the "
-                             "3D camera\"; a folder's row menu has no entry; no row has the mark"),
+        // (CHANGED 2026-12-19, round 4E1b - the user's answer 4 to Figma C4-6 gives a folder's row the entry, the folder's
+        // choice: in a 2D scene it is greyed there too, saying the same. The check read: "(l4e-9) IN A 2D SCENE the entry is
+        // greyed on a drawing, its tooltip \"Scene 2 does not use the 3D camera\"; a folder's row menu has no entry; no row
+        // has the mark" and asked `&& !pair.there`. Its positive control is (l4e1b-7): in a 3D scene the folder's entry is
+        // live and ticked.)
+        check(QStringLiteral("(l4e-9) IN A 2D SCENE the entry is greyed on a drawing and on a folder's row, its tooltip "
+                             "\"Scene 2 does not use the 3D camera\"; no row has the mark"),
               there && tree.there && !tree.on && tree.tip == QLatin1String("Scene 2 does not use the 3D camera") && iPair >= 0
-                  && !pair.there && !anyMark,
-              QStringLiteral("in scene 2 %1; Tree: there %2 on %3 '%4'; Pair: there %5; a mark %6 (%7)").arg(there).arg(tree.there)
-                  .arg(tree.on).arg(tree.tip).arg(pair.there).arg(anyMark).arg(markRows.join(QStringLiteral(", "))));
+                  && pair.there && !pair.on && pair.tip == QLatin1String("Scene 2 does not use the 3D camera") && !anyMark,
+              QStringLiteral("in scene 2 %1; Tree: there %2 on %3 '%4'; Pair: there %5 on %6 '%7'; a mark %8 (%9)").arg(there)
+                  .arg(tree.there).arg(tree.on).arg(tree.tip).arg(pair.there).arg(pair.on).arg(pair.tip).arg(anyMark)
+                  .arg(markRows.join(QStringLiteral(", "))));
     }
     rp->storyboard->setPointerDeviceForTest(-1);
     finish();
@@ -72441,6 +72447,2235 @@ void run4eCardsPass(const QString &scratch)
     finish();
 }
 
+// ---- (l4e1b) ROUND 4E1b (2026-12-19; Figma C4-6, approved 2026-12-19 with the user's answers 1, 3, 4 and 5): AN ANIMATED
+// LAYER DRAWN FRAME BY FRAME (real-world feedback item 2: one check for each point of its "Required improvement"), THE
+// DEPTH OF A CARD ON A SURFACE GREYED, A FOLDER'S HIDE BEHIND 3D OBJECTS, AND THE DRAWING VIEW OF A DEPTH-TESTED SCENE.
+namespace l4e1b {
+const QSize kSize(960, 540);
+const QColor kRed(220, 30, 30), kBlue(30, 60, 220), kKite(30, 170, 60), kLeft(60, 200, 90);
+// Scene 1, HARBOUR: one panel of 24 frames at 24 fps, 960 x 540 (the stage is the frame). The paper; the Kite - a still
+// layer drawn frame by frame, no keys: a green 30 px square at (700, 150) on frame 1, at (760, 150) from frame 7; and the
+// Boat - animated AND drawn frame by frame: a red 20 px square at (200, 200) on frame 1, a blue one at (200, 300) from
+// frame 7, its pivot (200, 250), Linear keys at frame 1 (100 px right), frame 13 (300 right, 100 down) and frame 19
+// (there, turned 90 degrees, twice the size, at 50 %). The Boat is the active layer.
+QString writeHarbour(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Harbour.sankotv");
+    auto run = [](const char *name, const QVector<int> &starts, const QVector<QPointF> &centres,
+                  const QVector<QColor> &colours, int side) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), kSize);
+        layer.runRate = 24;
+        for (int k = 0; k < starts.size(); ++k) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = starts.at(k);
+            QImage image = makeLayerImage(kSize);
+            QPainter p(&image);
+            p.fillRect(QRectF(centres.at(k) - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)), colours.at(k));
+            p.end();
+            if (k == 0)
+                layer.image = image; // the drawing the layer shows: its own pixels
+            else
+                d.px.image = image;
+            layer.drawings.append(d);
+        }
+        layer.shown = 0;
+        return layer;
+    };
+    auto key = [](double at, double dx, double dy, double rotation = 0.0, double scale = 1.0, double opacity = 1.0) {
+        shotcam::LayerKey k;
+        k.at = at;
+        k.pose.dx = dx;
+        k.pose.dy = dy;
+        k.pose.rotation = rotation;
+        k.pose.scale = scale;
+        k.pose.opacity = opacity;
+        k.ease = shotcam::Ease::Linear;
+        return k;
+    };
+    Scene *scene = new Scene;
+    scene->number = 1;
+    scene->location = QStringLiteral("HARBOUR");
+    Panel *panel = makeBlankPanel(kSize);
+    panel->layers.removeLast();
+    panel->layers << run("Kite", {0, 6}, {QPointF(700, 150), QPointF(760, 150)}, {kKite, kKite}, 30);
+    Layer boat = run("Boat", {0, 6}, {QPointF(200, 200), QPointF(200, 300)}, {kRed, kBlue}, 20);
+    boat.animate = true;
+    boat.pivot = QPointF(200, 250);
+    boat.keys = {key(0.0, 100, 0), key(0.5, 300, 100), key(0.75, 300, 100, 90.0, 2.0, 0.5)};
+    panel->layers << boat;
+    panel->activeLayerIndex = 2;
+    panel->setLength(24, 24);
+    scene->panels << panel;
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Harbour");
+    data.fps = 24;
+    data.canvasSize = kSize;
+    data.scenes = {scene};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete scene;
+    return path;
+}
+// Scene 1, ROOM: one panel of 24 frames at 1280 x 720 - the paper (active, so that the statue the checks import goes in
+// just above it), the Wall (a large blue card over the middle, Depth 50 %: 10 m away, behind the statue at 5 m), Hero
+// (orange, at the left, clear of the statue, Depth 100 %) and the folder Pair (Depth 50 %, open) with Left in it (a green
+// card over the middle's right, above the Wall: the statue stands half in front of the Wall, half in front of Left).
+QString writeRoom(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Room.sankotv");
+    auto drawn = [](const char *name, const QRect &at, const QColor &colour, double depth) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), l3::kFrame);
+        QPainter p(&layer.image);
+        p.fillRect(at, colour);
+        p.end();
+        layer.parallax = depth;
+        return layer;
+    };
+    Scene *room = new Scene;
+    room->number = 1;
+    room->location = QStringLiteral("ROOM");
+    Panel *panel = makeBlankPanel(l3::kFrame);
+    panel->layers.removeLast();
+    Layer folder;
+    folder.id = QStringLiteral("folder-pair");
+    folder.name = QStringLiteral("Pair");
+    folder.type = QStringLiteral("group");
+    folder.groupExpanded = true;
+    folder.parallax = 0.5;
+    Layer left = drawn("Left", QRect(640, 140, 200, 440), kLeft, 0.5);
+    left.groupId = folder.id;
+    panel->layers << drawn("Wall", QRect(340, 40, 600, 640), l4e::kWall, 0.5)
+                  << drawn("Hero", QRect(60, 260, 120, 200), l4e::kHero, 1.0) << left << folder;
+    panel->activeLayerIndex = 0;
+    panel->setLength(24, 24);
+    room->panels << panel;
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Room");
+    data.fps = 24;
+    data.canvasSize = l3::kFrame;
+    data.scenes = {room};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete room;
+    return path;
+}
+// How many pixels of a layer's picture hold anything (alpha above 0).
+int opaqueIn(const QImage &image)
+{
+    const QImage x = image.convertToFormat(QImage::Format_ARGB32);
+    int n = 0;
+    for (int r = 0; r < x.height(); ++r) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(r));
+        for (int c = 0; c < x.width(); ++c)
+            n += qAlpha(p[c]) > 0 ? 1 : 0;
+    }
+    return n;
+}
+// The pixels of `image` inside `area` that differ from white by more than 40 in a channel: how many, and their middle
+// ((-1, -1): none).
+QPointF inkIn(const QImage &image, const QRect &area, int *count = nullptr)
+{
+    const QImage x = image.convertToFormat(QImage::Format_RGB32);
+    const QRect in = area.intersected(x.rect());
+    double sx = 0.0, sy = 0.0;
+    int n = 0;
+    for (int r = in.top(); r <= in.bottom(); ++r) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(r));
+        for (int c = in.left(); c <= in.right(); ++c)
+            if (255 - qRed(p[c]) > 40 || 255 - qGreen(p[c]) > 40 || 255 - qBlue(p[c]) > 40) {
+                sx += c + 0.5;
+                sy += r + 0.5;
+                ++n;
+            }
+    }
+    if (count)
+        *count = n;
+    return n > 0 ? QPointF(sx / n, sy / n) : QPointF(-1.0, -1.0);
+}
+// The middle of the pixels a mask marks (`width`: its picture's), and how many; (-1, -1): none.
+QPointF middleOf(const QVector<bool> &mask, int width, int *count = nullptr)
+{
+    double sx = 0.0, sy = 0.0;
+    int n = 0;
+    for (int i = 0; i < mask.size() && width > 0; ++i)
+        if (mask.at(i)) {
+            sx += i % width + 0.5;
+            sy += i / width + 0.5;
+            ++n;
+        }
+    if (count)
+        *count = n;
+    return n > 0 ? QPointF(sx / n, sy / n) : QPointF(-1.0, -1.0);
+}
+// The pixels of `image` within `by` of `colour`: their mask.
+QVector<bool> colourMask(const QImage &image, const QColor &colour, int by = 40)
+{
+    const QImage x = image.convertToFormat(QImage::Format_RGB32);
+    QVector<bool> mask(x.width() * x.height(), false);
+    for (int r = 0; r < x.height(); ++r) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(r));
+        for (int c = 0; c < x.width(); ++c)
+            mask[r * x.width() + c] = qAbs(qRed(p[c]) - colour.red()) <= by && qAbs(qGreen(p[c]) - colour.green()) <= by
+                && qAbs(qBlue(p[c]) - colour.blue()) <= by;
+    }
+    return mask;
+}
+QString pointText(const QPointF &p)
+{
+    return QStringLiteral("%1, %2").arg(p.x(), 0, 'f', 1).arg(p.y(), 0, 'f', 1);
+}
+bool closeTo(const QPointF &a, const QPointF &b, double within = 3.0)
+{
+    return QLineF(a, b).length() <= within;
+}
+// TOP VIEW CHOOSES (part C, Figma C4-7): scene 1, ROOM, a 3D scene of one panel at 1280 x 720 - the paper; Hero, a card on
+// the picture plane left of the middle; the folder Pair at Depth 80 %, CLOSED, with the cards Left and Right; above them
+// forty hidden layers (never on the plan), so that the Layers list is far longer than its panel and has to scroll (with
+// sixteen, the slice's red run RED4E1b-17 - the list not scrolled to the row - still found Hero's row in view after the
+// press); and two camera keys, straight ahead at frame 0 and 1.5 m to the left at frame 18, so that a key's point stands
+// apart on the plan.
+QString writeTopSet(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Top.sankotv");
+    auto drawn = [](const QString &name, const QRect &at, const QColor &colour) {
+        Layer layer = makeRasterLayer(name, l3::kFrame);
+        QPainter p(&layer.image);
+        p.fillRect(at, colour);
+        p.end();
+        return layer;
+    };
+    Scene *room = new Scene;
+    room->number = 1;
+    room->location = QStringLiteral("ROOM");
+    Panel *panel = makeBlankPanel(l3::kFrame);
+    panel->layers.removeLast();
+    panel->layers << drawn(QStringLiteral("Hero"), QRect(240, 260, 120, 200), l4e::kHero);
+    Layer folder;
+    folder.id = QStringLiteral("folder-pair");
+    folder.name = QStringLiteral("Pair");
+    folder.type = QStringLiteral("group");
+    folder.parallax = 0.8;
+    folder.groupExpanded = false;
+    Layer left = drawn(QStringLiteral("Left"), QRect(800, 300, 90, 160), kLeft);
+    Layer right = drawn(QStringLiteral("Right"), QRect(960, 300, 90, 160), kBlue);
+    left.groupId = right.groupId = folder.id;
+    panel->layers << left << right << folder;
+    for (int i = 1; i <= 40; ++i) {
+        Layer hidden = drawn(QStringLiteral("Hidden %1").arg(i), QRect(30 * i, 40, 20, 20), kRed);
+        hidden.visible = false;
+        panel->layers << hidden;
+    }
+    panel->activeLayerIndex = 1; // Hero: the figure comes in above it
+    panel->setLength(24, 24);
+    room->panels << panel;
+    room->camera.is3D = room->camera.made3D = true;
+    const shotcam::World world = shotcam::sceneWorld(*room);
+    for (int i = 0; i < 2; ++i) {
+        shotcam::CameraKey k;
+        k.panelUid = panel->uid.value();
+        k.at = i ? 0.75 : 0.0; // frames 0 and 18
+        k.ease = shotcam::Ease::Hold;
+        if (i)
+            k.state3D.place = shotcam::Vec3(-1.5, 0.0, 0.0);
+        k.state = shotcam::nearest2D(k.state3D, world);
+        room->camera.keys << k;
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Top");
+    data.fps = 24;
+    data.canvasSize = l3::kFrame;
+    data.scenes = {room};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete room;
+    return path;
+}
+// Pixels of `image` in `box` with every channel at 240 or more: the selection's white line (the plan has no other white -
+// its lightest is the camera's edge, 229, and the chips' text, 221).
+int whiteIn(const QImage &image, const QRect &box)
+{
+    const QImage x = image.convertToFormat(QImage::Format_RGB32);
+    const QRect in = box.intersected(x.rect());
+    int n = 0;
+    for (int r = in.top(); r <= in.bottom(); ++r) {
+        const QRgb *p = reinterpret_cast<const QRgb *>(x.constScanLine(r));
+        for (int c = in.left(); c <= in.right(); ++c)
+            n += qRed(p[c]) >= 240 && qGreen(p[c]) >= 240 && qBlue(p[c]) >= 240 ? 1 : 0;
+    }
+    return n;
+}
+} // namespace l4e1b
+
+// ---- ROUND 4E1b, PART A (real-world feedback item 2, Figma C4-6 sections 1 and 2, the user's answer 1 of 2026-12-19): A
+// LAYER THAT MOVES BY ITS KEYS AND IS DRAWN FRAME BY FRAME - its drawings where the keys carry them in the film, the
+// preview and an export; its keys kept through New Frame, Duplicate Frame, Delete Frame, undo, save and reopen; a blank
+// drawing blank; the onion skin where the layer stands in the Move tool's and the Camera tool's views and as drawn in the
+// Drawing view; the Move tool's note naming the drawing under the playhead.
+void run4e1bMotionPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e1b;
+    out() << "--- (l4e1b) round 4E1b, part A: an animated layer drawn frame by frame - its drawings and keys in the film and "
+             "the file, the onion skin where it stands, the Move tool's note ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4e1b_motion");
+    const QString project = writeHarbour(dir);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    auto toolButton = [&](const char *name) {
+        return rp->ok ? rp->storyboard->findChild<QAbstractButton *>(QString::fromLatin1(name)) : nullptr;
+    };
+    QAbstractButton *brushBtn = toolButton("toolBrush"), *moveBtn = toolButton("toolMove"), *camBtn = toolButton("toolCamera");
+    QAbstractButton *osButton = rp->ok ? rp->timeline->onionSkinButtonForTest() : nullptr;
+    if (!rp->ok || !scene || scene->panels.size() != 1 || !stack || !brushBtn || !moveBtn || !camBtn || !osButton
+        || scene->panels.at(0)->layers.size() != 3) {
+        check(QStringLiteral("(l4e1b) the Harbour opens: one panel with the Kite and the Boat; the Brush, the Move tool, the "
+                             "Camera tool and the Onion Skin button"),
+              false, QStringLiteral("rig %1, scene %2, tools %3 %4 %5, onion %6").arg(rp->ok).arg(scene != nullptr)
+                         .arg(brushBtn != nullptr).arg(moveBtn != nullptr).arg(camBtn != nullptr).arg(osButton != nullptr));
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    DrawingCanvas *canvas = rp->canvas;
+    const int kite = 1, boat = 2, fps = 24;
+    // The onion skin's counts are a setting of this computer: one drawing before and one after here, put back at the end.
+    using SankoOnionSkin::Side;
+    const int wasBefore = SankoOnionSkin::choice(Side::Before).count, wasAfter = SankoOnionSkin::choice(Side::After).count;
+    SankoOnionSkin::setCount(Side::Before, 1);
+    SankoOnionSkin::setCount(Side::After, 1);
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QAbstractButton *b) {
+        l3k::penClick(b, QPointF(b->rect().center()));
+        settle();
+    };
+    auto goTo = [&](int frame) {
+        rp->animatic->setPlayheadFrameInPanel(0, frame);
+        pump(150);
+        canvas->repaint();
+    };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    const QString pictures = qEnvironmentVariable("SANKO_4C2_PICTURES"); // PICTURES, only when asked for (they judge nothing)
+    auto picture = [&](const QImage &image, const QString &name) {
+        if (!pictures.isEmpty())
+            image.save(pictures + QStringLiteral("/l4e1b_") + name + QStringLiteral(".png"));
+    };
+    auto panelNow = [&] { return scene->panels.at(0); }; // (read again after each step: undo hands it another list)
+    const QSize fs = panelNow()->stage().frame;
+    // THE FILM'S FRAME `f` three ways: the movie export's own (renderMovieFrameAt), the preview's (drawShot) and the
+    // shot's paint (renderShot), each at the frame's size.
+    auto exportAt = [&](int f) {
+        const QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels({scene}, fps);
+        return rows.isEmpty() ? QImage()
+                              : sankoexport::renderMovieFrameAt(rows.first(), f, fs).convertToFormat(QImage::Format_RGB32);
+    };
+    auto previewAt = [&](int f) {
+        const Panel *p = panelNow();
+        QImage image(fs, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        shotcam::drawShot(painter, *p, p->stage(), shotcam::evaluateAtPanel(*scene, 0, f, fps, 0),
+                          QRectF(QPointF(0.0, 0.0), QSizeF(fs)), false, shotcam::panelAt(f, 24));
+        painter.end();
+        return image.convertToFormat(QImage::Format_RGB32);
+    };
+    auto filmAt = [&](int f) {
+        const Panel *p = panelNow();
+        return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, 0, f, fps, 0), p->stage(), fs, shotcam::panelAt(f, 24))
+            .convertToFormat(QImage::Format_RGB32);
+    };
+    const QRect boatSide(0, 0, 640, fs.height()); // the Boat's half of the frame (the Kite is at the right)
+    const QVector<shotcam::LayerKey> keys0 = panelNow()->layers.at(boat).keys;
+    auto keysKept = [&] { return panelNow()->layers.size() > boat && panelNow()->layers.at(boat).keys == keys0; };
+    auto inkOf = [&](int drawing) { // (a layer's pixels: what is there is what is not clear)
+        const Layer &b = panelNow()->layers.at(boat);
+        return drawing >= 0 && drawing < b.drawingCount() ? opaqueIn(b.pixelsOf(drawing).pixels()) : -1;
+    };
+    clickThumb(*rp, 0);
+    press(brushBtn);
+
+    // ---- (l4e1b-2) MOTION AND FRAME BY FRAME TOGETHER (feedback item 2's second point): each drawing where the keys carry
+    // it at its own frame, in the export, the preview and the shot - frame 1 the red drawing 100 px right of where it was
+    // drawn (300, 200); frame 7 the blue one 200 right and 50 down (400, 350); frame 19 the blue one turned 90 degrees about
+    // the pivot, twice the size and at 50 % (400, 350, 40 px wide: 1600 px of a paler blue).
+    {
+        struct Want
+        {
+            int frame;
+            QPointF at;
+            int ink;
+        };
+        const Want wants[3] = {{0, QPointF(300, 200), 400}, {6, QPointF(400, 350), 400}, {18, QPointF(400, 350), 1600}};
+        bool all = true;
+        QStringList seen;
+        for (const Want &w : wants) {
+            const QImage outs[3] = {exportAt(w.frame), previewAt(w.frame), filmAt(w.frame)};
+            const char *names[3] = {"export", "preview", "shot"};
+            for (int i = 0; i < 3; ++i) {
+                int n = 0;
+                const QPointF at = inkIn(outs[i], boatSide, &n);
+                const bool right = closeTo(at, w.at, 1.5) && qAbs(n - w.ink) <= w.ink / 10;
+                all = all && right;
+                seen << QStringLiteral("frame %1 %2: %3 px at %4%5").arg(w.frame + 1).arg(QLatin1String(names[i])).arg(n)
+                            .arg(pointText(at), right ? QString() : QStringLiteral(" (WRONG)"));
+            }
+            if (w.frame == 18) {
+                // At 50 %, the blue over the paper is a paler blue: (142, 157, 237).
+                QVector<bool> pale = colourMask(outs[0], QColor(142, 157, 237), 24);
+                int paleCount = 0;
+                middleOf(pale, outs[0].width(), &paleCount);
+                all = all && paleCount >= 1300;
+                seen << QStringLiteral("frame 19's paler blue %1 px").arg(paleCount);
+            }
+            picture(outs[0], QStringLiteral("export_frame%1").arg(w.frame + 1));
+        }
+        check(QStringLiteral("(l4e1b-2) MOTION AND FRAME BY FRAME TOGETHER (feedback item 2, second point): the Boat's drawings "
+                             "are where its keys carry them at their own frames, alike in the movie export, the preview and "
+                             "the shot - frame 1 the red one 100 px right of where it was drawn (300, 200), frame 7 the blue "
+                             "one 200 right and 50 down (400, 350), frame 19 the blue one turned 90 degrees about the pivot, "
+                             "twice the size, at 50 % (400, 350; 1600 px of a paler blue)"),
+              all, seen.join(QStringLiteral("; ")));
+    }
+
+    // ---- (l4e1b-1) WHY THE ART DISAPPEARED (feedback item 2, first point; Figma C4-6 section 1, the probe): New Frame (N)
+    // at frame 13 makes a drawing that is blank on purpose and puts it under the playhead - nothing else changes: the keys,
+    // the drawings before it. The film shows the Boat blank there because its drawing is blank. Control: Duplicate Frame
+    // there instead makes one that holds the art of the drawing it copies.
+    int afterNew = -1;
+    {
+        goTo(12);
+        const int before = stack->index();
+        const bool claimed = keyClaimed(&rp->window, Qt::Key_N);
+        pump(200);
+        const Layer b = panelNow()->layers.at(boat);
+        QStringList starts;
+        for (const LayerDrawing &d : b.drawings)
+            starts << QString::number(d.start);
+        const bool made = claimed && b.drawings.size() == 3 && b.drawings.at(2).start == 12 && b.shown == 2
+            && stack->index() == before + 1 && stepText() == QLatin1String("New Frame");
+        const int ink0 = inkOf(0), ink1 = inkOf(1), ink2 = inkOf(2);
+        const bool kept = keysKept();
+        int filmInk = -1, exportInk = -1;
+        inkIn(filmAt(12), boatSide, &filmInk);
+        inkIn(exportAt(12), boatSide, &exportInk);
+        check(QStringLiteral("(l4e1b-1) WHY THE ART DISAPPEARED (feedback item 2, first point; Figma C4-6 section 1): New "
+                             "Frame (N, pressed) on the Boat at frame 13 makes drawing 3 at frame 13, blank on purpose, under "
+                             "the playhead - one undo step \"New Frame\"; the Boat's three keys (place, turn, size, opacity) "
+                             "are as they were and drawings 1 and 2 keep their art; the film and the export show the Boat "
+                             "blank at frame 13 because its drawing is blank"),
+              made && ink0 == 400 && ink1 == 400 && ink2 == 0 && kept && filmInk == 0 && exportInk == 0,
+              QStringLiteral("N claimed %1, drawings %2 (starts %3), shown %4, step '%5'; art %6, %7, %8 px; keys kept %9; the "
+                             "Boat's side of frame 13: film %10 px, export %11 px")
+                  .arg(claimed).arg(b.drawings.size()).arg(starts.join(QLatin1Char(','))).arg(b.shown + 1).arg(stepText())
+                  .arg(ink0).arg(ink1).arg(ink2).arg(kept).arg(filmInk).arg(exportInk));
+        afterNew = stack->index();
+    }
+
+    // ---- (l4e1b-3) THE KEYS ARE KEPT (feedback item 2, third point): place, turn, size and opacity keys through New
+    // Frame, Duplicate Frame, Delete Frame and their undos (here), and save and reopen (below).
+    QStringList keySteps;
+    bool keysAll = true;
+    auto keyStep = [&](const QString &what, bool done) {
+        const bool kept = keysKept();
+        keysAll = keysAll && done && kept;
+        keySteps << QStringLiteral("%1: done %2, keys kept %3, drawings %4").arg(what).arg(done).arg(kept)
+                        .arg(panelNow()->layers.at(boat).drawingCount());
+    };
+    keyStep(QStringLiteral("New Frame"), afterNew > 0);
+    l3k::key(Qt::Key_Z, Qt::ControlModifier);
+    settle();
+    keyStep(QStringLiteral("its undo"), panelNow()->layers.at(boat).drawingCount() == 2);
+    {
+        // Control of (l4e1b-1): Duplicate Frame at frame 13 holds drawing 2's art.
+        const bool copied = rp->storyboard->newDrawing(true);
+        pump(200);
+        const int copyInk = inkOf(2);
+        const bool holds = copied && panelNow()->layers.at(boat).drawingCount() == 3 && copyInk == 400
+            && stepText() == QLatin1String("Duplicate Frame");
+        check(QStringLiteral("(l4e1b-1) control: Duplicate Frame at frame 13 instead makes drawing 3 holding drawing 2's art "
+                             "(one undo step \"Duplicate Frame\")"),
+              holds, QStringLiteral("made %1, drawings %2, its art %3 px, step '%4'").arg(copied)
+                         .arg(panelNow()->layers.at(boat).drawingCount()).arg(copyInk).arg(stepText()));
+        keyStep(QStringLiteral("Duplicate Frame"), holds);
+    }
+    l3k::key(Qt::Key_Z, Qt::ControlModifier);
+    settle();
+    keyStep(QStringLiteral("its undo"), panelNow()->layers.at(boat).drawingCount() == 2);
+    keyStep(QStringLiteral("Delete Frame"), rp->storyboard->deleteDrawing(boat, 1) && panelNow()->layers.at(boat).drawingCount() == 1);
+    l3k::key(Qt::Key_Z, Qt::ControlModifier);
+    settle();
+    keyStep(QStringLiteral("its undo"), panelNow()->layers.at(boat).drawingCount() == 2 && inkOf(1) == 400);
+    goTo(12);
+    keyStep(QStringLiteral("New Frame again"), keyClaimed(&rp->window, Qt::Key_N) && panelNow()->layers.at(boat).drawingCount() == 3);
+    pump(200);
+
+    // ---- (l4e1b-4) A BLANK DRAWING STAYS BLANK (feedback item 2, fourth point): frames 13 and 19 show the Boat blank in the
+    // export, the preview and the shot; frame 1 keeps its art (the red drawing at 300, 200).
+    {
+        QStringList seen;
+        bool blank = true;
+        for (int f : {12, 18}) {
+            int e = -1, p = -1, s = -1;
+            inkIn(exportAt(f), boatSide, &e);
+            inkIn(previewAt(f), boatSide, &p);
+            inkIn(filmAt(f), boatSide, &s);
+            blank = blank && e == 0 && p == 0 && s == 0;
+            seen << QStringLiteral("frame %1: export %2, preview %3, shot %4 px").arg(f + 1).arg(e).arg(p).arg(s);
+        }
+        int first = 0;
+        const QPointF at = inkIn(exportAt(0), boatSide, &first);
+        check(QStringLiteral("(l4e1b-4) A BLANK DRAWING STAYS BLANK (feedback item 2, fourth point): with drawing 3 new and "
+                             "blank, the Boat is blank at frames 13 and 19 in the export, the preview and the shot; frame 1 "
+                             "keeps its art (the red drawing at 300, 200)"),
+              blank && first == 400 && closeTo(at, QPointF(300, 200), 1.5),
+              QStringLiteral("%1; frame 1: %2 px at %3").arg(seen.join(QStringLiteral("; "))).arg(first).arg(pointText(at)));
+    }
+
+    // ---- (l4e1b-5) THE ONION SKIN WHERE THE LAYER STANDS (feedback item 2, fifth point; Figma C4-6 section 2, the user's
+    // answer 1): the Onion Skin button pressed the pen's way; in each view the ghost is the pixels the onion skin adds (the
+    // canvas with it against the canvas without it), their middle read back to stage px.
+    press(osButton);
+    const bool onionOn = canvas->isOnionSkinEnabled() && osButton->isChecked();
+    struct Seen
+    {
+        QString how;
+        QPointF ghost, drawing;
+        int ghostPx = 0, drawingPx = 0;
+    };
+    auto look = [&](const QColor &drawingColour) {
+        Seen s;
+        canvas->repaint();
+        const QImage with = canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        s.how = canvas->onionPaintedForTest();
+        canvas->setOnionSkinEnabled(false); // (the canvas's own switch: a picture to compare, not the user's control)
+        canvas->repaint();
+        const QImage without = canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        canvas->setOnionSkinEnabled(true);
+        canvas->repaint();
+        const double dpr = with.devicePixelRatio() > 0.0 ? with.devicePixelRatio() : 1.0;
+        const QTransform back = canvas->viewTransformForTest().inverted();
+        QVector<bool> ghost;
+        l4e::differing(with, without, 30, &ghost);
+        const QPointF g = middleOf(ghost, with.width(), &s.ghostPx);
+        s.ghost = s.ghostPx > 0 ? back.map(g / dpr) : g;
+        const QPointF d = middleOf(colourMask(without, drawingColour), without.width(), &s.drawingPx);
+        s.drawing = s.drawingPx > 0 ? back.map(d / dpr) : d;
+        return s;
+    };
+    auto seenText = [](const char *view, const Seen &s) {
+        return QStringLiteral("%1: '%2', ghost %3 px at %4, drawing %5 px at %6").arg(QLatin1String(view), s.how).arg(s.ghostPx)
+            .arg(pointText(s.ghost)).arg(s.drawingPx).arg(pointText(s.drawing));
+    };
+    {
+        // Frame 13: drawing 3 (blank) under the pen, the ghost drawing 2's (drawn at 200, 300).
+        goTo(12);
+        press(brushBtn);
+        const Seen drawing13 = look(kBlue);
+        press(moveBtn);
+        const Seen move13 = look(kBlue);
+        press(camBtn);
+        const Seen camera13 = look(kBlue);
+        // Frame 7: drawing 2 (drawn at 200, 300) under the pen, the ghost drawing 1's (drawn at 200, 200) - 100 px above it.
+        goTo(6);
+        press(brushBtn);
+        const Seen drawing7 = look(kBlue);
+        press(moveBtn);
+        const Seen move7 = look(kBlue);
+        press(camBtn);
+        const Seen camera7 = look(kBlue);
+        const QPointF above(0.0, -100.0);
+        const bool at13 = drawing13.how == QLatin1String("drawn") && closeTo(drawing13.ghost, QPointF(200, 300))
+            && move13.how == QLatin1String("posed") && closeTo(move13.ghost, QPointF(500, 400))
+            && camera13.how == QLatin1String("posed") && closeTo(camera13.ghost, QPointF(500, 400))
+            && drawing13.ghostPx > 100 && move13.ghostPx > 100 && camera13.ghostPx > 100;
+        const bool at7 = drawing7.how == QLatin1String("drawn") && closeTo(drawing7.drawing, QPointF(200, 300))
+            && closeTo(drawing7.ghost - drawing7.drawing, above) && move7.how == QLatin1String("posed")
+            && closeTo(move7.drawing, QPointF(400, 350)) && closeTo(move7.ghost - move7.drawing, above)
+            && camera7.how == QLatin1String("posed") && closeTo(camera7.drawing, QPointF(400, 350))
+            && closeTo(camera7.ghost - camera7.drawing, above);
+        check(QStringLiteral("(l4e1b-5) THE ONION SKIN WHERE THE LAYER STANDS (feedback item 2, fifth point; Figma C4-6 section "
+                             "2, the user's answer 1): the Onion Skin on (its button pressed), on the Boat at frame 13 - its "
+                             "new drawing blank - the ghost of drawing 2 is where the layer stands at the playhead in the Move "
+                             "tool's view and the Camera tool's (300 px right and 100 down of where it was drawn: 500, 400) "
+                             "and where it was drawn in the Drawing view (200, 300); at frame 7 each view's ghost lines up "
+                             "with the drawing under the pen as drawn (100 px above it), that drawing at 400, 350 in the Move "
+                             "and Camera views and at 200, 300 in the Drawing view"),
+              onionOn && at13 && at7,
+              QStringLiteral("onion %1; frame 13 - %2; %3; %4; frame 7 - %5; %6; %7").arg(onionOn)
+                  .arg(seenText("Drawing view", drawing13), seenText("Move", move13), seenText("Camera", camera13),
+                       seenText("Drawing view", drawing7), seenText("Move", move7), seenText("Camera", camera7)));
+        // Control: the Kite, no keys, at frame 7 - its ghost (drawing 1, drawn at 700, 150) where it was drawn in all three
+        // views, 60 px left of the drawing under the pen (760, 150).
+        rp->storyboard->layerRowClickedForTest(kite);
+        settle();
+        press(brushBtn);
+        const Seen kiteDrawing = look(kKite);
+        press(moveBtn);
+        const Seen kiteMove = look(kKite);
+        press(camBtn);
+        const Seen kiteCamera = look(kKite);
+        const QPointF leftOf(-60.0, 0.0);
+        bool still = panelNow()->activeLayerIndex == kite;
+        for (const Seen *s : {&kiteDrawing, &kiteMove, &kiteCamera})
+            still = still && closeTo(s->ghost, QPointF(700, 150)) && closeTo(s->drawing, QPointF(760, 150))
+                && closeTo(s->ghost - s->drawing, leftOf) && s->ghostPx > 100;
+        check(QStringLiteral("(l4e1b-5) control: on the Kite (no keys) at frame 7 the ghost of drawing 1 is where it was drawn "
+                             "(700, 150) in the Drawing view, the Move tool's and the Camera tool's, 60 px left of the drawing "
+                             "under the pen (760, 150)"),
+              still,
+              QStringLiteral("active %1; %2; %3; %4").arg(panelNow()->activeLayerIndex)
+                  .arg(seenText("Drawing view", kiteDrawing), seenText("Move", kiteMove), seenText("Camera", kiteCamera)));
+        rp->storyboard->layerRowClickedForTest(boat);
+        settle();
+    }
+
+    // ---- (l4e1b-5b) THE MOVE TOOL'S NOTE NAMES THE DRAWING (Figma C4-6 section 2, the user's answer 1): on the Boat, in the
+    // status bar, "drawing 3 of 3" and " (blank)" after the note at frame 13; "drawing 2 of 3" and no "(blank)" at frame 7.
+    {
+        press(moveBtn);
+        goTo(12);
+        canvas->expireNoteForTest();
+        pump(30);
+        const QString note13 = canvas->toolNoteText(), bar13 = canvas->noteBarText();
+        goTo(6);
+        canvas->expireNoteForTest();
+        pump(30);
+        const QString note7 = canvas->toolNoteText(), bar7 = canvas->noteBarText();
+        check(QStringLiteral("(l4e1b-5b) THE MOVE TOOL'S NOTE NAMES THE DRAWING UNDER THE PLAYHEAD (Figma C4-6 section 2): on the "
+                             "Boat at frame 13 the status bar's note says \"drawing 3 of 3\" and ends \" (blank)\"; at frame 7 "
+                             "\"drawing 2 of 3\", with no \"(blank)\""),
+              note13.startsWith(QLatin1String("Boat")) && note13.contains(QLatin1String("frame 13"))
+                  && note13.contains(QLatin1String("drawing 3 of 3")) && note13.endsWith(QLatin1String(" (blank)"))
+                  && bar13 == note13 && note7.contains(QLatin1String("frame 7"))
+                  && note7.contains(QLatin1String("drawing 2 of 3")) && !note7.contains(QLatin1String("(blank)")) && bar7 == note7,
+              QStringLiteral("frame 13: '%1' (bar '%2'); frame 7: '%3' (bar '%4')").arg(note13, bar13, note7, bar7));
+        press(brushBtn);
+    }
+
+    // ---- (l4e1b-3) ... AND SAVE AND REOPEN: the keys, the three drawings (the third blank) and their art come back.
+    {
+        const QString saved = dir + QStringLiteral("/Saved.sankotv");
+        const bool wroteFile = rp->window.saveProjectForTest(saved);
+        pump(200);
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(saved);
+        pump(500);
+        scene = rp->window.scenesForTest().value(0);
+        const bool back = reopened && scene && scene->panels.size() == 1 && panelNow()->layers.size() == 3;
+        keyStep(QStringLiteral("save and reopen"),
+                wroteFile && back && panelNow()->layers.at(boat).drawingCount() == 3 && inkOf(0) == 400 && inkOf(1) == 400
+                    && inkOf(2) == 0);
+        check(QStringLiteral("(l4e1b-3) THE KEYS ARE KEPT (feedback item 2, third point): the Boat's keys - place, turn, size "
+                             "and opacity - are as they were after New Frame (N), Duplicate Frame, Delete Frame, each undo, "
+                             "and save and reopen; its drawings come back with their art and the new one blank"),
+              keysAll, keySteps.join(QStringLiteral("; ")));
+    }
+    SankoOnionSkin::setCount(Side::Before, wasBefore);
+    SankoOnionSkin::setCount(Side::After, wasAfter);
+    rp->storyboard->setPointerDeviceForTest(-1);
+}
+
+// ---- ROUND 4E1b, PART B (Figma C4-6 section 3, the user's answers 3, 4 and 5 of 2026-12-19): IN A 3D SCENE - the Drawing
+// view of a Depth-Tested scene hides what the film hides at the base framing, the card under the pen showing its hidden
+// part at 30 %; a folder's Hide Behind 3D Objects, which its drawings follow; the Depth of a card that sits on a surface
+// greyed, saying why.
+void run4e1bSetPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e1b;
+    using l4e::colourIn;
+    using l4e::differing;
+    out() << "--- (l4e1b) round 4E1b, part B: a 3D scene - the Drawing view of a Depth-Tested scene, a folder's Hide Behind "
+             "3D Objects, the Depth of a card on a surface ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4e1b_set");
+    const QString project = writeRoom(dir);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *brushBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *bar3D = rp->ok ? rp->storyboard->camera3DBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    QToolButton *drawingsButton = bar3D ? bar3D->findChild<QToolButton *>(QStringLiteral("camera3DDrawings")) : nullptr;
+    if (!wrote || !stack || !scene || scene->panels.size() != 1 || !win || !camBtn || !brushBtn || !switch3D || !drawingsButton) {
+        check(QStringLiteral("(l4e1b) the Room opens: one panel, the Camera bar and the 3D camera's bar with its Drawings button"),
+              false, QStringLiteral("figure %1, rig %2, scene %3, Drawings %4").arg(wrote).arg(rp->ok).arg(scene != nullptr)
+                         .arg(drawingsButton != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    DrawingCanvas *canvas = rp->canvas;
+    const int fps = 24;
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto note = [&] { return rp->storyboard->lastNoteForTest(); };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    const QString pictures = qEnvironmentVariable("SANKO_4C2_PICTURES"); // PICTURES, only when asked for (they judge nothing)
+    auto picture = [&](const QImage &image, const QString &name) {
+        if (!pictures.isEmpty())
+            image.save(pictures + QStringLiteral("/l4e1b_") + name + QStringLiteral(".png"));
+    };
+    Panel *panel = scene->panels.at(0);
+    auto indexOf = [&](const char *name) {
+        for (int i = 0; i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == QLatin1String(name))
+                return i;
+        return -1;
+    };
+    auto exported = [&] {
+        const Panel *p = scene->panels.at(0);
+        return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, 0, 0, fps, 0), p->stage(), p->stage().frame, 0.0)
+            .convertToFormat(QImage::Format_RGB32);
+    };
+    auto grab = [&] {
+        canvas->repaint();
+        return canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    };
+    auto quoted = [](const char *name) { return QChar(0x2018) + QString::fromLatin1(name) + QChar(0x2019); };
+    // The Drawings menu (as run4ePass's pickDrawings): opened by a press on its button, an entry picked the pen's way.
+    auto menuUp = [&]() -> QMenu * {
+        auto *m = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        return m && m->objectName() == QLatin1String("camera3DDrawingsMenu") ? m : nullptr;
+    };
+    auto pickDrawings = [&](const QString &name) {
+        l3k::penClick(drawingsButton, QPointF(drawingsButton->rect().center()));
+        l3k::until([&] { return menuUp() != nullptr; }, 60);
+        QPointer<QMenu> menu = menuUp();
+        if (!menu)
+            return false;
+        QAction *entry = nullptr;
+        for (QAction *a : menu->actions())
+            if (a->text() == name)
+                entry = a;
+        if (!entry) {
+            menu->setAttribute(Qt::WA_NoMouseReplay);
+            menu->close();
+            return false;
+        }
+        const QPointF at = QPointF(menu->actionGeometry(entry).center());
+        libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        pump(40);
+        libbox::pointerTo(menu, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+        libbox::pointerTo(menu, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        l3k::until([] { return QApplication::activePopupWidget() == nullptr; }, 60);
+        settle();
+        return true;
+    };
+    // The row of layer `index`, scrolled into view: its name's label (as run4ePass's rowName).
+    auto rowName = [&](int index) -> QLabel * {
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0)
+                row = f;
+        if (!row)
+            return nullptr;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        return row->findChild<QLabel *>(QStringLiteral("layerName"));
+    };
+    // A layer chosen the pen's way: a press on its row's name. `chooseSeen`: what the last one found, when it did not.
+    QString chooseSeen;
+    auto choose = [&](int index) {
+        QLabel *name = rowName(index);
+        if (!name) {
+            chooseSeen = QStringLiteral("no row %1").arg(index);
+            return false;
+        }
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        QWidget *under = QApplication::widgetAt(name->mapToGlobal(at.toPoint()));
+        // The double-click time let pass first: a press on another row within it reached Qt as a double-click and the row
+        // opened its name for renaming (the slice's second run: "keys in QLineEdit").
+        pump(QApplication::doubleClickInterval() + 50);
+        l3k::penClick(name, at);
+        settle();
+        QWidget *keys = QApplication::focusWidget();
+        chooseSeen = QStringLiteral("row %1 '%2': under the press %3 '%4'; active now %5; keys in %6 '%7'").arg(index)
+                         .arg(name->text())
+                         .arg(under ? QString::fromLatin1(under->metaObject()->className()) : QStringLiteral("nothing"))
+                         .arg(under ? under->objectName() : QString()).arg(panel->activeLayerIndex)
+                         .arg(keys ? QString::fromLatin1(keys->metaObject()->className()) : QStringLiteral("nothing"))
+                         .arg(keys ? keys->objectName() : QString());
+        return panel->activeLayerIndex == index;
+    };
+    // An entry of layer `index`'s row menu picked the pen's way (as run4ePass's pickRow).
+    auto pickRow = [&](int index, const QString &entry) {
+        QLabel *name = rowName(index);
+        if (!name)
+            return false;
+        bool menuSeen = false, entrySeen = false, looked = false;
+        QTimer::singleShot(150, name, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            menuSeen = menu != nullptr;
+            QAction *chosen = nullptr;
+            for (QAction *a : menu ? menu->actions() : QList<QAction *>())
+                if (a->text() == entry && a->isEnabled())
+                    chosen = a;
+            entrySeen = chosen != nullptr;
+            looked = true;
+            if (!chosen) {
+                if (menu) {
+                    menu->setAttribute(Qt::WA_NoMouseReplay);
+                    menu->close();
+                }
+                return;
+            }
+            const QPointF at = QPointF(menu->actionGeometry(chosen).center());
+            libbox::pointerTo(menu, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton);
+            libbox::pointerTo(menu, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::LeftButton);
+        });
+        const QPointF at(qMin(12.0, name->width() / 2.0), name->height() / 2.0);
+        libbox::pointerTo(name, at, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton);
+        libbox::pointerTo(name, at, QEvent::MouseButtonRelease, Qt::NoButton, Qt::RightButton);
+        l3k::until([&] { return looked; }, 100);
+        settle();
+        return menuSeen && entrySeen;
+    };
+    struct Entry
+    {
+        bool there = false, on = false, ticked = false;
+        QString tip;
+    };
+    auto entryOf = [&](int index) {
+        Entry e;
+        rp->storyboard->setClipMenuHookForTest([&](QMenu *m) {
+            for (QAction *a : m->actions())
+                if (a->objectName() == QLatin1String("layerMenuHides3D")) {
+                    e.there = true;
+                    e.on = a->isEnabled();
+                    e.ticked = a->isChecked();
+                    e.tip = a->toolTip();
+                }
+        });
+        rp->storyboard->layerContextMenuForTest(index);
+        rp->storyboard->setClipMenuHookForTest({});
+        return e;
+    };
+    auto marked = [&] { // the rows with the mark, by name
+        QStringList names;
+        for (int i = 0; i < panel->layers.size(); ++i) {
+            QFrame *row = gac::rowOf(rp->storyboard, i);
+            if (row && row->findChild<QLabel *>(QStringLiteral("layerHides3DMark")))
+                names << panel->layers.at(i).name;
+        }
+        return names.join(QLatin1Char(','));
+    };
+    // The Depth popover: opened by a layer's depth badge the pen's way (as run4eCardsPass's), a Card button pressed, closed.
+    auto popover = [&]() -> LayerDepthPopover * {
+        LayerDepthPopover *p = rp->storyboard->depthPopoverForTest();
+        return p && p->isVisible() ? p : nullptr;
+    };
+    QString badgeSeen; // the last badge's press: what was under it
+    auto openByBadge = [&](int index) -> LayerDepthPopover * {
+        rowName(index); // the row scrolled into view first
+        QPushButton *b = dppins::badgeOf(rp->storyboard, index);
+        if (!b) {
+            // A layer at Depth 100 % has no badge (the slice's second run: Hero): its row menu's Depth... opens it, as
+            // (l4e-13)'s Sign.
+            const bool picked = pickRow(index, QStringLiteral("Depth..."));
+            l3k::until([&] { return popover() != nullptr; }, 60);
+            pump(60);
+            badgeSeen = QStringLiteral("no badge on row %1: its row menu's Depth... picked %2").arg(index).arg(picked);
+            return popover();
+        }
+        const QPoint global = b->mapToGlobal(b->rect().center());
+        QWidget *under = QApplication::widgetAt(global);
+        badgeSeen = QStringLiteral("badge '%1' at %2,%3, seen %4, under it %5 '%6'")
+                        .arg(b->text()).arg(global.x()).arg(global.y()).arg(!b->visibleRegion().isEmpty())
+                        .arg(under ? QString::fromLatin1(under->metaObject()->className()) : QStringLiteral("nothing"))
+                        .arg(under ? under->objectName() : QString());
+        l3k::penClick(b, QPointF(b->rect().center()));
+        l3k::until([&] { return popover() != nullptr; }, 60);
+        pump(60);
+        return popover();
+    };
+    auto closePopover = [&] {
+        if (LayerDepthPopover *p = popover()) {
+            p->setAttribute(Qt::WA_NoMouseReplay);
+            p->close();
+        }
+        settle();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+    };
+    auto pressCard = [&](int way) {
+        LayerDepthPopover *p = popover();
+        QAbstractButton *b = p ? p->cardButtonForTest(way) : nullptr;
+        if (!b)
+            return false;
+        l3k::penClick(b, QPointF(b->rect().center()));
+        settle();
+        return true;
+    };
+    // The pen on the canvas through the window system (as (l4c)'s), and a frame point - its pixels from its centre - there.
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto penTap = [&](const QPointF &at) {
+        pen(at, Qt::NoButton);
+        pen(at, Qt::LeftButton);
+        pen(at, Qt::NoButton);
+        settle();
+    };
+    auto onCanvas = [&](const QPointF &fromCentre) {
+        const QPolygonF q = canvas->shotCameraQuadForTest();
+        if (q.size() < 4)
+            return QPointF();
+        const QPointF centre = (q.at(0) + q.at(1) + q.at(2) + q.at(3)) / 4.0;
+        return centre + (q.at(1) - q.at(0)) * (fromCentre.x() / l3::kFrame.width())
+            + (q.at(3) - q.at(0)) * (fromCentre.y() / l3::kFrame.height());
+    };
+
+    // THE SET: the Camera tool and the frame in view, scene 1 switched to 3D with the Camera bar's switch, the figure
+    // imported at its real size, 5 m away, just above the paper - below the Wall, Hero and the folder Pair.
+    press(camBtn);
+    {
+        const QSize fr = panel->stage().frame;
+        const double scale = qMin(0.6 * canvas->width() / fr.width(), 0.7 * canvas->height() / fr.height());
+        canvas->placeViewForTest(scale, panel->stage().frameCentre(), QPointF(canvas->width() / 2.0, canvas->height() / 2.0));
+    }
+    press(switch3D);
+    bool set = scene->camera.is3D && rp->storyboard->importModelFile(figure);
+    pump(300);
+    const int iStatue = set ? panel->activeLayerIndex : -1;
+    if (set)
+        panel->layers[iStatue].name = QStringLiteral("Statue");
+    rp->storyboard->rebuildLayerPanelForTest();
+    settle();
+    const int iWall = indexOf("Wall"), iHero = indexOf("Hero"), iLeft = indexOf("Left"), iPair = indexOf("Pair");
+    set = set && iStatue == 1 && iWall == 2 && iHero == 3 && iLeft == 4 && iPair == 5 && !scene->camera.depthTested;
+    check(QStringLiteral("(l4e1b) the set is made: scene 1 switched to the 3D camera (Layer Order), the statue 5 m away just "
+                         "above the paper, below the Wall, Hero and the folder Pair with Left"),
+          set, QStringLiteral("statue %1, Wall %2, Hero %3, Left %4, Pair %5, Depth-Tested %6").arg(iStatue).arg(iWall).arg(iHero)
+                   .arg(iLeft).arg(iPair).arg(scene->camera.depthTested));
+    if (!set) {
+        rp->storyboard->setPointerDeviceForTest(-1);
+        finish();
+        return;
+    }
+    const QImage orderShot = exported();
+
+    // ---- (l4e1b-6) THE DRAWING VIEW OF A DEPTH-TESTED SCENE (Figma C4-6 section 3, the user's answer 5): with the Brush,
+    // in a Depth-Tested scene the canvas hides what the film hides at the base framing - where the statue stands in front
+    // of the Wall and Left, the statue shows - and the card under the pen shows its hidden part at 30 %. Controls: in Layer
+    // Order the Drawing view is as before (nothing hidden, the Wall whole with it under the pen); Hero, clear of the
+    // statue, is the same; the hidden parts are not worked out again for a stroke, only when the set changes.
+    QImage testedShot;
+    {
+        press(brushBtn);
+        const bool heroChosen = choose(iHero);
+        const int buildsOrder = canvas->drawingHiddenBuildsForTest();
+        const QImage orderHero = grab();
+        const bool noneHidden = canvas->drawingHiddenForTest().isEmpty();
+        const bool wallChosen = choose(iWall);
+        const QString wallChoice = chooseSeen;
+        const QImage orderWall = grab();
+        const bool orderBuildsSame = canvas->drawingHiddenBuildsForTest() == buildsOrder;
+        press(camBtn);
+        const bool picked = pickDrawings(QStringLiteral("Depth-Tested"));
+        testedShot = exported();
+        press(brushBtn);
+        const bool heroAgain = choose(iHero);
+        const QImage testedHero = grab();
+        const QHash<int, QRegion> hiddenNow = canvas->drawingHiddenForTest();
+        const bool wallAgain = choose(iWall);
+        const QImage testedWall = grab();
+        picture(orderHero, QStringLiteral("drawing_view_layer_order"));
+        picture(testedHero, QStringLiteral("drawing_view_depth_tested"));
+        picture(testedWall, QStringLiteral("drawing_view_depth_tested_wall_under_pen"));
+        // Where the statue stands in front of the Wall and Left: the canvas's pixels Depth-Tested changes.
+        QVector<bool> statue;
+        const int changed = differing(orderHero, testedHero, 30, &statue);
+        const int coveredBefore = colourIn(orderHero, statue, l4e::kWall) + colourIn(orderHero, statue, kLeft),
+                  coveredAfter = colourIn(testedHero, statue, l4e::kWall) + colourIn(testedHero, statue, kLeft);
+        QVector<bool> all(orderHero.width() * orderHero.height(), true);
+        const int heroBefore = colourIn(orderHero, all, l4e::kHero), heroAfter = colourIn(testedHero, all, l4e::kHero);
+        check(QStringLiteral("(l4e1b-6) THE DRAWING VIEW OF A DEPTH-TESTED SCENE HIDES WHAT THE FILM HIDES (Figma C4-6 section "
+                             "3, the user's answer 5): with the Brush, Depth-Tested picked in the Drawings menu, the canvas "
+                             "shows the statue where it stands in front of the Wall and Left (the Wall's and Left's colours "
+                             "there in Layer Order, the statue's now); Hero, clear of it, is the same"),
+              heroChosen && picked && scene->camera.depthTested && heroAgain && changed > 1000
+                  && coveredBefore > changed * 9 / 10 && coveredAfter < changed * 3 / 100 && heroBefore > 1000
+                  && qAbs(heroAfter - heroBefore) <= heroBefore / 100 && hiddenNow.contains(iWall),
+              QStringLiteral("Hero chosen %1, Depth-Tested picked %2 (%3), Hero again %4; changed %5 px: the Wall's and Left's "
+                             "there %6 before, %7 after; Hero %8 -> %9 px; hidden layers now %10")
+                  .arg(heroChosen).arg(picked).arg(scene->camera.depthTested).arg(heroAgain).arg(changed).arg(coveredBefore)
+                  .arg(coveredAfter).arg(heroBefore).arg(heroAfter).arg(hiddenNow.size()));
+        // THE CARD UNDER THE PEN: where the Wall shows whole in Layer Order and the statue hides it, the Wall under the pen
+        // is the Wall at 30 % over the statue - (shown - statue) / (Wall - statue) about 0.3, in the channel they differ most.
+        // Measured on the pixels 2 px or more inside the hidden part's edge: the statue's edge is soft and the hidden part's
+        // edge is where the mask is half, so a pixel on it is part statue, part Wall (the slice's second run counted them too:
+        // mean 0.280, 472 of 590 px within the band). The edge ring is counted apart and printed.
+        QVector<bool> wallHidden(statue.size(), false);
+        const QVector<bool> wallSeen = colourMask(orderHero, l4e::kWall, 24);
+        for (int i = 0; i < statue.size(); ++i)
+            wallHidden[i] = statue.at(i) && wallSeen.at(i);
+        const int tw = testedHero.width(), th = testedHero.height();
+        auto inner = [&](int i) {
+            const int x = i % tw, y = i / tw;
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) {
+                    const int xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= tw || yy >= th || !wallHidden.at(yy * tw + xx))
+                        return false;
+                }
+            return true;
+        };
+        int wallPx = 0, near30 = 0, edgePx = 0, edgeNear30 = 0;
+        double sum = 0.0;
+        for (int i = 0; i < statue.size(); ++i) {
+            if (!wallHidden.at(i))
+                continue;
+            const int x = i % tw, y = i / tw;
+            const QRgb s = testedHero.pixel(x, y), p = testedWall.pixel(x, y);
+            const int dr = l4e::kWall.red() - qRed(s), dg = l4e::kWall.green() - qGreen(s), db = l4e::kWall.blue() - qBlue(s);
+            double f = 0.0;
+            if (qAbs(dr) >= qAbs(dg) && qAbs(dr) >= qAbs(db) && dr != 0)
+                f = double(qRed(p) - qRed(s)) / dr;
+            else if (qAbs(dg) >= qAbs(db) && dg != 0)
+                f = double(qGreen(p) - qGreen(s)) / dg;
+            else if (db != 0)
+                f = double(qBlue(p) - qBlue(s)) / db;
+            const int within = f > 0.2 && f < 0.4 ? 1 : 0;
+            if (inner(i)) {
+                ++wallPx;
+                sum += f;
+                near30 += within;
+            } else {
+                ++edgePx;
+                edgeNear30 += within;
+            }
+        }
+        const double mean = wallPx > 0 ? sum / wallPx : -1.0;
+        const int hiddenPx = wallPx + edgePx;
+        const int wholeUnderPen = colourIn(orderWall, wallHidden, l4e::kWall);
+        check(QStringLiteral("(l4e1b-6) THE CARD UNDER THE PEN SHOWS ITS HIDDEN PART AT 30 % (the user's answer 5): with the "
+                             "Wall chosen (a press on its row), where the statue hides it the canvas shows the Wall at 30 % "
+                             "over the statue"),
+              wallAgain && wallPx > 300 && mean > 0.25 && mean < 0.35 && near30 >= wallPx * 95 / 100,
+              QStringLiteral("Wall chosen %1; %2 px of the Wall hidden, %3 of them 2 px or more inside its edge; (shown - statue) "
+                             "/ (Wall - statue) there: mean %4, within 0.2..0.4 at %5 px; on the edge within at %6 of %7 px")
+                  .arg(wallAgain).arg(hiddenPx).arg(wallPx).arg(mean, 0, 'f', 3).arg(near30).arg(edgeNear30).arg(edgePx));
+        check(QStringLiteral("(l4e1b-6) control: in Layer Order the Drawing view is as before - nothing hidden and never worked "
+                             "out, the Wall whole where the statue stands behind it, with Hero or the Wall under the pen"),
+              wallChosen && noneHidden && orderBuildsSame && hiddenPx > 0 && wholeUnderPen >= hiddenPx * 98 / 100,
+              QStringLiteral("Wall chosen %1 (%2), nothing hidden %3, never worked out %4; the Wall whole under the pen at %5 of "
+                             "%6 px")
+                  .arg(wallChosen).arg(wallChoice).arg(noneHidden).arg(orderBuildsSame).arg(wholeUnderPen).arg(hiddenPx));
+        // NOT FOR A STROKE: a stroke on Hero (the pen, through the window system) changes its art and the hidden parts are
+        // not worked out again; the Wall's Depth changed, they are (control).
+        choose(iHero);
+        const int buildsBefore = canvas->drawingHiddenBuildsForTest(), drawnBefore = host.hiddenDrawnForTest();
+        const QImage heroArt = panel->layers.at(iHero).image;
+        const QTransform view = canvas->viewTransformForTest();
+        const QPointF a = view.map(QPointF(100.0, 330.0)), b = view.map(QPointF(140.0, 390.0));
+        pen(a, Qt::NoButton);
+        pen(a, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            pen(a + (b - a) * (i / 6.0), Qt::LeftButton);
+        pen(b, Qt::NoButton);
+        canvas->flushPaintCommit();
+        settle();
+        grab();
+        const bool stroked = panel->layers.at(iHero).image != heroArt;
+        const int buildsStroke = canvas->drawingHiddenBuildsForTest(), drawnStroke = host.hiddenDrawnForTest();
+        panel->layers[iWall].parallax = 0.45; // (the Depth's own popover is (l4e-10)'s and (dp)'s: here the set changed)
+        grab();
+        const int buildsDepth = canvas->drawingHiddenBuildsForTest(), drawnDepth = host.hiddenDrawnForTest();
+        panel->layers[iWall].parallax = 0.5;
+        grab();
+        check(QStringLiteral("(l4e1b-6) NOT FOR A STROKE: a stroke on Hero (the pen on the canvas) changes its art and the hidden "
+                             "parts are not worked out again"),
+              stroked && buildsStroke == buildsBefore && drawnStroke == drawnBefore,
+              QStringLiteral("stroked %1; worked out %2 -> %3, the film's renderer asked %4 -> %5").arg(stroked).arg(buildsBefore)
+                  .arg(buildsStroke).arg(drawnBefore).arg(drawnStroke));
+        check(QStringLiteral("(l4e1b-6) control: the Wall's Depth changed, they are worked out again, once"),
+              buildsDepth == buildsStroke + 1 && drawnDepth == drawnStroke + 1,
+              QStringLiteral("worked out %1 -> %2, the renderer asked %3 -> %4").arg(buildsStroke).arg(buildsDepth)
+                  .arg(drawnStroke).arg(drawnDepth));
+    }
+
+    // ---- (l4e1b-7) A FOLDER'S HIDE BEHIND 3D OBJECTS (Figma C4-6 section 3, the user's answer 4): the folder Pair's row has
+    // the entry, ticked by the scene's Depth-Tested; Left's row has it greyed, saying it follows its folder; the mark on
+    // every row that hides. Unticked the pen's way: one undo step, the grey note, Pair and Left without the mark, and Left
+    // on top of the statue in the film - its own choice untouched. Undo puts it back. Saved and reopened, the folder keeps
+    // it. Controls: the Wall, in no folder, keeps the scene's choice; Hero's entry is its own.
+    {
+        QVector<bool> statueInFilm;
+        const int filmChanged = differing(orderShot, testedShot, 30, &statueInFilm);
+        const int leftOrder = colourIn(orderShot, statueInFilm, kLeft);
+        const Entry pair = entryOf(iPair), left = entryOf(iLeft), hero = entryOf(iHero);
+        const QString marksBefore = marked();
+        const int leftHiddenBefore = colourIn(exported(), statueInFilm, kLeft);
+        const int base = stack->index();
+        rp->storyboard->clearNoteForTest();
+        const bool picked = pickRow(iPair, QStringLiteral("Hide Behind 3D Objects"));
+        const QString said = note();
+        const bool oneStep = stack->index() == base + 1 && stepText() == QLatin1String("Hide Behind 3D Objects");
+        const int pairOwn = panel->layers.at(iPair).hides3D, leftOwn = panel->layers.at(iLeft).hides3D,
+                  wallOwn = panel->layers.at(iWall).hides3D;
+        const QString marksAfter = marked();
+        const Entry leftAfter = entryOf(iLeft);
+        const QImage onTop = exported();
+        picture(onTop, QStringLiteral("film_folder_on_top"));
+        const int leftOnTop = colourIn(onTop, statueInFilm, kLeft), wallOnTop = colourIn(onTop, statueInFilm, l4e::kWall);
+        check(QStringLiteral("(l4e1b-7) A FOLDER'S HIDE BEHIND 3D OBJECTS (Figma C4-6 section 3, the user's answer 4): in the "
+                             "Depth-Tested scene the folder Pair's row menu has the entry, ticked; Left's has it greyed, its "
+                             "tooltip \"'Left' follows its folder 'Pair'\"; Hero's is its own; every row that hides has the "
+                             "mark (Wall, Hero, Left, Pair)"),
+              pair.there && pair.on && pair.ticked && left.there && !left.on && left.ticked
+                  && left.tip == quoted("Left") + QStringLiteral(" follows its folder ") + quoted("Pair") && hero.there
+                  && hero.on && hero.ticked && marksBefore == QLatin1String("Wall,Hero,Left,Pair"),
+              QStringLiteral("Pair: there %1 on %2 ticked %3; Left: there %4 on %5 ticked %6 '%7'; Hero: on %8 ticked %9; marks "
+                             "'%10'")
+                  .arg(pair.there).arg(pair.on).arg(pair.ticked).arg(left.there).arg(left.on).arg(left.ticked).arg(left.tip)
+                  .arg(hero.on).arg(hero.ticked).arg(marksBefore));
+        check(QStringLiteral("(l4e1b-7) UNTICKED ON THE FOLDER'S ROW, the pen's way: one undo step \"Hide Behind 3D Objects\", "
+                             "the grey note \"'Pair''s drawings stay on top of 3D objects\"; the folder's own choice set, Left's "
+                             "untouched; Pair and Left lose the mark, Left's greyed entry unticked; the film shows Left on top "
+                             "of the statue where it hid behind it"),
+              picked && oneStep && said == quoted("Pair") + QStringLiteral("'s drawings stay on top of 3D objects")
+                  && pairOwn == 0 && leftOwn == -1 && marksAfter == QLatin1String("Wall,Hero") && leftAfter.there
+                  && !leftAfter.on && !leftAfter.ticked && filmChanged > 2000 && leftOrder > 1000
+                  && leftHiddenBefore < leftOrder / 50 && leftOnTop >= leftOrder * 98 / 100,
+              QStringLiteral("picked %1, one step %2 ('%3'), note '%4'; Pair's own %5, Left's %6; marks '%7'; Left's entry on %8 "
+                             "ticked %9; Left where the statue is: Layer Order %10 px, hidden %11, on top %12 px")
+                  .arg(picked).arg(oneStep).arg(stepText(), said).arg(pairOwn).arg(leftOwn).arg(marksAfter).arg(leftAfter.on)
+                  .arg(leftAfter.ticked).arg(leftOrder).arg(leftHiddenBefore).arg(leftOnTop));
+        check(QStringLiteral("(l4e1b-7) control: the Wall, in no folder, keeps the scene's choice - still hidden where the "
+                             "statue stands in front of it"),
+              wallOwn == -1 && wallOnTop < filmChanged / 50,
+              QStringLiteral("the Wall's own %1; its pixels where the statue is %2 of %3").arg(wallOwn).arg(wallOnTop)
+                  .arg(filmChanged));
+        l3k::key(Qt::Key_Z, Qt::ControlModifier);
+        settle();
+        const bool undone = panel->layers.at(iPair).hides3D == -1 && marked() == QLatin1String("Wall,Hero,Left,Pair")
+            && colourIn(exported(), statueInFilm, kLeft) < leftOrder / 50;
+        l3k::key(Qt::Key_Y, Qt::ControlModifier);
+        settle();
+        const bool redone = panel->layers.at(iPair).hides3D == 0 && marked() == QLatin1String("Wall,Hero");
+        check(QStringLiteral("(l4e1b-7) UNDO puts the folder's choice back (Left hidden again in the film, the marks back); "
+                             "redo sets it again"),
+              undone && redone, QStringLiteral("undone %1, redone %2 (marks '%3')").arg(undone).arg(redone).arg(marked()));
+    }
+
+    // ---- (l4e1b-8) THE DEPTH OF A CARD ON A SURFACE IS GREYED (Figma C4-6 section 3, the user's answer 3): Hero put on the
+    // statue's front the pen's way (On a Surface, then a press on the face), its Depth popover - opened by its badge, or by
+    // its row menu's Depth... while it has none (at 100 %) - has
+    // the slider and the field greyed, their tooltip "'Hero' sits on a surface: its place is the surface's"; the keyboard is
+    // in the popover, not the field; a press on the slider moves nothing; Esc closes it. The slider greyed has no dragger.
+    // Control: the Wall, standing, has them live, the keyboard in the field.
+    {
+        const int hero = indexOf("Hero"), wall = indexOf("Wall");
+        LayerDepthPopover *before = openByBadge(hero);
+        const QString firstBadge = badgeSeen;
+        SankoStandardSlider *liveSlider = before ? before->sliderForTest() : nullptr;
+        const QImage liveLook = liveSlider ? liveSlider->grab().toImage().convertToFormat(QImage::Format_RGB32) : QImage();
+        const bool liveBefore = liveSlider && liveSlider->isEnabled();
+        closePopover();
+        press(brushBtn);
+        openByBadge(hero);
+        const bool pressed = pressCard(3);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        penTap(onCanvas(QPointF(20.0, 30.0))); // the frame's pixels from its centre: on the statue's front
+        const bool onSurface = panel->layers.at(hero).cardWay == 3;
+        const double depthBefore = panel->layers.at(hero).parallax;
+        const int stepsBefore = stack->index();
+        LayerDepthPopover *pop = openByBadge(hero);
+        SankoStandardSlider *slider = pop ? pop->sliderForTest() : nullptr;
+        QLineEdit *field = pop ? pop->findChild<QLineEdit *>(QStringLiteral("layerDepthField")) : nullptr;
+        const QString why = quoted("Hero") + QStringLiteral(" sits on a surface: its place is the surface's");
+        const QString wayShown = pop ? pop->cardWayForTest() : QString();
+        const bool greyed = slider && field && !slider->isEnabled() && !field->isEnabled() && slider->toolTip() == why
+            && field->toolTip() == why;
+        QWidget *keys = QApplication::focusWidget();
+        const bool keysInPopover = pop && keys && (keys == pop || pop->isAncestorOf(keys)) && keys != field;
+        const QImage offLook = slider ? slider->grab().toImage().convertToFormat(QImage::Format_RGB32) : QImage();
+        if (pop)
+            picture(pop->grab().toImage(), QStringLiteral("depth_popover_on_a_surface"));
+        if (slider)
+            l3k::penClick(slider, QPointF(slider->width() * 0.25, slider->height() - 8.0));
+        settle();
+        const bool still = panel->layers.at(hero).parallax == depthBefore && stack->index() == stepsBefore;
+        l3k::key(Qt::Key_Escape);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        const bool closed = popover() == nullptr;
+        // The dragger: the #b3b3b3 pixels the live slider has and the greyed one has not (both at the same Depth).
+        auto light = [](const QImage &image) {
+            int n = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const QRgb p = image.pixel(x, y);
+                    n += qAbs(qRed(p) - 0xb3) <= 8 && qAbs(qGreen(p) - 0xb3) <= 8 && qAbs(qBlue(p) - 0xb3) <= 8 ? 1 : 0;
+                }
+            return n;
+        };
+        const double dpr = liveLook.devicePixelRatio() > 0.0 ? liveLook.devicePixelRatio() : 1.0;
+        const int liveLight = light(liveLook), offLight = light(offLook);
+        check(QStringLiteral("(l4e1b-8) THE DEPTH OF A CARD ON A SURFACE IS GREYED (Figma C4-6 section 3, the user's answer 3): "
+                             "Hero put on the statue's front the pen's way, its Depth popover (opened by its badge or its row "
+                             "menu) shows On a "
+                             "Surface with the slider and the field greyed, their tooltip \"'Hero' sits on a surface: its "
+                             "place is the surface's\"; the keyboard is in the popover, not the field; a press on the slider "
+                             "moves nothing; Esc closes it; the greyed slider has no dragger"),
+              liveBefore && pressed && onSurface && wayShown == QLatin1String("On a Surface") && greyed && keysInPopover
+                  && still && closed && liveLight - offLight >= int(150 * dpr * dpr),
+              QStringLiteral("live before %1 (%2); On a Surface pressed %3, on the face %4, shown '%5'; greyed %6 (slider '%7'); "
+                             "keys in %8 '%9'; still %10; Esc closed %11; light grey %12 px live, %13 greyed")
+                  .arg(liveBefore).arg(firstBadge).arg(pressed).arg(onSurface).arg(wayShown).arg(greyed)
+                  .arg(slider ? slider->toolTip() : QString())
+                  .arg(keys ? QString::fromLatin1(keys->metaObject()->className()) : QStringLiteral("nothing"))
+                  .arg(keys ? keys->objectName() : QString()).arg(still).arg(closed).arg(liveLight).arg(offLight));
+        LayerDepthPopover *wallPop = openByBadge(wall);
+        SankoStandardSlider *wallSlider = wallPop ? wallPop->sliderForTest() : nullptr;
+        QLineEdit *wallField = wallPop ? wallPop->findChild<QLineEdit *>(QStringLiteral("layerDepthField")) : nullptr;
+        const bool live = wallSlider && wallField && wallSlider->isEnabled() && wallField->isEnabled()
+            && wallSlider->toolTip().isEmpty() && wallField->toolTip().isEmpty();
+        const bool fieldKeys = l3k::until([&] { return wallField && QApplication::focusWidget() == wallField; }, 40);
+        l3k::key(Qt::Key_Escape);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        const bool wallClosed = popover() == nullptr;
+        if (!wallClosed)
+            closePopover();
+        check(QStringLiteral("(l4e1b-8) control: the Wall, standing - its slider and field live, no tooltip, the keyboard in "
+                             "the field; Esc closes it"),
+              wallPop && live && fieldKeys && wallClosed,
+              QStringLiteral("opened %1, live %2, keys in the field %3, closed %4").arg(wallPop != nullptr).arg(live)
+                  .arg(fieldKeys).arg(wallClosed));
+    }
+
+    // ---- (l4e1b-8b) ESC CLOSES THE DEPTH POPOVER AND LEAVES NO PRESS BEHIND: the Wall's popover was opened by its badge -
+    // the pen's press there, outside the popover - and closed with Esc just above. The next click that closes a menu over the
+    // canvas does not reach it: with the Brush, no stroke; control: the same click with no menu open paints, one undo step.
+    // (Found by (ct), run after this pass: "Move Camera". A Qt::Popup closed while the last press was outside it has Qt
+    // replay the next press that closes a popup; the mend, LayerDepthPopover::keyPressEvent, is the Ease popover's of round
+    // 4D, and this check is (l4d-2)'s - with the Brush, as the camera's frame fills this set's art: with Stay inside artwork
+    // a drag of it moves nothing, and its control made no step, the slice's fourth run.)
+    {
+        press(camBtn); // the frame, where the Camera tool has it; then the Brush
+        const QRectF frame = canvas->shotCameraQuadForTest().boundingRect();
+        press(brushBtn);
+        const int steps = stack->index();
+        const QPointF mid(frame.left() + frame.width() * 0.15, frame.center().y());
+        const QPointF g0 = QPointF(canvas->mapToGlobal(mid.toPoint())), g1 = g0 + QPointF(40, 0);
+        auto mouse = [&](QWindow *to, const QPointF &global, QEvent::Type type, Qt::MouseButtons buttons) {
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+                to, global - QPointF(to->mapToGlobal(QPoint(0, 0))), global, buttons, Qt::LeftButton, type);
+        };
+        auto backTo = [&](int index) {
+            while (stack->index() > index)
+                stack->undo();
+            settle();
+        };
+        QMenu menu(canvas);
+        menu.addAction(QStringLiteral("Show Grid"));
+        menu.popup(canvas->mapToGlobal(QPoint(12, 12)));
+        pump(120);
+        const bool opened = menu.isVisible();
+        mouse(menu.windowHandle(), g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        pump(60);
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        const bool closed = !menu.isVisible();
+        const int after = stack->index();
+        const QString afterStep = after != steps ? stepText() : QString();
+        backTo(steps);
+        pump(QApplication::doubleClickInterval() + 50);
+        mouse(win, g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        const int plain = stack->index();
+        const QString plainStep = plain != steps ? stepText() : QString();
+        backTo(steps);
+        pump(QApplication::doubleClickInterval() + 50);
+        check(QStringLiteral("(l4e1b-8b) ESC CLOSES THE DEPTH POPOVER AND LEAVES NO PRESS BEHIND: after the Wall's popover, "
+                             "opened by its badge, was closed with Esc, the next click that closes a menu over the canvas does "
+                             "not reach it - with the Brush, no stroke; control: the same click with no menu open paints, one "
+                             "undo step"),
+              opened && closed && after == steps && plain == steps + 1,
+              QStringLiteral("opened %1, closed %2, steps %3 then %4 '%5', with no menu %6 '%7'").arg(opened).arg(closed)
+                  .arg(steps).arg(after).arg(afterStep).arg(plain).arg(plainStep));
+    }
+
+    // ---- (l4e1b-7) ... SAVED AND REOPENED, the folder keeps its choice - "hides3D": false on Pair and none on Left - and
+    // Left follows it again.
+    {
+        const QString saved = dir + QStringLiteral("/Saved.sankotv");
+        const bool ok = rp->window.saveProjectForTest(saved);
+        pump(200);
+        const QJsonObject root = lmui::manifestOf(saved);
+        const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
+        const bool written = ok && objects.value(QStringLiteral("Pair")).value(QStringLiteral("hides3D")) == QJsonValue(false)
+            && !objects.value(QStringLiteral("Left")).contains(QStringLiteral("hides3D"));
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(saved);
+        pump(500);
+        scene = rp->window.scenesForTest().value(0);
+        panel = scene ? scene->panels.value(0) : nullptr;
+        const bool readBack = reopened && panel && indexOf("Pair") >= 0 && indexOf("Left") >= 0
+            && panel->layers.at(indexOf("Pair")).hides3D == 0 && panel->layers.at(indexOf("Left")).hides3D == -1
+            && shotcam::hides3DOf(*panel, panel->layers.at(indexOf("Left"))) == 0;
+        check(QStringLiteral("(l4e1b-7) SAVED AND REOPENED the folder keeps its choice - \"hides3D\": false on Pair and none on "
+                             "Left - and Left follows it again"),
+              written && readBack,
+              QStringLiteral("written %1 (Pair '%2'), reopened %3, read back %4").arg(written)
+                  .arg(QString::fromUtf8(QJsonDocument(objects.value(QStringLiteral("Pair"))).toJson(QJsonDocument::Compact)))
+                  .arg(reopened).arg(readBack));
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
+// ---- ROUND 4E1b, PART C (Figma C4-7, approved 2026-12-19 with the user's answers 1-3): TOP VIEW CHOOSES. A press on a card
+// or a 3D model on the plan selects its layer in the Layers panel, the list scrolled to its row; a card of a closed folder
+// opens it; Ctrl adds or takes away and drags nothing; a press on one of several selected keeps them all and drags only it,
+// and a click without a move then selects it alone; a locked layer is selected and still refuses a drag; a press on the
+// camera, a key's point or the floor leaves the selection as it is; what is selected has a white 2 px line on the plan (the
+// pointer's purple stays, and a selected thing under the pointer shows both). Every press is the pen's, through the window
+// system; no check is judged by the clock.
+void run4e1bTopViewPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e1b;
+    using shotcam::Vec3;
+    using View = DrawingCanvas::SetView;
+    out() << "--- (l4e1b) round 4E1b, part C: Top View chooses (Figma C4-7) ---" << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4e1b_top");
+    const QString project = writeTopSet(dir);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *bar3D = rp->ok ? rp->storyboard->camera3DBarForTest() : nullptr;
+    QToolButton *topView = bar3D ? bar3D->findChild<QToolButton *>(QStringLiteral("camera3DTopView")) : nullptr;
+    auto *list = rp->ok ? rp->storyboard->findChild<QScrollArea *>(QStringLiteral("layerList")) : nullptr;
+    if (!wrote || !stack || !scene || scene->panels.size() != 1 || !win || !camBtn || !topView || !list) {
+        check(QStringLiteral("(l4e1b-t) the fixture opens: one 3D panel, the Camera tool, the 3D camera's bar with Top View and "
+                             "the Layers list"),
+              false, QStringLiteral("figure %1, rig %2, scene %3, Top View %4, list %5").arg(wrote).arg(rp->ok)
+                         .arg(scene != nullptr).arg(topView != nullptr).arg(list != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    DrawingCanvas *canvas = rp->canvas;
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto backTo = [&](int steps) {
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+    };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    auto note = [&] { return canvas->noteBarText(); };
+    Qt::KeyboardModifiers held = Qt::NoModifier;
+    auto pen = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, held);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    // A press of the pen at `at`, moved by `by` in six steps (none: a click), and let go; the double-click time let pass
+    // first, so that no press is read as a double-click.
+    auto tap = [&](const QPointF &at, const QPointF &by = QPointF()) {
+        pump(QApplication::doubleClickInterval() + 50);
+        pen(at, Qt::NoButton);
+        pen(at, Qt::LeftButton);
+        if (!by.isNull())
+            for (int i = 1; i <= 6; ++i)
+                pen(at + by * (i / 6.0), Qt::LeftButton);
+        pen(at + by, Qt::NoButton);
+        settle();
+    };
+    Panel *panel = scene->panels.at(0);
+    auto indexOf = [&](const char *name) {
+        for (int i = 0; i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == QLatin1String(name))
+                return i;
+        return -1;
+    };
+    auto idOf = [&](const char *name) {
+        const int i = indexOf(name);
+        return i >= 0 ? panel->layers.at(i).id : QString();
+    };
+    auto world = [&] { return shotcam::sceneWorld(*scene); };
+    auto plan = [&](const Vec3 &p) { return canvas->setPointForTest(p); };
+    const double at0 = shotcam::panelAt(0, 24);
+    auto ends = [&](const char *name, QPointF *a, QPointF *b) { // a card's two ends on the plan
+        const int i = indexOf(name);
+        Vec3 l, r;
+        if (i < 0 || !shotcam::cardEnds(*panel, panel->layers.at(i), at0, world(), &l, &r))
+            return false;
+        *a = plan(l);
+        *b = plan(r);
+        return true;
+    };
+    auto cardMid = [&](const char *name) {
+        QPointF a, b;
+        return ends(name, &a, &b) ? (a + b) / 2.0 : QPointF(-1e6, -1e6);
+    };
+    auto cardBox = [&](const char *name) { // its bar, the white line and the purple ring
+        QPointF a, b;
+        return ends(name, &a, &b) ? QRectF(a, b).normalized().adjusted(-9.0, -9.0, 9.0, 9.0) : QRectF();
+    };
+    auto modelPlace = [&](const char *name) {
+        const int i = indexOf(name);
+        Vec3 place(1e9, 0.0, 0.0);
+        if (i >= 0)
+            shotcam::layerPlace(*panel, panel->layers.at(i), at0, world(), true, Vec3(), &place);
+        return place;
+    };
+    auto modelBoxOf = [&](const char *name) { // its feet's hull on the plan, and the lines about it
+        const int i = indexOf(name);
+        Vec3 corners[8];
+        QRectF box;
+        if (i >= 0 && shotcam::modelBox(*panel, panel->layers.at(i), at0, world(), corners))
+            for (const Vec3 &c : corners)
+                box = box.united(QRectF(plan(c), QSizeF(0.01, 0.01)));
+        return box.isNull() ? box : box.adjusted(-9.0, -9.0, 9.0, 9.0);
+    };
+    auto grab = [&] {
+        canvas->repaint();
+        return canvas->grab().toImage();
+    };
+    auto white = [&](const QImage &of, const QRectF &box) {
+        const double d = of.devicePixelRatio();
+        return whiteIn(of, QRectF(box.topLeft() * d, box.size() * d).toAlignedRect());
+    };
+    auto colourAt = [&](const QImage &of, const QPointF &p) {
+        const QPoint px = (p * of.devicePixelRatio()).toPoint();
+        return of.valid(px) ? of.pixelColor(px) : QColor();
+    };
+    auto purpleAbout = [&](const QImage &of, const QPointF &p, int reach) { // pixels of the accent about a place
+        int n = 0;
+        for (int y = -reach; y <= reach; ++y)
+            for (int x = -reach; x <= reach; ++x) {
+                const QColor c = colourAt(of, p + QPointF(x, y));
+                n += c.isValid() && qAbs(c.red() - 0x7c) <= 40 && qAbs(c.green() - 0x6e) <= 40 && qAbs(c.blue() - 0xf6) <= 40 ? 1 : 0;
+            }
+        return n;
+    };
+    auto selection = [&] { return rp->storyboard->layerSelectionForTest(); };
+    auto listed = [&](std::initializer_list<int> indices) {
+        QList<int> l(indices);
+        std::sort(l.begin(), l.end());
+        return l;
+    };
+    auto selText = [&] {
+        QStringList names;
+        for (int i : selection())
+            names << (i >= 0 && i < panel->layers.size() ? panel->layers.at(i).name : QString::number(i));
+        return QStringLiteral("[%1] active %2").arg(names.join(QStringLiteral(", "))).arg(
+            panel->activeLayerIndex >= 0 && panel->activeLayerIndex < panel->layers.size()
+                ? panel->layers.at(panel->activeLayerIndex).name : QStringLiteral("none"));
+    };
+    // Layer `index`'s row: 1 in view in the Layers list, 0 there but scrolled out of view, -1 none (its folder is closed).
+    // Only read: the list is left as it is. The newest row of that layer (a rebuilt list's old rows may linger until
+    // deleted: the older checks take the last one too); in view when as much of it as the view can hold is shown (a row
+    // taller than the view is centred by the scroll area, never wholly in view). What it saw, in `rowSeen`. (Its first
+    // full run found Hero's row "out of view" with the list scrolled as far as in the slice, where it was in view: it read
+    // the FIRST row of the layer and wanted it wholly inside a 54 px view.)
+    QString rowSeen;
+    auto rowInView = [&](int index) {
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        int rows = 0;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0) {
+                row = f;
+                ++rows;
+            }
+        if (!row) {
+            rowSeen = QStringLiteral("no row");
+            return -1;
+        }
+        const QRect view = list->viewport()->rect();
+        const QRect in(row->mapTo(list->viewport(), QPoint(0, 0)), row->size());
+        const int shown = in.intersected(view).height();
+        rowSeen = QStringLiteral("%1 row(s); the newest at %2..%3 (%4 px high) in a %5 px view, %6 px of it shown")
+                      .arg(rows).arg(in.top()).arg(in.bottom()).arg(in.height()).arg(view.height()).arg(shown);
+        return shown >= qMin(in.height(), view.height()) ? 1 : 0;
+    };
+    auto listToTop = [&] {
+        list->verticalScrollBar()->setValue(0);
+        pump(60);
+    };
+    // A layer chosen by a press on its row's name (as the set pass's `choose`).
+    auto chooseRow = [&](int index) {
+        QFrame *row = gac::rowOf(rp->storyboard, index);
+        QLabel *name = row ? row->findChild<QLabel *>(QStringLiteral("layerName")) : nullptr;
+        if (!name)
+            return false;
+        pump(QApplication::doubleClickInterval() + 50);
+        l3k::penClick(name, QPointF(qMin(12.0, name->width() / 2.0), name->height() / 2.0));
+        settle();
+        return true;
+    };
+
+    // THE SET: the Camera tool, the figure imported at its real size 5 m away, above Hero; Top View, zoomed out until the
+    // cards, the figure, the camera and the second key's point are all in sight.
+    press(camBtn);
+    bool set = scene->camera.is3D && rp->storyboard->importModelFile(figure);
+    pump(300);
+    const int iStatue = set ? panel->activeLayerIndex : -1;
+    if (set)
+        panel->layers[iStatue].name = QStringLiteral("Statue");
+    rp->storyboard->rebuildLayerPanelForTest();
+    settle();
+    if (canvas->tool() != DrawingCanvas::Camera)
+        press(camBtn);
+    const int iHero = indexOf("Hero"), iLeft = indexOf("Left"), iRight = indexOf("Right"), iPair = indexOf("Pair");
+    auto inSight = [&](const QPointF &p) { return QRectF(canvas->rect()).adjusted(12, 12, -12, -12).contains(p); };
+    auto allInSight = [&] {
+        QPointF a, b, c, d;
+        return ends("Hero", &a, &b) && ends("Right", &c, &d) && inSight(a) && inSight(d) && inSight(plan(Vec3(-1.5, 0.0, 0.0)))
+            && inSight(plan(Vec3(0.0, 0.0, 0.0)) + QPointF(0.0, 14.0)) && inSight(plan(modelPlace("Statue")));
+    };
+    press(topView);
+    for (int i = 0; i < 12 && !allInSight(); ++i) {
+        const QPointF mid(canvas->width() / 2.0, canvas->height() / 2.0), global = canvas->mapToGlobal(mid);
+        QWindowSystemInterface::handleWheelEvent(win, global - QPointF(win->mapToGlobal(QPoint(0, 0))), global, QPoint(),
+                                                 QPoint(0, -120), Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        settle();
+    }
+    const int base = stack->index();
+    listToTop();
+    const int heroRowBefore = rowInView(iHero), leftRowBefore = rowInView(iLeft);
+    set = set && canvas->setView() == View::Top && allInSight() && iStatue == 2 && iHero == 1 && iLeft == 3 && iRight == 4
+        && iPair == 5 && !panel->layers.at(iPair).groupExpanded && heroRowBefore == 0 && leftRowBefore == -1
+        && !selection().contains(iHero);
+    check(QStringLiteral("(l4e1b-t) the set is made: a 3D scene with Hero, the figure above it, the closed folder Pair of Left and "
+                         "Right and forty hidden layers, in Top View with all of it in sight; the Layers list at its top, "
+                         "Hero's row below the part in view, Left's not shown; Hero not selected"),
+          set, QStringLiteral("view %1, in sight %2; Statue %3, Hero %4, Left %5, Right %6, Pair %7 (open %8); Hero's row %9, "
+                              "Left's %10; selected %11")
+                   .arg(int(canvas->setView())).arg(allInSight()).arg(iStatue).arg(iHero).arg(iLeft).arg(iRight).arg(iPair)
+                   .arg(iPair >= 0 && panel->layers.at(iPair).groupExpanded).arg(heroRowBefore).arg(leftRowBefore)
+                   .arg(selText()));
+    if (!set) {
+        rp->storyboard->setPointerDeviceForTest(-1);
+        finish();
+        return;
+    }
+    const QByteArray atFirst = l4d2::allOf(*panel);
+
+    // ---- (l4e1b-t1) A PRESS ON A CARD SELECTS ITS LAYER (C4-7 section 1): the pen pressed on Hero's bar and let go where it
+    // went down - Hero is the layer selected in the Layers panel, alone, and the one drawn on; the list has scrolled to its
+    // row; nothing is changed and no undo step is made. Control: before it Hero was not selected and its row was out of view.
+    {
+        const QList<int> before = selection();
+        const int scrollBefore = list->verticalScrollBar()->value(), tallBefore = list->viewport()->height();
+        tap(cardMid("Hero"));
+        const int shown = rowInView(iHero);
+        const QString seenRow = rowSeen;
+        const int scrollAfter = list->verticalScrollBar()->value(), tallAfter = list->viewport()->height();
+        check(QStringLiteral("(l4e1b-t1) A PRESS ON A CARD IN TOP VIEW SELECTS ITS LAYER: a click of the pen on Hero's bar - Hero "
+                             "selected alone in the Layers panel and the layer drawn on, the list scrolled to its row; nothing "
+                             "changed, no undo step (control: before it Hero was not selected, the list at its top and Hero's "
+                             "row out of view)"),
+              !before.contains(iHero) && selection() == listed({iHero}) && panel->activeLayerIndex == iHero && shown == 1
+                  && scrollBefore == 0 && scrollAfter > 0 && stack->index() == base && l4d2::allOf(*panel) == atFirst,
+              QStringLiteral("before [%1]; now %2; Hero's row %3 (%4); the list scrolled %5 -> %6 px, its view %7 -> %8 px "
+                             "high; steps %9 -> %10; changed %11")
+                  .arg([&] { QStringList s; for (int i : before) s << QString::number(i); return s.join(QStringLiteral(", ")); }())
+                  .arg(selText()).arg(shown).arg(seenRow).arg(scrollBefore).arg(scrollAfter).arg(tallBefore).arg(tallAfter)
+                  .arg(base).arg(stack->index()).arg(l4d2::allOf(*panel) != atFirst));
+    }
+
+    // ---- (l4e1b-t2) THE WHITE LINE (the user's answer 1): what is selected has a white 2 px line round its shape on the plan,
+    // as the FRAMES lane's selection; the pointer's 1.5 px purple outline stays, and a selected thing under the pointer shows
+    // both. Read in the plan's own pixels (white: every channel 240 or more - the plan has nothing else so light) and in the
+    // plan's own word for what it outlined. Controls: Hero not selected (the figure is), no white about Hero; a folder's row
+    // selected outlines its cards.
+    {
+        pen(plan(Vec3(-3.0, 0.0, -1.0)), Qt::NoButton); // the pen off everything
+        QPointF ha, hb;
+        ends("Hero", &ha, &hb);
+        const double heroLength = QLineF(ha, hb).length();
+        const QImage heroOn = grab();
+        const int heroWhite = white(heroOn, cardBox("Hero")), statueWhiteOff = white(heroOn, modelBoxOf("Statue"));
+        const QStringList saidHero = canvas->planOutlinedForTest();
+        tap(plan(modelPlace("Statue")));
+        pen(plan(Vec3(-3.0, 0.0, -1.0)), Qt::NoButton);
+        const QImage statueOn = grab();
+        const int heroWhiteOff = white(statueOn, cardBox("Hero")), statueWhite = white(statueOn, modelBoxOf("Statue"));
+        const QStringList saidStatue = canvas->planOutlinedForTest();
+        const QList<int> statueSel = selection();
+        tap(cardMid("Hero")); // Hero again, alone; the pen taken off it, then over it
+        pen(plan(Vec3(-3.0, 0.0, -1.0)), Qt::NoButton);
+        const QImage plain = grab();
+        pen(cardMid("Hero"), Qt::NoButton);
+        const QImage under = grab();
+        const int purpleBefore = purpleAbout(plain, ha, 6), purpleUnder = purpleAbout(under, ha, 6);
+        const int whiteUnder = white(under, cardBox("Hero"));
+        pen(plan(Vec3(-3.0, 0.0, -1.0)), Qt::NoButton);
+        const bool pairChosen = chooseRow(iPair);
+        pen(plan(Vec3(-3.0, 0.0, -1.0)), Qt::NoButton);
+        const QImage pairOn = grab();
+        QStringList saidPair = canvas->planOutlinedForTest();
+        saidPair.sort();
+        QStringList pairCards = {idOf("Left"), idOf("Right")};
+        pairCards.sort();
+        const int leftWhite = white(pairOn, cardBox("Left")), heroWhitePair = white(pairOn, cardBox("Hero"));
+        const bool lines = heroWhite >= heroLength && statueWhiteOff == 0 && saidHero == QStringList{idOf("Hero")}
+            && statueSel == listed({iStatue}) && statueWhite >= 20 && heroWhiteOff * 4 < heroWhite
+            && saidStatue == QStringList{idOf("Statue")};
+        const bool both = purpleUnder >= purpleBefore + 8 && whiteUnder * 10 >= heroWhite * 8;
+        const bool folder = pairChosen && selection() == listed({iPair}) && saidPair == pairCards && leftWhite >= 20
+            && heroWhitePair * 4 < heroWhite;
+        check(QStringLiteral("(l4e1b-t2) WHAT IS SELECTED HAS A WHITE 2 PX LINE ON THE PLAN: Hero selected - white round its bar, "
+                             "none round the figure; the figure pressed - white round its feet, Hero's gone; a selected Hero under "
+                             "the pen shows the purple outline AND the white line; the folder Pair's row chosen - its cards Left "
+                             "and Right outlined"),
+              lines && both && folder,
+              QStringLiteral("Hero selected: white %1 px about it (bar %2 px), %3 about the figure, said [%4]; figure selected "
+                             "(%5): white %6 about it, %7 about Hero, said [%8]; under the pen: purple %9 -> %10, white %11; "
+                             "Pair chosen %12 (%13): said [%14], white %15 about Left, %16 about Hero")
+                  .arg(heroWhite).arg(heroLength, 0, 'f', 0).arg(statueWhiteOff).arg(saidHero.join(QStringLiteral(", ")))
+                  .arg(statueSel == listed({iStatue})).arg(statueWhite).arg(heroWhiteOff).arg(saidStatue.join(QStringLiteral(", ")))
+                  .arg(purpleBefore).arg(purpleUnder).arg(whiteUnder).arg(pairChosen).arg(selText())
+                  .arg(saidPair.join(QStringLiteral(", "))).arg(leftWhite).arg(heroWhitePair));
+        const QString pictures = qEnvironmentVariable("SANKO_4C2_PICTURES"); // PICTURES, only when asked for (they judge nothing)
+        if (!pictures.isEmpty()) {
+            heroOn.save(pictures + QStringLiteral("/l4e1b_top_hero_selected.png"));
+            under.save(pictures + QStringLiteral("/l4e1b_top_selected_under_pen.png"));
+            pairOn.save(pictures + QStringLiteral("/l4e1b_top_folder_selected.png"));
+        }
+    }
+
+    // ---- (l4e1b-t3) A CARD IN A CLOSED FOLDER (the user's answer 2): the folder Pair alone selected and closed; a press on
+    // Left on the plan - Left's own row is selected, alone, the folder opens to show it and the list scrolls to it. Then
+    // Left dragged farther (Shift: away only) still moves the folder's cards together, as in 4D2: Pair's Depth changes,
+    // Left and Right go back alike, one undo step, Left still the one selected.
+    {
+        const bool closedBefore = !panel->layers.at(iPair).groupExpanded && rowInView(iLeft) == -1;
+        listToTop();
+        const int scrollBefore = list->verticalScrollBar()->value();
+        tap(cardMid("Left"));
+        const bool opened = panel->layers.at(iPair).groupExpanded;
+        const int shown = rowInView(iLeft) == 1 && scrollBefore == 0 && list->verticalScrollBar()->value() > 0 ? 1 : 0;
+        const QString seenRow = QStringLiteral("%1; the list scrolled 0 -> %2 px").arg(rowSeen)
+                                    .arg(list->verticalScrollBar()->value());
+        const QList<int> chosen = selection();
+        const bool onLeft = panel->activeLayerIndex == iLeft;
+        const bool nothing = stack->index() == base && l4d2::allOf(*panel) == atFirst;
+        const double depthBefore = panel->layers.at(iPair).parallax;
+        Vec3 l0, r0, l1, r1, dummy;
+        shotcam::cardEnds(*panel, panel->layers.at(iLeft), at0, world(), &l0, &dummy);
+        shotcam::cardEnds(*panel, panel->layers.at(iRight), at0, world(), &r0, &dummy);
+        held = Qt::ShiftModifier;
+        tap(cardMid("Left"), plan(Vec3(0.0, 0.0, -7.25)) - plan(Vec3(0.0, 0.0, -6.25)));
+        held = Qt::NoModifier;
+        shotcam::cardEnds(*panel, panel->layers.at(iLeft), at0, world(), &l1, &dummy);
+        shotcam::cardEnds(*panel, panel->layers.at(iRight), at0, world(), &r1, &dummy);
+        const bool together = stack->index() == base + 1 && panel->layers.at(iPair).parallax < depthBefore - 0.01
+            && l1.z < l0.z - 0.5 && qAbs((l1.z - l0.z) - (r1.z - r0.z)) < 0.01;
+        const QString step = stepText();
+        const QList<int> afterDrag = selection();
+        backTo(base);
+        check(QStringLiteral("(l4e1b-t3) A CARD OF A CLOSED FOLDER PRESSED IN TOP VIEW: its own row selected, alone, the folder "
+                             "opened to show it and the list scrolled to it, nothing changed; dragged farther it still takes the "
+                             "folder's cards with it (Pair's Depth, Left and Right alike, one undo step) and stays the one "
+                             "selected (control: before it the folder was closed and Left had no row)"),
+              closedBefore && opened && shown == 1 && chosen == listed({iLeft}) && onLeft && nothing && together
+                  && afterDrag == listed({iLeft}),
+              QStringLiteral("closed before %1; opened %2, Left's row %3 (%4), selected %5 then %6; nothing changed %7; Pair's "
+                             "Depth %8 -> %9, Left %10 -> %11 m, Right %12 -> %13 m, step '%14'")
+                  .arg(closedBefore).arg(opened).arg(shown).arg(seenRow).arg(chosen == listed({iLeft})).arg(selText())
+                  .arg(nothing).arg(depthBefore).arg(panel->layers.at(iPair).parallax).arg(l0.z).arg(l1.z).arg(r0.z).arg(r1.z)
+                  .arg(step));
+    }
+
+    // ---- (l4e1b-t4) CTRL ADDS OR TAKES AWAY AND DRAGS NOTHING (the user's answer 3): Hero selected; Ctrl and a press on the
+    // figure, the pen moved 40 px - both selected, nothing moved, no undo step, and the figure the layer drawn on, as a
+    // Ctrl+click on its row makes it (the same code: layerRowClicked); Ctrl and the figure again - Hero alone. Control:
+    // the same press and move without Ctrl moves the figure (one undo step) and selects it alone. (Its first run expected
+    // Hero to stay the one drawn on - my guess, not the Layers panel's way: the app's Ctrl+click on a row makes the row
+    // pressed the one drawn on, and Top View does as the row does.)
+    {
+        tap(cardMid("Hero"));
+        const bool heroAlone = selection() == listed({iHero});
+        const QPointF statueAt = plan(modelPlace("Statue"));
+        held = Qt::ControlModifier;
+        tap(statueAt, QPointF(40.0, 0.0));
+        const QList<int> added = selection();
+        const bool still = stack->index() == base && l4d2::allOf(*panel) == atFirst;
+        const bool drawnOn = panel->activeLayerIndex == iStatue;
+        tap(statueAt, QPointF(40.0, 0.0));
+        const QList<int> taken = selection();
+        const bool stillAgain = stack->index() == base && l4d2::allOf(*panel) == atFirst;
+        held = Qt::NoModifier;
+        const Vec3 placed = modelPlace("Statue");
+        tap(statueAt, QPointF(40.0, 0.0));
+        const bool moved = stack->index() == base + 1 && (modelPlace("Statue") - placed).length() > 0.1;
+        const QList<int> plainSel = selection();
+        const QString step = stepText();
+        backTo(base);
+        check(QStringLiteral("(l4e1b-t4) CTRL AND A PRESS IN TOP VIEW ADD A LAYER TO THE SELECTION OR TAKE IT AWAY, AND DRAG "
+                             "NOTHING: Hero selected, Ctrl and the figure dragged 40 px - both selected, nothing moved, no undo "
+                             "step, the figure the layer drawn on (as a Ctrl+click on its row); Ctrl and the figure again - Hero "
+                             "alone (control: without Ctrl the same drag moves the figure, one step, and selects it alone)"),
+              heroAlone && added == listed({iHero, iStatue}) && still && drawnOn && taken == listed({iHero}) && stillAgain
+                  && moved && plainSel == listed({iStatue}),
+              QStringLiteral("Hero alone %1; with Ctrl: %2 (unchanged %3, the figure drawn on %4), again %5 (unchanged %6); "
+                             "without: moved %7 '%8', %9")
+                  .arg(heroAlone).arg(added == listed({iHero, iStatue})).arg(still).arg(drawnOn).arg(taken == listed({iHero}))
+                  .arg(stillAgain).arg(moved).arg(step).arg(plainSel == listed({iStatue})));
+    }
+
+    // ---- (l4e1b-t5) ONE OF SEVERAL (the user's answer 3): Hero and the figure selected; Hero pressed and dragged sideways -
+    // both stay selected, Hero is the one drawn on and the only one moved (one undo step); then a click on Hero without a
+    // move selects it alone.
+    {
+        tap(cardMid("Hero"));
+        held = Qt::ControlModifier;
+        tap(plan(modelPlace("Statue")));
+        held = Qt::NoModifier;
+        const bool two = selection() == listed({iHero, iStatue});
+        const Vec3 statueBefore = modelPlace("Statue");
+        const QPointF heroBefore = cardMid("Hero");
+        tap(heroBefore, QPointF(-36.0, 0.0));
+        const bool kept = selection() == listed({iHero, iStatue}) && panel->activeLayerIndex == iHero;
+        const bool onlyHero = stack->index() == base + 1 && QLineF(cardMid("Hero"), heroBefore).length() > 20.0
+            && (modelPlace("Statue") - statueBefore).length() < 1e-6;
+        const QString step = stepText();
+        tap(cardMid("Hero"));
+        const bool alone = selection() == listed({iHero}) && stack->index() == base + 1;
+        const QString seen = selText();
+        backTo(base);
+        check(QStringLiteral("(l4e1b-t5) A PRESS ON ONE OF SEVERAL SELECTED KEEPS THEM ALL AND DRAGS ONLY IT: Hero and the figure "
+                             "selected, Hero dragged sideways - both still selected, Hero the layer drawn on and the only one "
+                             "moved, one undo step; a click on Hero without a move then selects it alone (control: both were "
+                             "selected before)"),
+              two && kept && onlyHero && alone,
+              QStringLiteral("two before %1; kept %2, only Hero moved %3 '%4'; the click: %5 (%6)").arg(two).arg(kept)
+                  .arg(onlyHero).arg(step).arg(alone).arg(seen));
+    }
+
+    // ---- (l4e1b-t6) PRESSES THAT CHOOSE NOTHING (C4-7 as drawn): Hero and the figure selected; a click on the empty floor,
+    // on the camera's body and on the second key's point - the selection is as it was after each. Controls, each read with
+    // no note of an earlier press left on the bar: on the floor the bar names nothing under the pen; on the camera's body
+    // (the camera of two keys, Animate off: refused, so hovering it names nothing) its press says "Turn on Animate"; on
+    // Key 2's point the bar names Key 2. (Its first run read Key 2's name while the camera's refusal still held the bar.)
+    {
+        tap(cardMid("Hero"));
+        held = Qt::ControlModifier;
+        tap(plan(modelPlace("Statue")));
+        held = Qt::NoModifier;
+        const QList<int> two = selection();
+        QStringList wrong, seen;
+        struct Place
+        {
+            QString what;
+            QPointF at;
+            QString hovered, pressed; // what the bar names under the pen, and after the press (empty: no such word)
+        };
+        const QPointF key1 = canvas->pathKeyForTest(0);
+        const QVector<Place> places = {{QStringLiteral("the floor"), plan(Vec3(-3.0, 0.0, -1.0)), QString(), QString()},
+                                       {QStringLiteral("the camera"), key1 + QPointF(0.0, 14.0), QString(),
+                                        QStringLiteral("Turn on Animate")},
+                                       {QStringLiteral("Key 2's point"), canvas->pathKeyForTest(1), QStringLiteral("Key 2"),
+                                        QString()}};
+        for (const Place &p : places) {
+            canvas->expireNoteForTest();
+            pen(p.at, Qt::NoButton);
+            const QString said = note();
+            const bool nothingNamed = canvas->setHoverForTest().isEmpty() && !said.contains(QStringLiteral("Key "))
+                && !said.contains(QStringLiteral("The camera")) && !said.contains(QChar(0x2018));
+            const bool hoverRight = p.hovered.isEmpty() ? nothingNamed : said.contains(p.hovered);
+            canvas->expireNoteForTest();
+            tap(p.at);
+            const QString after = note();
+            const bool pressRight = p.pressed.isEmpty() || after.contains(p.pressed);
+            seen << QStringLiteral("%1: '%2' then '%3', %4").arg(p.what, said.left(40), after.left(50), selText());
+            if (!hoverRight || !pressRight || selection() != two)
+                wrong << p.what;
+            backTo(base);
+        }
+        check(QStringLiteral("(l4e1b-t6) A PRESS ON THE FLOOR, THE CAMERA OR A KEY'S POINT LEAVES THE SELECTION AS IT IS: Hero "
+                             "and the figure selected, a click on each - still both (controls: on the floor nothing named under "
+                             "the pen; the camera's press refused, \"Turn on Animate\"; Key 2 named under the pen)"),
+              two == listed({iHero, iStatue}) && wrong.isEmpty() && key1.x() > 0.0,
+              QStringLiteral("two before %1; wrong [%2]; %3").arg(two == listed({iHero, iStatue}))
+                  .arg(wrong.join(QStringLiteral(", "))).arg(seen.join(QStringLiteral("; "))));
+    }
+
+    // ---- (l4e1b-t7) A LOCKED LAYER IS SELECTED AND STILL REFUSES A DRAG (C4-7 as drawn): Hero locked by its row's lock; the
+    // figure selected, Ctrl and a press on Hero - both selected and nothing said (Ctrl only chooses); then Hero pressed and
+    // dragged - Hero selected alone (a locked one is never dragged: its press is its click), nothing moved, no undo step, the
+    // bar's amber "locked". Control: the figure, not locked, moved in (l4e1b-t4).
+    {
+        tap(plan(modelPlace("Statue")));
+        QFrame *row = gac::rowOf(rp->storyboard, iHero);
+        QAbstractButton *lock = row ? row->findChild<QAbstractButton *>(QStringLiteral("layerLock")) : nullptr;
+        if (lock)
+            press(lock);
+        const int locked = stack->index();
+        const bool isLocked = panel->layers.at(iHero).locked && locked == base + 1;
+        const QByteArray lockedBytes = l4d2::allOf(*panel);
+        tap(plan(modelPlace("Statue")));
+        canvas->expireNoteForTest();
+        pump(30);
+        held = Qt::ControlModifier;
+        tap(cardMid("Hero"));
+        held = Qt::NoModifier;
+        const QList<int> both = selection();
+        const QString ctrlSaid = note();
+        const QPointF heroAt = cardMid("Hero");
+        tap(heroAt, QPointF(-36.0, 0.0));
+        const QString refused = note();
+        const bool alone = selection() == listed({iHero});
+        const bool still = stack->index() == locked && l4d2::allOf(*panel) == lockedBytes
+            && QLineF(cardMid("Hero"), heroAt).length() < 0.5;
+        const QString seen = selText();
+        backTo(base);
+        check(QStringLiteral("(l4e1b-t7) A LOCKED LAYER IS SELECTED IN TOP VIEW AND STILL REFUSES A DRAG: Hero locked by its "
+                             "row's lock; Ctrl and a press on it add it to the figure without a word; pressed and dragged, Hero "
+                             "is selected alone, nothing moves, no undo step, and the bar says it is locked (control: the figure, "
+                             "not locked, moved in (l4e1b-t4))"),
+              isLocked && both == listed({iHero, iStatue}) && !ctrlSaid.contains(QStringLiteral("locked")) && alone && still
+                  && refused.contains(QStringLiteral("locked")),
+              QStringLiteral("locked %1; with Ctrl %2, said '%3'; dragged: %4, still %5, said '%6'").arg(isLocked)
+                  .arg(both == listed({iHero, iStatue})).arg(ctrlSaid).arg(seen).arg(still).arg(refused));
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
+// ---- ROUND 4E1b, PART D (the user's point 4 of 2026-12-19): ESC ON EVERY POPOVER LEAVES NO PRESS BEHIND. The Depth
+// popover's fault, found in this round - closed by Esc with the pen elsewhere, a Qt::Popup has Qt replay the next press
+// that closes a menu to the canvas under it - looked for in every popover. The Quick Move popovers (the 2D camera's and the
+// 3D camera's, one class), the Shapes flyout and the dialogs' dropdown list had it; each is mended as the Ease popover was
+// in round 4D, and each has its check here, read the user's way: the popover opened by a press on what opens it, closed
+// with a real Esc (the dropdown also by Enter, a pick), then a click that closes a menu over the canvas, with the Brush -
+// no stroke; control: the same click with no menu, one "Brush Stroke". (The Repeat popover is the Ease popover's class,
+// mended in 4D; the 3D bar's slider boxes close with closeNow.) A PROBE, not a check, says the same of a plain menu.
+void run4e1bEscPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e1b;
+    out() << "--- (l4e1b) round 4E1b, part D: Esc on every popover leaves no press behind ---" << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4e1b_esc");
+    const QString project = writeRoom(dir);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    QWindow *win = rp->ok ? rp->canvas->window()->windowHandle() : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *brushBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush")) : nullptr;
+    auto *selectBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolSelect")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    QToolButton *quick = camBar ? camBar->findChild<QToolButton *>(QStringLiteral("camQuickMove")) : nullptr;
+    QWidget *pop2D = rp->ok ? rp->storyboard->findChild<QWidget *>(QStringLiteral("camQuickPopover")) : nullptr;
+    QWidget *pop3D = rp->ok ? rp->storyboard->findChild<QWidget *>(QStringLiteral("camQuick3DPopover")) : nullptr;
+    if (!stack || !scene || !win || !camBtn || !brushBtn || !selectBtn || !switch3D || !quick || !pop2D || !pop3D
+        || scene->camera.is3D) {
+        check(QStringLiteral("(l4e1b-e) the Room opens in 2D: the tools, the Camera bar with Quick Move and the 3D switch, both "
+                             "Quick Move popovers"),
+              false, QStringLiteral("rig %1, quick %2, popovers %3 %4").arg(rp->ok).arg(quick != nullptr).arg(pop2D != nullptr)
+                         .arg(pop3D != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    DrawingCanvas *canvas = rp->canvas;
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    auto mouse = [&](QWindow *to, const QPointF &global, QEvent::Type type, Qt::MouseButtons buttons) {
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            to, global - QPointF(to->mapToGlobal(QPoint(0, 0))), global, buttons, Qt::LeftButton, type);
+    };
+    auto backTo = [&](int index) {
+        while (stack->index() > index)
+            stack->undo();
+        settle();
+    };
+    // The next click that closes a menu over the canvas, with the Brush in the frame (as (l4e1b-8b)): the steps it made (none
+    // when it did not reach the canvas), then the same click with no menu open (the control: one, a stroke). Both undone.
+    struct Behind
+    {
+        bool opened = false, closed = false;
+        int made = -1, plain = -1;
+        QString madeStep, plainStep;
+        QString text() const
+        {
+            return QStringLiteral("menu opened %1, closed %2; steps %3 '%4', with no menu %5 '%6'").arg(opened).arg(closed)
+                .arg(made).arg(madeStep).arg(plain).arg(plainStep);
+        }
+        bool none() const { return opened && closed && made == 0 && plain == 1; }
+    };
+    auto pressBehind = [&] {
+        Behind b;
+        press(camBtn); // the frame, where the Camera tool has it; then the Brush
+        const QRectF frame = canvas->shotCameraQuadForTest().boundingRect();
+        press(brushBtn);
+        const int steps = stack->index();
+        const QPointF mid(frame.left() + frame.width() * 0.15, frame.center().y());
+        const QPointF g0 = QPointF(canvas->mapToGlobal(mid.toPoint())), g1 = g0 + QPointF(40, 0);
+        QMenu menu(canvas);
+        menu.addAction(QStringLiteral("Show Grid"));
+        menu.popup(canvas->mapToGlobal(QPoint(12, 12)));
+        pump(120);
+        b.opened = menu.isVisible();
+        mouse(menu.windowHandle(), g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        pump(60);
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        b.closed = !menu.isVisible();
+        b.made = stack->index() - steps;
+        b.madeStep = b.made ? stepText() : QString();
+        backTo(steps);
+        pump(QApplication::doubleClickInterval() + 50);
+        mouse(win, g0, QEvent::MouseButtonPress, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseMove, Qt::LeftButton);
+        mouse(win, g1, QEvent::MouseButtonRelease, Qt::NoButton);
+        settle();
+        b.plain = stack->index() - steps;
+        b.plainStep = b.plain ? stepText() : QString();
+        backTo(steps);
+        pump(QApplication::doubleClickInterval() + 50);
+        return b;
+    };
+    auto popupUp = [] { return QApplication::activePopupWidget(); };
+    // What came up: a popup that is no menu (the flyout and the dropdown list are plain widgets of no class of their own),
+    // and whose it is - the page's (the flyout) or no one's (the list).
+    auto whatIsUp = [&](QWidget **up) {
+        QWidget *w = popupUp();
+        if (up)
+            *up = w;
+        if (!w)
+            return QStringLiteral("nothing");
+        return QStringLiteral("%1%2, %3 buttons, of %4")
+            .arg(QString::fromLatin1(w->metaObject()->className()))
+            .arg(qobject_cast<QMenu *>(w) ? QStringLiteral(" (a menu)") : QString())
+            .arg(w->findChildren<QAbstractButton *>().size())
+            .arg(w->parentWidget() ? QString::fromLatin1(w->parentWidget()->metaObject()->className()) : QStringLiteral("no one"));
+    };
+    // A layer to paint on, chosen by a press on its row's name: the Room opens on its paper, which the Brush does not paint
+    // (this pass's first run: no control made its stroke).
+    {
+        Panel *panel = scene->panels.value(0);
+        int hero = -1;
+        for (int i = 0; panel && i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == QLatin1String("Hero"))
+                hero = i;
+        QFrame *row = hero >= 0 ? gac::rowOf(rp->storyboard, hero) : nullptr;
+        QLabel *name = row ? row->findChild<QLabel *>(QStringLiteral("layerName")) : nullptr;
+        if (name) {
+            pump(QApplication::doubleClickInterval() + 50);
+            l3k::penClick(name, QPointF(qMin(12.0, name->width() / 2.0), name->height() / 2.0));
+            settle();
+        }
+        if (!panel || hero < 0 || panel->activeLayerIndex != hero) {
+            check(QStringLiteral("(l4e1b-e) Hero, a layer to paint on, is chosen by a press on its row"), false,
+                  QStringLiteral("Hero %1, row %2, the layer drawn on %3").arg(hero).arg(name != nullptr)
+                      .arg(panel ? panel->activeLayerIndex : -1));
+            rp->storyboard->setPointerDeviceForTest(-1);
+            finish();
+            return;
+        }
+    }
+
+    // ---- (l4e1b-u1) WHAT FIRST MARKS THE PROJECT UNSAVED, IN THE DEV RECORDER (the user's answer 8: a "*" that no input
+    // explained; dev-only, it must not ship - BEFORE SELLING item 21). Recording, the project saved: a stroke of the Brush
+    // marks it unsaved - one "unsaved" record naming the signal that did it and the call stack, the window's own frames
+    // from MainWindow::markDirty down to the canvas's code; a second stroke, the project unsaved already, writes none (the
+    // control); saved again, a third stroke writes the second record. The summary lists both.
+    {
+        press(camBtn);
+        const QRectF frame = canvas->shotCameraQuadForTest().boundingRect();
+        press(brushBtn);
+        const int steps = stack->index();
+        auto stroke = [&](double y) {
+            pump(QApplication::doubleClickInterval() + 50);
+            const QPointF g0 = QPointF(canvas->mapToGlobal(
+                QPointF(frame.left() + frame.width() * 0.3, frame.top() + frame.height() * y).toPoint()));
+            mouse(win, g0, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(win, g0 + QPointF(40, 0), QEvent::MouseMove, Qt::LeftButton);
+            mouse(win, g0 + QPointF(40, 0), QEvent::MouseButtonRelease, Qt::NoButton);
+            settle();
+        };
+        auto *rec = devrec::Recorder::instance();
+        rec->setOutputRoot(dir + QStringLiteral("/rec"));
+        rp->window.markCleanForTest();
+        const bool cleanFirst = !rp->window.isDirty();
+        rec->startRecording();
+        const QString session = rec->sessionDir();
+        pump(300);
+        stroke(0.3);
+        const bool dirtyFirst = rp->window.isDirty();
+        stroke(0.4);
+        rp->window.markCleanForTest();
+        const bool cleanAgain = !rp->window.isDirty();
+        stroke(0.5);
+        pump(300);
+        rec->stopRecording();
+        pump(300);
+        const int strokes = stack->index() - steps;
+        backTo(steps);
+        rp->window.markCleanForTest();
+        QVector<QJsonObject> marks;
+        QFile f(session + QStringLiteral("/events.jsonl"));
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+            while (!f.atEnd()) {
+                const QJsonObject e = QJsonDocument::fromJson(f.readLine()).object();
+                if (e.value(QStringLiteral("type")).toString() == QLatin1String("unsaved"))
+                    marks << e;
+            }
+        QStringList wrong, seen;
+        for (const QJsonObject &m : marks) {
+            QStringList app;
+            for (const QJsonValue &v : m.value(QStringLiteral("appFrames")).toArray())
+                app << v.toString();
+            const QString signal = m.value(QStringLiteral("signal")).toString();
+            const bool canvasCode = app.join(QLatin1Char('\n')).contains(QLatin1String("DrawingCanvas::"));
+            seen << QStringLiteral("signal '%1', step '%2', %3 app frames: %4").arg(signal, m.value(QStringLiteral("step")).toString())
+                        .arg(app.size()).arg(app.mid(0, 4).join(QStringLiteral(" < ")));
+            if (signal.isEmpty() || app.isEmpty() || !app.first().contains(QLatin1String("MainWindow::markDirty")) || !canvasCode)
+                wrong << QString::number(seen.size());
+        }
+        QFile sum(session + QStringLiteral("/summary.txt"));
+        const QString summary = sum.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(sum.readAll()) : QString();
+        const bool listed = summary.contains(QLatin1String("-- what first marked the project unsaved"))
+            && summary.contains(QLatin1String("MainWindow::markDirty"));
+        check(QStringLiteral("(l4e1b-u1) THE DEV RECORDER NAMES WHAT FIRST MARKS THE PROJECT UNSAVED: recording, the project "
+                             "saved, a Brush stroke - one \"unsaved\" record with the signal that did it and the window's own "
+                             "frames from MainWindow::markDirty down to the canvas's code; a second stroke writes none (it was "
+                             "unsaved already: the control); saved again, a third writes the second; the summary lists them"),
+              cleanFirst && dirtyFirst && cleanAgain && strokes == 3 && marks.size() == 2 && wrong.isEmpty() && listed,
+              QStringLiteral("clean first %1, unsaved after it %2, clean again %3, strokes %4; %5 records (wrong: %6): %7; "
+                             "in the summary %8")
+                  .arg(cleanFirst).arg(dirtyFirst).arg(cleanAgain).arg(strokes).arg(marks.size())
+                  .arg(wrong.join(QStringLiteral(", "))).arg(seen.join(QStringLiteral(" || "))).arg(listed));
+    }
+
+    // ---- (l4e1b-e1) THE 2D CAMERA'S QUICK MOVE, opened by the Camera bar's Quick Move and closed with Esc.
+    {
+        press(camBtn);
+        press(quick);
+        const bool opened = l3k::until([&] { return pop2D->isVisible(); }, 60);
+        l3k::key(Qt::Key_Escape);
+        const bool closed = l3k::until([&] { return !pop2D->isVisible(); }, 60);
+        const Behind b = pressBehind();
+        check(QStringLiteral("(l4e1b-e1) ESC CLOSES THE 2D CAMERA'S QUICK MOVE AND LEAVES NO PRESS BEHIND: opened by the Camera "
+                             "bar's Quick Move, closed with Esc; the next click that closes a menu over the canvas does not "
+                             "reach it - with the Brush, no stroke (control: the same click with no menu paints, one undo step)"),
+              opened && closed && b.none(),
+              QStringLiteral("opened %1, closed by Esc %2; %3").arg(opened).arg(closed).arg(b.text()));
+    }
+
+    // ---- (l4e1b-e2) THE SHAPES FLYOUT, opened by the tools bar's Select and closed with Esc.
+    {
+        press(selectBtn);
+        const bool opened = l3k::until([&] { return popupUp() != nullptr; }, 60);
+        QWidget *up = nullptr;
+        const QString which = whatIsUp(&up);
+        const bool flyout = up && !qobject_cast<QMenu *>(up) && up->parentWidget() == rp->storyboard
+            && up->findChildren<QAbstractButton *>().size() >= 4;
+        l3k::key(Qt::Key_Escape);
+        const bool closed = l3k::until([&] { return popupUp() == nullptr; }, 60);
+        const Behind b = pressBehind();
+        check(QStringLiteral("(l4e1b-e2) ESC CLOSES THE SHAPES FLYOUT AND LEAVES NO PRESS BEHIND: opened by the tools bar's "
+                             "Select, closed with Esc; the next click that closes a menu over the canvas does not reach it - with "
+                             "the Brush, no stroke (control: the same click with no menu paints, one undo step)"),
+              opened && flyout && closed && b.none(),
+              QStringLiteral("opened %1 (%2), closed by Esc %3; %4").arg(opened).arg(which).arg(closed).arg(b.text()));
+    }
+
+    // ---- (l4e1b-e3) THE DIALOGS' DROPDOWN LIST (the New Project dialog's Frame Rate), opened by a press on the field and
+    // closed with Esc - and (l4e1b-e3b) closed by Enter, a pick.
+    for (const bool byEnter : {false, true}) {
+        bool opened = false, closed = false, picked = true, isList = false;
+        QString which;
+        {
+            NewProjectDialog dialog(&rp->window);
+            dialog.show();
+            pump(200);
+            brushlib::StudioDropdown *fps = dialog.fpsDropdown();
+            const int was = fps ? fps->currentIndex() : -1;
+            if (fps)
+                l3k::penClick(fps, QPointF(fps->rect().center()));
+            opened = l3k::until([&] { return popupUp() != nullptr; }, 60);
+            QWidget *up = nullptr;
+            which = whatIsUp(&up);
+            isList = up && !qobject_cast<QMenu *>(up) && !up->parentWidget();
+            if (byEnter)
+                l3k::key(Qt::Key_Down);
+            l3k::key(byEnter ? Qt::Key_Return : Qt::Key_Escape);
+            closed = l3k::until([&] { return popupUp() == nullptr; }, 60);
+            picked = fps && fps->currentIndex() != was;
+            if (QPushButton *cancel = dialog.cancelButton())
+                l3k::penClick(cancel, QPointF(cancel->rect().center()));
+            pump(150);
+        }
+        pump(100);
+        const Behind b = pressBehind();
+        if (!byEnter)
+            check(QStringLiteral("(l4e1b-e3) ESC CLOSES THE DIALOGS' DROPDOWN LIST AND LEAVES NO PRESS BEHIND: the New Project "
+                                 "dialog's Frame Rate opened by a press on it, its list closed with Esc, the dialog cancelled; the "
+                                 "next click that closes a menu over the canvas does not reach it - with the Brush, no stroke "
+                                 "(control: the same click with no menu paints, one undo step)"),
+                  opened && isList && closed && !picked && b.none(),
+                  QStringLiteral("opened %1 (%2), closed by Esc %3, a pick %4; %5").arg(opened).arg(which).arg(closed)
+                      .arg(picked).arg(b.text()));
+        else
+            check(QStringLiteral("(l4e1b-e3b) ENTER, A PICK FROM THE KEYBOARD, CLOSES THE DROPDOWN LIST AND LEAVES NO PRESS "
+                                 "BEHIND: the next item picked with Down and Enter, the dialog cancelled; the next click that "
+                                 "closes a menu over the canvas does not reach it (control: the same click with no menu paints)"),
+                  opened && isList && closed && picked && b.none(),
+                  QStringLiteral("opened %1 (%2), closed by Enter %3, picked %4; %5").arg(opened).arg(which).arg(closed)
+                      .arg(picked).arg(b.text()));
+    }
+
+    // ---- (l4e1b-e4) THE 3D CAMERA'S QUICK MOVE, the scene switched to 3D with the Camera bar's switch; opened by the same
+    // Quick Move and closed with Esc.
+    {
+        press(camBtn);
+        press(switch3D);
+        const bool is3D = scene->camera.is3D;
+        press(quick);
+        const bool opened = l3k::until([&] { return pop3D->isVisible(); }, 60) && !pop2D->isVisible();
+        l3k::key(Qt::Key_Escape);
+        const bool closed = l3k::until([&] { return !pop3D->isVisible(); }, 60);
+        const Behind b = pressBehind();
+        check(QStringLiteral("(l4e1b-e4) ESC CLOSES THE 3D CAMERA'S QUICK MOVE AND LEAVES NO PRESS BEHIND: the scene switched to 3D, "
+                             "the popover opened by the Camera bar's Quick Move and closed with Esc; the next click that closes a "
+                             "menu over the canvas does not reach it - with the Brush, no stroke (control: the same click with no "
+                             "menu paints, one undo step)"),
+              is3D && opened && closed && b.none(),
+              QStringLiteral("3D %1, opened %2, closed by Esc %3; %4").arg(is3D).arg(opened).arg(closed).arg(b.text()));
+    }
+
+    // ---- PROBE (judges nothing): a plain menu opened with the pen elsewhere and closed with Esc - does it leave the press?
+    {
+        press(brushBtn);
+        QMenu menu(canvas);
+        menu.addAction(QStringLiteral("Show Grid"));
+        menu.popup(canvas->mapToGlobal(QPoint(12, 12)));
+        pump(120);
+        libbox::pointerTo(canvas, QPointF(canvas->width() * 0.6, canvas->height() * 0.6), QEvent::MouseMove, Qt::NoButton,
+                          Qt::NoButton);
+        pump(40);
+        const bool opened = menu.isVisible();
+        l3k::key(Qt::Key_Escape);
+        const bool closed = l3k::until([&] { return !menu.isVisible(); }, 60);
+        const Behind b = pressBehind();
+        out() << "PROBE (l4e1b-e) a plain menu closed with Esc, the pen elsewhere: opened " << opened << ", closed " << closed
+              << "; " << b.text() << (b.none() ? "  -> leaves no press" : "  -> LEAVES THE PRESS") << Qt::endl;
+    }
+    rp->storyboard->setPointerDeviceForTest(-1);
+    finish();
+}
+
 // ---- (make4b) THE HAND TEST'S COPY FOR ROUND 4B. Not a check: it judges nothing, counts no check, and runs only when
 // asked for by name:  SANKO_LIFECYCLE_ONLY=make4b  SANKO_MAKE4B_OUT=<the copy's .sankotv path, in a folder of its own>
 // Two scenes at 1920 x 1080, 24 fps, two panels of 48 frames each. Scene 1, ROOM: drawing cards (Window at Depth 70 %,
@@ -73054,6 +75289,194 @@ void runMake4dCopy()
         rp->window.markCleanForTest();
     rig.reset();
     layer3d::Host::instance().close();
+}
+
+// THE HAND TEST'S COPY FOR ROUND 4E1b (2026-12-19): a project made here, opened and saved by the app - not a check. Asked
+// for by name:  SANKO_LIFECYCLE_ONLY=make4e1b  SANKO_MAKE4E1B_OUT=<the copy's .sankotv path, in a folder of its own, not
+// there yet>. 1280 x 720, 24 fps, two scenes of one panel of 48 frames:
+// Scene 1, ROOM - the 3D camera, switched on with the Camera bar's own switch (Layer Order, as any scene switched on):
+//   the paper; the Statue (a box figure 1.8 m tall, imported the user's way at its real size, 5 m away, just above the
+//   paper); the Wall (a large blue card, Depth 50 %: 10 m away, behind the statue); Hero (orange, at the left, clear of
+//   the statue, Depth 100 %); the folder Pair (Depth 50 %, CLOSED) with Left in it (a green card over the middle's right)
+//   and Right (a yellow card at the right edge). The slice l4e1b's set, at 48 frames - with Right added and the folder
+//   closed for the Top View steps (Figma C4-7, the user's answer 2: a card of a closed folder pressed opens it).
+// Scene 2, HARBOUR - 2D: the paper; the Kite, drawn frame by frame with no keys (a green kite at the top right on frames
+//   1 to 6, a little further right from frame 7); and the Boat, drawn frame by frame AND walking: a red boat with its
+//   sail up on frames 1 to 12, a blue one with its sail down from frame 13; Linear keys at frame 1 (where it is drawn),
+//   frame 25 (500 px right, 60 up) and frame 37 (there, turned 20 degrees, half as large again). The Boat is active.
+void runMake4e1bCopy()
+{
+    using namespace workspace; // (the Rig)
+    const QString path = qEnvironmentVariable("SANKO_MAKE4E1B_OUT");
+    if (path.isEmpty() || !path.endsWith(QLatin1String(".sankotv")) || QFileInfo::exists(path)) {
+        out() << "MAKE4E1B: SANKO_MAKE4E1B_OUT must name the copy's .sankotv file, not there yet" << Qt::endl;
+        return;
+    }
+    const QSize size = l3::kFrame;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    auto card = [&](const char *name, const QRect &at, const QColor &colour, double depth) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), size);
+        QPainter p(&layer.image);
+        p.fillRect(at, colour);
+        p.end();
+        layer.parallax = depth;
+        return layer;
+    };
+    Scene *room = new Scene;
+    room->number = 1;
+    room->location = QStringLiteral("ROOM");
+    {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        Layer folder;
+        folder.id = QStringLiteral("folder-pair");
+        folder.name = QStringLiteral("Pair");
+        folder.type = QStringLiteral("group");
+        folder.groupExpanded = false;
+        folder.parallax = 0.5;
+        Layer left = card("Left", QRect(640, 140, 200, 440), l4e1b::kLeft, 0.5);
+        Layer right = card("Right", QRect(1040, 220, 150, 360), QColor(232, 192, 40), 0.5);
+        left.groupId = right.groupId = folder.id;
+        panel->layers << card("Wall", QRect(340, 40, 600, 640), l4e::kWall, 0.5)
+                      << card("Hero", QRect(60, 260, 120, 200), l4e::kHero, 1.0) << left << right << folder;
+        panel->activeLayerIndex = 0;
+        panel->setLength(48, 24);
+        room->panels << panel;
+    }
+    // A layer drawn frame by frame: its drawings from `starts`, each painted by `paint`.
+    auto run = [&](const char *name, const QVector<int> &starts, const std::function<void(QPainter &, int)> &paint) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), size);
+        layer.runRate = 24;
+        for (int k = 0; k < starts.size(); ++k) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = starts.at(k);
+            QImage image = makeLayerImage(size);
+            QPainter p(&image);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            paint(p, k);
+            p.end();
+            if (k == 0)
+                layer.image = image; // the drawing the layer shows: its own pixels
+            else
+                d.px.image = image;
+            layer.drawings.append(d);
+        }
+        layer.shown = 0;
+        return layer;
+    };
+    auto key = [](double at, double dx, double dy, double rotation = 0.0, double scale = 1.0) {
+        shotcam::LayerKey k;
+        k.at = at;
+        k.pose.dx = dx;
+        k.pose.dy = dy;
+        k.pose.rotation = rotation;
+        k.pose.scale = scale;
+        k.ease = shotcam::Ease::Linear;
+        return k;
+    };
+    Scene *harbour = new Scene;
+    harbour->number = 2;
+    harbour->location = QStringLiteral("HARBOUR");
+    {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        panel->layers << run("Kite", {0, 6}, [](QPainter &p, int k) {
+            const QPointF c = k == 0 ? QPointF(1000, 150) : QPointF(1060, 130);
+            p.setBrush(QColor(30, 170, 60));
+            p.drawPolygon(QPolygonF({c + QPointF(0, -40), c + QPointF(28, 0), c + QPointF(0, 50), c + QPointF(-28, 0)}));
+        });
+        Layer boat = run("Boat", {0, 12}, [](QPainter &p, int k) {
+            const QColor colour = k == 0 ? QColor(210, 40, 40) : QColor(40, 70, 210);
+            p.setBrush(colour);
+            p.drawPolygon(QPolygonF({QPointF(170, 430), QPointF(350, 430), QPointF(318, 482), QPointF(202, 482)})); // hull
+            p.setBrush(colour.darker(150));
+            p.drawRect(QRectF(256, k == 0 ? 300 : 370, 8, k == 0 ? 130 : 60)); // mast
+            p.setBrush(colour.lighter(130));
+            if (k == 0)
+                p.drawPolygon(QPolygonF({QPointF(268, 306), QPointF(268, 420), QPointF(345, 420)})); // the sail up
+            else
+                p.drawRect(QRectF(214, 412, 96, 14)); // the sail down, along the boom
+        });
+        boat.animate = true;
+        boat.pivot = QPointF(260, 456);
+        boat.keys = {key(0.0, 0, 0), key(0.5, 500, -60), key(0.75, 500, -60, 20.0, 1.5)};
+        panel->layers << boat;
+        panel->activeLayerIndex = 2;
+        panel->setLength(48, 24);
+        harbour->panels << panel;
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QFileInfo(path).completeBaseName();
+    data.fps = 24;
+    data.canvasSize = size;
+    data.scenes = {room, harbour};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    {
+        QFile f(path);
+        if (w.ok && f.open(QIODevice::WriteOnly))
+            f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    }
+    delete room;
+    delete harbour;
+    if (!w.ok) {
+        out() << "MAKE4E1B: the project could not be written" << Qt::endl;
+        return;
+    }
+    // Opened in the app: scene 1 switched to the 3D camera with the Camera bar's switch, the statue imported just above
+    // the paper (its file written into the copy's own folder first), and saved in place.
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(path);
+    Rig *rp = rig.get();
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    bool ok = scene && camBtn && switch3D && scene->panels.size() == 1 && rp->window.scenesForTest().size() == 2;
+    if (ok) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+        pump(200);
+        l3k::penClick(switch3D, QPointF(switch3D->rect().center()));
+        pump(300);
+        ok = scene->camera.is3D;
+        Panel *panel = scene->panels.at(0);
+        panel->activeLayerIndex = 0; // the statue goes just above the paper, under the cards
+        const QString figure = QFileInfo(path).absolutePath() + QStringLiteral("/statue model/Statue.obj");
+        ok = ok && l4c::writeFigure(figure) && rp->storyboard->importModelFile(figure);
+        pump(300);
+        ok = ok && panel->layers.value(1).is3D();
+        if (ok)
+            panel->layers[1].name = QStringLiteral("Statue");
+        rp->storyboard->rebuildLayerPanelForTest();
+        pump(100);
+        ok = ok && rp->window.saveProjectForTest(path);
+        pump(300);
+        rp->storyboard->setPointerDeviceForTest(-1);
+    }
+    // What the copy holds, read back from the file.
+    const ProjectIO::LoadedProject back = ProjectIO::projectFromJson(l3::readJson(path), QFileInfo(path).absolutePath(), path);
+    for (const Scene *s : back.scenes) {
+        QStringList names;
+        for (const Layer &l : s->panels.value(0) ? s->panels.at(0)->layers : QVector<Layer>())
+            names << l.name + (l.is3D() ? QStringLiteral(" (3D)") : QString())
+                    + (l.drawings.size() > 1 ? QStringLiteral(" (%1 drawings)").arg(l.drawings.size()) : QString())
+                    + (l.keys.isEmpty() ? QString() : QStringLiteral(" (%1 keys)").arg(l.keys.size()));
+        out() << "MAKE4E1B: scene " << s->number << " " << s->location << ": 3D " << s->camera.is3D << ", Depth-Tested "
+              << s->camera.depthTested << ", " << s->panels.size() << " panel(s); " << names.join(QStringLiteral(", "))
+              << Qt::endl;
+    }
+    ok = ok && back.scenes.size() == 2;
+    qDeleteAll(back.scenes);
+    out() << "MAKE4E1B: " << (ok ? "made " : "NOT made ") << path << " (file version "
+          << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
+    if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    host.close();
 }
 
 // ---- (frrep) ROUND FR, part d: TRYING TO REPRODUCE THE FREEZES (the user's word of 2026-12-12: "try to reproduce the
@@ -76427,9 +78850,25 @@ int main(int argc, char **argv)
         runMake4dCopy(); // the hand test's copy for round 4D: not a check
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4e1b")) {
+        runMake4e1bCopy(); // the hand test's copy for round 4E1b: not a check
+        return 0;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4e")) {
         run4ePass(scratch); // round 4E: Layer Order or Depth-Tested, Hide Behind 3D Objects, the hidden edge
         run4eCardsPass(scratch); // round 4E, part E: the card ways
+        runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4e1b")) {
+        run4e1bMotionPass(scratch); // round 4E1b, part A: an animated layer drawn frame by frame (feedback item 2)
+        run4e1bSetPass(scratch);    // round 4E1b, part B: the Drawing view Depth-Tested, a folder's choice, a card's Depth
+        run4e1bTopViewPass(scratch); // round 4E1b, part C: Top View chooses (Figma C4-7)
+        run4e1bEscPass(scratch);    // round 4E1b, part D: Esc on every popover; the Dev Recorder's unsaved line
         runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt
         out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
                      .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
@@ -77065,6 +79504,10 @@ int main(int argc, char **argv)
     run4d2Pass(scratch);          // round 4D2: what Top View drags, the key with a distance, kept art (2026-12-17)
     run4ePass(scratch);           // round 4E: Layer Order or Depth-Tested, Hide Behind 3D Objects, the hidden edge (2026-12-19)
     run4eCardsPass(scratch);      // round 4E, part E: the card ways (2026-12-19)
+    run4e1bMotionPass(scratch);   // round 4E1b, part A: an animated layer drawn frame by frame (2026-12-19)
+    run4e1bSetPass(scratch);      // round 4E1b, part B: the Drawing view Depth-Tested, a folder's choice, a card's Depth
+    run4e1bTopViewPass(scratch);  // round 4E1b, part C: Top View chooses (Figma C4-7)
+    run4e1bEscPass(scratch);      // round 4E1b, part D: Esc on every popover; the Dev Recorder's unsaved line
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

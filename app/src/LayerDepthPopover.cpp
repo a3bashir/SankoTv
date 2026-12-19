@@ -142,6 +142,7 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
 {
     setObjectName(QStringLiteral("layerDepthPopover"));
     setAttribute(Qt::WA_DeleteOnClose, true);
+    m_cardName = layerName; // (round 4E1b: a greyed Depth's tooltip names it)
     // 2B's 200, plus 2C's every-panel box (Figma 2C-1); 18 px less since round UT2: the standard slider
     // with its names under it (52 px) is shorter than the old one (70 px), as Figma UT-1 has it.
     setFixedSize(300, 244);
@@ -237,8 +238,12 @@ void LayerDepthPopover::popupBelow(const QPoint &anchor)
     }
     move(at);
     show();
-    m_field->setFocus();
-    m_field->selectAll();
+    if (m_field->isEnabled()) {
+        m_field->setFocus();
+        m_field->selectAll();
+    } else {
+        setFocus(); // a card on a surface (round 4E1b): its Depth is greyed; Esc still closes the popover
+    }
 }
 
 void LayerDepthPopover::closeEvent(QCloseEvent *event)
@@ -246,6 +251,19 @@ void LayerDepthPopover::closeEvent(QCloseEvent *event)
     if (onClosed)
         onClosed();
     QFrame::closeEvent(event);
+}
+
+void LayerDepthPopover::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Escape) {
+        // Closed by a key with the pen elsewhere - on the badge that opened it - Qt would hand the next press that closes a
+        // menu on to the canvas under it, and the camera moved (found by (ct) after the 4E1b slice's Esc on the Wall's
+        // popover; as the Ease popover's, round 4D; the UI rules, section 7).
+        setAttribute(Qt::WA_NoMouseReplay, true);
+        close();
+        return;
+    }
+    QFrame::keyPressEvent(event);
 }
 
 void LayerDepthPopover::setEveryPanel(const QString &layerName, int sceneNumber,
@@ -333,6 +351,20 @@ void LayerDepthPopover::setCardWay(int way)
     }
     for (int i = 0; i < m_cardButtons.size(); ++i)
         m_cardButtons.at(i)->setChecked(i == way);
+    // A CARD THAT SITS ON A SURFACE (round 4E1b; Figma C4-6 section 3, approved 2026-12-19 with the user's answer 3):
+    // the face it sits on decides where it is, and a Depth would move nothing - the slider and its field are greyed,
+    // their tooltip saying why (sankotv-ui section 4: a control that is off says why). The Depth is kept, unchanged,
+    // for when the card stands again. (In 4E the slider stayed live and moved nothing.)
+    const bool onSurface = way == 3;
+    const QString why = onSurface ? QChar(0x2018) + m_cardName + QChar(0x2019)
+            + QStringLiteral(" sits on a surface: its place is the surface's")
+                                  : QString();
+    if (onSurface && m_field->hasFocus())
+        setFocus(); // the keyboard stays in the popover, where Esc closes it
+    m_slider->setEnabled(!onSurface);
+    m_field->setEnabled(!onSurface);
+    m_slider->setToolTip(why);
+    m_field->setToolTip(why);
 }
 
 QString LayerDepthPopover::cardWayForTest() const

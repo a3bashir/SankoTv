@@ -128,7 +128,38 @@ QString moduleOf(quint64 address, quint64 *base)
 }
 #endif
 
+// Windows' symbol library, shared since round 4E1b by the watchdog's thread and the recorder's writer: whether it was
+// loaded, and the one lock every call into it takes (dbghelp is not safe on two threads at once).
+std::mutex g_symbolsLock;
+bool g_symbolsTried = false;
+bool g_symbolsReady = false;
+
+// A library loaded since the last freeze, made known to the symbol library (when it is loaded at all).
+void refreshSymbolModules()
+{
+#ifdef Q_OS_WIN
+    std::lock_guard<std::mutex> lock(g_symbolsLock);
+    if (g_symbolsReady)
+        SymRefreshModuleList(GetCurrentProcess());
+#endif
+}
+
 } // namespace
+
+QStringList callStackHere(int skip)
+{
+    QStringList addresses;
+#ifdef Q_OS_WIN
+    void *frames[kMaxFrames] = {};
+    // `skip` frames above the caller, and this function's own frame.
+    const USHORT n = RtlCaptureStackBackTrace(DWORD(qMax(0, skip) + 1), DWORD(kMaxFrames), frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) // a return address names the call before it: one byte back
+        addresses << QStringLiteral("0x%1").arg(quint64(frames[i]) - 1, 0, 16);
+#else
+    Q_UNUSED(skip);
+#endif
+    return addresses;
+}
 
 qint64 FreezeWatchdog::steadyMs()
 {
@@ -287,10 +318,7 @@ void FreezeWatchdog::run()
             o.insert(QLatin1String("startedAt"), startedAt);
             o.insert(QLatin1String("detectedAfterMs"), double(now - beat));
             m_sink(QStringLiteral("freezeStart"), o);
-#ifdef Q_OS_WIN
-            if (m_symbolsReady)
-                SymRefreshModuleList(GetCurrentProcess()); // a library loaded since the last freeze
-#endif
+            refreshSymbolModules(); // a library loaded since the last freeze
             sample(freeze, double(now - beat));
             ++samples;
             nextSample = now + kSampleMs;
@@ -329,7 +357,7 @@ void FreezeWatchdog::sample(int freeze, double atMs)
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
     const QString exe = QFileInfo(QString::fromWCharArray(exePath)).fileName();
     for (int i = 0; i < n; ++i) {
-        const QString name = nameOf(addresses[i] - (i > 0 ? 1 : 0));
+        const QString name = nameOfAddress(addresses[i] - (i > 0 ? 1 : 0));
         frames << name;
         if (appFrame.isEmpty() && name.startsWith(exe + QLatin1Char('!')))
             appFrame = name;
@@ -352,30 +380,31 @@ void FreezeWatchdog::sample(int freeze, double atMs)
 // "module!function+0xoffset (file:line)" when the module's symbols are there (SankoTV's own .pdb, beside the exe);
 // "module!export+0xoffset [+0xRVA]" for a library with exports only (Qt's: the name may be the nearest export, the RVA
 // is exact); "module+0xRVA" when nothing names it.
-QString FreezeWatchdog::nameOf(quint64 address)
+QString nameOfAddress(quint64 address)
 {
 #ifdef Q_OS_WIN
-    static QHash<quint64, QString> names; // the watchdog's thread only
+    std::lock_guard<std::mutex> lock(g_symbolsLock); // the watchdog's thread and the recorder's writer
+    static QHash<quint64, QString> names;              // under the lock
     const auto found = names.constFind(address);
     if (found != names.cend())
         return found.value();
     HANDLE process = GetCurrentProcess();
-    if (!m_symbolsTried) {
-        m_symbolsTried = true;
+    if (!g_symbolsTried) {
+        g_symbolsTried = true;
         // dbghelp.dll from Windows' own folder (the app delay-loads it: this is its first use).
         if (LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
             SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS
                           | SYMOPT_NO_PROMPTS);
             // FALSE when a crash handler of a test initialised it first: it can still be asked.
             SymInitialize(process, nullptr, TRUE);
-            m_symbolsReady = true;
+            g_symbolsReady = true;
         }
     }
     quint64 base = 0;
     const QString module = moduleOf(address, &base);
     QString text = module.isEmpty() ? QStringLiteral("0x%1").arg(address, 0, 16)
                                     : QStringLiteral("%1+0x%2").arg(module).arg(address - base, 0, 16);
-    if (m_symbolsReady && !module.isEmpty()) {
+    if (g_symbolsReady && !module.isEmpty()) {
         // The wide-character calls, named as such: what the plain names stand for depends on the build's macros, and
         // read as 8-bit text a wide name is its first letter.
         alignas(8) char buffer[sizeof(SYMBOL_INFOW) + 512 * sizeof(wchar_t)] = {};

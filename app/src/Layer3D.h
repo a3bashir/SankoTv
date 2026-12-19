@@ -20,6 +20,7 @@
 
 #include "StoryboardModel.h"
 
+#include <QHash>
 #include <QImage>
 #include <QLineF>
 #include <QPointF>
@@ -32,6 +33,13 @@
 
 #include <cmath>
 #include <memory>
+
+namespace sanko3d {
+class ModelRenderer;
+}
+namespace shotcam {
+struct SetLayer;
+}
 
 namespace layer3d {
 
@@ -207,6 +215,14 @@ public:
     // for a model that cannot be read, a 3D layer's last picture stands as a card. The models stay held until rest().
     QImage shot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
                   bool cover, double at, QString *error = nullptr);
+    // THE DRAWING VIEW'S HIDDEN PARTS (round 4E1b; Figma C4-6 section 3, the user's answer 5 of 2026-12-19): for a
+    // scene whose drawings are Depth-Tested, where each drawing that hides (its own or its folder's choice aside) is
+    // covered by a 3D model nearer `view`'s camera - by layer index, `out` pixels with the frame at `frame`
+    // (shotcam::hiddenParts with the panel's set). Asked with the panel as drawn, nothing moved. Empty without OpenGL,
+    // a model or a drawing that hides. Counted for the checks.
+    QHash<int, QImage> hiddenParts(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view,
+                                   const QSize &out, const QRectF &frame, QString *error = nullptr);
+    int hiddenDrawnForTest() const;
     // THE DRIVER CHECK (answer 10): whether this computer's graphics driver draws OpenGL 3.3 - asked once a run; a
     // renderer made only to ask is let go again. `*why`, when it does not: the greyed 3D switch's tooltip.
     bool canDraw3D(QString *why = nullptr);
@@ -237,6 +253,10 @@ public:
 
 private:
     Host();
+    // The panel's 3D layers as the set's models at `at`, and the renderer that draws them; null (and `*error` when
+    // OpenGL refuses) without (round 4E1b: shot3D's own, shared with hiddenParts).
+    sanko3d::ModelRenderer *setOf(const Panel &panel, const shotcam::Stage &stage, const shotcam::World &world, double at,
+                                  QVector<shotcam::SetLayer> *set, QString *error);
     struct Private;
     std::unique_ptr<Private> d;
 };
@@ -244,6 +264,9 @@ private:
 // The 3D camera's drawing as ShotCamera asks for it (shotcam::setDraw3D): Host::instance().shot3D.
 QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view, const QSize &out,
                   bool cover, double at);
+// The Drawing view's hidden parts as ShotCamera asks for them (shotcam::setHidden3D; round 4E1b): Host::hiddenParts.
+QHash<int, QImage> drawHidden3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view,
+                                const QSize &out, const QRectF &frame);
 // What Look At needs of the models' files (round 4C; shotcam::setModelEyes): how far away a 3D layer's model stands, and
 // where a ray first meets it. The distance may be asked on any thread - only the app's own reads a file for it, another
 // gets what is known by then; the ray is asked on the app's own thread alone.

@@ -32,6 +32,15 @@
 
 namespace devrec {
 
+// A code address named as the freeze records name it: "module!function+0xoffset (file:line)", or less when nothing
+// names it. One lock for every caller: Windows' symbol library (dbghelp) is not safe on two threads at once - the
+// watchdog's, and since round 4E1b the recorder's writer naming the "unsaved" record's call stack.
+QString nameOfAddress(quint64 address);
+
+// The calling thread's own call stack as bare return addresses, `skip` frames above the caller left out - cheap (no
+// names; name them later, off the app's thread, with nameOfAddress). Empty where there is no way to read it.
+QStringList callStackHere(int skip);
+
 class FreezeWatchdog
 {
 public:
@@ -54,7 +63,6 @@ public:
 private:
     void run();
     void sample(int freeze, double atMs);
-    QString nameOf(quint64 address);
     static qint64 steadyMs();
 
     Sink m_sink;
@@ -71,8 +79,6 @@ private:
     void *m_threadHandle = nullptr;
     quint64 m_stackLow = 0, m_stackHigh = 0;
     std::vector<unsigned char> m_copy;
-    bool m_symbolsReady = false;
-    bool m_symbolsTried = false;
     // One freeze's samples, for its end record.
     std::vector<QStringList> m_stacks;
 };

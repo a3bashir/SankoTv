@@ -66,6 +66,7 @@ struct Host::Private
     int halfPictures = 0;
     int sharpPictures = 0; // round 3D: sharp pictures drawn (refreshSharp)
     int shots3D = 0;       // round 4B: frames drawn through a 3D scene's camera (shot3D)
+    int hiddenDrawn = 0;   // round 4E1b: the Drawing view's hidden parts worked out (hiddenParts)
     int driverChecked = 0; // round 4B: 0 not asked yet, 1 OpenGL 3.3 draws, -1 it does not (canDraw3D)
     int driverProbes = 0;  // renderers made only to ask the driver (canDraw3D), let go again
 
@@ -567,37 +568,9 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
     const Panel &panel = ordered ? *ordered : asked;
     // THE SET: each 3D layer of the panel as a model where decision 7 stands it - when OpenGL can draw it. Without
     // (answer 10), or for a model that cannot be read, the layer's last picture stands as a card.
+    // (Round 4E1b: worked out in setOf, which hiddenParts shares.)
     QVector<shotcam::SetLayer> set;
-    sanko3d::ModelRenderer *renderer = nullptr;
-    if (!d->noOpenGl && shotcam::panelHasModels(panel)) {
-        if (!d->renderer) {
-            d->renderer = std::make_unique<sanko3d::ModelRenderer>();
-            ++d->renderersMade;
-        }
-        QString why;
-        if (d->renderer->ready(&why)) {
-            renderer = d->renderer.get();
-            for (int i = 0; i < panel.layers.size(); ++i) {
-                const Layer &layer = panel.layers.at(i);
-                if (!layer.is3D())
-                    continue;
-                const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr);
-                if (!model)
-                    continue;
-                if (!layer.moves()) {
-                    set.append(shotcam::setLayerFromPhase3(layer, i, *model, view.world, stage.frame));
-                    continue;
-                }
-                Layer there = layer; // where its keys stand it at this moment (round 4D2)
-                there.model = panel.modelInSet(layer, at);
-                set.append(shotcam::setLayerFromPhase3(there, i, *model, view.world, stage.frame));
-            }
-        } else {
-            d->renderer.reset();
-            if (error)
-                *error = why;
-        }
-    }
+    sanko3d::ModelRenderer *renderer = setOf(panel, stage, view.world, at, &set, error);
     shotcam::Shot3DOptions options;
     options.at = at;
     options.cover = cover;
@@ -611,17 +584,75 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
         // choice against it (Hide Behind 3D Objects).
         if (view.depthTested)
             options.visibility = shotcam::Visibility::DepthTested;
+        // (Round 4E1b: a drawing in a folder follows the folder's choice - shotcam::hides3DOf.)
         bool own = false;
         for (const Layer &layer : panel.layers)
-            own = own || layer.hides3D >= 0;
+            own = own || shotcam::hides3DOf(panel, layer) >= 0;
         if (own) {
             options.layerHides.reserve(panel.layers.size());
             for (const Layer &layer : panel.layers)
-                options.layerHides.append(layer.hides3D);
+                options.layerHides.append(shotcam::hides3DOf(panel, layer));
         }
     }
     ++d->shots3D;
     return shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, nullptr, error);
+}
+
+sanko3d::ModelRenderer *Host::setOf(const Panel &panel, const shotcam::Stage &stage, const shotcam::World &world,
+                                    double at, QVector<shotcam::SetLayer> *set, QString *error)
+{
+    if (d->noOpenGl || !shotcam::panelHasModels(panel))
+        return nullptr;
+    if (!d->renderer) {
+        d->renderer = std::make_unique<sanko3d::ModelRenderer>();
+        ++d->renderersMade;
+    }
+    QString why;
+    if (!d->renderer->ready(&why)) {
+        d->renderer.reset();
+        if (error)
+            *error = why;
+        return nullptr;
+    }
+    for (int i = 0; i < panel.layers.size(); ++i) {
+        const Layer &layer = panel.layers.at(i);
+        if (!layer.is3D())
+            continue;
+        const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr);
+        if (!model)
+            continue;
+        if (!layer.moves()) {
+            set->append(shotcam::setLayerFromPhase3(layer, i, *model, world, stage.frame));
+            continue;
+        }
+        Layer there = layer; // where its keys stand it at this moment (round 4D2)
+        there.model = panel.modelInSet(layer, at);
+        set->append(shotcam::setLayerFromPhase3(there, i, *model, world, stage.frame));
+    }
+    return d->renderer.get();
+}
+
+QHash<int, QImage> Host::hiddenParts(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view,
+                                     const QSize &out, const QRectF &frame, QString *error)
+{
+    QVector<shotcam::SetLayer> set;
+    sanko3d::ModelRenderer *renderer = setOf(panel, stage, view.world, 0.0, &set, error);
+    if (!renderer || set.isEmpty())
+        return {};
+    // A Depth-Tested scene's drawings, each drawing's (or its folder's) own choice aside - as the film has them.
+    shotcam::Shot3DOptions options;
+    options.visibility = shotcam::Visibility::DepthTested;
+    options.edgeTimes = 1;
+    options.layerHides.reserve(panel.layers.size());
+    for (const Layer &layer : panel.layers)
+        options.layerHides.append(shotcam::hides3DOf(panel, layer));
+    ++d->hiddenDrawn;
+    return shotcam::hiddenParts(panel, stage, view.camera, view.world, set, renderer, out, frame, options, error);
+}
+
+int Host::hiddenDrawnForTest() const
+{
+    return d->hiddenDrawn;
 }
 
 bool Host::canDraw3D(QString *why)
@@ -796,6 +827,12 @@ QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam
                   bool cover, double at)
 {
     return Host::instance().shot3D(panel, stage, view, out, cover, at);
+}
+
+QHash<int, QImage> drawHidden3D(const Panel &panel, const shotcam::Stage &stage, const shotcam::View3D &view,
+                                const QSize &out, const QRectF &frame)
+{
+    return Host::instance().hiddenParts(panel, stage, view, out, frame);
 }
 
 bool Host::openGlOn() const

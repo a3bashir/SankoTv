@@ -15,6 +15,7 @@
 #include "camera/CameraModel.h"
 
 #include <QColor>
+#include <QHash>
 #include <QImage>
 #include <QJsonObject>
 #include <QPoint>
@@ -183,6 +184,15 @@ using Draw3D = QImage (*)(const Panel &panel, const Stage &stage, const View3D &
                           double at);
 void setDraw3D(Draw3D draw);
 bool hasDraw3D();
+// THE DRAWING VIEW'S HIDDEN PARTS (round 4E1b; Figma C4-6 section 3, the user's answer 5 of 2026-12-19), installed
+// beside setDraw3D: in a Depth-Tested scene, where each drawing that hides is covered by a 3D model nearer the camera of
+// `view` - by layer index, Format_Grayscale8 pictures of `out` pixels, 255 where hidden, the frame at `frame` in them
+// (shot3D's own work: camera/Shot3D.h, hiddenParts). Empty with nothing installed.
+using Hidden3D = QHash<int, QImage> (*)(const Panel &panel, const Stage &stage, const View3D &view, const QSize &out,
+                                        const QRectF &frame);
+void setHidden3D(Hidden3D hidden);
+QHash<int, QImage> hidden3D(const Panel &panel, const Stage &stage, const View3D &view, const QSize &out,
+                            const QRectF &frame);
 // THE CAMERA TOOL'S VIEW IN A 3D SCENE (round 4B; Figma C4-1 section 2, the user's answer 1: "the canvas looks through
 // the camera; the frame holds still and the set moves under it"). The 3D camera of `state` seen over the stage's frame
 // at its base place grown `times` each way about its centre (`times` >= 1), as a picture of `out` pixels: its middle
@@ -346,6 +356,14 @@ QImage stageImage(const Panel &panel, const CameraState &state, const Stage &sta
 void drawStage(QPainter &painter, const Panel &panel, const CameraState &state,
                const Stage &stage, const QRectF &visible, const QColor &paper = QColor(),
                double at = 0.0, const PoseOverride &override = PoseOverride());
+// WHERE drawStage DRAWS A LAYER (round 4E1b; the user's answer 1 to Figma C4-6, 2026-12-19): layer `index`'s pixels
+// to the stage - its keys' motion at `at` (and its folder's), the box's pose while one is dragged, then its depth's
+// place for `state` - the one transform paintLayers draws it through, worked out by the same code. The canvas draws
+// the onion skin through it in the Move tool's and the Camera tool's views, so that each ghost lies where the layer
+// stands at the playhead, lined up with the drawing under the pen. False: the layer is not drawn at `state` (the
+// camera has reached it), or there is no such layer.
+bool layerPlacement(const Panel &panel, int index, const CameraState &state, const Stage &stage, double at,
+                    const PoseOverride &override, QTransform *toStage);
 // The layered pictures the small, often-repainted consumers show, cached by
 // everything that shapes them (the layers' pixels, visibility, opacity and
 // depth, the camera, the stage and the size): the SHOTS clip (drawShot into
