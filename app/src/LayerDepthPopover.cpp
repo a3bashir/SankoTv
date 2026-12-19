@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QScreen>
 #include <QWidget>
 
@@ -189,6 +190,7 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
     });
 
     auto *rule = new QFrame(this);
+    rule->setObjectName(QStringLiteral("layerDepthRule")); // (as wide as the popover: the Card row widens it, round 4E)
     rule->setGeometry(12, 110, 276, 1);
     rule->setStyleSheet(QStringLiteral("background: #2a2a2a; border: none;"));
 
@@ -202,9 +204,11 @@ LayerDepthPopover::LayerDepthPopover(const QString &layerName, double parallax, 
     // THE EVERY-PANEL BOX (Phase 2C, decision D13, Figma 2C-1): off by
     // default and off again each time the popover opens (the user's Q4).
     auto *rule2 = new QFrame(this);
+    rule2->setObjectName(QStringLiteral("layerDepthRule"));
     rule2->setGeometry(12, 154, 276, 1);
     rule2->setStyleSheet(QStringLiteral("background: #2a2a2a; border: none;"));
     m_everyBox = new LayerDepthCheck(this);
+    m_everyBox->setObjectName(QStringLiteral("layerDepthEvery")); // (round 4E's checks press it)
     m_everyBox->setGeometry(14, 162, 272, 18);
     m_everyLine = new QLabel(this);
     m_everyLine->setWordWrap(true);
@@ -272,6 +276,76 @@ void LayerDepthPopover::setKeyOnly(const QString &layerName)
     showEveryPanel();
     m_everyLine->setText(l + layerName + r + QStringLiteral(" walks in this scene: its depth is in its keys"));
     m_foot->setText(QStringLiteral("One undo step when you let go. Only the key at the playhead changes."));
+}
+
+void LayerDepthPopover::setCardWay(int way)
+{
+    if (m_cardButtons.isEmpty()) {
+        // C4-1 section 5's mock: the row "Card" and its four buttons, 26 high, 6 apart, their widths the mock's - the
+        // popover as wide as the row (its field kept at the right), the row under a rule.
+        const int wide = 456;
+        setFixedSize(wide, 294);
+        m_field->move(wide - 78, m_field->y());
+        for (QFrame *line : findChildren<QFrame *>(QStringLiteral("layerDepthRule")))
+            line->setFixedWidth(wide - 24);
+        auto *rule3 = new QFrame(this);
+        rule3->setObjectName(QStringLiteral("layerDepthRule"));
+        rule3->setGeometry(12, 244, wide - 24, 1);
+        rule3->setStyleSheet(QStringLiteral("background: #2a2a2a; border: none;"));
+        rule3->show();
+        auto *label = new QLabel(QStringLiteral("Card"), this);
+        label->setStyleSheet(QStringLiteral("color: #9a9aa2; font-size: 11px;"));
+        label->setGeometry(14, 262, 40, 14);
+        label->show();
+        // The popovers' buttons (sankotv-ui, section 7), on in the on look (section 3).
+        const QString style = QStringLiteral(
+            "QPushButton { background: #1f1f22; border: 1px solid #2a2a2a; border-radius: 6px; color: #cccccc;"
+            " font-family: 'Segoe UI'; font-size: 11px; padding: 0; }"
+            "QPushButton:hover { background: rgba(124,110,246,0.14); border: 1px solid #7c6ef6; }"
+            "QPushButton:checked { background-color: rgba(124,110,246,71); border: 1.5px solid #7c6ef6; }");
+        struct Way
+        {
+            int way;
+            const char *name;
+            int x, w;
+        };
+        const Way ways[4] = {{0, "Stands", 60, 70}, {1, "Lies Flat", 136, 76}, {3, "On a Surface", 218, 96},
+                             {2, "Faces the Camera", 320, 122}};
+        m_cardButtons = QList<QAbstractButton *>({nullptr, nullptr, nullptr, nullptr});
+        for (const Way &w : ways) {
+            auto *b = new QPushButton(QString::fromLatin1(w.name), this);
+            b->setObjectName(QStringLiteral("layerCardWay%1").arg(w.way));
+            b->setCheckable(true);
+            b->setFocusPolicy(Qt::NoFocus); // the keyboard stays in the Depth field
+            b->setCursor(Qt::PointingHandCursor);
+            b->setToolTip(QString::fromLatin1(w.name));
+            b->setStyleSheet(style);
+            b->setGeometry(w.x, 256, w.w, 26);
+            b->show();
+            const int chosen = w.way;
+            connect(b, &QPushButton::clicked, this, [this, chosen] {
+                setCardWay(chosen); // shown at once; the page's step follows
+                if (onCardWay)
+                    onCardWay(chosen);
+            });
+            m_cardButtons[w.way] = b;
+        }
+    }
+    for (int i = 0; i < m_cardButtons.size(); ++i)
+        m_cardButtons.at(i)->setChecked(i == way);
+}
+
+QString LayerDepthPopover::cardWayForTest() const
+{
+    for (QAbstractButton *b : m_cardButtons)
+        if (b && b->isChecked())
+            return b->text();
+    return QString();
+}
+
+QAbstractButton *LayerDepthPopover::cardButtonForTest(int way) const
+{
+    return way >= 0 && way < m_cardButtons.size() ? m_cardButtons.at(way) : nullptr;
 }
 
 void LayerDepthPopover::showEveryPanel()

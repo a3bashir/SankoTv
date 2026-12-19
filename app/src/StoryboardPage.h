@@ -340,6 +340,24 @@ public:
     // (shotcam::lookAtFrom): one undo step, "Look At".
     void cameraLookAtButton();
     void cameraLookAtPicked(const QPointF &fromCentre); // the frame's pixels from the frame's centre, y down
+    // DRAWINGS: LAYER ORDER OR DEPTH-TESTED (round 4E, 2026-12-19; Figma C4-1 section 6, decision 2): the scene's setting,
+    // the 3D camera's bar's "Drawings" menu - one undo step ("Drawings: Depth-Tested" / "Drawings: Layer Order") and a
+    // grey note. Nothing in a scene without the 3D camera.
+    void setSceneDrawings(bool depthTested);
+    // HIDE BEHIND 3D OBJECTS (round 4E; Figma C4-1 section 6, decision 9): the row menu's checkable entry. The layer's
+    // choice is set against its scene's (Layer::hides3D; back to the scene's when it agrees again): one undo step and a
+    // grey note. Refused on the Background, a folder, a 3D layer and in a scene without the 3D camera.
+    void layerToggleHides3D(int index);
+    // Why the entry is off for the layer at `index` ("Scene 1 does not use the 3D camera"); empty when it can be chosen.
+    QString hides3DRefusal(int index) const;
+    // THE CARD'S WAY (round 4E; Figma C4-1 section 5, C4-6 section 4): the Depth popover's Card row in a 3D scene, for the
+    // drawing or folder at `index` (shotcam::CardWay: 0 Stands, 1 Lies Flat, 2 Faces the Camera, 3 On a Surface) - one
+    // undo step and a grey note; with the popover's every-panel box, in every panel of the scene with a layer of its
+    // name. Lies Flat lies on the 3D model's face found under its art's bottom edge within 1 m, else at that edge's
+    // height. On a Surface takes the Camera tool and waits for a click on a 3D model's face (the status bar asks; Esc
+    // stops; a click on nothing is refused in amber).
+    void layerSetCardWay(int index, int way, bool everyPanel = false);
+    bool cardSurfacePickingForTest() const { return m_surfacePick.on; }
     // STAGE MODE (batch 6c, Figma MARGIN-1): this panel's stage margin, edited on
     // the canvas. The Camera bar's Stage button enters it and the Stage bar stands
     // in for the Camera bar. Esc leaves and cancels; Enter or Apply commits ONE
@@ -1496,6 +1514,20 @@ private:
     // Qt::Tool windows owned by it and would otherwise paint over the modal).
     QPointer<QWidget> m_modalWatchWindow;
     QPointer<LayerDepthPopover> m_depthPopover; // the open Depth popover (Phase 2B)
+    // ON A SURFACE'S PICK (round 4E): the canvas's camera pick waits for a click on a 3D model's face for this layer.
+    struct SurfacePick
+    {
+        bool on = false;
+        Panel *panel = nullptr;
+        QString layerId;
+        bool every = false;
+    };
+    SurfacePick m_surfacePick;
+    void cardSurfacePicked(const QPointF &fromCentre);
+    // The card's way set on the layer `layerId` of `panel` (and, `everyPanel`, of its name in the scene's other panels):
+    // one undo step and the grey note. `surface`: On a Surface's ten numbers, `surfaceOn` the model's name.
+    void applyCardWay(Panel *panel, const QString &layerId, int way, bool everyPanel, const double *surface = nullptr,
+                      const QString &surfaceOn = QString());
     QPointer<QWidget> m_easePopover; // the five eases on a move's mark (batch E), while open
     std::function<QColor(const QColor &)> m_sceneColorPickForTest; // Custom...'s picker, in the gate
     ZoomToolbar *m_zoomToolbar = nullptr; // custom-painted view controls
@@ -1642,6 +1674,8 @@ private:
     // The Layers panel's Depth numbers as they are at the playhead (a 3D scene's keys may change them), without building
     // the list again unless a badge comes or goes.
     void syncDepthBadges();
+    // The Hide Behind 3D Objects marks (round 4E): the list built again when a row's comes or goes.
+    void syncHideMarks();
     bool m_depthBadgesInSet = false; // they were last shown in a 3D scene
     double shownDepth(const Panel &panel, const Layer &layer) const;
     const Scene *m_setViewScene = nullptr; // the scene either view was turned on in (compared only)

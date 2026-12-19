@@ -2893,7 +2893,8 @@ StoryboardPage::StoryboardPage(QWidget *parent)
     // shot is drawn: the canvas, the preview, the clips, the strip and the exports.
     shotcam::setDraw3D(&layer3d::drawShot3D);
     shotcam::setModelEyes({&layer3d::modelDistance, &layer3d::rayMeetsModel, // Look At (round 4C)
-                           &layer3d::modelHalf});                            // Top View's floor plan (round 4D)
+                           &layer3d::modelHalf,                              // Top View's floor plan (round 4D)
+                           &layer3d::rayMeetsFace});                         // the cards' surfaces (round 4E)
     m_layerFolder = new LayerFolder(this);
     m_layerFolder->setScenes(&m_scenes);
     setAttribute(Qt::WA_StyledBackground, true);
@@ -6012,6 +6013,7 @@ QWidget *StoryboardPage::createCameraPanel()
     // Look At (round 4C): what the artist clicked; and Esc, or another tool, while picking.
     connect(m_canvas, &DrawingCanvas::shotCameraLookAtPicked, this, &StoryboardPage::cameraLookAtPicked);
     connect(m_canvas, &DrawingCanvas::shotCameraPickingStopped, this, [this] {
+        m_surfacePick = SurfacePick(); // (On a Surface's, round 4E: Esc or another tool)
         if (m_syncCamera3DBar)
             m_syncCamera3DBar();
     });
@@ -7552,8 +7554,9 @@ void StoryboardPage::cameraLookAtButton()
         sync();
         return;
     }
-    if (m_canvas->shotCameraPicking()) { // pressed again while it picks: no more
+    if (m_canvas->shotCameraPicking()) { // pressed again while it picks: no more (On a Surface's too, round 4E)
         m_canvas->setShotCameraPicking(false);
+        m_surfacePick = SurfacePick();
         sync();
         return;
     }
@@ -7578,6 +7581,10 @@ void StoryboardPage::cameraLookAtButton()
 
 void StoryboardPage::cameraLookAtPicked(const QPointF &fromCentre)
 {
+    if (m_surfacePick.on) { // the pick is On a Surface's (round 4E)
+        cardSurfacePicked(fromCentre);
+        return;
+    }
     const DrawingCanvas::ShotCameraView v = shotCameraView();
     Scene *scene = nullptr;
     int pi = 0, frame = 0;
@@ -7794,8 +7801,324 @@ void StoryboardPage::refreshCameraViews(Scene *scene)
             m_panelThumbImages.at(i)->setPixmap(stripThumbPixmap(scene->panels.at(i)));
     if (scene && scene == currentScene()) // 2D or 3D: whether the Depths shown are the keys' (round 4D2)
         syncDepthBadges();
+    if (scene && scene == currentScene()) // the Hide Behind 3D Objects marks: the scene's setting, or 2D / 3D (round 4E)
+        syncHideMarks();
     if (m_syncCameraBar)
         m_syncCameraBar();
+}
+
+namespace {
+// HIDE BEHIND 3D OBJECTS (round 4E; Figma C4-1 section 6, decision 9): whether a drawing hides behind the 3D objects
+// nearer the camera - its own choice, else its scene's Layer Order / Depth-Tested. Never in a scene without the 3D
+// camera, nor the Background, a folder or a 3D layer.
+bool hidesBehind3D(const Scene *scene, const Layer &layer)
+{
+    if (!scene || !scene->camera.is3D || layer.is3D() || layer.type == QLatin1String("background")
+        || layer.type == QLatin1String("group"))
+        return false;
+    return layer.hides3D >= 0 ? layer.hides3D == 1 : scene->camera.depthTested;
+}
+} // namespace
+
+void StoryboardPage::setSceneDrawings(bool depthTested)
+{
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    if (cameraCovered() || !cameraTarget(&scene, &pi, &frame) || !scene->camera.is3D
+        || scene->camera.depthTested == depthTested) {
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+        return;
+    }
+    shotcam::SceneCamera after = scene->camera;
+    after.depthTested = depthTested;
+    pushCameraEdit(scene, scene->camera, after,
+                   depthTested ? QStringLiteral("Drawings: Depth-Tested") : QStringLiteral("Drawings: Layer Order"));
+    // The grey note (Figma C4-1 section 7).
+    sayNote(depthTested ? QStringLiteral("Scene %1: drawings hide behind 3D objects nearer the camera").arg(scene->number)
+                        : QStringLiteral("Scene %1: drawings stack in the Layers panel's order").arg(scene->number));
+    if (m_syncCamera3DBar)
+        m_syncCamera3DBar();
+}
+
+QString StoryboardPage::hides3DRefusal(int index) const
+{
+    const Panel *panel = currentPanel();
+    if (!panel || index < 0 || index >= panel->layers.size())
+        return QStringLiteral("No layer");
+    const Layer &layer = panel->layers.at(index);
+    // (Figma C4-1 section 6: greyed, its tooltip saying why, on the Background, on a 3D layer and in a scene without the
+    // 3D camera.)
+    if (layer.type == QLatin1String("background"))
+        return QStringLiteral("The Background is behind the whole set");
+    if (layer.is3D())
+        return QChar(0x2018) + layer.name + QChar(0x2019) + QStringLiteral(" is a 3D object");
+    const Scene *scene = currentScene();
+    if (!scene || !scene->camera.is3D)
+        return QStringLiteral("Scene %1 does not use the 3D camera").arg(scene ? scene->number : 0);
+    return QString();
+}
+
+void StoryboardPage::layerToggleHides3D(int index)
+{
+    Panel *panel = currentPanel();
+    const Scene *scene = currentScene();
+    if (!panel || !scene || index < 0 || index >= panel->layers.size() || isGroupLayer(panel->layers.at(index))
+        || !hides3DRefusal(index).isEmpty())
+        return;
+    // (Read before the step: the push may hand the panel another list - memory note "Undo Replaces the Layer List".)
+    const bool hides = !hidesBehind3D(scene, panel->layers.at(index));
+    const QString name = QChar(0x2018) + panel->layers.at(index).name + QChar(0x2019);
+    const QVector<Layer> before = panel->layers;
+    const int beforeActive = panel->activeLayerIndex;
+    // Its own choice against the scene's; agreeing with the scene again, it follows the scene again.
+    panel->layers[index].hides3D = hides == scene->camera.depthTested ? -1 : (hides ? 1 : 0);
+    pushLayerCommand(panel, before, beforeActive, QStringLiteral("Hide Behind 3D Objects"));
+    sayNote(hides ? name + QStringLiteral(" hides behind 3D objects") : name + QStringLiteral(" stays on top of 3D objects"));
+    rebuildLayerPanel();
+    if (m_canvas)
+        m_canvas->refreshShotCamera();
+    if (m_animatic)
+        m_animatic->refreshCamera();
+}
+
+namespace {
+// LIES FLAT'S FLOOR (round 4E; Figma C4-6 section 4): the highest face of a drawn 3D model under the middle of the bottom
+// edge of `owner`'s art at depth `a`, at most 1 m below or above that edge. False: none - it lies at that edge's height.
+bool floorUnder(const Panel &panel, const Layer &owner, double a, double at, const shotcam::World &world, double *floor,
+                QString *on)
+{
+    const QRect art = shotcam::wayArtOf(panel, owner);
+    if (art.isEmpty() || !(a > 0.0))
+        return false;
+    const QPointF c0 = panel.stage().frameCentre();
+    const double k = shotcam::cardMetresPerPixel(a, world);
+    const double edge = -(art.y() + art.height() - c0.y()) * k;
+    const shotcam::Vec3 above((QRectF(art).center().x() - c0.x()) * k, edge + 1.0, -world.plane / a);
+    int model = -1;
+    if (!shotcam::floorAt(panel, at, world, above, edge - 1.0, floor, &model))
+        return false;
+    *on = panel.layers.at(model).name;
+    return true;
+}
+} // namespace
+
+void StoryboardPage::layerSetCardWay(int index, int way, bool everyPanel)
+{
+    Panel *panel = currentPanel();
+    Scene *scene = currentScene();
+    if (!panel || !scene || !scene->camera.is3D || index < 0 || index >= panel->layers.size() || way < 0 || way > 3)
+        return;
+    const Layer &layer = panel->layers.at(index);
+    if (layer.is3D() || layer.type == QLatin1String("background") || panel->groupOf(layer))
+        return; // (a folder's drawing follows its folder: its own popover is the folder's)
+    if (way != int(shotcam::CardWay::OnSurface)) {
+        applyCardWay(panel, layer.id, way, everyPanel);
+        return;
+    }
+    // ON A SURFACE (C4-1 section 5): the next click on a 3D model's face, through the camera - the Camera tool taken as
+    // its button would take it.
+    const SurfacePick pick{true, panel, layer.id, everyPanel};
+    if (m_depthPopover) {
+        m_depthPopover->setAttribute(Qt::WA_NoMouseReplay); // (a close from code: sankotv-ui section 7)
+        m_depthPopover->close();
+    }
+    if (auto *cameraButton = findChild<QPushButton *>(QStringLiteral("toolCamera")); cameraButton && !cameraButton->isChecked())
+        cameraButton->click();
+    if (!m_canvas || m_canvas->tool() != DrawingCanvas::Camera || cameraCovered())
+        return;
+    if (m_canvas->shotCameraPicking())
+        m_canvas->setShotCameraPicking(false); // (Look At's, if it was picking)
+    m_surfacePick = pick;
+    m_canvas->setSetView(DrawingCanvas::SetView::Camera);
+    m_canvas->window()->activateWindow(); // Esc is the canvas's
+    m_canvas->setFocus();
+    m_canvas->setShotCameraPicking(true);
+    m_canvas->setShotCameraPickPrompt(QStringLiteral("On a Surface: click a face of a 3D model - Esc to stop"));
+    if (m_syncCamera3DBar)
+        m_syncCamera3DBar();
+}
+
+void StoryboardPage::cardSurfacePicked(const QPointF &fromCentre)
+{
+    const SurfacePick pick = m_surfacePick;
+    const DrawingCanvas::ShotCameraView v = shotCameraView();
+    Panel *panel = currentPanel();
+    auto stop = [this] {
+        m_surfacePick = SurfacePick();
+        if (m_canvas)
+            m_canvas->setShotCameraPicking(false);
+        if (m_syncCamera3DBar)
+            m_syncCamera3DBar();
+    };
+    int index = -1;
+    for (int i = 0; panel && i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == pick.layerId)
+            index = i;
+    if (!pick.on || !v.valid || !v.state.view3D || panel != pick.panel || index < 0) {
+        stop();
+        return;
+    }
+    const Layer &owner = panel->layers.at(index);
+    const shotcam::World &world = v.state.view3D->world;
+    const shotcam::CameraState3D &camera = v.state.view3D->camera;
+    Scene *scene = nullptr;
+    int pi = 0, frame = 0;
+    double when = 0.0;
+    if (cameraTarget(&scene, &pi, &frame) && scene->panels.value(pi) == panel)
+        when = shotcam::panelAt(frame, shotcam::panelFrames(*panel, cameraFps()));
+    // The nearest face of a drawn 3D model along the ray, as Look At sees it.
+    shotcam::Vec3 at, out;
+    int model = -1;
+    const QString name = QChar(0x2018) + owner.name + QChar(0x2019);
+    if (!shotcam::surfaceAt(*panel, when, camera, world, fromCentre, &at, &out, &model)) { // it goes on picking
+        sayWarning(name + QStringLiteral(" was not placed: no 3D model under the pointer"));
+        return;
+    }
+    // Its top: the set's up along the face; on a floor or a ceiling, away from the camera.
+    auto along = [&](const shotcam::Vec3 &w) { return w - out * out.dot(w); };
+    shotcam::Vec3 up = along(shotcam::Vec3(0.0, 1.0, 0.0));
+    if (up.length() < 0.2)
+        up = along(at - camera.place);
+    if (up.length() < 1e-9)
+        up = along(shotcam::Vec3(0.0, 0.0, -1.0));
+    up = up * (1.0 / up.length());
+    const double size = shotcam::cardMetresPerPixel(panel->effectiveParallax(owner), world);
+    const double surface[10] = {at.x, at.y, at.z, out.x, out.y, out.z, up.x, up.y, up.z, size > 0.0 ? size : world.metresPerPixel()};
+    stop();
+    applyCardWay(panel, pick.layerId, int(shotcam::CardWay::OnSurface), pick.every, surface,
+                 panel->layers.at(model).name);
+}
+
+void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way, bool everyPanel, const double *surface,
+                                  const QString &surfaceOn)
+{
+    Scene *scene = currentScene();
+    if (!panel || !scene || !scene->panels.contains(panel) || way < 0 || way > 3)
+        return;
+    int index = -1;
+    for (int i = 0; i < panel->layers.size(); ++i)
+        if (panel->layers.at(i).id == layerId)
+            index = i;
+    if (index < 0)
+        return;
+    const shotcam::World world = shotcam::sceneWorld(*scene);
+    // Where the playhead is in the panel (a model that walks is found where it stands then); the start in the others.
+    Scene *playScene = nullptr;
+    int playPanel = 0, playFrame = 0;
+    double playAt = 0.0;
+    if (cameraTarget(&playScene, &playPanel, &playFrame) && playScene == scene && scene->panels.value(playPanel) == panel)
+        playAt = shotcam::panelAt(playFrame, shotcam::panelFrames(*panel, cameraFps()));
+    const QString name = panel->layers.at(index).name;
+    const bool isFolder = isGroupLayer(panel->layers.at(index));
+    QString floorOn; // what this panel's card lies on (Lies Flat)
+    struct Changed
+    {
+        Panel *panel;
+        QVector<Layer> before;
+        int active;
+    };
+    QVector<Changed> changed;
+    auto setIn = [&](Panel *p, int k) {
+        const Layer was = p->layers.at(k);
+        Layer &l = p->layers[k];
+        l.cardWay = way;
+        l.floorOnModel = false;
+        l.cardFloor = 0.0;
+        if (way == int(shotcam::CardWay::LiesFlat)) {
+            double floor = 0.0;
+            QString on;
+            if (floorUnder(*p, l, p->effectiveParallax(l), p == panel ? playAt : 0.0, world, &floor, &on)) {
+                l.floorOnModel = true;
+                l.cardFloor = floor;
+                if (p == panel)
+                    floorOn = on;
+            }
+        }
+        if (way == int(shotcam::CardWay::OnSurface) && surface)
+            std::copy(surface, surface + 10, l.surface);
+        return was.cardWay != l.cardWay || was.floorOnModel != l.floorOnModel || was.cardFloor != l.cardFloor
+            || !std::equal(was.surface, was.surface + 10, l.surface);
+    };
+    for (Panel *p : scene->panels) {
+        if (p != panel && !everyPanel)
+            continue;
+        const Changed before{p, p->layers, p->activeLayerIndex};
+        bool any = false;
+        for (int k = 0; k < p->layers.size(); ++k) {
+            const Layer &l = p->layers.at(k);
+            const bool match = p == panel ? k == index
+                                          : l.name == name && isGroupLayer(l) == isFolder && !l.is3D()
+                                                && l.type != QLatin1String("background");
+            if (match && setIn(p, k))
+                any = true;
+        }
+        if (any)
+            changed << before;
+    }
+    static const char *const words[] = {"Stands", "Lies Flat", "Faces the Camera", "On a Surface"};
+    const QString quoted = QChar(0x2018) + name + QChar(0x2019);
+    QString note;
+    switch (way) {
+    case 1:
+        note = quoted + (floorOn.isEmpty() ? QStringLiteral(" lies flat on the ground")
+                                           : QStringLiteral(" lies flat on ") + QChar(0x2018) + floorOn + QChar(0x2019));
+        break;
+    case 2:
+        note = quoted + QStringLiteral(" faces the camera");
+        break;
+    case 3:
+        note = quoted + QStringLiteral(" sits on ") + QChar(0x2018) + surfaceOn + QChar(0x2019);
+        break;
+    default:
+        note = quoted + QStringLiteral(" stands");
+        break;
+    }
+    if (m_depthPopover)
+        m_depthPopover->setCardWay(way);
+    if (changed.isEmpty()) // as it was: no step
+        return;
+    const QString text = QStringLiteral("Card: ") + QLatin1String(words[way])
+        + (changed.size() > 1 ? QStringLiteral(" (%1 panels)").arg(changed.size()) : QString());
+    if (changed.size() == 1) {
+        pushLayerCommand(changed.first().panel, changed.first().before, changed.first().active, text);
+    } else if (m_undoStack) {
+        auto *step = new QUndoCommand(text);
+        for (const Changed &c : changed)
+            new LayerStackCommand(this, c.panel, c.before, c.active, c.panel->layers, c.panel->activeLayerIndex, text, step);
+        m_undoStack->push(step);
+    }
+    for (const Changed &c : changed) { // the strip's pictures
+        const int idx = scene->panels.indexOf(c.panel);
+        if (idx >= 0 && idx < m_panelThumbImages.size())
+            m_panelThumbImages.at(idx)->setPixmap(stripThumbPixmap(c.panel));
+    }
+    sayNote(note);
+    rebuildLayerPanel();
+    refreshLayerCanvas();
+    if (m_canvas)
+        m_canvas->refreshShotCamera();
+    if (m_animatic)
+        m_animatic->refreshCamera();
+    emit documentChanged();
+}
+
+void StoryboardPage::syncHideMarks()
+{
+    const Panel *panel = currentPanel();
+    if (!panel)
+        return;
+    const Scene *scene = currentScene();
+    for (QWidget *row : std::as_const(m_layerRows)) {
+        const int i = row->property("layerIndex").toInt();
+        if (i < 0 || i >= panel->layers.size())
+            continue;
+        const bool marked = row->findChild<QLabel *>(QStringLiteral("layerHides3DMark")) != nullptr;
+        if (marked != hidesBehind3D(scene, panel->layers.at(i))) {
+            rebuildLayerPanel(); // one comes or goes: the list is built with them as they are now
+            return;
+        }
+    }
 }
 
 void StoryboardPage::setCameraAnimate(bool on)
@@ -17748,13 +18071,78 @@ void StoryboardPage::createCamera3DBar()
             words += QLatin1Char(' ') + QChar(0x2018)
                 + lookAt->fontMetrics().elidedText(c->targetLayer, Qt::ElideRight, 110) + QChar(0x2019);
         lookAt->setEnabled(enabled);
-        lookAt->setChecked(enabled && (looks || (m_canvas && m_canvas->shotCameraPicking())));
+        lookAt->setChecked(enabled
+                           && (looks || (m_canvas && m_canvas->shotCameraPicking() && !m_surfacePick.on)));
         if (lookAt->text() != words) {
             lookAt->setText(words);
             bar->layout()->invalidate();
             bar->setFixedSize(bar->layout()->sizeHint());
         }
     };
+    // DRAWINGS: LAYER ORDER OR DEPTH-TESTED (round 4E; Figma C4-1 section 6 and the bar of section 2, "Drawings  Layer
+    // Order  ▾" after Look At): the scene's setting, a menu button in the look of the 3D bar's Look menu - the menu opens
+    // above the bar, the one in use ticked in purple. As wide as its longer words, so the bar never moves.
+    auto *drawings = new QToolButton(bar);
+    drawings->setObjectName(QStringLiteral("camera3DDrawings"));
+    drawings->setFont(lens->font());
+    drawings->setCursor(Qt::PointingHandCursor);
+    drawings->setFixedHeight(30);
+    drawings->setToolTip(QStringLiteral("Drawings"));
+    drawings->setStyleSheet(lens->styleSheet());
+    auto drawingsWords = [](bool depthTested) {
+        return QStringLiteral("Drawings ") + (depthTested ? QStringLiteral("Depth-Tested") : QStringLiteral("Layer Order"))
+            + QStringLiteral("  ") + QChar(0x25BE);
+    };
+    drawings->setText(drawingsWords(false));
+    drawings->setFixedWidth(QFontMetrics(drawings->font()).horizontalAdvance(drawingsWords(true)) + 24);
+    row->addWidget(drawings, 0, Qt::AlignVCenter);
+    connect(drawings, &QToolButton::clicked, this, [this, bar, drawings] {
+        afterKeyboardBack([this, bar, drawings] {
+            const Scene *scene = currentScene();
+            if (cameraCovered() || !scene || !scene->camera.is3D || !drawings->isEnabled())
+                return;
+            // THE CAMERA BAR'S EASE MENU'S LOOK, as the 3D bar's Look menu (its ground, edge, corners, font, and the
+            // entry in use ticked in the accent - a drawn tick as its icon).
+            auto *menu = new QMenu(this);
+            menu->setObjectName(QStringLiteral("camera3DDrawingsMenu"));
+            menu->setAttribute(Qt::WA_DeleteOnClose, true);
+            menu->setStyleSheet(QStringLiteral(
+                "QMenu{background:#212121;border:1px solid #2a2a2a;border-radius:6px;"
+                "padding:4px;color:#dddddd;}"
+                "QMenu::item{padding:6px 18px 6px 26px;border-radius:4px;}"
+                "QMenu::item:selected{background:#333333;}"
+                "QMenu::item:disabled{color:#5c5c62;}" // a switched-off entry is grey (sankotv-ui, "Menus")
+                "QMenu::item:disabled:selected{background:transparent;color:#5c5c62;}"
+                "QMenu::indicator{width:12px;height:12px;left:8px;}"
+                "QMenu::indicator:checked{image:none;background:transparent;}"));
+            menu->setFont(cameraBarFont());
+            auto *group = new QActionGroup(menu);
+            group->setExclusive(true);
+            for (const bool tested : {false, true}) {
+                QAction *entry = menu->addAction(tested ? QStringLiteral("Depth-Tested") : QStringLiteral("Layer Order"));
+                entry->setCheckable(true);
+                entry->setChecked(tested == scene->camera.depthTested);
+                entry->setData(tested);
+                group->addAction(entry);
+                QPixmap tick(12, 12);
+                tick.fill(Qt::transparent);
+                if (tested == scene->camera.depthTested) {
+                    QPainter p(&tick);
+                    p.setRenderHint(QPainter::Antialiasing, true);
+                    QPen pen(SankoTheme::kPurple, 1.6);
+                    pen.setCapStyle(Qt::RoundCap);
+                    p.setPen(pen);
+                    p.drawPolyline(QPolygonF({QPointF(2, 6.5), QPointF(5, 9.5), QPointF(10, 3)}));
+                }
+                entry->setIcon(QIcon(tick));
+            }
+            connect(menu, &QMenu::triggered, this, [this](QAction *picked) {
+                if (picked)
+                    setSceneDrawings(picked->data().toBool());
+            });
+            menu->popup(aboveBar(bar, drawings, menu->sizeHint()));
+        });
+    });
     // EXPLORE VIEW and TOP VIEW (round 4D; Figma C4-1 section 4: "a button in the 3D camera's bar"), after the bar's
     // divider (the Camera bar's, 1 x 24): on while the canvas is that view, as Look At. No keys until the user names them
     // (answer 11).
@@ -17881,7 +18269,8 @@ void StoryboardPage::createCamera3DBar()
     };
     connect(lens, &QToolButton::clicked, this, [this, openBox] { afterKeyboardBack([openBox] { openBox(); }); });
 
-    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box, syncLookAt, explore, topView] {
+    m_syncCamera3DBar = [this, bar, fields, lens, lensWords, valueOf, degrees, box, syncLookAt, explore, topView, drawings,
+                         drawingsWords] {
         Scene *scene = nullptr;
         int pi = 0, frame = 0;
         const bool scene3D = cameraTarget(&scene, &pi, &frame) && scene->camera.is3D;
@@ -17902,8 +18291,12 @@ void StoryboardPage::createCamera3DBar()
         }
         lens->setText(lensWords(true));
         lens->setEnabled(scene3D && !covered);
-        if (m_canvas && m_canvas->shotCameraPicking() && (!shown || covered))
+        drawings->setText(drawingsWords(scene3D && scene->camera.depthTested));
+        drawings->setEnabled(scene3D && !covered);
+        if (m_canvas && m_canvas->shotCameraPicking() && (!shown || covered)) {
             m_canvas->setShotCameraPicking(false); // Look At's picking goes with the bar
+            m_surfacePick = SurfacePick();         // (and On a Surface's, round 4E)
+        }
         // Explore view and Top View go with it too, and with their scene: another one's set is another (round 4D). (The
         // canvas tells this function when it changed: it is Camera by then.)
         if (m_canvas && m_canvas->setView() != DrawingCanvas::SetView::Camera
@@ -17931,6 +18324,7 @@ void StoryboardPage::createCamera3DBar()
                 parts << field->toolTip() + QStringLiteral(" ") + field->text();
         parts << lens->text();
         return parts.join(QStringLiteral(", ")); // "Pan -15.0°, Tilt -5.0°, Roll 0.0°, Lens 35 mm"
+        // (The Drawings button's words are not here: the checks that read this text were written before round 4E.)
     };
     bar->setFixedSize(bar->sizeHint());
     // JUST ABOVE THE CAMERA BAR (C4-1 section 2), centred over it, 8 px clear of it.
@@ -18516,6 +18910,20 @@ void StoryboardPage::rebuildLayerPanel()
             rowLayout->addWidget(mark, 0, Qt::AlignVCenter);
         }
 
+        // THE HIDE BEHIND 3D OBJECTS MARK (round 4E; Figma C4-1 section 6, question 9): on every row that hides behind
+        // 3D objects, by its scene's setting or its own, in the 3D mark's style - 18 x 14, a card with a block in front
+        // of its corner (the user's Figma 839:941, drawn as it is there).
+        if (hidesBehind3D(currentScene(), layer)) {
+            auto *mark = new QLabel;
+            mark->setObjectName(QStringLiteral("layerHides3DMark"));
+            mark->setFixedSize(18, 14);
+            mark->setStyleSheet(QStringLiteral("QLabel { background: transparent; border: none; padding: 0; }"));
+            mark->setPixmap(QIcon(QStringLiteral(":/icons/layer_hides_3d.svg"))
+                                .pixmap(QSize(18, 14), qApp ? qApp->devicePixelRatio() : 1.0));
+            mark->setToolTip(QStringLiteral("Hide Behind 3D Objects"));
+            rowLayout->addWidget(mark, 0, Qt::AlignVCenter);
+        }
+
         // THE DEPTH BADGE (Phase 2B, Figma 2B-1, Q1): before the lock, only
         // on a layer off the picture plane. A folder's member shows its
         // folder's value dimmed and cannot change it alone (Q6); the paper
@@ -18868,6 +19276,18 @@ void StoryboardPage::layerContextMenu(int index, const QPoint &globalPos)
     connect(depth, &QAction::triggered, this, [this, index, depthAt] {
         QTimer::singleShot(0, this, [this, index, depthAt] { layerOpenDepth(index, depthAt); });
     });
+    // HIDE BEHIND 3D OBJECTS (round 4E; Figma C4-1 section 6, decision 9): after Depth..., ticked when the layer hides
+    // behind 3D objects - by its scene's setting or its own. Greyed, saying why, on the Background, a 3D layer and in a
+    // scene without the 3D camera. (A folder's row has none until the user answers C4-6's question 4.)
+    if (!isGroupLayer(panel->layers.at(index))) {
+        QAction *hides = menu.addAction(QStringLiteral("Hide Behind 3D Objects"));
+        hides->setObjectName(QStringLiteral("layerMenuHides3D"));
+        hides->setCheckable(true);
+        hides->setChecked(hidesBehind3D(currentScene(), panel->layers.at(index)));
+        const QString why = hides3DRefusal(index);
+        sankoGreyWithReason(&menu, hides, why, !why.isEmpty());
+        connect(hides, &QAction::triggered, this, [this, index] { layerToggleHides3D(index); });
+    }
 
     // NEW DRAWING, here too (batch I-2): the LAYER row and its + are there only once a layer
     // has motion or a run, so a project's first run can be started with the pointer as well as
@@ -19148,6 +19568,32 @@ void StoryboardPage::layerOpenDepth(int index, const QPoint &globalAt)
                                {QStringLiteral("panels"), int(others.size()) + 1},
                                {QStringLiteral("depthLayers"), panel->depthLayerCount()}});
     };
+    // THE CARD ROW (round 4E; Figma C4-1 section 5): in a 3D scene, how a drawing's or a folder's card sits - one step
+    // each (in every panel of the scene with the box on), the one in use in the on look.
+    if (scene && scene->camera.is3D && !layer.is3D()) {
+        popover->setCardWay(layer.cardWay);
+        popover->onCardWay = [this, panel, layerId, box, target, committed, before, beforeActive, pending,
+                              walks](int way) {
+            if (*pending) { // a depth not let go goes back first: the card's step holds the card alone
+                *pending = false;
+                if (Layer *l = target()) {
+                    if (walks) {
+                        for (const Layer &was : std::as_const(*before))
+                            if (was.id == layerId)
+                                l->keys = was.keys;
+                    } else {
+                        l->parallax = committed();
+                    }
+                }
+            }
+            Layer *l = target();
+            if (!l)
+                return;
+            layerSetCardWay(int(l - panel->layers.data()), way, box && box->everyPanel());
+            *before = panel->layers;
+            *beforeActive = panel->activeLayerIndex;
+        };
+    }
     // Closed with a live value never let go (the panel changed under it):
     // the depth goes back to its last step.
     popover->onClosed = [this, target, committed, pending, walks, before, layerId] {

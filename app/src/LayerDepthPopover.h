@@ -16,6 +16,7 @@
 
 #include <functional>
 
+class QAbstractButton;
 class QLabel;
 class QLineEdit;
 
@@ -57,6 +58,13 @@ public:
     bool everyPanel() const; // on: a step sets the depth in every such panel
     // A LAYER THAT WALKS IN A 3D SCENE (round 4D2): what is set is its key at the playhead, so the box is off, and says so.
     void setKeyOnly(const QString &layerName);
+    // THE CARD ROW (round 4E; Figma C4-1 section 5): in a 3D scene only, how the card sits - Stands, Lies Flat, On a
+    // Surface, Faces the Camera (0, 1, 3, 2: Layer::cardWay) - the one in use in the on look. The popover grows to hold it
+    // (C4-1's mock). A press reports onCardWay; the page makes the step and calls setCardWay again.
+    void setCardWay(int way);
+    std::function<void(int)> onCardWay;
+    QString cardWayForTest() const;              // the one in the on look ("Lies Flat"), or empty
+    QAbstractButton *cardButtonForTest(int way) const;
 
     // Test hooks: the same paths the pointer and the keyboard take.
     int percentForTest() const;
@@ -88,6 +96,7 @@ private:
     LayerDepthCheck *m_everyBox = nullptr;
     QLabel *m_everyLine = nullptr;
     QLabel *m_foot = nullptr;
+    QList<QAbstractButton *> m_cardButtons; // by way, 0 .. 3 (round 4E)
     QString m_layerName;
     int m_sceneNumber = 0;
     int m_panelsWithName = 1;

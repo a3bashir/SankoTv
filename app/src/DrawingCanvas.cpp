@@ -1512,8 +1512,10 @@ QString DrawingCanvas::toolNoteText() const
                 + QStringLiteral("the set from above: drag the camera, a key's point, a card or a 3D model") + dot
                 + QStringLiteral("Esc: back to the camera");
         }
-        if (m_camPicking) // Look At's button is down (round 4C)
-            return QStringLiteral("Look At: click a 3D model, a drawing or a point in the set - Esc to stop");
+        if (m_camPicking) // Look At's button is down (round 4C), or On a Surface's (round 4E)
+            return m_camPickPrompt.isEmpty()
+                ? QStringLiteral("Look At: click a 3D model, a drawing or a point in the set - Esc to stop")
+                : m_camPickPrompt;
         if (gizmoResizeMode())
             return QStringLiteral("Gizmo Resize: [ smaller, ] bigger - the rings are %1 px across - Insert to leave")
                 .arg(m_gizmoSize);
@@ -5362,12 +5364,20 @@ void DrawingCanvas::setShotCameraPicking(bool on)
     if (on == m_camPicking)
         return;
     m_camPicking = on;
+    if (!on)
+        m_camPickPrompt.clear(); // (round 4E: the next pick is Look At's unless told otherwise)
     if (on && m_camDrag < 0)
         m_camHover = -1;
     queueNoteBarSync();
     update();
     if (m_tool == Camera && m_camDrag < 0)
         shotCameraUpdateCursor(on ? -1 : shotCameraHitTest(m_pointerPos));
+}
+
+void DrawingCanvas::setShotCameraPickPrompt(const QString &prompt)
+{
+    m_camPickPrompt = prompt;
+    queueNoteBarSync();
 }
 
 QPointF DrawingCanvas::fromFrameCentre(const QPointF &widgetPos) const

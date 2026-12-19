@@ -310,6 +310,9 @@ public:
     static constexpr int kCamTarget = 14;
     void setShotCameraPicking(bool on);
     bool shotCameraPicking() const { return m_camPicking; }
+    // The same pick for another purpose (round 4E, On a Surface): the status bar's prompt while it picks, instead of Look
+    // At's; dropped when the picking stops.
+    void setShotCameraPickPrompt(const QString &prompt);
     // THE CANVAS'S OWN TWO VIEWS OF A 3D SCENE'S SET (round 4D; Figma C4-1 section 4, the user's answer 6 of 2026-12-08:
     // "Top View fills the whole canvas, with its mode label"). With the Camera tool in a 3D scene the canvas looks through
     // the camera, or it is EXPLORE VIEW - the set from anywhere: the canvas's pan slides the view, its zoom goes nearer,
@@ -2190,6 +2193,7 @@ private:
     CameraPathView m_setWay;        // ...and the camera and its path
     mutable QString m_setViewPainted;
     bool m_camPicking = false; // Look At: the next press picks
+    QString m_camPickPrompt;   // (round 4E: On a Surface's words while it picks; empty: Look At's)
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last
     mutable bool m_cam3DViewPainted = false, m_cam3DRingsPainted = false;
     shotcam::CameraState shotCameraDragState(const QPointF &widgetPos,

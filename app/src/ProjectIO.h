@@ -288,8 +288,17 @@ inline constexpr int kFileVersionCameraPath = 13;
 // a key that says one is written so - an older build refuses it rather than drop the walk silently - and one without
 // stays the version it was. Reads 1 to 14.
 inline constexpr int kFileVersionDepthKeys = 14;
+//
+// VERSION 15 (Camera Phase 4, round 4E, 2026-12-19; Figma C4-1 section 6): a scene's "camera" may say "drawings":
+// "depthTested" - its drawings hidden behind the 3D objects nearer the camera (without: Layer Order, the default) - and
+// a drawing layer may say "hides3D": true or false, its own choice against its scene's; and a drawing or a folder may say
+// how its card sits, "card": "liesFlat" (with "floor", metres, when it lies on a 3D model's face), "facesCamera" or
+// "onSurface" (with "surface": where, its face's way out, its top's way and its size, ten numbers). Only a project
+// with a Depth-Tested scene, a drawing's own choice or a card that does not stand is written so - an older build
+// refuses it rather than show the drawings otherwise - and one without stays the version it was. Reads 1 to 15.
+inline constexpr int kFileVersionCards = 15;
 // The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionDepthKeys;
+inline constexpr int kFileVersionNewest = kFileVersionCards;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

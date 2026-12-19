@@ -185,8 +185,20 @@ struct ModelEyes
     bool (*meets)(const Layer &layer, const World &world, const Vec3 &from, const Vec3 &way, double *along, Vec3 *on,
                   Vec3 *half) = nullptr;
     bool (*half)(const Layer &layer, Vec3 *half) = nullptr;
+    // (Round 4E: where a ray first meets the model in the set, and its face's way out there, one long.)
+    bool (*face)(const Layer &layer, const World &world, const Vec3 &from, const Vec3 &way, Vec3 *point,
+                 Vec3 *out) = nullptr;
 };
 void setModelEyes(const ModelEyes &eyes);
+// ON A SURFACE'S CLICK (round 4E; Figma C4-1 section 5): the nearest face of a drawn 3D model, as it stands at `at` of
+// the panel, under `fromCentre` (the picture's pixels from its centre) through the camera `state`: where (`*point`), its
+// way out (`*out`, towards the camera) and its layer (`*layer`). False: no model there.
+bool surfaceAt(const Panel &panel, double at, const CameraState3D &state, const World &world, const QPointF &fromCentre,
+               Vec3 *point, Vec3 *out, int *layer);
+// LIES FLAT'S FLOOR (round 4E; Figma C4-6 section 4): the highest face of a drawn 3D model straight under `above`, not
+// lower than `lowest` (y, metres): its height (`*floor`) and its layer. False: none.
+bool floorAt(const Panel &panel, double at, const World &world, const Vec3 &above, double lowest, double *floor,
+             int *layer);
 // A 3D LAYER'S MODEL AS A BOX OF THE SET (round 4D): its eight corners where decision 7 stands it - bit 0 of the index
 // its right side, bit 1 its top, bit 2 its front. Where its keys stand it at `at` of the panel (round 4D2). False: no
 // such model (or its file is not to be had).
@@ -375,6 +387,37 @@ bool cardPassed(double a, const CameraState3D &state, const World &world);
 // The cards passed at `state`, bottom to top, by name (shotcam::passedLayers' 3D twin, for the bar's "Passed 'Bush'"),
 // where they stand at the place `at` of the panel.
 QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world, double at = 0.0);
+
+// --- THE CARD'S WAY (round 4E, 2026-12-19; Figma C4-1 section 5, C4-6 section 4) ----------------------------------------
+// A card that does not stand (Layer::cardWay): Lies Flat, Faces the Camera or On a Surface. Its stage pixel p is the
+// set point origin + u p.x + v p.y, on its own plane; a card that stands is cardPoint's plane, pixel for pixel.
+enum class CardWay { Stands = 0, LiesFlat = 1, FacesCamera = 2, OnSurface = 3 };
+struct CardPlane
+{
+    Vec3 origin, u, v;
+    Vec3 point(const QPointF &p) const { return origin + u * p.x() + v * p.y(); }
+    Vec3 front() const; // its art's side, one long
+};
+// How the layer's card sits: a drawing in a folder, the folder's way; Stands for anything but a drawing.
+CardWay cardWayOf(const Panel &panel, const Layer &layer);
+// Whether any drawn card of the panel does not stand (the 2D camera's way then cannot draw the shot).
+bool anyCardTurns(const Panel &panel);
+// The box of the art the way turns about, stage px: every drawing of the layer together, or of every drawing in its
+// folder when the folder's way is used.
+QRect wayArtOf(const Panel &panel, const Layer &layer);
+// The plane of `layer`'s card of depth `a` as the camera at `eye` sees it (Faces the Camera turns to it). False for a
+// card that stands, the horizon's (a = 0) and a card with no art.
+bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraState3D &eye, const World &world,
+                 CardPlane *out);
+// cardToTarget for any plane.
+bool planeToTarget(const CardPlane &plane, const CameraState3D &state, const World &world, const QRectF &target,
+                   bool cover, QTransform *out);
+// Passed, for a card that does not stand: the camera on its back side or in its plane (the rule square to its plane).
+bool planePassed(const CardPlane &plane, const CameraState3D &state);
+// Lies Flat's lift and On a Surface's: 0.1 % of how far it is from the base camera, off its ground (C4-6 section 4).
+inline constexpr double kCardLift = 0.001;
+// The size kept by a card put On a Surface: metres a stage pixel at depth `a` (cardPoint's scale).
+double cardMetresPerPixel(double a, const World &world);
 
 // --- A drawing seen too near, and its cut edge (round 4C2; Figma C4-4, approved 2026-12-16) --------------------------
 // HOW MANY TIMES ITS OWN SIZE A DRAWING IS SHOWN by the 3D camera, from its own distance to it (section 4): how far its

@@ -57,6 +57,16 @@ public:
             return false;
         return cardToTarget(a, *state, *world, stageCentre, target, cover, t);
     }
+    const Panel *panel = nullptr; // whose cards (round 4E: their ways)
+    bool placeLayer(const Layer &layer, double a, QTransform *t) const override
+    {
+        CardPlane plane; // a card that lies flat, faces the camera or sits on a surface (round 4E)
+        if (!panel || !cardPlaneOf(*panel, layer, a, *state, *world, &plane))
+            return place(a, t);
+        if (!everyCard && planePassed(plane, *state))
+            return false;
+        return planeToTarget(plane, *state, *world, target, cover, t);
+    }
     bool drawModel(QPainter &painter, int index, double opacity, const QTransform &base) const override
     {
         const auto it = modelPictures.constFind(index);
@@ -195,10 +205,13 @@ QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D 
     const bool explore = options.picture == SetPicture::Explore, modelsAlone = options.picture == SetPicture::ModelsAlone;
     CameraState flat;
     double lensTimes = 1.0;
-    const bool straight = !options.forcePerspective && !explore && !modelsAlone && to2D(state, world, &flat, &lensTimes);
+    // (A card that does not stand - round 4E - is never the 2D camera's to draw.)
+    const bool straight = !options.forcePerspective && !explore && !modelsAlone && !anyCardTurns(panel)
+        && to2D(state, world, &flat, &lensTimes);
     st.straight = straight;
 
     Placer placer;
+    placer.panel = &panel;
     placer.general = !straight;
     placer.everyCard = explore;
     placer.state = &state;
@@ -239,7 +252,9 @@ QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D 
                 if (!hides)
                     continue;
                 const double a = panel.effectiveParallax(layer);
-                if (!explore && cardPassed(a, state, world))
+                CardPlane plane; // a card that does not stand (round 4E): its own plane
+                const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
+                if (!explore && (turned ? planePassed(plane, state) : cardPassed(a, state, world)))
                     continue;
                 // Its plane, five times the stage each way (only the plane counts: a moving card stays on it); the
                 // horizon very far away.
@@ -248,7 +263,8 @@ QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D 
                 const QPointF corners[4] = {c + (rect.topLeft() - c) * 5.0, c + (rect.topRight() - c) * 5.0,
                                             c + (rect.bottomRight() - c) * 5.0, c + (rect.bottomLeft() - c) * 5.0};
                 for (int k = 0; k < 4; ++k) {
-                    const Vec3 p = cardPoint(depth, corners[k] + (placer.stageCentre - c), world, placer.stageCentre);
+                    const QPointF corner = corners[k] + (placer.stageCentre - c);
+                    const Vec3 p = turned ? plane.point(corner) : cardPoint(depth, corner, world, placer.stageCentre);
                     card.corners[k] = QVector3D(float(p.x), float(p.y), float(p.z));
                 }
                 cards.append(card);

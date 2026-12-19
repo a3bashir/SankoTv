@@ -196,10 +196,16 @@ struct View3D
     // their stage, so none of it comes into the picture in the middle of a shot. False: a still drawing at Depth 100 %
     // ends at its stage, as in 2D.
     bool keepsArt = false;
+    // THE SCENE'S DRAWINGS (round 4E): Depth-Tested, its drawings hidden behind the 3D objects nearer the camera
+    // (SceneCamera::depthTested), each drawing's own choice aside (Layer::hides3D).
+    bool depthTested = false;
+    // THE HIDDEN PART'S EDGE (round 4E; the plan, section 4: "playback may use the plain edge, exports the smooth one"):
+    // 1 the plain edge, 2 the smooth one (the depth worked at twice the size each way). The exports set 2 (renderShot).
+    int edgeTimes = 1;
     bool operator==(const View3D &o) const
     {
         return camera == o.camera && world == o.world && exact2D == o.exact2D && picture == o.picture
-            && keepsArt == o.keepsArt;
+            && keepsArt == o.keepsArt && depthTested == o.depthTested && edgeTimes == o.edgeTimes;
     }
 };
 
@@ -315,6 +321,10 @@ struct SceneCamera
     // The 2D keys' fingerprint when the scene last went back to 2D (0: it never did): switching to 3D again after
     // they changed says so (answer 2's grey note). shotcam::keysPrint.
     quint64 print2D = 0;
+    // DRAWINGS: LAYER ORDER OR DEPTH-TESTED (round 4E, 2026-12-19; Figma C4-1 section 6, decision 2): false, the
+    // default, the Layers panel's order decides what is on top, as in 2D; true, each drawing is hidden where a 3D object
+    // is nearer the camera than it (a drawing may say otherwise: Layer::hides3D). Saved as "drawings" (version 15).
+    bool depthTested = false;
     // A 3D scene is never "the neutral camera": its frames are the set seen from its 3D camera.
     bool isEmpty() const { return keys.isEmpty() && !is3D; }
     const QVector<CameraKey> &keys2D() const { return is3D ? other : keys; }

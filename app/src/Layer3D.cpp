@@ -603,8 +603,23 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
     options.cover = cover;
     options.keepsArt = view.keepsArt; // the whole scene's drawings with the art they keep past the stage (round 4D2)
     options.picture = view.picture; // Explore view's, Top View's (round 4D), or the shot
-    if (view.picture == shotcam::SetPicture::Explore) // each drawing behind what is nearer than it
+    options.edgeTimes = view.edgeTimes; // the plain hidden edge, or the exports' smooth one (round 4E)
+    if (view.picture == shotcam::SetPicture::Explore) { // each drawing behind what is nearer than it
         options.visibility = shotcam::Visibility::DepthTested;
+    } else {
+        // THE SCENE'S DRAWINGS (round 4E; Figma C4-1 section 6): Layer Order or Depth-Tested, and each drawing's own
+        // choice against it (Hide Behind 3D Objects).
+        if (view.depthTested)
+            options.visibility = shotcam::Visibility::DepthTested;
+        bool own = false;
+        for (const Layer &layer : panel.layers)
+            own = own || layer.hides3D >= 0;
+        if (own) {
+            options.layerHides.reserve(panel.layers.size());
+            for (const Layer &layer : panel.layers)
+                options.layerHides.append(layer.hides3D);
+        }
+    }
     ++d->shots3D;
     return shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, nullptr, error);
 }
@@ -640,7 +655,7 @@ int Host::shots3DForTest() const
 }
 
 bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
-                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half)
+                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half, shotcam::Vec3 *out)
 {
     const double distance = modelDistance(layer, world.frame.toSize());
     const sanko3d::Model *model = distance > 0.0 ? d->modelFor(layer.model.file, nullptr) : nullptr;
@@ -658,6 +673,7 @@ bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotc
         return shotcam::Vec3(double(v.px) - c.x(), double(v.py) - c.y(), double(v.pz) - c.z());
     };
     double nearestAlong = -1.0;
+    shotcam::Vec3 nearestFace; // its face's way across (ab x ac), in the model's own space (round 4E)
     // Whether the ray goes through a box of faces (its edges given a hair: a face may lie flat in one).
     const double hair = 1e-6 * double((model->boundsMax - model->boundsMin).length());
     auto through = [&](const Private::Kept::Faces &f) {
@@ -696,8 +712,10 @@ bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotc
             if (v < 0.0 || u + v > 1.0)
                 continue;
             const double s = ac.dot(q) / det;
-            if (s > double(sanko3d::kSetNear) && (nearestAlong < 0.0 || s < nearestAlong))
+            if (s > double(sanko3d::kSetNear) && (nearestAlong < 0.0 || s < nearestAlong)) {
                 nearestAlong = s;
+                nearestFace = ab.cross(ac);
+            }
         }
     }
     if (nearestAlong < 0.0)
@@ -706,6 +724,25 @@ bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotc
     *on = o + w * nearestAlong;
     const QVector3D size = (model->boundsMax - model->boundsMin) * 0.5f;
     *half = shotcam::Vec3(size.x(), size.y(), size.z());
+    if (out) {
+        // Into the set (the scale is the same each way: the way is kept), towards where the ray came from.
+        shotcam::Vec3 n = stands.turn.map(nearestFace);
+        if (n.dot(way) > 0.0)
+            n = n * -1.0;
+        const double l = n.length();
+        *out = l > 0.0 ? n * (1.0 / l) : way * -1.0;
+    }
+    return true;
+}
+
+bool rayMeetsFace(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                  shotcam::Vec3 *point, shotcam::Vec3 *out)
+{
+    double along = 0.0;
+    shotcam::Vec3 on, half;
+    if (!Host::instance().rayMeets(layer, world, from, way, &along, &on, &half, out))
+        return false;
+    *point = from + way * along;
     return true;
 }
 

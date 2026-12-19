@@ -1610,6 +1610,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyTarget = false;      // a 3D key that looks at a target or starts an orbit (round 4C): version 12
     bool anyPath = false;        // a 3D key that says its move's path (round 4D): version 13
     bool anyDepthKey = false;    // a layer's or folder's key that says how far it stands (round 4D2): version 14
+    bool anyCards = false;       // a Depth-Tested scene or a drawing's own Hide Behind 3D Objects (round 4E): version 15
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1669,6 +1670,28 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                 // without depth saves the JSON it saved before.
                 if (layer.parallax != 1.0)
                     layerObj[QStringLiteral("parallax")] = layer.parallax;
+                // HIDE BEHIND 3D OBJECTS (round 4E): a drawing's own choice, only when it has one (version 15).
+                if (layer.hides3D >= 0 && !layer.is3D() && layer.type != QLatin1String("background")
+                    && layer.type != QLatin1String("group")) {
+                    layerObj[QStringLiteral("hides3D")] = layer.hides3D == 1;
+                    anyCards = true;
+                }
+                // THE CARD'S WAY (round 4E): a drawing's or a folder's that does not stand (version 15) - where Lies Flat
+                // found its floor, and where On a Surface sits.
+                if (layer.cardWay >= 1 && layer.cardWay <= 3 && !layer.is3D()
+                    && layer.type != QLatin1String("background")) {
+                    static const char *const ways[] = {"stands", "liesFlat", "facesCamera", "onSurface"};
+                    layerObj[QStringLiteral("card")] = QLatin1String(ways[layer.cardWay]);
+                    if (layer.cardWay == 1 && layer.floorOnModel)
+                        layerObj[QStringLiteral("floor")] = layer.cardFloor;
+                    if (layer.cardWay == 3) {
+                        QJsonArray where;
+                        for (double v : layer.surface)
+                            where.append(v);
+                        layerObj[QStringLiteral("surface")] = where;
+                    }
+                    anyCards = true;
+                }
                 // LAYER MOTION (batch I-1): only on a layer with motion kept - Animate on, or
                 // keys - so a project without one saves the JSON it saved before; with one,
                 // the file is version 6. A FOLDER'S (round GA-a): the group's, in the same form;
@@ -1806,6 +1829,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
         if (!camera.isEmpty())
             sceneObj[QStringLiteral("camera")] = camera;
         anyCamera3D = anyCamera3D || scene->camera.made3D;
+        anyCards = anyCards || (scene->camera.made3D && scene->camera.depthTested);
         anyTarget = anyTarget || shotcam::writesTargetOrOrbit(*scene);
         anyPath = anyPath || shotcam::writesPath(*scene);
         scenesArray.append(sceneObj);
@@ -1846,6 +1870,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyCards ? kFileVersionCards
         : anyDepthKey ? kFileVersionDepthKeys
         : anyPath ? kFileVersionCameraPath
         : anyTarget ? kFileVersionCameraTarget
@@ -2611,6 +2636,37 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                         } else {
                             layer.parallax = 1.0;
                             ++out.parallaxRepaired;
+                        }
+                    }
+                    // Hide Behind 3D Objects (round 4E): absent, or not true or false, = the scene's.
+                    if (const QJsonValue hv = layerObj.value(QStringLiteral("hides3D")); hv.isBool())
+                        layer.hides3D = hv.toBool() ? 1 : 0;
+                    // The card's way (round 4E): a word it does not know, or a surface that is not ten numbers with
+                    // its two ways one long and a size, stands.
+                    {
+                        const QString card = layerObj.value(QStringLiteral("card")).toString();
+                        if (card == QLatin1String("liesFlat")) {
+                            layer.cardWay = 1;
+                            const QJsonValue floor = layerObj.value(QStringLiteral("floor"));
+                            layer.floorOnModel = floor.isDouble() && std::isfinite(floor.toDouble());
+                            layer.cardFloor = layer.floorOnModel ? floor.toDouble() : 0.0;
+                        } else if (card == QLatin1String("facesCamera")) {
+                            layer.cardWay = 2;
+                        } else if (card == QLatin1String("onSurface")) {
+                            const QJsonArray where = layerObj.value(QStringLiteral("surface")).toArray();
+                            double s[10] = {};
+                            bool good = where.size() == 10;
+                            for (int k = 0; good && k < 10; ++k) {
+                                good = where.at(k).isDouble() && std::isfinite(where.at(k).toDouble());
+                                s[k] = where.at(k).toDouble();
+                            }
+                            auto oneLong = [&](int k) {
+                                return std::abs(std::sqrt(s[k] * s[k] + s[k + 1] * s[k + 1] + s[k + 2] * s[k + 2]) - 1.0) < 1e-3;
+                            };
+                            if (good && oneLong(3) && oneLong(6) && s[9] > 0.0) {
+                                layer.cardWay = 3;
+                                std::copy(s, s + 10, layer.surface);
+                            }
                         }
                     }
                     // Layer motion (batch I-1): absent = none.

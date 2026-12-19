@@ -215,7 +215,8 @@ public:
     // `*on` from the model's centre in its own space, `*half` the half of its box there. By the faces the shot draws: a
     // single-sided one only from its front. False: it does not meet it, or the model cannot be read.
     bool rayMeets(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
-                  double *along, shotcam::Vec3 *on, shotcam::Vec3 *half);
+                  double *along, shotcam::Vec3 *on, shotcam::Vec3 *half, shotcam::Vec3 *out = nullptr);
+    // (`*out`, round 4E: the face's way out in the set, one long, towards where the ray came from - On a Surface.)
     // True while the renderer and its OpenGL context exist.
     bool openGlOn() const;
     // What draws, as OpenGL names it; empty while OpenGL is off.
@@ -249,6 +250,10 @@ QImage drawShot3D(const Panel &panel, const shotcam::Stage &stage, const shotcam
 double modelDistance(const Layer &layer, const QSize &frame);
 bool rayMeetsModel(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
                    double *along, shotcam::Vec3 *on, shotcam::Vec3 *half);
+// Where a ray first meets a 3D layer's model in the set (round 4E: On a Surface and Lies Flat's floor): the point and the
+// face's way out there, one long. The app's own thread.
+bool rayMeetsFace(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,
+                  shotcam::Vec3 *point, shotcam::Vec3 *out);
 // The half of a 3D layer's model's box, in its own units (round 4D; shotcam::ModelEyes::half): the app's own thread.
 bool modelHalf(const Layer &layer, shotcam::Vec3 *half);
 

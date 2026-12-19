@@ -29,6 +29,7 @@
 class QPainter;
 class QPainterPath;
 class QPixmap;
+struct Layer;
 struct Panel;
 struct Scene;
 
@@ -295,6 +296,13 @@ public:
     // A card of depth `a`: its stage pixels to the target's - a perspective transform once the camera turns, whose
     // third column is the distance in front of the camera. False: not drawn (passed, or wholly behind the camera).
     virtual bool place(double a, QTransform *stageToTarget) const = 0;
+    // The same for the card of `layer` (round 4E): one that lies flat, faces the camera or sits on a surface is on its
+    // own plane; one that stands is place(a).
+    virtual bool placeLayer(const Layer &layer, double a, QTransform *stageToTarget) const
+    {
+        Q_UNUSED(layer);
+        return place(a, stageToTarget);
+    }
     // The 3D layer at `index` drawn from the set's picture, at `opacity`, through `base` (the painter's own transform
     // at the paint's start). True when it is the placer's to draw (drawn, or nothing of it to draw).
     virtual bool drawModel(QPainter &painter, int index, double opacity, const QTransform &base) const = 0;

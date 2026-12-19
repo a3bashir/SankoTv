@@ -701,6 +701,11 @@ bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &
             return false;
         p = QRectF(art).center();
     }
+    CardPlane plane; // a card that does not stand (round 4E): on its own plane, as the base camera sees it
+    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane)) {
+        *place = plane.point(panel.motionAt(layer, at, true).map(p));
+        return true;
+    }
     *place = cardPoint(a, panel.motionAt(layer, at, true).map(p), world, c0);
     return true;
 }
@@ -728,8 +733,63 @@ bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &wo
         return false;
     const QRectF posed = panel.motionAt(layer, at, true).mapRect(art);
     const QPointF c0 = panel.stage().frameCentre();
+    CardPlane plane; // a card that does not stand (round 4E): its ends on its own plane (a flat card's across the floor)
+    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane)) {
+        *left = plane.point(QPointF(posed.left(), posed.center().y()));
+        *right = plane.point(QPointF(posed.right(), posed.center().y()));
+        return true;
+    }
     *left = cardPoint(a, QPointF(posed.left(), posed.center().y()), world, c0);
     *right = cardPoint(a, QPointF(posed.right(), posed.center().y()), world, c0);
+    return true;
+}
+
+// The cards' surfaces (round 4E): the faces of the drawn 3D models, as they stand at `at`, along one ray - the nearest.
+namespace {
+bool nearestFace(const Panel &panel, double at, const World &world, const Vec3 &from, const Vec3 &way, Vec3 *point,
+                 Vec3 *out, int *layer)
+{
+    if (!g_modelEyes.face)
+        return false;
+    double nearest = -1.0;
+    for (int i = 0; i < panel.layers.size(); ++i) {
+        const Layer &model = panel.layers.at(i);
+        ModelPlacement stands;
+        if (!model.is3D() || !panel.layerDrawn(model) || !standsAt(panel, model, at, world, &stands))
+            continue;
+        Layer there;
+        Vec3 p, n;
+        if (!g_modelEyes.face(standing(panel, model, at, &there), world, from, way, &p, &n))
+            continue;
+        const double along = (p - from).dot(way);
+        if (nearest >= 0.0 && along >= nearest)
+            continue;
+        nearest = along;
+        *point = p;
+        *out = n;
+        *layer = i;
+    }
+    return nearest >= 0.0;
+}
+} // namespace
+
+bool surfaceAt(const Panel &panel, double at, const CameraState3D &state, const World &world, const QPointF &fromCentre,
+               Vec3 *point, Vec3 *out, int *layer)
+{
+    const double f = world.frame.width() * state.lens / kFrameWidth3DMm;
+    if (!(f > 0.0))
+        return false;
+    const Vec3 way = cameraTurn(state).map(Vec3(fromCentre.x() / f, -fromCentre.y() / f, -1.0));
+    return nearestFace(panel, at, world, state.place, way, point, out, layer);
+}
+
+bool floorAt(const Panel &panel, double at, const World &world, const Vec3 &above, double lowest, double *floor,
+             int *layer)
+{
+    Vec3 point, out;
+    if (!nearestFace(panel, at, world, above, Vec3(0.0, -1.0, 0.0), &point, &out, layer) || point.y < lowest)
+        return false;
+    *floor = point.y;
     return true;
 }
 
@@ -959,14 +1019,33 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
             || !panel.layerDrawn(layer) || !(panel.layerOpacityAt(layer, at) > 0.0))
             continue;
         const double a = panel.depthInSet(layer, at);
-        if (cardPassed(a, state, world) || !(way.z < -1e-12))
-            continue; // behind the camera, or never met (every card stands across -Z)
-        const double along = a > 0.0 ? (-world.plane / a - from.z) / way.z : 1.0;
-        if (!(along > kCardNearClip))
-            continue;
-        // The card's pixel there (cardPoint undone; the horizon's by the way alone, cardWay), then the drawing's own.
-        const Vec3 there = a > 0.0 ? from + way * along : way * (world.plane / -way.z);
-        const QPointF posed = c0 + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m);
+        // A card that does not stand (round 4E): the ray meets its own plane.
+        CardPlane plane;
+        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
+        double along = 0.0;
+        Vec3 there;
+        QPointF posed;
+        if (turned) {
+            const Vec3 n = plane.front();
+            const double towards = n.dot(way);
+            if (planePassed(plane, state) || !(std::abs(towards) > 1e-12))
+                continue;
+            along = n.dot(plane.origin - from) / towards;
+            if (!(along > kCardNearClip))
+                continue;
+            there = from + way * along;
+            const Vec3 d = there - plane.origin; // its two axes are square to each other
+            posed = QPointF(d.dot(plane.u) / plane.u.dot(plane.u), d.dot(plane.v) / plane.v.dot(plane.v));
+        } else {
+            if (cardPassed(a, state, world) || !(way.z < -1e-12))
+                continue; // behind the camera, or never met (every card stands across -Z)
+            along = a > 0.0 ? (-world.plane / a - from.z) / way.z : 1.0;
+            if (!(along > kCardNearClip))
+                continue;
+            // The card's pixel there (cardPoint undone; the horizon's by the way alone, cardWay), then the drawing's own.
+            there = a > 0.0 ? from + way * along : way * (world.plane / -way.z);
+            posed = c0 + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m);
+        }
         bool undone = false;
         const QTransform back = panel.motionAt(layer, at, true).inverted(&undone);
         if (!undone)
@@ -991,7 +1070,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         const QPolygonF art = panel.motionAt(layer, at, true).map(QPolygonF(QRectF(artBoxOf(layer))));
         QVector<Vec3> corners;
         for (const QPointF &corner : art)
-            corners.append(cardPoint(a, corner, world, c0));
+            corners.append(turned ? plane.point(corner) : cardPoint(a, corner, world, c0));
         hit.large = !corners.isEmpty() && coversHalf(corners, state, world);
         return hit;
     }
@@ -1648,11 +1727,151 @@ bool cardPassed(double a, const CameraState3D &state, const World &world)
 QStringList passedCards(const Panel &panel, const CameraState3D &state, const World &world, double at)
 {
     QStringList names;
-    for (const Layer &layer : panel.layers)
-        if (panel.layerDrawn(layer) && !layer.is3D() && layer.type != QLatin1String("background")
-            && cardPassed(panel.depthInSet(layer, at), state, world))
+    for (const Layer &layer : panel.layers) {
+        if (!panel.layerDrawn(layer) || layer.is3D() || layer.type == QLatin1String("background"))
+            continue;
+        const double a = panel.depthInSet(layer, at);
+        CardPlane plane; // a card that does not stand: square to its own plane (round 4E)
+        if (cardPlaneOf(panel, layer, a, state, world, &plane) ? planePassed(plane, state) : cardPassed(a, state, world))
             names.append(layer.name);
+    }
     return names;
+}
+
+// --- The card's way (round 4E) --------------------------------------------------------------------------------------
+
+Vec3 CardPlane::front() const
+{
+    const Vec3 n = u.cross(v) * -1.0; // a standing card's: (0, 0, 1), towards the base camera
+    const double l = n.length();
+    return l > 0.0 ? n * (1.0 / l) : Vec3(0.0, 0.0, 1.0);
+}
+
+CardWay cardWayOf(const Panel &panel, const Layer &layer)
+{
+    if (layer.is3D() || layer.type == QLatin1String("background") || layer.type == QLatin1String("group"))
+        return CardWay::Stands;
+    const Layer *folder = panel.groupOf(layer);
+    const int way = folder ? folder->cardWay : layer.cardWay;
+    return way >= 1 && way <= 3 ? CardWay(way) : CardWay::Stands;
+}
+
+bool anyCardTurns(const Panel &panel)
+{
+    for (const Layer &layer : panel.layers)
+        if (cardWayOf(panel, layer) != CardWay::Stands && panel.layerDrawn(layer))
+            return true;
+    return false;
+}
+
+namespace {
+QRect allArtOf(const Layer &layer)
+{
+    QRect box;
+    const int n = layer.hasRun() ? int(layer.drawings.size()) : 1;
+    for (int i = 0; i < n; ++i)
+        box |= artBoxOf(layer.pixelsOf(i));
+    return box;
+}
+} // namespace
+
+QRect wayArtOf(const Panel &panel, const Layer &layer)
+{
+    // (A folder's own: its drawings' together.)
+    const Layer *folder = layer.type == QLatin1String("group") ? &layer : panel.groupOf(layer);
+    if (!folder || (folder != &layer && folder->cardWay == 0))
+        return allArtOf(layer);
+    QRect box;
+    for (const Layer &member : panel.layers)
+        if (member.groupId == folder->id && !member.is3D())
+            box |= allArtOf(member);
+    return box;
+}
+
+double cardMetresPerPixel(double a, const World &world)
+{
+    return a > 0.0 ? world.metresPerPixel() / a : 0.0;
+}
+
+bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraState3D &eye, const World &world,
+                 CardPlane *out)
+{
+    const CardWay way = cardWayOf(panel, layer);
+    if (way == CardWay::Stands)
+        return false;
+    const Layer &owner = panel.groupOf(layer) ? *panel.groupOf(layer) : layer; // whose way, floor and surface
+    const QRect art = wayArtOf(panel, layer);
+    if (art.isEmpty())
+        return false;
+    const QPointF c0 = panel.stage().frameCentre();
+    if (way == CardWay::OnSurface) {
+        // Where the click found the face: the middle of its art there, lifted a hair, its front out, its top the face's
+        // up, its size as it was at its Depth then.
+        const double *s = owner.surface;
+        const Vec3 at(s[0], s[1], s[2]), out3(s[3], s[4], s[5]), up(s[6], s[7], s[8]);
+        const double size = s[9];
+        if (!(size > 0.0) || !(out3.length() > 0.5) || !(up.length() > 0.5))
+            return false;
+        const Vec3 right = up.cross(out3);
+        const QPointF mid = QRectF(art).center();
+        const Vec3 lifted = at + out3 * (kCardLift * at.length());
+        out->u = right * size;
+        out->v = up * -size;
+        out->origin = lifted - out->u * mid.x() - out->v * mid.y();
+        return true;
+    }
+    if (!(a > 0.0))
+        return false; // the horizon has no place to lie or turn in
+    const double k = cardMetresPerPixel(a, world), away = world.plane / a;
+    if (way == CardWay::LiesFlat) {
+        // Fallen back about its art's bottom edge, which stays where it stood: on the 3D floor found under it, or at that
+        // edge's own height; lifted a hair so its edge never flickers into the floor.
+        const double edge = art.y() + art.height();
+        const double ground = (owner.floorOnModel ? owner.cardFloor : -(edge - c0.y()) * k) + kCardLift * away;
+        out->u = Vec3(k, 0.0, 0.0);
+        out->v = Vec3(0.0, 0.0, k);
+        out->origin = Vec3(-c0.x() * k, ground, -away - edge * k);
+        return true;
+    }
+    // FACES THE CAMERA: turned about the upright line through its art's middle until it faces the camera's place;
+    // upright only (it never leans back).
+    const double mid = QRectF(art).center().x();
+    const Vec3 pivot((mid - c0.x()) * k, 0.0, -away);
+    Vec3 toward(eye.place.x - pivot.x, 0.0, eye.place.z - pivot.z);
+    const double l = toward.length();
+    toward = l > 1e-9 ? toward * (1.0 / l) : Vec3(0.0, 0.0, 1.0);
+    const Vec3 right(toward.z, 0.0, -toward.x);
+    out->u = right * k;
+    out->v = Vec3(0.0, -k, 0.0);
+    out->origin = pivot - out->u * mid + Vec3(0.0, c0.y() * k, 0.0);
+    return true;
+}
+
+bool planeToTarget(const CardPlane &plane, const CameraState3D &state, const World &world, const QRectF &target,
+                   bool cover, QTransform *out)
+{
+    // As cardToTarget, for any plane: the pixel p is the set point origin + u p.x + v p.y.
+    const Turn toEye = cameraTurn(state).conjugated();
+    const Vec3 colX = toEye.map(plane.u), colY = toEye.map(plane.v);
+    const Vec3 t = toEye.map(plane.origin - state.place);
+    const double f = lensPixels(state, world, target, cover);
+    const double cx = target.center().x(), cy = target.center().y();
+    const double m13 = -colX.z, m23 = -colY.z, m33 = -t.z;
+    const double m11 = cx * m13 + f * colX.x, m21 = cx * m23 + f * colY.x, m31 = cx * m33 + f * t.x;
+    const double m12 = cy * m13 - f * colX.y, m22 = cy * m23 - f * colY.y, m32 = cy * m33 - f * t.y;
+    if (m13 == 0.0 && m23 == 0.0) {
+        if (!(m33 > 0.0))
+            return false;
+        *out = QTransform(m11 / m33, m12 / m33, 0.0, m21 / m33, m22 / m33, 0.0, m31 / m33, m32 / m33, 1.0);
+        return true;
+    }
+    *out = QTransform(m11, m12, m13, m21, m22, m23, m31, m32, m33);
+    return true;
+}
+
+bool planePassed(const CardPlane &plane, const CameraState3D &state)
+{
+    return !((state.place - plane.origin).dot(plane.front()) > 1e-9);
 }
 
 // --- A drawing seen too near, and its cut edge (round 4C2) --------------------------------------------------------

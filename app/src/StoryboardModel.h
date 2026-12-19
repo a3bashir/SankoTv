@@ -187,6 +187,22 @@ struct Layer : LayerPixels
     // far, 1.5 = a near layer; 0 .. 2. A folder's value is its members';
     // a member's own is kept for when it leaves (Panel::effectiveParallax).
     double parallax = 1.0;
+    // HIDE BEHIND 3D OBJECTS (round 4E, 2026-12-19; Figma C4-1 section 6, decision 9): a drawing's own choice against
+    // its scene's Layer Order / Depth-Tested (SceneCamera::depthTested) - -1 the scene's, 1 hidden behind the 3D
+    // objects nearer the camera, 0 never (an FX layer on top in a Depth-Tested scene). Held only while it differs from
+    // the scene's when chosen; a 2D scene does not read it. Saved as "hides3D" when not -1 (version 15).
+    int hides3D = -1;
+    // THE CARD'S WAY IN A 3D SCENE (round 4E; Figma C4-1 section 5, C4-6 section 4): 0 Stands (as before every round
+    // 4E), 1 Lies Flat, 2 Faces the Camera, 3 On a Surface. A folder's drawings follow the folder's. Chosen in the Depth
+    // popover's Card row; a 2D scene does not read it. Saved as "card" when not Stands (version 15).
+    int cardWay = 0;
+    // Lies Flat: lies on a 3D model's face found under its art's bottom edge when it was laid down (`floorOnModel`, at
+    // the height `cardFloor`, metres) - or, none found, at that edge's own height.
+    bool floorOnModel = false;
+    double cardFloor = 0.0;
+    // On a Surface: where the middle of its art sits (set metres), its face's way out, its top's way, and its size (metres
+    // a stage pixel), as the click on the face found them.
+    double surface[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0};
     // LAYER MOTION (batch I-1, 2026-11-24; Figma I-1 693:755). The layer's own keys and
     // whether they are used: the Animate diamond in the Layers panel. Switched off, the keys
     // are kept, unused (greyed on the LAYER row), until it is on again (the user's answer

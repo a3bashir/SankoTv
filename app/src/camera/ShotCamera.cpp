@@ -538,6 +538,7 @@ CameraState evaluate(const Scene &scene, double sceneFrame, int fps,
         view->world = sceneWorld(scene);
         view->camera = evaluateScene3D(scene, sceneFrame, fps, filmStart);
         view->keepsArt = sceneCameraTurns(scene); // (round 4D2: one of its keys turns, tilts or looks at something)
+        view->depthTested = scene.camera.depthTested; // its drawings behind the 3D objects nearer the camera (round 4E)
         CameraState s = nearest2D(view->camera, view->world);
         s.view3D = view;
         return s;
@@ -1320,7 +1321,7 @@ void paintLayers(QPainter &painter, const Panel &panel, const CameraState &state
         const bool placesCards = placer && placer->placesCards();
         const bool model = placer && layer.is3D();
         QTransform cardTo;
-        if (!model && (placesCards ? !placer->place(a, &cardTo) : !layerShown(a, state)))
+        if (!model && (placesCards ? !placer->placeLayer(stored, a, &cardTo) : !layerShown(a, state)))
             continue;
         double opacity = panel.layerEffectiveOpacity(layer);
         QTransform motion;
@@ -1450,7 +1451,17 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
             << bits(c.target.y) << bits(c.target.z) << bits(w.plane) << bits(w.lens) << bits(w.frame.width())
             << bits(w.frame.height()) << bits(w.centre.x()) << bits(w.centre.y())
             << quint64(state.view3D->picture) // the shot, or one of the canvas's own two views (round 4D)
-            << quint64(state.view3D->keepsArt ? 1 : 0);
+            << quint64(state.view3D->keepsArt ? 1 : 0)
+            // the scene's Layer Order / Depth-Tested, the hidden edge, and each drawing's own choice (round 4E)
+            << quint64(state.view3D->depthTested ? 1 : 0) << quint64(state.view3D->edgeTimes);
+        for (const Layer &layer : panel.layers) {
+            key << quint64(layer.hides3D + 2) << quint64(layer.cardWay); // and how each card sits (round 4E)
+            if (layer.cardWay != 0) {
+                key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
+                for (double s : layer.surface)
+                    key << bits(s);
+            }
+        }
         // Where each model stands (round 4D2): Top View moves a model in the set, and its layer's own picture - which the
         // fingerprint reads - is drawn again only when the pen lifts.
         for (const Layer &layer : panel.layers)
@@ -1520,8 +1531,11 @@ QImage renderShot(const Panel &panel, const CameraState &state, const Stage &sta
     frame.fill(Qt::black);
     if (out.isEmpty() || stage.canvas.isEmpty())
         return frame;
-    if (needs3D(state) && g_draw3D) // the 3D camera's frame (round 4B): black outside the frame, as below
-        return g_draw3D(panel, stage, *state.view3D, out, false, at).convertToFormat(QImage::Format_RGBX8888);
+    if (needs3D(state) && g_draw3D) { // the 3D camera's frame (round 4B): black outside the frame, as below
+        View3D view = *state.view3D;
+        view.edgeTimes = 2; // THE EXPORTS (renderShot's only callers): the smooth hidden edge (round 4E)
+        return g_draw3D(panel, stage, view, out, false, at).convertToFormat(QImage::Format_RGBX8888);
+    }
     const QRectF target(QPointF(0, 0), out);
     QPainter p(&frame);
     paintLayers(p, panel, state, stage, shotTransform(state, stage, target), target, QColor(), at);
@@ -2486,6 +2500,9 @@ QJsonObject keysJson(const Scene &scene, const QPointF &frameOrigin)
     root[QStringLiteral("keys3D")] = keyListJson(scene, camera.keys3D(), frameOrigin, true);
     if (camera.print2D != 0)
         root[QStringLiteral("print2D")] = QString::number(camera.print2D);
+    // VERSION 15 (round 4E): the scene's drawings Depth-Tested; without, Layer Order (the default).
+    if (camera.depthTested)
+        root[QStringLiteral("drawings")] = QStringLiteral("depthTested");
     return root;
 }
 
@@ -2630,6 +2647,8 @@ void fromJson(const QJsonObject &obj, Scene &scene, int *dropped)
         if (!std::isfinite(camera.lens3D))
             camera.lens3D = kSwitchLensMm;
         camera.print2D = obj.value(QStringLiteral("print2D")).toString().toULongLong();
+        // VERSION 15 (round 4E): an unknown word is Layer Order, the default (nothing is hidden that the file did not ask).
+        camera.depthTested = obj.value(QStringLiteral("drawings")).toString() == QLatin1String("depthTested");
         camera.other = keyListFromJson(obj.value(QStringLiteral("keys3D")).toArray(), scene, true, &bad);
         if (obj.value(QStringLiteral("is3D")).toBool(false)) {
             camera.keys.swap(camera.other);
