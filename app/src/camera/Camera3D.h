@@ -164,6 +164,26 @@ struct SetHit
     double ahead = 0.0;     // metres in front of the camera along the line of sight
 };
 SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const World &world, const QPointF &fromCentre);
+// DRAWING THROUGH THE CAMERA (round 4E2; Figma C4-1 section 5, C4-8): where on `layer`'s own paper (its pixel before its
+// motion at `at`) the point `fromCentre` of the frame (its pixels from the frame's centre, as hitAt's) lands - the line of
+// sight met with the card's plane, as the shot places it. Lands: `layerPixel` set. Missed: the line never meets the card
+// (above a flat card's horizon) or its motion cannot be undone. EdgeOn: the card is seen at less than 10 degrees there.
+// Behind: the card is behind the camera.
+enum class ThroughCamera { Lands, Missed, EdgeOn, Behind };
+inline constexpr double kEdgeOnDegrees = 10.0;
+ThroughCamera cardPixelThrough(const Panel &panel, const Layer &layer, double at, const CameraState3D &state,
+                               const World &world, const QPointF &fromCentre, QPointF *layerPixel);
+// The card's paper (its pixels before its motion at `at`) on `target`, as the shot draws it there: its motion, then its
+// place in the set seen through `state` (the one placement the shot uses). False: wholly behind the camera.
+bool cardPaperToTarget(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                       const QRectF &target, QTransform *out);
+// FRONT-ON (round 4E2; C4-1 section 5, the user's answer 6 to C4-6): the eye that sees `layer`'s card straight at its
+// face, its paper the right way up and at the frame's own pixel size there - a pixel of the paper one pixel of the frame,
+// the paper's `centre` (stage px) at the frame's centre - so that the set is seen from the card's side and a stroke lands
+// where the pen is. The card's plane and its motion at `at` (a similarity: moved, turned, sized). False: the card stands
+// (the Drawing view's own), or it has no plane.
+bool frontOnEye(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                const QPointF &centre, CameraState3D *eye);
 // `state` made to look at a hit: at the layer's centre - or, on a layer that is `large`, at the very place (Figma C4-1:
 // "a 3D model, a drawing or a point on the floor or on a model"). False: nothing there, or the horizon.
 bool lookAtHit(CameraState3D *state, const Panel &panel, double at, const World &world, const SetHit &hit);
@@ -409,8 +429,14 @@ bool anyCardTurns(const Panel &panel);
 // The box of the art the way turns about, stage px: every drawing of the layer together, or of every drawing in its
 // folder when the folder's way is used.
 QRect wayArtOf(const Panel &panel, const Layer &layer);
+// WHERE THE CARD IS PLACED FROM (round 4E2b; hand test 4E2, step 10), stage px: the box its way's owner (its folder, or
+// itself) kept when the way was chosen (Layer::wayArt) - empty while none was drawn then - or, none kept, wayArtOf.
+QRectF wayPlaceOf(const Panel &panel, const Layer &layer);
+// Keep the art's box of `owner` (a drawing or a folder) as where its way was chosen: set, empty when it has no art.
+void keepWayPlace(const Panel &panel, Layer *owner);
 // The plane of `layer`'s card of depth `a` as the camera at `eye` sees it (Faces the Camera turns to it). False for a
-// card that stands, the horizon's (a = 0) and a card with no art.
+// card that stands, the horizon's (a = 0) and a card with no art. Placed from wayPlaceOf (round 4E2b; until then from
+// wayArtOf, the art as it is now).
 bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraState3D &eye, const World &world,
                  CardPlane *out);
 // cardToTarget for any plane.

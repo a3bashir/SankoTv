@@ -1018,6 +1018,9 @@ public:
     void setOnionSkinOn(bool on);
     void setLightTableOn(bool on);
     bool isLightTableOn() const;
+    // VIEW > DRAW THROUGH THE CAMERA (round 4E2b; the user's answer 6 to Figma C4-8): never greyed, and remembered on
+    // this computer as the Onion Skin switch is (sankoSettings, never in the project).
+    void setDrawThroughCameraOn(bool on);
     QPushButton *lightTableButtonForTest() const { return m_lightTableButton; }
     // The checks': since the page was made, how many ghosts of drawings were built from their
     // pixels, how many were coloured again where they lay, and how many times a neighbouring
@@ -1092,6 +1095,7 @@ signals:
     // A switch went on or off, by whatever means (OS-1): the View menu's ticks follow.
     void onionSkinSwitched(bool on);
     void lightTableSwitched(bool on);
+    void drawThroughCameraSwitched(bool on); // (round 4E2b: the View menu's tick follows the remembered switch)
     // A right-click on the Light Table's or the Onion Skin's button: Preferences at that page
     // ("Light Table", "Onion Skin").
     void preferencesPageRequested(const QString &page);

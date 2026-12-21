@@ -634,11 +634,15 @@ CameraState evaluateAtPanel(const Scene &scene, int panelIndex,
         // 2D one black), no model in the panel (a 3D layer is drawn live in the set) and no drawing that walks in the set
         // (round 4D2: the 2D paths read its one Depth). Then a 2D scene switched to 3D is drawn by exactly the paths it
         // was drawn by before.
+        // (Nor a card that does not stand - round 4E2: until then a panel with no model, its camera straight ahead, drew
+        // a card that lies flat, sits on a surface or faces the camera standing in the preview, the clips, the strip and
+        // the exports, while the Camera tool showed it turned; the 3D drawing itself already left them to its general
+        // way, Shot3D's `straight`.)
         auto view = std::make_shared<View3D>(*s.view3D);
         CameraState twin;
         double lensTimes = 0.0;
         bool exact = to2D(view->camera, view->world, &twin, &lensTimes) && lensTimes == 1.0 && !panelHasModels(panel)
-            && !panel.cardsWalk();
+            && !panel.cardsWalk() && !anyCardTurns(panel);
         if (exact) {
             const Stage stage = panel.stage();
             const QRectF stageRect(QPointF(0, 0), QSizeF(stage.canvas));
@@ -1495,6 +1499,9 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
                 key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
                 for (double s : layer.surface)
                     key << bits(s);
+                // and where its way was chosen (round 4E2b)
+                key << quint64(layer.wayArtSet ? 1 : 0) << bits(layer.wayArt.x()) << bits(layer.wayArt.y())
+                    << bits(layer.wayArt.width()) << bits(layer.wayArt.height());
             }
         }
         // Where each model stands (round 4D2): Top View moves a model in the set, and its layer's own picture - which the
@@ -1684,15 +1691,16 @@ QImage stageThumb(const Panel &panel, const CameraState &state, const Stage &sta
 }
 
 QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &state, double times, const QSize &out,
-                     double at)
+                     double at, bool keep)
 {
     if (!state.view3D || !g_draw3D || out.isEmpty() || stage.canvas.isEmpty() || !(times >= 1.0))
         return QImage();
     // One picture kept (the canvas asks at every paint): drawn again when the panel, the camera, the size or the
-    // place in the panel changes.
+    // place in the panel changes. (Round 4E2b: a picture asked for with `keep` false - the set with a card not hiding,
+    // which the canvas keeps itself, answer 2 to C4-8 - is drawn without touching the kept one.)
     static QVector<quint64> keptKey;
     static QImage kept;
-    QVector<quint64> key = depthKey(panel, state, stage, out, 7, at);
+    QVector<quint64> key = keep ? depthKey(panel, state, stage, out, 7, at) : QVector<quint64>();
     const CameraState3D &c = state.view3D->camera;
     for (double v : {times, c.place.x, c.place.y, c.place.z, c.pan, c.tilt, c.roll, c.lens,
                      state.view3D->world.lens, state.view3D->world.frame.width()}) {
@@ -1700,7 +1708,7 @@ QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &
         memcpy(&b, &v, sizeof(b));
         key << b;
     }
-    if (key == keptKey && !kept.isNull())
+    if (keep && key == keptKey && !kept.isNull())
         return kept;
     // `times` the frame each way, about its centre: the same camera with a lens `times` shorter (a pinhole camera's
     // picture only widens), so the frame's part of the picture is the shot exactly.
@@ -1708,6 +1716,8 @@ QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &
     view.camera.lens = view.camera.lens / times;
     // Covering `out` (not fitted in it): `out` is the frame's shape to a pixel's rounding, and a fitted picture would
     // leave a band of that pixel unpainted at an edge.
+    if (!keep)
+        return g_draw3D(panel, stage, view, out, true, at);
     kept = g_draw3D(panel, stage, view, out, true, at);
     keptKey = key;
     return kept;

@@ -1,5 +1,253 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-21 (04:56): ROUNDS 4E2 AND 4E2b COMMITTED TOGETHER (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST OF 4E2b, AT THE USER'S REQUEST ("THIS TIME ONLY"); handtest_4E2b.md AND ITS TEST COPY KEPT FOR A LATER CHECK; THE USER'S TWO ANSWERS RECORDED; ROUND 4F NEXT
+THE USER'S WORD (pasted 2026-12-21, verbatim):
+"I'm skipping the hand test for 4E2b, this time only. Commit rounds 4E2 and 4E2b on my word, without a hand test. Record
+in HANDOFF that they were committed without my hand test of 4E2b, at my request, and keep handtest_4E2b.md and its TEST
+COPY for a later check.
+My answers:
+1. Moving or transforming a card's pixels slides the drawing on its card and leaves the card's place as it is: keep it as
+built.
+2. In my 4E2 recording, a pen press on the canvas closed the floating Brush Library panel and also painted a stroke, and
+Esc did not close the panel. Add this to the Small Fixes list for after Phase 4 in HANDOFF. Don't change it now.
+If the tree is still exactly what the green 4E2b gate built and tested (round4E2b_gate.sha):
+1. Commit and push rounds 4E2 and 4E2b together with their HANDOFF notes, matching round4E2b_gate.sha, git status clean.
+Mark Figma C4-8 BUILT.
+2. Then start Camera Phase 4, round 4F, following the UI skill, as in phase4-plan.md, Figma C4-1 and my recorded answers:
+   a. Keys on a 3D model's turn and size in the set, on its LAYER row, with the same keys, anchors, pins and five eases as
+other layers (its place keys came in 4D).
+   b. A moving folder carries its 3D models, as it carries its cards (left for 4F in 4D2).
+   c. A card that sits On a Surface of a 3D model rides with that face when the model moves, turns or changes size (C4-6
+section 4).
+   d. One Figma proposal in area 003 first, for everything 4F shows on screen that C4-1 doesn't already draw. Stop for my
+answers on those parts only, and build the rest meanwhile.
+   Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family
+green in both builds), a fresh TEST COPY, the exe stamp and a hand-test list (handtest_4F.md) written as exactly as
+handtest_4E2b.md: every button and menu entry named in full, the clip, frame and timecode for each step, each switch's
+state at the start of each step, and exact Ctrl+Z counts. Add to that list at most five steps from handtest_4E2b.md, the
+ones most worth seeing by hand, the On a Surface strokes (its step 4) among them, since I skipped that hand test. Keep
+every existing check; if an older check must change on purpose, keep its old wording beside the new and tell me. Don't
+commit 4F until my hand test passes. Don't start round 4G yet. Leave all my windows alone, as recorded; if one covers the
+test screen, list them all, stop and report.
+No tool calls at all while a slice, a red run, the quick check or the gate is running, including loading a tool or
+reading an output file. Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+THE TREE CHECKED BEFORE THE COMMIT (04:56): git status showed only the 11 sources and tests of round4E2b_gate.sha and
+ HANDOFF.md, nothing untracked outside app/build; `sha256sum -c round4E2b_gate.sha` from C:\SankoTv: 13 of 13 OK (the 11
+ files and both exes the gate built, Release 00:42:22 2f9b335a..., Debug 00:44:54 7480111a...). No source edited since
+ the hashes of 00:39. HEAD = origin/master = a1fb01930 before this commit.
+ROUNDS 4E2 AND 4E2b COMMITTED TOGETHER WITHOUT THE USER'S HAND TEST OF 4E2b, AT THE USER'S REQUEST ("this time only").
+ KEPT FOR A LATER CHECK: C:\Users\User\Documents\SankoTV-Design\handtest_4E2b.md and C:\SankoTV-TestCopies\TEST COPY -
+ draw through the camera, 4E2b (and 4E2's list and copy). Figma C4-8 is marked BUILT right after this commit is pushed
+ (recorded in 4F's notes).
+THE USER'S ANSWERS:
+ 1 A card's PIXELS moved or transformed (the Move tool's box, Transform) slide the drawing on its card and leave the
+   card's place as it is: KEPT AS BUILT (no change; Top View's drag alone carries a card's kept place).
+ 2 The Brush Library panel (hand test 4E2's recording, 408.9 s): a pen press on the canvas closed the floating Brush
+   Library panel AND painted a stroke, and Esc did not close the panel. ADDED TO THE SMALL FIXES LIST AFTER PHASE 4 (THE
+   ROADMAP of 2026-12-12, item 7, below). Not changed now.
+NEXT: round 4F (a keys on a 3D model's turn and size on its layer row; b a moving folder carries its 3D models; c a card
+ On a Surface rides with its face; d one Figma proposal in area 003 for what C4-1 does not draw, stop for those answers
+ only and build the rest). handtest_4F.md gets at most five steps from handtest_4E2b.md, its step 4 (the On a Surface
+ strokes) among them. 4F not committed before the user's hand test. Round 4G NOT STARTED.
+
+## STATUS 2026-12-21 (02:35): HAND TEST 4E2 READ (ONE FAULT, STEP 10); ROUND 4E2b BUILT AND GATED ON TOP OF THE UNCOMMITTED 4E2 - DRAWING ON A CARD NEVER MOVES IT NOW (ALL THREE WAYS); FIGMA C4-8 APPROVED, ITS ANSWERS 1, 2, 5 AND 6 BUILT, ANSWER 7'S TWO CHECKS ADDED; QUICK CHECK AND FULL GATE GREEN; NOTHING COMMITTED - 4E2 AND 4E2b WAIT FOR HAND TEST 4E2b
+THE USER'S WORD (pasted 2026-12-20, verbatim):
+"Hand test 4E2 done, with one fault. Read every Dev Recorder session made after 03:18 on 20 December, oldest first.
+Confirm from system.txt that it ran the Dec 20 2026 build of 03:18:02 (git a1fb01930+dirty) and that the title bar named
+"TEST COPY - draw through the camera, 4E2", then report pass, fail or "not tested" per step of handtest_4E2.md. Record
+the result in HANDOFF. Don't commit 4E2.
+The fault, step 10 (from about 2030 s in the recording): after Depth... > On a Surface put Hero on the Statue's front, I
+drew on Hero with the Brush in its front-on view. As my strokes went beyond Hero's old art, the other objects started
+moving with each stroke. It looks as if a card that doesn't stand is placed from its art's box (On a Surface by the
+middle of its art, Lies Flat by its art's bottom edge, Faces the Camera by its art's middle line), so each stroke that
+widens the art moves the card and the view. Find the cause first and report it. Drawing on a card must never move the
+card or the view: its place on its surface, on its floor or on its turning line stays where it was when I chose its
+way. Fix it for all three ways, each with a check that fails without the fix. If the fix changes anything on screen or
+needs a choice from me, put it in a Figma proposal first and stop for my answer on that part only.
+Step 11 was not a fault: an extra Ctrl+Z in step 8 undid "Use the 3D Camera", so HARBOUR was 2D and its Depth box
+rightly had no Card row. Step 8's line was also not drawn. Put both again in the next hand-test list.
+My answers to Figma C4-8, all as you recommend there. Record them in HANDOFF and mark C4-8 APPROVED:
+1. Draw Through the Camera in a 2D scene too: the drawing tools show what the Camera tool shows, and a stroke goes back
+onto the layer's paper through its move, turn and size.
+2. A card partly hidden by a nearer 3D object, drawn on through the camera: its hidden part, the stroke and the ghosts
+show at 30 % while I draw; the film still hides them.
+3. The brush through the camera: its size on the card's paper, with the circle lying on the card (as built).
+4. Shapes and the four selection tools while the switch is on: front-on, as today, with the tick kept (as built).
+5. The bar on a layer with a run of drawings: "Drawing through the camera · Boat · frame 2 of 2 · held 25 frames".
+6. The switch: never greyed, remembered on this computer as Onion Skin is.
+7. Yes to your question: add the two missing checks (front-on on a card that sits on a surface, and a walking flat card
+in the preview).
+Then build round 4E2b on top of the uncommitted 4E2, following the UI skill: the fix above, answers 1, 2, 5 and 6 where
+they differ from the choices you built, and the two checks of answer 7. Keep every existing check; if an older check
+must change on purpose, keep its old wording beside the new and tell me.
+Checks with controls and red runs, none judged by the clock, quick check, full gate before stopping (every family green
+in both builds), a fresh TEST COPY, the exe stamp and a short hand-test list (handtest_4E2b.md).
+Write handtest_4E2b.md so I can follow it without guessing:
+- name every button and menu entry in full every time, never "the switch";
+- say which clip and which frame each step uses, and exactly how to reach that frame (the Brush's status bar shows the
+drawing number, not the frame);
+- say how each switch must be set at the start of each step (for example "View > Draw Through the Camera unticked", "3D
+on in clip 2");
+- give the exact number of Ctrl+Z presses, so none undoes an earlier step's set-up;
+- say what the status bar shows with the tool in use.
+Commit 4E2 and 4E2b together, matching the hash list, git status clean, only after my hand test of 4E2b passes. Mark
+C4-8 BUILT then. Don't start round 4F yet. Leave all my windows alone, as recorded; if one covers the test screen, list
+them all, stop and report.
+No tool calls at all while a slice, a red run, the quick check or the gate is running, including loading a tool or
+reading an output file. Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+HAND TEST 4E2 READ (recording 20261220-093542, the only session after 03:18 on 20 December; system.txt: git
+ a1fb01930+dirty, built Dec 20 2026 03:18:02 - the gated build; the title bar "TEST COPY - draw through the camera, 4E2"
+ with its unsaved "*"):
+ 1 PASS. 2 PASS. 3 PASS. 4 NOT TESTED as written: no menu was closed with Esc while the pen rested over the canvas. (Seen
+ there: a pen press at 408.9 s closed the Brush Library panel and painted a stroke, undone.) 5 PASS. 6 PASS. 7 MOSTLY NOT
+ TESTED in 3D: a Ctrl+Z at 727.8 s undid "Use the 3D Camera". 8 PARTLY: O turned the onion skin off, the line was not
+ drawn, and the second Ctrl+Z (1412.9 s) undid "Use the 3D Camera". 9 MOSTLY PASS (not tested: a stroke through the
+ camera on the flat Wall). 10 FAIL - the fault below (strokes 2076-2143 s; the Statue's x about 228 -> 317 by 2084 s).
+ 11 NOT A FAULT (the user's word): HARBOUR was 2D after step 8's extra Ctrl+Z. 12 PASS (Stop Recording at 2292.7 s).
+THE CAUSE (as the user guessed): shotcam::cardPlaneOf (Camera3D.cpp) placed a card that does not stand from wayArtOf -
+ its art's box AS IT IS NOW: On a Surface from the box's middle, Lies Flat from its bottom edge, Faces the Camera from
+ its middle line. A stroke that widened the art moved the plane, and front-on's eye (frontOnEye uses the plane) with it,
+ so the set moved under the pen. The page's floorUnder used wayArtOf too.
+THE FIX (round 4E2b): a kept place, Layer::wayArt (frame px) + wayArtSet (StoryboardModel.h), on the way's owner (its
+ folder, or the layer). applyCardWay keeps the art's box when a way is chosen; the same way chosen again keeps the place;
+ On a Surface's click places it anew; Stands clears it. shotcam::wayPlaceOf (the kept place, or wayArtOf when none is
+ kept) is what cardPlaneOf and floorUnder use; keepWayPlace sets it. A way chosen on a layer with no art: set, empty,
+ filled the first time it is drawn on (the page's contentChanged hook). A Top View drag of a card ("Move Layer",
+ setThingMoved) moves the kept place with the art's box, in the same undo step, as the card moved before. Saved as
+ "wayArt" [x, y, w, h] (or [] while none drawn) in the card's branch, still file version 15 (an older build reads past
+ it); a file without it takes the place from its art at the end of the read (ProjectIO.cpp). In the canvas's hidden-parts
+ key and ShotCamera's depthKey.
+ WHAT ELSE IT CHANGES (no Figma stop: it is the user's own rule, "its place ... stays where it was when I chose its way"):
+ moving or transforming a card's PIXELS (the Move tool's box, Transform) no longer moves the card - the drawing moves on
+ its card. Only Top View's drag carries the place. Told to the user, with the other way (a pixel move carrying the place)
+ as a question.
+C4-8 APPROVED (the user's answers above, all as recommended; Figma 924:762 renamed "APPROVED 2026-12-20 C4-8 ..." at
+ about 02:32, after the gate). BUILT AS ANSWERED IN 4E2b (BUILT to be marked at the commit):
+ 1 2D: drawsThroughCamera allows a 2D scene; throughCameraPoint2D (DrawingCanvas.cpp) - the stroke back through the
+ layer's placement (toCanvasF for a panel drawn flat); the frame's outline shown (shotCameraFrameShown, paintShotCamera's
+ through2D).
+ 2 30 %: with Depth-Tested, a card's hidden part drawn at 30 % over what hides it while it is drawn on through the camera
+ (paintCamera3DView: m_throughWhole clipped to m_throughHidden; buildThroughHidden), and the stroke under way and the
+ ghosts (the inTwo lambda: full where in sight, 0.3 where hidden). The film still hides them.
+ 3, 4: as built in 4E2. 5: toolNoteText puts "Drawing through the camera  ·  " before a run's words. 6:
+ setDrawThroughCameraOn writes sankoSettings "drawThroughCamera/on" (read by restoreGhostSwitches, default off); the
+ View entry and the canvas kept in step both ways (signal drawThroughCameraSwitched); never greyed.
+ THE FRONT-ON RULE (frontOnState): Lies Flat or On a Surface only, as before.
+NEW CHECKS (slice l4e2b, 104 checks; both passes also in the full run after run4e2CardsPass; NO EXISTING CHECK CHANGED):
+ run4e2bWaysPass on l4e::writeSet (the statue set; FX the card): (l4e2b-w1) Lies Flat, (w2) Faces the Camera (the
+ camera moved aside, the film seen from the side), (w3) On a Surface (a pen tap on the Statue's face) - each: a stroke
+ beyond the art leaves the plane, front-on's eye, the view and FX's yellow where they were (controls: one "Brush
+ Stroke", the art grew); (f) front-on on a card on a surface: painted, the bar's words, corners within 0.01 px, a stroke
+ under the pen (control: standing, the plain view) - answer 7's first check; (h) the hidden part at 30 % (control: the
+ statue there, the film hides it); (h2) the stroke under way at 30 % where hidden, full in sight (control); (k) a walking
+ flat card in panel 2: flat in the export and the preview at frames 1 and 13, walked (control: standing) - answer 7's
+ second check; (file) "wayArt" saved and read back, the same plane (control: a file without it takes the grown art).
+ run4e2bHarbourPass (2D Harbour): (2d) the frame's outline and a stroke landing through the Boat's walk (control: off,
+ under the pen); (bar) answer 5's words (control: the run's words alone); (sw) remembered by a new window, enabled with
+ the Camera tool and the Brush (control: off -> a new window off).
+ CORRECTED AFTER THEIR FIRST RUN (new checks, not existing ones; comments in the code): (h)'s control dropped
+ "!heroHides" - the hidden mask is the card's whole PLANE region, so Hero has one too; (h2)'s line became the row that
+ most evenly crosses hidden and in sight over x 400..880 (a vertical line, then rows over 570..710, were wholly hidden:
+ the Statue hides all of FX's art).
+ A PASS'S TAIL, NOT A CHECK: run4e2ThroughPass now puts View > Draw Through the Camera back off at its end (the entry is
+ remembered now).
+RED RUNS (each by Edit, built, run, restored by Edit, hash-checked: red4e2b_before.sha): RED4E2b-1 cardPlaneOf from
+ wayArtOf -> w1, w2, w3 (planes moved, e.g. w1's yellow kept 0/1872); 2 front-on Lies Flat only -> w3, f; 3 the 30 %
+ overlay off -> h; 4 inTwo's 0.3 -> 1.0 -> h2; 5 `exact` without cardsWalk/anyCardTurns -> k; 6 no "wayArt" saved ->
+ file; 7 the 2D landing always toCanvasF -> 2d; 8 the frame's outline without through2D -> 2d only; 9 no mode prefix ->
+ bar; 10 no setValue -> sw (and its control as a knock-on).
+SLICES: l4e2 103/103, l4e2b 104/104 (the third run; exe 23:50:24).
+QUICK CHECK quick_r4E2b (2500 s): every family green - Lifecycle 2787, Camera 492, BrushLibrary 187, CanvasSize 170,
+ CanvasEdgeLock 74, DevRecorder 60, QuickShapeGeometry 19, PaintPixel 13, CanvasBrush 3.
+FULL GATE 4E2b (6339 s, clean builds): FAMILIES FAILING Release 0, Debug 0 (Lifecycle 2787 in both). The witness: the
+ screen clear throughout; the Claude window on the Dell.
+EXE STAMP: Release SankoTV.exe 2026-12-21 00:42:22, sha256 2f9b335a...; its strings "a1fb01930+dirty" and "Dec 21 2026
+ 00:41:59" (stamp4E2b.py). Debug 00:44:54, 7480111a.... round4E2b_gate.sha: the 11 changed sources and tests and both
+ exes (13 of 13 OK at 02:25). No source edited after the hashes of 00:39; the gate began 00:39.
+THE COPY: C:\SankoTV-TestCopies\TEST COPY - draw through the camera, 4E2b (makecopy_4E1b.sh, made afresh at 02:25): the
+ same set as 4E2's; no card way set. Read back from the file.
+HAND-TEST LIST: C:\Users\User\Documents\SankoTV-Design\handtest_4E2b.md (11 steps: 4E2's step 4 again, the 30 % hidden
+ part, the three ways with strokes beyond the art, 2D through the camera and the bar's words, 4E2's steps 7, 8 (with its
+ line) and 11 again, the remembered entry; frames by the timecode, exact Ctrl+Z counts).
+NEXT: the user's hand test 4E2b. Commit 4E2 and 4E2b together only when it passes (round4E2b_gate.sha), then mark C4-8
+ BUILT. Round 4F NOT STARTED.
+
+## STATUS 2026-12-20 (05:10): ROUND 4E2 BUILT - THE APP-WIDE MENU GUARD; VIEW > DRAW THROUGH THE CAMERA (THE WALKING BOAT DRAWN WHERE IT STANDS, ONION SKINS AND NEW FRAMES THROUGH THE CAMERA); FRONT-ON ON A FLAT OR SURFACE CARD; A TURNED CARD IN THE 2D PATHS FOUND AND MENDED; FIGMA C4-8 (924:762) WAITS FOR THE USER'S SIX ANSWERS (BUILT AS MY CHOICES MEANWHILE); SLICE l4e2 103/103; RED RUNS RED4E2-1 TO 9; QUICK CHECK quick_4E2b AND FULL GATE 4E2 GREEN (EVERY FAMILY, BOTH BUILDS); EXE 03:18:25 46a54655..., git a1fb01930+dirty; TEST COPY "draw through the camera, 4E2", handtest_4E2.md; NOT COMMITTED - IT WAITS FOR THE USER'S HAND TEST
+THE USER'S WORD: the 00:20 section below (pasted 2026-12-20). Figma C4-6 and C4-7 were marked BUILT after 4E1b's push
+ (a1fb01930). Round 4F NOT STARTED.
+a THE MENU GUARD (DrawingCanvas.cpp, PopupClickGuard::eventFilter): a key press while a popup is active marks every
+ visible top-level Qt::Popup WA_NoMouseReplay, so a menu or popover closed by a key (Esc, or Enter picking) never leaves
+ the press behind for the next click that closes a menu over the canvas. Checks (l4e2-m1) a plain menu closed with Esc,
+ (m2) Hero's row menu (right-click on its name, the pointer then on the canvas) closed with Esc, (m3) Enter picking in
+ a submenu; each: the next menu-closing click over the canvas paints nothing (control: the same click with no menu
+ paints one "Brush Stroke"). (m2) was first written with the 3D bar's Drawings menu: it stayed green with the guard
+ off (RED4E2-1), so it proved nothing and was replaced (why that menu leaves no press: not proven). RED4E2-1 (the key
+ branch off): all three red.
+b-d DRAW THROUGH THE CAMERA (View > Draw Through the Camera, objectName viewDrawThroughCamera, right after Onion Skin,
+ checkable, no key, tooltip the bare name; StoryboardPage.cpp -> DrawingCanvas::setDrawThroughCamera): in a 3D scene,
+ with the Brush, Eraser or Fill on a drawing, the canvas shows the shot and each stroke point goes screen -> the card's
+ plane -> the layer's paper (shotcam::cardPixelThrough in Camera3D.cpp; the layer's motion undone, so an animated layer
+ is drawn where it stands at the playhead - C4-6 answer 2). It never writes a camera key. The onion ghosts are drawn
+ through the camera too (paintEvent: the ghosts under the paper's transform, m_onionPainted "through"). Refusals in amber:
+ "‘X’ is seen almost edge-on: draw on it front-on" (the line of sight within kEdgeOnDegrees = 10 of the card's plane) and
+ "‘X’ is behind the camera: it cannot be drawn on through the camera"; a press that misses the card draws nothing. The
+ bar: "Drawing through the camera  ·  strokes land on ‘X’ where you see them" (a layer with a run keeps its run's note).
+ FRONT-ON (C4-1 section 5, C4-6 answer 6): the switch off, a drawing tool on a card that lies flat or sits on a surface
+ in a 3D scene: the canvas shows the set from the card's side (shotcam::frontOnEye), the card's paper at its own size
+ where the canvas has it; the bar "Drawing view  ·  ‘X’ front-on".
+ FRAME-BY-FRAME CARDS (the user's answer 5 of 16 December): each drawing shows on its card in the canvas (the through
+ picture), the preview, the export, the shot and the SHOTS clip. THE PANEL STRIP shows the panel's own flattened art,
+ not the shot, so a card's way never showed there and does not now (unchanged).
+THE FAULT FOUND (ShotCamera.cpp, evaluateAtPanel): `exact` now also needs `!anyCardTurns(panel)`. Without it a turned
+ card (Lies Flat, Faces the Camera, On a Surface) in a panel with no 3D model and the camera straight ahead was drawn
+ STANDING by the 2D paths: the preview, the exports and the SHOTS clips (red runs: 0 px changed in the clip).
+FIGMA C4-8 (924:762, area 003) SENT; ITS SIX ANSWERS AWAITED, BUILT AS MY CHOICES MEANWHILE: Q1 Draw Through the Camera
+ only in 3D scenes (in 2D the switch changes nothing); Q2 the onion ghosts through the camera drawn over nearer things;
+ Q3 the brush's size on the card's own paper; Q4 Shapes and the selection stay front-on / Drawing view (no Quick Shape
+ through the camera); Q5 a layer with a run keeps its run's note; Q6 the switch never greyed and not remembered (off at
+ each start). Also: an Eraser stroke through the camera shows once let go.
+NEW CHECKS (slice l4e2, 103 checks; both new passes also in the full run, after run4e2MenuGuardPass; NO EXISTING CHECK
+ CHANGED): run4e2ThroughPass on the Harbour switched to 3D with the bar's switch: (t1) the entry, picked the pen's way
+ (control: off at the start); (t2) a stroke through the camera on the walking Boat lands on its paper where drawn, one
+ "Brush Stroke", camera keys and state unchanged (control: switch off, under the pen); (t3) the onion skin through the
+ camera at the Boat's place (control: switch off, as drawn); (t4) a run of drawings on a card facing the camera: export,
+ preview and shot at frames 1 and 7 (control: standing, the 2D paths). run4e2CardsPass on l4e::writeSet: (c1) FX flat in
+ a model-less panel drawn by the 3D drawing (control: standing is exact2D); (c6) the SHOTS clip the same (control:
+ exact2D clip camera); (c2) the bar's words (control: off); (c3) the edge-on refusal (control: standing, one stroke at
+ (640, 300)); (c4) behind the camera (control: from where it is, Lands); (c5) front-on, corners within 0.01 px, a
+ stroke lands under the pen (control: standing, the plain view).
+ NOT CHECKED ON ITS OWN: front-on on a card ON A SURFACE (the same frontOnEye as the flat card's, plane for any way) and a
+ flat card that WALKS (keys) in the preview; both are in the hand test (steps 10, 11).
+NEW-CHECK SETUP CHANGED AFTER THE FIRST QUICK CHECK (quick_4E2: Lifecycle 2762/2764, both (l4e2-t3) "painted ''"): the
+ Onion Skin switch is REMEMBERED on this computer, and an earlier pass had left it on, so (t3)'s first press turned it
+ off. (t3) now puts it on if it is off, then presses it off with the pen, so each later press starts from a known state
+ (both read in the check's line: "switch on first 1, off then 1"), and puts it back as it found it at the end. RED4E2-6
+ re-run (red6b):
+ (t3) red, its control green.
+RED RUNS (each by Edit, built, run, restored by Edit, hash-checked: red4e2_before1/2/9.sha): 2 `!anyCardTurns` dropped ->
+ (t4), (c1), (c6) (clip 0 px changed); 3 strokeCanvasF always toCanvasF -> (t2); 4 paintFrontOnSet off -> (c5); 5 the
+ turned card's edge-on off -> (c3) (red5b with its own control: only (c3)); 6 ghosts without the paper's transform ->
+ (t3); 7 the bar's words off -> (c2); 8 the standing card's Behind off -> (c4) (6, 7 and 8 in one build: different
+ checks); 9 the View entry not calling setDrawThroughCamera -> (t1) (and its knock-on in t2, t3, c2, c3).
+QUICK CHECK quick_4E2b (2435 s): every family green - Lifecycle 2764, Camera 492, BrushLibrary 187, CanvasSize 170,
+ CanvasEdgeLock 74, DevRecorder 60, QuickShapeGeometry 19, PaintPixel 13, CanvasBrush 3.
+FULL GATE 4E2 (6253 s, normal mode, clean builds): FAMILIES FAILING Release 0, Debug 0 (Lifecycle 2764 in both, the 23
+ (l4e2) checks in both). The witness: the screen clear throughout; the Claude window on the Dell.
+EXE STAMP: Release SankoTV.exe 2026-12-20 03:18:25, sha256 46a54655...; its strings "a1fb01930+dirty" and "Dec 20 2026
+ 03:18:02" (stamp4E2.py). Debug 03:20:55, a2547eaf.... round4E2_gate.sha: the 7 changed sources and both exes (9 of 9
+ OK at 05:05). No source was edited after 02:33; the gate began about 03:15.
+THE COPY: C:\SankoTV-TestCopies\TEST COPY - draw through the camera, 4E2 (makecopy_4E1b.sh, the gated maker, made
+ afresh): ROOM (3D, Layer Order): Statue (3D), Wall, Hero, Left, Right, Pair; HARBOUR (2D): Kite (2 drawings), Boat (2
+ drawings, 3 keys). Read back from the file; file version 11.
+HAND-TEST LIST: C:\Users\User\Documents\SankoTV-Design\handtest_4E2.md (12 steps; from handtest_4E1b.md steps 2, 9, 10,
+ 12 and 13 - the Boat's onion skin among them; step 12 joined to front-on on a surface).
+NEXT: the user's hand test 4E2 (read it from the recording) and the C4-8 answers. Commit 4E2 only when the hand test
+ passes. Round 4F NOT STARTED.
+
 ## STATUS 2026-12-20 (00:20): ROUND 4E1b COMMITTED (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST, AT THE USER'S REQUEST ("THIS TIME ONLY"); handtest_4E1b.md AND ITS TEST COPY KEPT FOR A LATER CHECK; ROUND 4E2 NEXT, THE MENU GUARD FIRST
 THE USER'S WORD (pasted 2026-12-20, verbatim):
 "I'm skipping the hand test for 4E1b, this time only. Commit round 4E1b on my word, without a hand test. Record in
@@ -1940,6 +2188,9 @@ THE ROADMAP (2026-12-12; the 2026-12-01 22:00 roadmap with the user's answers in
    management; several panels selected and reordered; animated layers marked in the Layers panel, only the selected
    layer's keys on the timeline). Nothing of the export dialogs or the feedback before Phase 4 is fully committed; then a
    proposed order with time estimates, and the user's approval.
+   ADDED 2026-12-21 (the user's answer 2, see the 04:56 section at the top): THE FLOATING BRUSH LIBRARY PANEL - in hand
+   test 4E2's recording (20261220-093542, 408.9 s) a pen press on the canvas closed the floating Brush Library panel and
+   ALSO painted a stroke, and Esc did not close the panel. Not changed before Phase 4 is done.
  8 Before selling: the whole BEFORE SELLING list.
 
 ## STATUS 2026-12-09 (01:03): ROUND GA-d2 BUILT INSIDE GA-d (THE MID-MOVE LAG: A PLAY'S REDUCED COPIES MADE AHEAD AND KEPT WHILE IT PLAYS, EVERY PIXEL THE SAME), CHECKS (gad2-1)-(gad2-6) WITH CONTROLS, RED RUNS RR1-RR5 AND RR3b, MEASURED IN RELEASE AND DEBUG; THE 2150 ms STALL EXPLAINED AS FAR AS THE RECORDING ALLOWS (NOT PROVEN); QUICK CHECK GREEN BUT FOR (aw) AND MY mem3 SLIP; GATE GAD2 RED (DEBUG (gad2-1): THE CLOCK, NOT THE APP; THE CHECK CHANGED), GATE GAD3 GREEN IN BOTH BUILDS; EXE Dec  8 2026 23:23:46; TEST COPY "crowd 60, GA-d2", handtest_GA-d2.md; NOT COMMITTED - WAITS FOR HAND TEST GA-d2; NO ROUND 4A

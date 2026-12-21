@@ -197,9 +197,10 @@ QHash<int, QImage> hidden3D(const Panel &panel, const Stage &stage, const View3D
 // the camera; the frame holds still and the set moves under it"). The 3D camera of `state` seen over the stage's frame
 // at its base place grown `times` each way about its centre (`times` >= 1), as a picture of `out` pixels: its middle
 // 1/times each way is the shot exactly, the rest what a wider lens shows round it. Null without a 3D camera or the 3D
-// drawing. One picture is kept, drawn again only when the panel, the camera, the size or `at` changes.
+// drawing. One picture is kept, drawn again only when the panel, the camera, the size or `at` changes. (`keep` false,
+// round 4E2b: drawn without touching the kept one.)
 QImage viewThrough3D(const Panel &panel, const Stage &stage, const CameraState &state, double times, const QSize &out,
-                     double at = 0.0);
+                     double at = 0.0, bool keep = true);
 
 // The frame as a quad in canvas px (rotated about its centre). Its size is
 // the stage's FRAME over the zoom (Phase 2A); without a margin, the canvas.

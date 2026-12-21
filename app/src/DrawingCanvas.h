@@ -109,6 +109,23 @@ public:
     // 2026-11-27, also the previous panel's ghost - the Light Table's now.)
     void setOnionSkinEnabled(bool enabled);
     bool isOnionSkinEnabled() const { return m_onionSkin; }
+    // DRAW THROUGH THE CAMERA (round 4E2; View > Draw Through the Camera; Figma C4-1 section 5, C4-8): in a 3D scene the
+    // Brush, the Eraser and Fill show the shot through the camera at the playhead, and each stroke lands on the selected
+    // card where it is seen there, carried back onto the card's own paper. It never writes a camera key.
+    // (Round 4E2b, the user's answer 1 to C4-8: in a 2D scene too - the Camera tool's view, every layer where the film
+    // has it at the playhead, and a stroke carried back onto the layer's paper through its move, turn and size.)
+    void setDrawThroughCamera(bool on);
+    bool drawThroughCameraOn() const { return m_drawThroughCamera; }
+    bool drawsThroughCamera() const; // the switch on, a drawing tool, a scene's camera view, a drawing selected
+    bool throughCameraPaintedForTest() const { return m_throughPainted; }
+    // (Round 4E2b, answer 2: the part of the selected card hidden by a nearer 3D object in the last picture through the
+    // camera, stage px - empty when none; and whether that picture drew it at 30 %.)
+    QPainterPath throughHiddenForTest() const { return m_throughHidden; }
+    bool throughWholeForTest() const { return !m_throughWhole.isNull(); }
+    bool frontOnPaintedForTest() const { return m_frontOnPainted; }
+    // Where a widget point lands on the selected card's paper through the camera (shotcam::ThroughCamera as an int; -1:
+    // not drawing through the camera).
+    int throughCameraPointForTest(const QPointF &widgetPos, QPointF *layerPixel) const;
     // THE DRAWINGS BEFORE AND AFTER (batch I-2, the user's answer 5): on a layer with a run,
     // the ghosts of its neighbouring drawings, each already in its colour, painted in the
     // order given with its opacity, over the picture. Not painted while the Move tool poses
@@ -2261,6 +2278,44 @@ private:
     QString m_camPickPrompt;   // (round 4E: On a Surface's words while it picks; empty: Look At's)
     double m_camRollRaw = 0.0, m_camRollLast = 0.0; // a roll ring's drag: how far round, and where it was last
     mutable bool m_cam3DViewPainted = false, m_cam3DRingsPainted = false;
+    // Draw Through the Camera (round 4E2): the switch; whether the last paint drew the set through the camera, or the
+    // front-on view of a turned card; while a stroke through the camera is drawn and published, the set's picture as it
+    // was at the press (held still: the set is drawn once, not at every point) and the card's paper on the stage then.
+    bool m_drawThroughCamera = false;
+    mutable bool m_throughPainted = false, m_frontOnPainted = false;
+    bool m_throughStroke = false, m_throughHold = false;
+    QImage m_throughPicture;
+    QRectF m_throughArea;
+    QTransform m_throughPaper;
+    bool m_throughPaperSet = false; // (round 4E2b: the paper's place was found - a 2D scene's may be no move at all)
+    // A CARD PARTLY HIDDEN BY A NEARER 3D OBJECT (round 4E2b; the user's answer 2 to C4-8): while drawn on through the
+    // camera in a Depth-Tested scene, its hidden part - its art, the stroke under way, the ghosts - shows at 30 %. The
+    // set's picture with that card not hiding (drawn where m_throughPicture is), and the part of it hidden there (stage
+    // px); both made with the picture, from m_throughBuiltFrom (the picture's cacheKey).
+    QImage m_throughWhole;
+    QPainterPath m_throughHidden;
+    qint64 m_throughBuiltFrom = 0;
+    int m_throughBuiltLayer = -1; // (and for the layer selected then)
+    void buildThroughHidden(const shotcam::Stage &st, const shotcam::CameraState &s, double times, const QSize &out,
+                            double at, const QRectF &area);
+    int throughCameraPoint(const QPointF &widgetPos, QPointF *layerPixel) const;
+    int throughCameraPoint2D(const QPointF &widgetPos, const shotcam::CameraState &s, QPointF *layerPixel,
+                             QTransform *paperToStage) const; // (round 4E2b: a 2D scene)
+    bool throughCameraPress(const QPointF &widgetPos, QPointF *layerPixel);
+    QPointF strokeCanvasF(const QPointF &widgetPos, bool *lands = nullptr) const;
+    void paintThroughPreview(QPainter &painter, double opacityTimes = 1.0);
+    bool frontOnState(shotcam::CameraState *eye) const;
+    bool paintFrontOnSet(QPainter &painter, double at);
+    // The front-on view's set, kept while only the card changes: drawn for this panel, eye, area, size, place in the
+    // panel, selected layer and the layers' cache's rebuild (m_compBuilds counts them).
+    QImage m_frontOnPicture;
+    const Panel *m_frontOnPanel = nullptr;
+    shotcam::CameraState3D m_frontOnCamera;
+    QRectF m_frontOnArea;
+    QSize m_frontOnOut;
+    double m_frontOnAt = -1.0;
+    quint64 m_frontOnBuilds = 0, m_compBuilds = 0;
+    int m_frontOnActive = -1;
     shotcam::CameraState shotCameraDragState(const QPointF &widgetPos,
                                              bool shift, int *stoppedBy = nullptr) const;
     bool shotCameraSoft(const ShotCameraView &v,

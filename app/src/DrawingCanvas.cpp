@@ -137,6 +137,14 @@ bool firstImageUrl(const QMimeData *mime, QString *outPath)
 // FloatingToolWindow: the Camera, Selection, Move and Perspective bars and
 // the toolbars): the third 1B hand test pressed Next Key with the click
 // that closed a menu. Presses anywhere else replay as before.
+// A KEY THAT CLOSES A POPUP NEVER LEAVES A PRESS BEHIND (the user's word of 2026-12-20, round 4E2: "the one app-wide
+// guard so a menu closed by a key never leaves a press behind"). Closed by a key - Esc, or Enter picking an entry - with
+// the last press outside it (the button that opened it), a popup without Qt::WA_NoMouseReplay has Qt keep its "replay"
+// flag set, and the NEXT click that closes a menu over the canvas is then handed to the canvas (a stroke, or a camera
+// drag). Found in round 4E1b on the Depth, Quick Move and Shapes popovers and the dialogs' dropdown list (each mended in
+// its own class) and on every plain menu (a probe). So every key pressed while a popup is up marks each popup that is
+// showing "no replay": the key may close it, or a pick may close the whole chain of menus. Qt clears the mark before the
+// next press it delivers to a popup, so a popup closed by a click is judged by that click, as before.
 class PopupClickGuard : public QObject
 {
 public:
@@ -145,6 +153,15 @@ public:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::KeyPress) {
+            if (QApplication::activePopupWidget()) {
+                const QWidgetList tops = QApplication::topLevelWidgets();
+                for (QWidget *top : tops)
+                    if (top->isVisible() && top->windowType() == Qt::Popup)
+                        top->setAttribute(Qt::WA_NoMouseReplay, true);
+            }
+            return false;
+        }
         if (event->type() != QEvent::MouseButtonPress
             && event->type() != QEvent::MouseButtonDblClick)
             return false;
@@ -1568,16 +1585,30 @@ QString DrawingCanvas::toolNoteText() const
         // A layer of a moving group (round GA-b; GA-1 section 6): "... · moved by Ball".
         return poseChipText() + movedByText(*posed);
     }
+    // DRAWING THROUGH THE CAMERA (round 4E2; Figma C4-1 section 5's words): what the canvas is, for as long as it is. (On
+    // a layer with a run of drawings its run's note, below, as before: how the two go together is C4-8's question 5.)
+    // (Round 4E2b, the user's answer 5 to C4-8: on a layer with a run, the mode first and then the run's words -
+    // "Drawing through the camera  ·  Boat  ·  frame 2 of 2  ·  held 25 frames".)
+    const QString dot = QStringLiteral("  ") + QChar(0x00B7) + QStringLiteral("  ");
+    const bool through = drawsThroughCamera();
+    if (through && runNoteText().isEmpty())
+        return QStringLiteral("Drawing through the camera") + dot + QStringLiteral("strokes land on ") + QChar(0x2018)
+            + m_panel->activeLayer()->name + QChar(0x2019) + QStringLiteral(" where you see them");
     // A layer with a run of drawings (batch I-2): which drawing is on the canvas - and, in a moving group,
     // "color_ball · frame 3 of 7 · held 2 frames · moved by Ball" (round GA-b; GA-1 section 6).
     if (const QString run = runNoteText(); !run.isEmpty()) {
         const Layer *active = m_panel ? m_panel->activeLayer() : nullptr;
         const bool ownRun = active && m_panel->layerHasRun(*active) && m_frameSelectionNote.isEmpty()
             && !(m_previewNoteProvider && !m_previewNoteProvider().isNull());
-        return ownRun ? run + movedByText(*active) : run;
+        const QString mode = through ? QStringLiteral("Drawing through the camera") + dot : QString();
+        return mode + (ownRun ? run + movedByText(*active) : run);
     }
     // (The Perspective tool's "Tap anywhere to create the first Vanishing Point." is not a note of
     // the bar's: it is painted at the canvas's centre - the user's deliberate exception, paintEvent.)
+    // FRONT-ON (round 4E2; C4-1 section 5's words): a card that lies flat or sits on a surface, seen from its side.
+    if (shotcam::CameraState eye; frontOnState(&eye))
+        return QStringLiteral("Drawing view") + dot + QChar(0x2018) + m_panel->activeLayer()->name + QChar(0x2019)
+            + QStringLiteral(" front-on");
     if (shotCameraDrawingViewChip())
         return drawingViewChipText();
     return QString();
@@ -1718,7 +1749,8 @@ QPolygonF DrawingCanvas::shotCameraWidgetQuad(const shotcam::CameraState &s) con
     // THE CAMERA TOOL IN A 3D SCENE (round 4B; the user's answer 1): the frame holds still at the base framing and the
     // set moves under it. (A drawing tool's frame overlay, and a target without the 3D drawing, show its nearest 2D
     // framing.)
-    if (s.view3D && m_tool == Camera && !m_stageMode && shotcam::hasDraw3D())
+    // (Round 4E2: and a drawing tool drawing through the camera, which shows the same picture.)
+    if (s.view3D && (m_tool == Camera || drawsThroughCamera()) && !m_stageMode && shotcam::hasDraw3D())
         return viewTransform().map(shotcam::frameQuad(shotcam::neutral(stage()), stage()));
     return viewTransform().map(shotcam::frameQuad(s, stage()));
 }
@@ -1738,8 +1770,10 @@ bool DrawingCanvas::shotCameraFrameShown(const ShotCameraView &v) const
     // tool only when View > Drawing Overlays > Camera Frame is ticked (the user's point 3,
     // 2026-11-21: off by default) - and then, as it always was, when the scene has keys or
     // the stage a margin.
+    // (Round 4E2b, the user's answer 1 to C4-8: drawing through the camera in a 2D scene shows what the Camera tool
+    // shows - the camera's frame with it, the margin under the drawing tools' veil.)
     return v.valid
-        && (m_tool == Camera
+        && (m_tool == Camera || (drawsThroughCamera() && !v.state.view3D)
             || (m_drawingOverlays[OverlayCameraFrame] && (v.sceneHasKeys || stage().hasMargin())));
 }
 
@@ -2600,7 +2634,10 @@ void DrawingCanvas::paintShotCamera(QPainter &painter)
     // every tool shows it; without one, outside the tool only when there
     // are keys.
     const bool margin = stage().hasMargin();
-    if (!tool && !v.sceneHasKeys && !margin)
+    // (Round 4E2b, the user's answer 1 to C4-8: drawing through the camera in a 2D scene shows the camera's frame, as the
+    // Camera tool does - shotCameraFrameShown. Until then: `if (!tool && !v.sceneHasKeys && !margin)`.)
+    const bool through2D = !tool && !v.state.view3D && drawsThroughCamera();
+    if (!tool && !v.sceneHasKeys && !margin && !through2D)
         return;
     const shotcam::CameraState s = shotCameraShownState(v);
     const bool soft = shotCameraSoft(v, s);
@@ -4414,11 +4451,371 @@ bool DrawingCanvas::paintCamera3DView(QPainter &painter, const ShotCameraView &v
     if (px.width() > most || px.height() > most)
         px *= most / qMax(px.width(), px.height());
     const QSize out(qMax(2, qRound(px.width())), qMax(2, qRound(px.height())));
-    const QImage picture = shotcam::viewThrough3D(*m_panel, st, s, times, out, at);
+    // DRAWING THROUGH THE CAMERA (round 4E2): while a stroke is drawn and until it is published, the set as it was at the
+    // press, held still; the stroke itself is drawn over it on the card (paintThroughPreview). Then drawn anew.
+    const bool held = m_throughHold && (m_brushStroke || m_paintCommitPending || !m_pendingPreview.isNull())
+        && !m_throughPicture.isNull();
+    if (!held)
+        m_throughHold = false;
+    const QImage picture = held ? m_throughPicture : shotcam::viewThrough3D(*m_panel, st, s, times, out, at);
     if (picture.isNull())
         return false;
-    painter.drawImage(area, picture);
+    const QRectF drawnAt = held ? m_throughArea : area;
+    painter.drawImage(drawnAt, picture);
+    const bool through = drawsThroughCamera();
+    if (!held && through) {
+        m_throughPicture = picture;
+        m_throughArea = area;
+        // (Round 4E2b, answer 2: made again with each new picture, and for another layer.)
+        if (picture.cacheKey() != m_throughBuiltFrom || m_panel->activeLayerIndex != m_throughBuiltLayer) {
+            m_throughBuiltFrom = picture.cacheKey();
+            m_throughBuiltLayer = m_panel->activeLayerIndex;
+            buildThroughHidden(st, s, times, out, at, area);
+        }
+    }
+    // THE HIDDEN PART AT 30 % (round 4E2b; the user's answer 2 to C4-8): the set with the card not hiding, over the part
+    // of it a nearer 3D object hides - where nothing of the card is, the two pictures are one, so only its art shows
+    // through. The film still hides it.
+    if (through && !m_throughWhole.isNull() && !m_throughHidden.isEmpty()) {
+        painter.save();
+        painter.setClipPath(m_throughHidden, Qt::IntersectClip);
+        painter.setOpacity(0.3);
+        painter.drawImage(drawnAt, m_throughWhole);
+        painter.restore();
+    }
     m_cam3DViewPainted = true;
+    return true;
+}
+
+void DrawingCanvas::buildThroughHidden(const shotcam::Stage &st, const shotcam::CameraState &s, double times,
+                                       const QSize &out, double at, const QRectF &area)
+{
+    // The selected card's part a nearer 3D object hides in the picture through the camera (`out` px covering `area`, the
+    // frame its middle 1/times each way), as the film hides it: only a card that hides behind 3D objects (its own choice,
+    // or the scene's Depth-Tested), in a panel with a 3D model.
+    m_throughWhole = QImage();
+    m_throughHidden = QPainterPath();
+    const Layer *layer = m_panel ? m_panel->activeLayer() : nullptr;
+    if (!layer || !s.view3D || out.isEmpty() || !shotcam::panelHasModels(*m_panel))
+        return;
+    const int own = shotcam::hides3DOf(*m_panel, *layer);
+    if (!(own >= 0 ? own == 1 : s.view3D->depthTested))
+        return;
+    const QRectF frameIn((out.width() - out.width() / times) / 2.0, (out.height() - out.height() / times) / 2.0,
+                         out.width() / times, out.height() / times);
+    const Panel standing = m_panel->cardsWalk() ? m_panel->standingInSet(at) : *m_panel; // (cards where they walk to)
+    const QImage mask = shotcam::hidden3D(standing, st, *s.view3D, out, frameIn).value(m_panel->activeLayerIndex);
+    if (mask.isNull())
+        return;
+    // 255 where hidden: each row's runs one rectangle (as drawingViewHidden), then to the stage.
+    const QImage mono = mask.convertToFormat(QImage::Format_Grayscale8);
+    QVector<QRect> runs;
+    for (int y = 0; y < mono.height(); ++y) {
+        const uchar *row = mono.constScanLine(y);
+        for (int x = 0; x < mono.width();) {
+            if (row[x] < 128) {
+                ++x;
+                continue;
+            }
+            const int from = x;
+            while (x < mono.width() && row[x] >= 128)
+                ++x;
+            runs.append(QRect(from, y, x - from, 1));
+        }
+    }
+    if (runs.isEmpty())
+        return;
+    QRegion region;
+    region.setRects(runs.constData(), int(runs.size()));
+    QPainterPath inPicture;
+    inPicture.addRegion(region);
+    QTransform toStage;
+    toStage.translate(area.x(), area.y());
+    toStage.scale(area.width() / mono.width(), area.height() / mono.height());
+    m_throughHidden = toStage.map(inPicture);
+    // The set with this card (or its folder, whose choice it follows) not hiding.
+    Panel whole = *m_panel;
+    const Layer *folder = m_panel->groupOf(*layer);
+    for (Layer &l : whole.layers)
+        if (l.id == (folder ? folder->id : layer->id))
+            l.hides3D = 0;
+    m_throughWhole = shotcam::viewThrough3D(whole, st, s, times, out, at, false);
+}
+
+// --- Draw Through the Camera (round 4E2, 2026-12-20; Figma C4-1 section 5, C4-8) ------------------------------------
+// The switch is View > Draw Through the Camera. In a 3D scene, with the Brush, the Eraser or Fill on a card, the canvas
+// is the Camera tool's picture of the set at the playhead (the frame at the base framing, the set round it), and a
+// stroke's every point is carried from where the pen is, along the line of sight, onto the card's plane and back
+// through its motion to its own paper (shotcam::cardPixelThrough): it lands where it is seen. A card seen almost
+// edge-on, or behind the camera, refuses the press in amber. Nothing of it writes a camera key.
+
+void DrawingCanvas::setDrawThroughCamera(bool on)
+{
+    if (m_drawThroughCamera == on)
+        return;
+    m_drawThroughCamera = on;
+    m_throughHold = false;
+    m_throughPicture = QImage();
+    m_throughWhole = QImage(); // (round 4E2b)
+    m_throughHidden = QPainterPath();
+    m_throughBuiltFrom = 0;
+    m_throughBuiltLayer = -1;
+    update();
+    queueNoteBarSync();
+}
+
+bool DrawingCanvas::drawsThroughCamera() const
+{
+    if (!m_drawThroughCamera || m_stageMode || !m_panel || !(m_tool == Brush || m_tool == Eraser || m_tool == Fill))
+        return false;
+    const Layer *layer = m_panel->activeLayer();
+    if (!layer || layer->is3D() || isGroupLayer(*layer) || layer->type == QLatin1String("background"))
+        return false;
+    const ShotCameraView v = shotCameraView();
+    // (Round 4E2b, the user's answer 1 to C4-8: in a 2D scene too - what the Camera tool shows. Until then:
+    // `return v.valid && v.state.view3D && shotcam::hasDraw3D();`)
+    return v.valid && (v.state.view3D ? shotcam::hasDraw3D() : true);
+}
+
+// IN A 2D SCENE (round 4E2b; Figma C4-8 section 1, the user's answer 1): the Camera tool's view - every layer where the
+// film has it at the playhead (shotcam::drawStage through the camera, when the panel is painted layer by layer) - and a
+// point there carried back onto the layer's paper through the one transform drawStage draws it with
+// (shotcam::layerPlacement: its keys' move, turn and size, its folder's, its depth's place). A panel drawn flat shows
+// every layer as drawn: the point is under the pen. A layer the camera has passed (not drawn) says Behind.
+int DrawingCanvas::throughCameraPoint2D(const QPointF &widgetPos, const shotcam::CameraState &s, QPointF *layerPixel,
+                                        QTransform *paperToStage) const
+{
+    const shotcam::Stage st = stage();
+    if (!shotcam::layeredPaint(*m_panel, s, st)) {
+        if (layerPixel)
+            *layerPixel = toCanvasF(widgetPos);
+        if (paperToStage)
+            *paperToStage = QTransform();
+        return int(shotcam::ThroughCamera::Lands);
+    }
+    const MotionView mv = motionView();
+    QTransform toStage;
+    if (!shotcam::layerPlacement(*m_panel, m_panel->activeLayerIndex, s, st, mv.valid ? mv.at : 0.0,
+                                 shotcam::PoseOverride(), &toStage))
+        return int(shotcam::ThroughCamera::Behind);
+    bool invertible = false;
+    const QTransform back = toStage.inverted(&invertible);
+    if (!invertible)
+        return int(shotcam::ThroughCamera::Missed);
+    if (layerPixel)
+        *layerPixel = back.map(viewTransform().inverted().map(widgetPos));
+    if (paperToStage)
+        *paperToStage = toStage;
+    return int(shotcam::ThroughCamera::Lands);
+}
+
+int DrawingCanvas::throughCameraPoint(const QPointF &widgetPos, QPointF *layerPixel) const
+{
+    const ShotCameraView v = shotCameraView();
+    const shotcam::CameraState s = v.valid ? shotCameraShownState(v) : shotcam::CameraState();
+    const Layer *layer = m_panel ? m_panel->activeLayer() : nullptr;
+    if (v.valid && layer && !s.view3D) // (round 4E2b: a 2D scene)
+        return throughCameraPoint2D(widgetPos, s, layerPixel, nullptr);
+    if (!s.view3D || !layer)
+        return int(shotcam::ThroughCamera::Missed);
+    const shotcam::Stage st = stage();
+    const QSizeF fs(st.frame);
+    const shotcam::World &world = s.view3D->world;
+    if (fs.isEmpty() || world.frame.isEmpty())
+        return int(shotcam::ThroughCamera::Missed);
+    // The frame is at the base framing (paintCamera3DView): a stage pixel's offset from its centre is the frame's.
+    const QPointF onStage = viewTransform().inverted().map(widgetPos);
+    const QPointF fromCentre = (onStage - st.frameCentre()) * (world.frame.width() / fs.width());
+    const MotionView mv = motionView();
+    return int(shotcam::cardPixelThrough(*m_panel, *layer, mv.valid ? mv.at : 0.0, s.view3D->camera, world, fromCentre,
+                                         layerPixel));
+}
+
+int DrawingCanvas::throughCameraPointForTest(const QPointF &widgetPos, QPointF *layerPixel) const
+{
+    return drawsThroughCamera() ? throughCameraPoint(widgetPos, layerPixel) : -1;
+}
+
+bool DrawingCanvas::throughCameraPress(const QPointF &widgetPos, QPointF *layerPixel)
+{
+    // A press through the camera: where it lands, and the card's paper on the stage for the stroke's live picture. A card
+    // seen almost edge-on or behind the camera refuses it, saying why in amber (C4-1's words); a press beside a flat
+    // card's horizon draws nothing.
+    const Layer *layer = m_panel ? m_panel->activeLayer() : nullptr;
+    const QString name = layer ? QChar(0x2018) + layer->name + QChar(0x2019) : QString();
+    switch (shotcam::ThroughCamera(throughCameraPoint(widgetPos, layerPixel))) {
+    case shotcam::ThroughCamera::Lands:
+        break;
+    case shotcam::ThroughCamera::EdgeOn:
+        emit editRefused(name + QStringLiteral(" is seen almost edge-on: draw on it front-on"), mapToGlobal(widgetPos));
+        return false;
+    case shotcam::ThroughCamera::Behind:
+        emit editRefused(name + QStringLiteral(" is behind the camera: it cannot be drawn on through the camera"),
+                         mapToGlobal(widgetPos));
+        return false;
+    default:
+        return false;
+    }
+    const ShotCameraView v = shotCameraView();
+    const shotcam::CameraState s = shotCameraShownState(v);
+    const shotcam::Stage st = stage();
+    const QRectF frameRect(st.frameCentre() - QPointF(st.frame.width(), st.frame.height()) / 2.0, QSizeF(st.frame));
+    const MotionView mv = motionView();
+    m_throughPaper = QTransform();
+    m_throughPaperSet = false;
+    if (!s.view3D) {
+        // A 2D SCENE (round 4E2b): the layer's paper on the stage as the Camera tool's view draws it - held while the
+        // stroke is drawn on a panel painted layer by layer (paintThroughPreview); drawn flat, the stroke is the
+        // Drawing view's own.
+        m_throughPaperSet = shotcam::layeredPaint(*m_panel, s, st)
+            && throughCameraPoint2D(widgetPos, s, nullptr, &m_throughPaper) == int(shotcam::ThroughCamera::Lands);
+        m_throughHold = m_throughPaperSet;
+        return true;
+    }
+    m_throughPaperSet = shotcam::cardPaperToTarget(*m_panel, *layer, mv.valid ? mv.at : 0.0, s.view3D->camera,
+                                                   s.view3D->world, frameRect, &m_throughPaper);
+    m_throughHold = !m_throughPicture.isNull();
+    return true;
+}
+
+QPointF DrawingCanvas::strokeCanvasF(const QPointF &widgetPos, bool *lands) const
+{
+    // A stroke's point: where the pen is on the paper - or, through the camera, where it lands on the card's paper (a
+    // point that misses the card, or meets it almost edge-on, is left out of the stroke).
+    if (lands)
+        *lands = true;
+    if (!m_throughStroke)
+        return toCanvasF(widgetPos);
+    QPointF on;
+    const bool ok = throughCameraPoint(widgetPos, &on) == int(shotcam::ThroughCamera::Lands);
+    if (lands)
+        *lands = ok;
+    return ok ? on : m_lastBrushPt;
+}
+
+void DrawingCanvas::paintThroughPreview(QPainter &painter, double opacityTimes)
+{
+    // The stroke under way (the engine's preview tiles) or waiting to be published (the frozen bridge image), drawn on
+    // the card where the set's picture shows it: the card's paper on the stage at the press. In the stage's pixels.
+    // (Round 4E2b: `opacityTimes` - 0.3 over the part a nearer 3D object hides, answer 2; and the paper's place known by
+    // m_throughPaperSet, a 2D scene's being no move at all when the layer stands where it was drawn. Until then:
+    // `if (!m_throughHold || m_throughPaper.isIdentity())`.)
+    if (!m_throughHold || !m_throughPaperSet)
+        return;
+    QImage stroke;
+    QPoint at;
+    bool erase = false;
+    if (const TiledImage *preview = m_paintEngine.previewTiles(); preview && preview->allocatedTileCount() > 0
+        && m_paintEngine.previewScale() == 1) {
+        QRect bounds;
+        for (auto it = preview->allocatedTiles().cbegin(); it != preview->allocatedTiles().cend(); ++it)
+            bounds |= TiledImage::tileLayerRect(it.key());
+        stroke = QImage(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+        stroke.fill(Qt::transparent);
+        QPainter sp(&stroke);
+        for (auto it = preview->allocatedTiles().cbegin(); it != preview->allocatedTiles().cend(); ++it)
+            sp.drawImage(TiledImage::tileLayerRect(it.key()).topLeft() - bounds.topLeft(), it.value());
+        sp.end();
+        at = bounds.topLeft();
+        erase = m_paintEngine.brush().eraseMode();
+    } else if (!m_pendingPreview.isNull()) {
+        stroke = m_pendingPreview;
+        at = m_pendingPreviewRect.topLeft();
+        erase = m_pendingPreviewErase;
+    }
+    if (stroke.isNull() || erase) // (an erase stroke shows once it is published: the set is drawn anew)
+        return;
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.setWorldTransform(m_throughPaper * painter.worldTransform());
+    const Layer *layer = m_panel ? m_panel->activeLayer() : nullptr;
+    painter.setOpacity((layer && m_panel ? m_panel->layerEffectiveOpacity(*layer) : 1.0) * opacityTimes);
+    painter.drawImage(at, stroke);
+    painter.restore();
+}
+
+// FRONT-ON (round 4E2; C4-1 section 5, the user's answer 6 to C4-6): in a 3D scene the Drawing view of a card that lies
+// flat or sits on a surface shows the set seen from the card's side - straight down onto a flat card, straight at a
+// surface card's face - the card's paper at its own size where the canvas has it, so that a stroke lands where the pen
+// is, as on any drawing. The set is drawn without the card; the card, with the stroke under way, over it.
+bool DrawingCanvas::frontOnState(shotcam::CameraState *eye) const
+{
+    if (m_stageMode || !m_panel || drawsThroughCamera())
+        return false;
+    if (m_tool == Move || m_tool == Camera || m_tool == Perspective)
+        return false;
+    const Layer *layer = m_panel->activeLayer();
+    if (!layer || layer->is3D() || isGroupLayer(*layer) || layer->type == QLatin1String("background"))
+        return false;
+    const shotcam::CardWay way = shotcam::cardWayOf(*m_panel, *layer);
+    if (way != shotcam::CardWay::LiesFlat && way != shotcam::CardWay::OnSurface)
+        return false;
+    const ShotCameraView v = shotCameraView();
+    if (!v.valid || !v.state.view3D || !shotcam::hasDraw3D())
+        return false;
+    const shotcam::CameraState s = shotCameraShownState(v);
+    if (!s.view3D)
+        return false;
+    const MotionView mv = motionView();
+    shotcam::CameraState3D e;
+    if (!shotcam::frontOnEye(*m_panel, *layer, mv.valid ? mv.at : 0.0, s.view3D->camera, s.view3D->world,
+                             stage().frameCentre(), &e))
+        return false;
+    auto view = std::make_shared<shotcam::View3D>(*s.view3D);
+    view->camera = e;
+    view->exact2D = false;
+    view->picture = shotcam::SetPicture::Shot;
+    *eye = s;
+    eye->view3D = view;
+    return true;
+}
+
+bool DrawingCanvas::paintFrontOnSet(QPainter &painter, double at)
+{
+    shotcam::CameraState s;
+    if (!frontOnState(&s))
+        return false;
+    // Sized as the Camera tool's picture (paintCamera3DView): the frame and as much round it as the canvas shows.
+    const shotcam::Stage st = stage();
+    const QSizeF fs(st.frame);
+    if (fs.isEmpty())
+        return false;
+    const QPointF c = st.frameCentre();
+    const QTransform t = viewTransform();
+    double times = 1.0;
+    for (const QPointF &p : t.inverted().map(QPolygonF(QRectF(rect()))))
+        times = qMax(times, qMax(2.0 * std::abs(p.x() - c.x()) / fs.width(), 2.0 * std::abs(p.y() - c.y()) / fs.height()));
+    times = qMin(times, 3.0);
+    const QRectF area(c.x() - fs.width() * times / 2.0, c.y() - fs.height() * times / 2.0, fs.width() * times,
+                      fs.height() * times);
+    QSizeF px = area.size() * (std::sqrt(std::abs(t.determinant())) * devicePixelRatioF());
+    if (px.width() > 4096.0 || px.height() > 4096.0)
+        px *= 4096.0 / qMax(px.width(), px.height());
+    const QSize out(qMax(2, qRound(px.width())), qMax(2, qRound(px.height())));
+    // Drawn once for as long as nothing but the card changes (the layers' cache's own rebuilds say when the others did):
+    // a stroke on the card does not draw the set again.
+    ensureComposite(nullptr);
+    const bool same = !m_frontOnPicture.isNull() && m_frontOnPanel == m_panel && m_frontOnCamera == s.view3D->camera
+        && m_frontOnArea == area && m_frontOnOut == out && m_frontOnAt == at && m_frontOnBuilds == m_compBuilds
+        && m_frontOnActive == m_panel->activeLayerIndex;
+    if (!same) {
+        Panel others = *m_panel;
+        if (m_panel->activeLayerIndex >= 0 && m_panel->activeLayerIndex < others.layers.size())
+            others.layers[m_panel->activeLayerIndex].visible = false;
+        const QImage picture = shotcam::viewThrough3D(others, st, s, times, out, at);
+        if (picture.isNull())
+            return false;
+        m_frontOnPicture = picture;
+        m_frontOnPanel = m_panel;
+        m_frontOnCamera = s.view3D->camera;
+        m_frontOnArea = area;
+        m_frontOnOut = out;
+        m_frontOnAt = at;
+        m_frontOnBuilds = m_compBuilds;
+        m_frontOnActive = m_panel->activeLayerIndex;
+    }
+    painter.drawImage(area, m_frontOnPicture);
+    m_frontOnPainted = true;
     return true;
 }
 
@@ -10142,6 +10539,10 @@ void DrawingCanvas::updateBrushRegion(const QRectF &canvasBounds)
 {
     if (canvasBounds.isNull())
         return;
+    if (m_throughStroke || m_throughHold) { // (through the camera the stroke shows where the card is seen: round 4E2)
+        update();
+        return;
+    }
     const QRectF padded = canvasBounds.adjusted(-2, -2, 2, 2);
     update(viewTransform().mapRect(padded).toAlignedRect()
                .adjusted(-3, -3, 3, 3));
@@ -10262,6 +10663,7 @@ int DrawingCanvas::previewInkPixelsForTest() const
 void DrawingCanvas::endBrushStroke(const QString &undoText)
 {
     m_brushStroke = false;
+    m_throughStroke = false; // (round 4E2: the picture stays held until the stroke is published - m_throughHold)
     if (m_paintEngine.strokeActive()) {
         Panel *panel = m_panel;
         Layer *layer = editableActiveLayer();
@@ -10417,6 +10819,10 @@ void DrawingCanvas::completePaintStroke(
     m_pendingPreviewErase = false;
     if (!pendingRect.isEmpty())
         updateBrushRegion(pendingRect);
+    if (m_throughHold) { // (round 4E2: the stroke is on the card's paper now - the set is drawn anew with it)
+        m_throughHold = false;
+        update();
+    }
     m_lastPaintRenderer = result.renderer;
     bool published = false;
     Layer *layer = nullptr;
@@ -11567,6 +11973,7 @@ void DrawingCanvas::ensureComposite(const QHash<int, QRegion> *hidden)
     if (m_compValid && m_compPanel == m_panel && m_compActive == active
         && m_compCount == count && m_compHiddenKey == hiddenKey)
         return;
+    ++m_compBuilds; // (round 4E2: the front-on view's set is drawn anew with it)
     ensurePanelCpuCoherent(m_panel, BrushCoherenceTrigger::CompositeCache);
     const QSize cs = canvasSize();
     if (m_compBelow.size() != cs) { // allocate once, reuse across rebuilds
@@ -11660,6 +12067,10 @@ const QHash<int, QRegion> *DrawingCanvas::drawingViewHidden()
         key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
         for (double s : layer.surface)
             key << bits(s);
+        if (shotcam::cardWayOf(*m_panel, layer) != shotcam::CardWay::Stands) { // and where its way was chosen (4E2b)
+            const QRectF place = shotcam::wayPlaceOf(*m_panel, layer);
+            key << bits(place.x()) << bits(place.y()) << bits(place.width()) << bits(place.height());
+        }
         if (layer.is3D()) {
             const Layer::Model3D &m = layer.model;
             key << quint64(qHash(m.file)) << bits(m.orbit) << bits(m.tilt) << bits(m.roll) << bits(m.lens)
@@ -12348,8 +12759,10 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     // placement (shotcam::layerToStage), live through a drag. Inside the
     // frame that is the shot. Every other tool draws the layers as drawn,
     // below, so a stroke lands where the pen is.
+    // (Round 4E2: and a drawing tool drawing through the camera, which shows the Camera tool's picture of the set.)
+    const bool through = drawsThroughCamera();
     const ShotCameraView depthCam =
-        m_tool == Camera && !m_stageMode ? shotCameraView() : ShotCameraView();
+        (m_tool == Camera || through) && !m_stageMode ? shotCameraView() : ShotCameraView();
     // LAYER MOTION (batch I-1): the Camera tool shows a panel's moving layers at the
     // playhead with the shot (the layered paint, posed first); the Move tool on a layer
     // whose Animate is on shows the panel's motion at the playhead on the stage itself,
@@ -12387,9 +12800,70 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         painter.restore();
     };
     m_cam3DViewPainted = false;
+    m_throughPainted = false;
+    m_frontOnPainted = false;
     m_onionPainted.clear();
-    if (shotCamera3D(depthCam) && paintCamera3DView(painter, depthCam, motionAt)) {
-        // (drawn)
+    if ((shotCamera3D(depthCam) || through) && paintCamera3DView(painter, depthCam, motionAt)) {
+        // (drawn; through the camera, the onion skin and the stroke under way on the card over it - round 4E2: the
+        // ghosts of a run's drawings before and after, each through the card's place at the playhead, so that new
+        // frames are drawn through the camera with them; over whatever is nearer, as C4-8's question 2 recommends.)
+        if (through) {
+            m_throughPainted = true;
+            const shotcam::CameraState cs = shotCameraShownState(depthCam);
+            const shotcam::Stage st = stage();
+            const QRectF frameRect(st.frameCentre() - QPointF(st.frame.width(), st.frame.height()) / 2.0,
+                                   QSizeF(st.frame));
+            QTransform paper;
+            // (Round 4E2b, the user's answer 2 to C4-8: over the part of the card a nearer 3D object hides, the ghosts and
+            // the stroke at 30 %; elsewhere whole. Until then both were drawn whole over everything - C4-8's question 2
+            // as I had built it.)
+            const bool hiding = !m_throughHidden.isEmpty();
+            QPainterPath shown;
+            if (hiding) {
+                shown.setFillRule(Qt::OddEvenFill);
+                shown.addRect(m_throughHidden.boundingRect().united(m_throughArea).adjusted(-1, -1, 1, 1));
+                shown.addPath(m_throughHidden);
+            }
+            auto inTwo = [&](const std::function<void(double)> &draw) {
+                if (!hiding) {
+                    draw(1.0);
+                    return;
+                }
+                painter.save();
+                painter.setClipPath(shown, Qt::IntersectClip);
+                draw(1.0);
+                painter.restore();
+                painter.save();
+                painter.setClipPath(m_throughHidden, Qt::IntersectClip);
+                draw(0.3);
+                painter.restore();
+            };
+            if (m_onionSkin && !m_drawingGhosts.isEmpty() && cs.view3D && m_panel->activeLayer()
+                && shotcam::cardPaperToTarget(*m_panel, *m_panel->activeLayer(), motionAt, cs.view3D->camera,
+                                              cs.view3D->world, frameRect, &paper)) {
+                inTwo([&](double times) {
+                    painter.save();
+                    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                    painter.setWorldTransform(paper * painter.worldTransform());
+                    for (const OnionGhost &ghost : std::as_const(m_drawingGhosts)) {
+                        if (ghost.pixmap.isNull())
+                            continue;
+                        painter.setOpacity(ghost.opacity * times);
+                        painter.drawPixmap(canvasRi, ghost.pixmap);
+                    }
+                    painter.restore();
+                });
+                m_onionPainted = QStringLiteral("through");
+            }
+            inTwo([&](double times) { paintThroughPreview(painter, times); });
+        }
+    } else if (!depthView && !poseView && !m_xformActive && !m_lightTable && activeIdx >= 0
+               && activeIdx < m_panel->layers.size() && paintFrontOnSet(painter, motionAt)) {
+        // FRONT-ON (round 4E2): the set seen from the card's side, then the card as drawn - with its stroke - over it.
+        const Layer &active = m_panel->layers.at(activeIdx);
+        const double effOpacity = m_panel->layerEffectiveOpacity(active);
+        if (m_panel->layerEffectivelyVisible(active) && !active.image.isNull() && effOpacity > 0.0)
+            paintLayerContent(active, effOpacity);
     } else if (depthView || poseView) {
         painter.save();
         painter.setClipRect(canvasR);
@@ -12423,6 +12897,12 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
             m_onionPainted = QStringLiteral("posed");
         if (poseView)
             paintPoseGhosts(painter);
+        // DRAWING THROUGH THE CAMERA IN A 2D SCENE (round 4E2b, answer 1): this is the Camera tool's view, and the stroke
+        // under way is drawn on the layer where it stands at the playhead.
+        if (through && depthView) {
+            m_throughPainted = true;
+            paintThroughPreview(painter);
+        }
         painter.restore();
     } else if (!m_xformActive && !m_lightTable && activeIdx >= 0
         && activeIdx < m_panel->layers.size()) {
@@ -13965,7 +14445,8 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
     // started from outside the art's corner.
     const bool selecting = m_tool == SelectRect || m_tool == SelectEllipse || m_tool == Lasso
         || m_tool == SelectPoly;
-    if (!onPaper(event->position()) && m_tool != Brush && m_tool != Eraser && !selecting)
+    if (!onPaper(event->position()) && m_tool != Brush && m_tool != Eraser && !selecting
+        && !(m_tool == Fill && drawsThroughCamera())) // (through the camera the card is where it is seen: round 4E2)
         return;
     if (!editableActiveLayer()) {
         // Locked / hidden / missing layer: the press changes nothing. Batch G: the cursor
@@ -13995,25 +14476,38 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         // eraser: hold-to-shape stays a Brush gesture.
         if (m_paintCommitPending)
             break; // UI remains responsive while the previous stroke publishes
+        // Through the camera (round 4E2): where the press lands on the card - or its refusal, and no stroke.
+        m_throughStroke = drawsThroughCamera();
+        if (m_throughStroke && !throughCameraPress(event->position(), nullptr)) {
+            m_throughStroke = false;
+            break;
+        }
         holdNotesForStroke(); // batch I-1b, note 6: the notes go until the release
         beginLayerEdit();
         m_brushStroke = true;
         emit liveBrushStrokeStarted(); // live input only (see the signal)
         beginBrushStroke(
-            stabilizeStrokePoint(toCanvasF(event->position()), true), 1.0);
+            stabilizeStrokePoint(strokeCanvasF(event->position()), true), 1.0);
         break;
     }
     case Brush: {
         if (m_paintCommitPending)
             break; // UI remains responsive while the previous stroke publishes
+        // Through the camera (round 4E2): where the press lands on the card - or its refusal, and no stroke. (No
+        // QuickShape through the camera: its shape is drawn on the paper as it is held.)
+        m_throughStroke = drawsThroughCamera();
+        if (m_throughStroke && !throughCameraPress(event->position(), nullptr)) {
+            m_throughStroke = false;
+            break;
+        }
         holdNotesForStroke(); // batch I-1b, note 6
         // Mouse strokes carry no pressure: fixed 1.0 (tablets use tabletEvent).
         beginLayerEdit();
         m_brushStroke = true;
         emit liveBrushStrokeStarted(); // live input only (see the signal)
         const QPointF pt =
-            stabilizeStrokePoint(toCanvasF(event->position()), true);
-        if (m_quickShapeEnabled) {
+            stabilizeStrokePoint(strokeCanvasF(event->position()), true);
+        if (m_quickShapeEnabled && !m_throughStroke) {
             applyQuickShapeTiming();
             captureQuickShapeBrush();
             m_quickShape.pointerPress(pt, 1.0);
@@ -14036,13 +14530,26 @@ void DrawingCanvas::mousePressEvent(QMouseEvent *event)
         }
         update();
         break;
-    case Fill:
+    case Fill: {
+        // Through the camera (round 4E2): the click carried onto the card's paper, the region there filled.
+        QPointF onCard;
+        const bool fillThrough = drawsThroughCamera();
+        if (fillThrough && !throughCameraPress(event->position(), &onCard))
+            break;
+        const QPoint at = fillThrough ? QPoint(qFloor(onCard.x()), qFloor(onCard.y())) : toCanvas(event->pos());
+        if (fillThrough && !QRect(QPoint(0, 0), canvasSize()).contains(at))
+            break; // (beside the card's paper)
         holdNotesForStroke(); // batch I-1b, note 6
         beginLayerEdit();
-        floodFill(toCanvas(event->pos()));
+        floodFill(at);
         finalizeLayerEdit(QStringLiteral("Fill"));
         emit contentChanged();
+        if (fillThrough) { // the set drawn anew with the fill (no stroke to hold the picture for)
+            m_throughHold = false;
+            update();
+        }
         break;
+    }
     case SelectRect:
     case SelectEllipse:
         // Add/Subtract combine the new shape with the pre-drag selection;
@@ -14332,9 +14839,14 @@ void DrawingCanvas::mouseMoveEvent(QMouseEvent *event)
         // Stabilize BEFORE the perspective snap so a snapped stroke stays
         // exactly on its ray; QuickShape and the engine receive the same
         // filtered point (mouse: fixed pressure).
-        const QPointF pt = m_perspective.snapPoint(
-            stabilizeStrokePoint(toCanvasF(event->position()), false));
-        if (m_quickShapeEnabled && m_tool == Brush)
+        // (Through the camera - round 4E2 - a point that misses the card is left out, and nothing snaps.)
+        bool lands = true;
+        const QPointF raw = strokeCanvasF(event->position(), &lands);
+        if (!lands)
+            return;
+        const QPointF stable = stabilizeStrokePoint(raw, false);
+        const QPointF pt = m_throughStroke ? stable : m_perspective.snapPoint(stable);
+        if (m_quickShapeEnabled && m_tool == Brush && !m_throughStroke)
             m_quickShape.pointerMove(pt, 1.0);
         moveBrushStroke(pt, 1.0);
         return;
@@ -14835,14 +15347,18 @@ void DrawingCanvas::tabletEvent(QTabletEvent *event)
         // begin in the gutter; the engine clips pixels, not the path. The
         // stage-5 router and edit-mode handlers already ran above, so a
         // press over a canvas-child control can never reach this branch.
-        if (m_panel && editableActiveLayer() && !m_paintCommitPending) {
+        // (Through the camera - round 4E2 - where the press lands on the card, or its refusal and no stroke.)
+        m_throughStroke = m_panel && editableActiveLayer() && !m_paintCommitPending && drawsThroughCamera();
+        if (m_throughStroke && !throughCameraPress(event->position(), nullptr)) {
+            m_throughStroke = false;
+        } else if (m_panel && editableActiveLayer() && !m_paintCommitPending) {
             holdNotesForStroke(); // batch I-1b, note 6: the notes go until the pen lifts
             beginLayerEdit();
             m_brushStroke = true;
             emit liveBrushStrokeStarted(); // live input only (see the signal)
             const QPointF pt =
-                stabilizeStrokePoint(toCanvasF(event->position()), true);
-            if (m_quickShapeEnabled && m_tool == Brush) {
+                stabilizeStrokePoint(strokeCanvasF(event->position()), true);
+            if (m_quickShapeEnabled && m_tool == Brush && !m_throughStroke) {
                 applyQuickShapeTiming();
                 captureQuickShapeBrush();
                 m_quickShape.pointerPress(pt, event->pressure(),
@@ -14864,10 +15380,15 @@ void DrawingCanvas::tabletEvent(QTabletEvent *event)
             m_quickShape.pointerMove(toCanvasF(event->position()),
                                      event->pressure());
         } else if (m_brushStroke) {
-            // Stabilize before the snap (same order as the mouse path).
-            const QPointF pt = m_perspective.snapPoint(stabilizeStrokePoint(
-                toCanvasF(event->position()), false));
-            if (m_quickShapeEnabled && m_tool == Brush)
+            // Stabilize before the snap (same order as the mouse path). (Through the camera - round 4E2 - a point
+            // that misses the card is left out, and nothing snaps.)
+            bool lands = true;
+            const QPointF raw = strokeCanvasF(event->position(), &lands);
+            if (!lands)
+                break;
+            const QPointF stable = stabilizeStrokePoint(raw, false);
+            const QPointF pt = m_throughStroke ? stable : m_perspective.snapPoint(stable);
+            if (m_quickShapeEnabled && m_tool == Brush && !m_throughStroke)
                 m_quickShape.pointerMove(pt, event->pressure(),
                                          event->xTilt(), event->yTilt(),
                                          event->rotation());

@@ -1077,6 +1077,112 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
     return hit;
 }
 
+ThroughCamera cardPixelThrough(const Panel &panel, const Layer &layer, double at, const CameraState3D &state,
+                               const World &world, const QPointF &fromCentre, QPointF *layerPixel)
+{
+    // As hitAt's card, for the one layer, whatever its pixels there: the line of sight from the camera's place through
+    // the frame's point, met with the card's plane - a turned card's own (round 4E), a standing card's at its distance -
+    // then the layer's motion undone.
+    const double f = world.frame.width() * state.lens / kFrameWidth3DMm, m = world.metresPerPixel();
+    if (!(f > 0.0) || !(m > 0.0))
+        return ThroughCamera::Missed;
+    const Vec3 from = state.place;
+    const Vec3 way = cameraTurn(state).map(Vec3(fromCentre.x() / f, -fromCentre.y() / f, -1.0));
+    const double wayLength = way.length();
+    const double edgeOn = std::sin(qDegreesToRadians(kEdgeOnDegrees));
+    const QPointF c0 = panel.stage().frameCentre();
+    const double a = panel.depthInSet(layer, at);
+    CardPlane plane;
+    QPointF posed;
+    if (cardPlaneOf(panel, layer, a, state, world, &plane)) {
+        if (planePassed(plane, state))
+            return ThroughCamera::Behind;
+        const Vec3 n = plane.front();
+        const double towards = n.dot(way);
+        if (std::abs(towards) < edgeOn * wayLength)
+            return ThroughCamera::EdgeOn;
+        const double along = n.dot(plane.origin - from) / towards;
+        if (!(along > kCardNearClip))
+            return ThroughCamera::Missed;
+        const Vec3 d = from + way * along - plane.origin; // its two axes are square to each other
+        posed = QPointF(d.dot(plane.u) / plane.u.dot(plane.u), d.dot(plane.v) / plane.v.dot(plane.v));
+    } else {
+        if (cardPassed(a, state, world))
+            return ThroughCamera::Behind;
+        if (std::abs(way.z) < edgeOn * wayLength)
+            return ThroughCamera::EdgeOn;
+        if (!(way.z < -1e-12))
+            return ThroughCamera::Missed; // every standing card is across -Z
+        const double along = a > 0.0 ? (-world.plane / a - from.z) / way.z : 1.0;
+        if (!(along > kCardNearClip))
+            return ThroughCamera::Missed;
+        const Vec3 there = a > 0.0 ? from + way * along : way * (world.plane / -way.z);
+        posed = c0 + QPointF(there.x, -there.y) * ((a > 0.0 ? a : 1.0) / m);
+    }
+    bool undone = false;
+    const QTransform back = panel.motionAt(layer, at, true).inverted(&undone);
+    if (!undone)
+        return ThroughCamera::Missed;
+    if (layerPixel)
+        *layerPixel = back.map(posed);
+    return ThroughCamera::Lands;
+}
+
+bool cardPaperToTarget(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                       const QRectF &target, QTransform *out)
+{
+    // The shot's own placement (Shot3D's Placer): the layer's motion, then its card on the target.
+    const double a = panel.depthInSet(layer, at);
+    CardPlane plane;
+    QTransform cardTo;
+    if (cardPlaneOf(panel, layer, a, state, world, &plane)) {
+        if (planePassed(plane, state) || !planeToTarget(plane, state, world, target, false, &cardTo))
+            return false;
+    } else if (cardPassed(a, state, world)
+               || !cardToTarget(a, state, world, panel.stage().frameCentre(), target, false, &cardTo)) {
+        return false;
+    }
+    *out = panel.motionAt(layer, at, true) * cardTo;
+    return true;
+}
+
+bool frontOnEye(const Panel &panel, const Layer &layer, double at, const CameraState3D &state, const World &world,
+                const QPointF &centre, CameraState3D *eye)
+{
+    const double a = panel.depthInSet(layer, at);
+    CardPlane plane;
+    if (!cardPlaneOf(panel, layer, a, state, world, &plane))
+        return false;
+    // The paper's pixel p is the set point plane(motion(p)): its centre, and a pixel's step along each of its two ways.
+    const QTransform motion = panel.motionAt(layer, at, true);
+    const Vec3 c = plane.point(motion.map(centre));
+    const Vec3 stepX = plane.point(motion.map(centre + QPointF(1.0, 0.0))) - c;
+    const Vec3 stepY = plane.point(motion.map(centre + QPointF(0.0, 1.0))) - c;
+    const double size = stepX.length();
+    if (!(size > 0.0) || !(stepY.length() > 0.0))
+        return false;
+    const Vec3 right = stepX * (1.0 / size);
+    Vec3 back = right.cross(stepY * (-1.0 / stepY.length())); // the camera's right x up = its back
+    if (!(back.length() > 0.5) || back.dot(plane.front()) <= 0.0)
+        return false; // a mirrored motion: the paper would be seen from behind
+    back = back * (1.0 / back.length());
+    const double f = world.frame.width() * world.lens / kFrameWidth3DMm; // the frame's px for a metre a metre away
+    if (!(f > 0.0))
+        return false;
+    CameraState3D e;
+    e.lens = world.lens;
+    e.place = c + back * (size * f); // a pixel of the paper one of the frame
+    const Vec3 ahead = back * -1.0;
+    e.tilt = qRadiansToDegrees(std::asin(qBound(-1.0, ahead.y, 1.0)));
+    e.pan = std::abs(ahead.y) < 1.0 - 1e-12 ? qRadiansToDegrees(std::atan2(ahead.x, -ahead.z)) : 0.0;
+    e.roll = 0.0;
+    const Turn aim = cameraTurn(e);
+    const Vec3 r0 = aim.map(Vec3(1.0, 0.0, 0.0)), u0 = aim.map(Vec3(0.0, 1.0, 0.0));
+    e.roll = qRadiansToDegrees(std::atan2(-right.dot(u0), right.dot(r0))); // its right = cos r0 - sin u0
+    *eye = e;
+    return true;
+}
+
 bool lookAtHit(CameraState3D *state, const Panel &panel, double at, const World &world, const SetHit &hit)
 {
     if (hit.layer < 0 || hit.layer >= panel.layers.size() || hit.atHorizon)
@@ -1797,6 +1903,22 @@ QRect wayArtOf(const Panel &panel, const Layer &layer)
     return box;
 }
 
+QRectF wayPlaceOf(const Panel &panel, const Layer &layer)
+{
+    const Layer *folder = layer.type == QLatin1String("group") ? &layer : panel.groupOf(layer);
+    const Layer &owner = folder ? *folder : layer;
+    if (owner.wayArtSet && !owner.wayArt.isEmpty())
+        return owner.wayArt.translated(QPointF(panel.frameAt()));
+    return QRectF(wayArtOf(panel, layer));
+}
+
+void keepWayPlace(const Panel &panel, Layer *owner)
+{
+    const QRect art = wayArtOf(panel, *owner);
+    owner->wayArt = art.isEmpty() ? QRectF() : QRectF(art).translated(-QPointF(panel.frameAt()));
+    owner->wayArtSet = true;
+}
+
 double cardMetresPerPixel(double a, const World &world)
 {
     return a > 0.0 ? world.metresPerPixel() / a : 0.0;
@@ -1809,7 +1931,9 @@ bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraS
     if (way == CardWay::Stands)
         return false;
     const Layer &owner = panel.groupOf(layer) ? *panel.groupOf(layer) : layer; // whose way, floor and surface
-    const QRect art = wayArtOf(panel, layer);
+    // Where its way was chosen, not its art as it is now (round 4E2b; hand test 4E2, step 10): a stroke that widens the
+    // art moves neither the card nor the view. (Until then `const QRect art = wayArtOf(panel, layer);`.)
+    const QRectF art = wayPlaceOf(panel, layer);
     if (art.isEmpty())
         return false;
     const QPointF c0 = panel.stage().frameCentre();

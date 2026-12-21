@@ -3385,6 +3385,22 @@ void StoryboardPage::installDockViewActions()
         const QSignalBlocker quiet(onionAct);
         onionAct->setChecked(on);
     });
+    // DRAW THROUGH THE CAMERA (round 4E2; Figma C4-1 section 5, C4-8 section 4): after Onion Skin, ticked while on, no key
+    // (C4-1's answer 11), its tooltip the bare name. In a 3D scene the Brush, the Eraser and Fill then draw on the selected
+    // card where it is seen through the camera; a press it cannot take says why at the press, in amber. (Whether it is
+    // remembered on this computer or in each project is C4-8's question 6: until the answer, it is off at each start.)
+    // (Round 4E2b, the user's answers 1 and 6 to C4-8: in a 2D scene too, what the Camera tool shows; never greyed, and
+    // remembered on this computer as Onion Skin is - setDrawThroughCameraOn, restoreGhostSwitches.)
+    QAction *throughAct = viewMenu->addAction(QStringLiteral("Draw Through the Camera"));
+    throughAct->setObjectName(QStringLiteral("viewDrawThroughCamera"));
+    throughAct->setToolTip(QStringLiteral("Draw Through the Camera"));
+    throughAct->setCheckable(true);
+    throughAct->setChecked(m_canvas && m_canvas->drawThroughCameraOn());
+    connect(throughAct, &QAction::triggered, this, [this](bool on) { setDrawThroughCameraOn(on); });
+    connect(this, &StoryboardPage::drawThroughCameraSwitched, throughAct, [throughAct](bool on) {
+        const QSignalBlocker quiet(throughAct);
+        throughAct->setChecked(on);
+    });
 
     // Layout commands: explicit save/restore plus the escape hatch that
     // wipes the persisted layout and goes back to the default. (The layout
@@ -3616,6 +3632,18 @@ QWidget *StoryboardPage::createCenterColumn()
     }
     connect(m_canvas, &DrawingCanvas::contentChanged, this, [this] {
         refreshCurrentThumb(); // debounced; also refreshes the row preview
+        // A card whose way was chosen before it had art (round 4E2b; hand test 4E2, step 10): the first art drawn on it is
+        // where it is placed from then on. (Queued: the canvas may still hold its layers.)
+        QTimer::singleShot(0, this, [this] {
+            Panel *panel = currentPanel();
+            if (!panel)
+                return;
+            for (int k = 0; k < panel->layers.size(); ++k) {
+                const Layer &l = panel->layers.at(k);
+                if (l.cardWay != 0 && l.wayArtSet && l.wayArt.isEmpty() && !shotcam::wayArtOf(*panel, l).isEmpty())
+                    shotcam::keepWayPlace(*panel, &panel->layers[k]);
+            }
+        });
     });
     // Undo/redo may rewrite a panel that is NOT current; refresh ITS thumb.
     connect(m_canvas, &DrawingCanvas::panelEdited, this, [this](Panel *panel) {
@@ -7936,10 +7964,12 @@ void StoryboardPage::layerToggleHides3D(int index)
 namespace {
 // LIES FLAT'S FLOOR (round 4E; Figma C4-6 section 4): the highest face of a drawn 3D model under the middle of the bottom
 // edge of `owner`'s art at depth `a`, at most 1 m below or above that edge. False: none - it lies at that edge's height.
+// (The art where its way was chosen since round 4E2b, as the card is placed; until then `const QRect art =
+// shotcam::wayArtOf(panel, owner);`.)
 bool floorUnder(const Panel &panel, const Layer &owner, double a, double at, const shotcam::World &world, double *floor,
                 QString *on)
 {
-    const QRect art = shotcam::wayArtOf(panel, owner);
+    const QRectF art = shotcam::wayPlaceOf(panel, owner);
     if (art.isEmpty() || !(a > 0.0))
         return false;
     const QPointF c0 = panel.stage().frameCentre();
@@ -8076,6 +8106,15 @@ void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way,
         l.cardWay = way;
         l.floorOnModel = false;
         l.cardFloor = 0.0;
+        // WHERE ITS WAY IS CHOSEN (round 4E2b; hand test 4E2, step 10): its art's box now, which the card is placed from
+        // from now on - drawing on it moves neither the card nor the view. The same way chosen again keeps the place it
+        // has; On a Surface's click places it anew. Standing, none.
+        if (way == int(shotcam::CardWay::Stands)) {
+            l.wayArt = QRectF();
+            l.wayArtSet = false;
+        } else if (was.cardWay != way || !was.wayArtSet || way == int(shotcam::CardWay::OnSurface)) {
+            shotcam::keepWayPlace(*p, &l);
+        }
         if (way == int(shotcam::CardWay::LiesFlat)) {
             double floor = 0.0;
             QString on;
@@ -8089,7 +8128,8 @@ void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way,
         if (way == int(shotcam::CardWay::OnSurface) && surface)
             std::copy(surface, surface + 10, l.surface);
         return was.cardWay != l.cardWay || was.floorOnModel != l.floorOnModel || was.cardFloor != l.cardFloor
-            || !std::equal(was.surface, was.surface + 10, l.surface);
+            || !std::equal(was.surface, was.surface + 10, l.surface) || was.wayArtSet != l.wayArtSet
+            || was.wayArt != l.wayArt;
     };
     for (Panel *p : scene->panels) {
         if (p != panel && !everyPanel)
@@ -8850,7 +8890,17 @@ void StoryboardPage::setThingMoved(const DrawingCanvas::SetMove &move)
         text = QStringLiteral("Move Layer");
         const QPoint by = layer.slide.toPoint();
         layer.slide = QPointF();
+        // A card that does not stand goes with its art, as it did before round 4E2b: the place its way was chosen at
+        // moves as the art's box does (each edge by as much), in the same undo step. (Drawing on it never moves it.)
+        Layer *owner = folder ? &panel->layers[deep] : &layer;
+        const QRect boxWas = owner->wayArtSet ? shotcam::wayArtOf(*panel, *owner) : QRect();
         m_canvas->shiftLayerArt(&layer, by);
+        if (owner->wayArtSet && !owner->wayArt.isEmpty() && !boxWas.isEmpty()) {
+            const QRect boxNow = shotcam::wayArtOf(*panel, *owner);
+            if (!boxNow.isEmpty())
+                owner->wayArt.adjust(boxNow.left() - boxWas.left(), boxNow.top() - boxWas.top(),
+                                     boxNow.right() - boxWas.right(), boxNow.bottom() - boxWas.bottom());
+        }
     } else if (!layer.animate || (folder && move.slide.isNull())) {
         text = folder && folder->animate ? QStringLiteral("Set Group Key") : QStringLiteral("Layer Depth");
         reported = deep;
@@ -14046,6 +14096,22 @@ void StoryboardPage::setLightTableOn(bool on)
         sayLightTableSwitched(on);
 }
 
+// The remembered Draw Through the Camera switch (round 4E2b; the user's answer 6 to Figma C4-8): on this computer, as
+// the Onion Skin's, never in the project.
+static QString drawThroughSwitchKey()
+{
+    return QStringLiteral("drawThroughCamera/on");
+}
+
+void StoryboardPage::setDrawThroughCameraOn(bool on)
+{
+    if (!m_canvas)
+        return;
+    m_canvas->setDrawThroughCamera(on);
+    sankoSettings().setValue(drawThroughSwitchKey(), on);
+    emit drawThroughCameraSwitched(on);
+}
+
 void StoryboardPage::sayOnionSkinSwitched(bool on)
 {
     if (!on) {
@@ -14078,8 +14144,10 @@ void StoryboardPage::restoreGhostSwitches()
         return;
     const bool onion = sankoSettings().value(SankoOnionSkin::switchKey(), false).toBool();
     const bool light = sankoSettings().value(SankoLightTable::switchKey(), false).toBool();
+    const bool through = sankoSettings().value(drawThroughSwitchKey(), false).toBool(); // (round 4E2b, answer 6)
     m_canvas->setOnionSkinEnabled(onion);
     m_canvas->setLightTableEnabled(light);
+    m_canvas->setDrawThroughCamera(through);
     if (m_lightTableButton) {
         const QSignalBlocker quiet(m_lightTableButton);
         m_lightTableButton->setChecked(light);
@@ -14088,6 +14156,7 @@ void StoryboardPage::restoreGhostSwitches()
     updateLightTable();
     emit onionSkinSwitched(onion);
     emit lightTableSwitched(light);
+    emit drawThroughCameraSwitched(through);
 }
 
 void StoryboardPage::lightTableSettingsChanged(LightTableChange what)

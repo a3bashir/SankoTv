@@ -1,6 +1,7 @@
 #include "ProjectIO.h"
 
 #include "ProjectMedia.h"
+#include "camera/Camera3D.h" // shotcam::keepWayPlace (round 4E2b)
 #include "camera/ShotCamera.h"
 
 #include <QBuffer>
@@ -1691,6 +1692,14 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                             where.append(v);
                         layerObj[QStringLiteral("surface")] = where;
                     }
+                    // Where its way was chosen (round 4E2b), frame px: x, y, width, height - or [] while it had no art
+                    // then. (Still version 15: an older build reads past it and places the card from its art.)
+                    if (layer.wayArtSet) {
+                        QJsonArray place;
+                        if (!layer.wayArt.isEmpty())
+                            place = {layer.wayArt.x(), layer.wayArt.y(), layer.wayArt.width(), layer.wayArt.height()};
+                        layerObj[QStringLiteral("wayArt")] = place;
+                    }
                     anyCards = true;
                 }
                 // LAYER MOTION (batch I-1): only on a layer with motion kept - Animate on, or
@@ -2669,6 +2678,22 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                                 std::copy(s, s + 10, layer.surface);
                             }
                         }
+                        // Where its way was chosen (round 4E2b): four numbers, a box of some size; [] none drawn then.
+                        // Absent or bad: the art's box once the pixels are in (the end of this read).
+                        const QJsonValue placeValue = layerObj.value(QStringLiteral("wayArt"));
+                        if (layer.cardWay != 0 && placeValue.isArray()) {
+                            const QJsonArray place = placeValue.toArray();
+                            bool good = place.isEmpty() || place.size() == 4;
+                            for (int k = 0; good && k < place.size(); ++k)
+                                good = place.at(k).isDouble() && std::isfinite(place.at(k).toDouble());
+                            const QRectF box = place.size() == 4 ? QRectF(place.at(0).toDouble(), place.at(1).toDouble(),
+                                                                          place.at(2).toDouble(), place.at(3).toDouble())
+                                                                   : QRectF();
+                            if (good && (place.isEmpty() || box.width() > 0.0) && (place.isEmpty() || box.height() > 0.0)) {
+                                layer.wayArt = box;
+                                layer.wayArtSet = true;
+                            }
+                        }
                     }
                     // Layer motion (batch I-1): absent = none.
                     if (layerObj.contains(QStringLiteral("motion")))
@@ -3187,6 +3212,13 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
         it.key()->activeLayerIndex = qBound(0, it.value(), int(it.key()->layers.size()) - 1);
     for (const RunFlatten &f : std::as_const(runFlattens))
         out.images.record(f.file, flattenContent(*f.panel));
+    // A card's way saved before round 4E2b kept no place: where its art is as it opens, the card as it was last seen -
+    // and from now on drawing on it moves it no more.
+    for (Scene *scene : std::as_const(out.scenes))
+        for (Panel *panel : std::as_const(scene->panels))
+            for (int k = 0; k < panel->layers.size(); ++k)
+                if (panel->layers.at(k).cardWay != 0 && !panel->layers.at(k).wayArtSet)
+                    shotcam::keepWayPlace(*panel, &panel->layers[k]);
     return out;
 }
 

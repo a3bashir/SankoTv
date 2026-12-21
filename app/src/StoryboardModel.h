@@ -205,6 +205,16 @@ struct Layer : LayerPixels
     // On a Surface: where the middle of its art sits (set metres), its face's way out, its top's way, and its size (metres
     // a stage pixel), as the click on the face found them.
     double surface[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0};
+    // WHERE ITS WAY WAS CHOSEN (round 4E2b, 2026-12-20; hand test 4E2, step 10): the box of its art - a folder's, its
+    // drawings' together - in FRAME px (stage px less the panel's frameAt(), as `pivot`) when the way was chosen. A card
+    // that does not stand is placed from it - its middle on its surface, its bottom edge on its floor, its middle line
+    // the one it turns about - never from its art as it is now, so drawing on it moves neither the card nor the view
+    // (until round 4E2b each stroke that widened the art moved them). Moved with the art by a drag in Top View, as the
+    // card was before. Chosen on a layer with no art yet: set, empty, and filled the first time it is drawn on. Unset (a
+    // file saved before round 4E2b until it is read, a check that sets the way by hand): the art as it is now. Saved as
+    // "wayArt" with the way.
+    QRectF wayArt;
+    bool wayArtSet = false;
     // LAYER MOTION (batch I-1, 2026-11-24; Figma I-1 693:755). The layer's own keys and
     // whether they are used: the Animate diamond in the Layers panel. Switched off, the keys
     // are kept, unused (greyed on the LAYER row), until it is on again (the user's answer
