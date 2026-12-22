@@ -143,11 +143,11 @@ QRect artBoxWithKept(const Panel &panel, const Layer &layer)
     return QRect();
 }
 
-// A 3D layer with its model where its keys stand it at `at` of the panel (round 4D2, Panel::modelInSet); the layer
-// itself when its keys move nothing. `there` holds the copy.
+// A 3D layer with its model where its keys stand it at `at` of the panel (round 4D2, Panel::modelInSet; round 4F: its
+// moving folder too); the layer itself when nothing moves it. `there` holds the copy.
 const Layer &standing(const Panel &panel, const Layer &layer, double at, Layer *there)
 {
-    if (!layer.is3D() || !layer.moves())
+    if (!panel.modelMovesInSet(layer)) // (until round 4F: !layer.is3D() || !layer.moves())
         return layer;
     *there = layer;
     there->model = panel.modelInSet(layer, at);
@@ -165,8 +165,7 @@ bool standsAt(const Panel &panel, const Layer &asked, double at, const World &wo
     const double distance = g_modelEyes.distance(layer, world.frame.toSize());
     if (!(distance > 0.0))
         return false;
-    const Layer::Model3D &m = layer.model;
-    *out = placementFromPhase3(m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale, Vec3(), world);
+    *out = modelPlacement(layer, distance, Vec3(), world); // (round 4F: with its size and farness in the set)
     return true;
 }
 
@@ -702,7 +701,7 @@ bool layerPlace(const Panel &panel, const Layer &layer, double at, const World &
         p = QRectF(art).center();
     }
     CardPlane plane; // a card that does not stand (round 4E): on its own plane, as the base camera sees it
-    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane)) {
+    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane, at)) {
         *place = plane.point(panel.motionAt(layer, at, true).map(p));
         return true;
     }
@@ -734,7 +733,7 @@ bool cardEnds(const Panel &panel, const Layer &layer, double at, const World &wo
     const QRectF posed = panel.motionAt(layer, at, true).mapRect(art);
     const QPointF c0 = panel.stage().frameCentre();
     CardPlane plane; // a card that does not stand (round 4E): its ends on its own plane (a flat card's across the floor)
-    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane)) {
+    if (cardPlaneOf(panel, layer, a, CameraState3D(), world, &plane, at)) {
         *left = plane.point(QPointF(posed.left(), posed.center().y()));
         *right = plane.point(QPointF(posed.right(), posed.center().y()));
         return true;
@@ -820,14 +819,40 @@ bool modelMovedTo(const Panel &panel, const Layer &layer, double at, const Vec3 
     const Layer::Model3D &m = now.model;
     const double s = m.scale > 0.0 ? m.scale : 1.0;
     const double lens = m.lens > 0.0 ? world.lens / m.lens : 1.0;
+    const double farness = m.setFar > 0.0 ? m.setFar : 1.0; // (round 4F: as far again as a walking folder takes it)
     const double f = world.frame.width() * world.lens / kFrameWidth3DMm;
-    const double was = g_modelEyes.distance(now, world.frame.toSize()) / s * lens; // metres in front of the base camera,
-    const double away = -to.z;                                                     // as placementFromPhase3's
-    if (!(was > 0.0) || !(away > 0.0) || !(f > 0.0) || !(lens > 0.0))
+    const double was = g_modelEyes.distance(now, world.frame.toSize()) / s * lens * farness; // metres in front of the
+    const double away = -to.z;                                                               // base camera, as
+    if (!(was > 0.0) || !(away > 0.0) || !(f > 0.0) || !(lens > 0.0))                       // modelPlacement's
         return false;
-    *distance = away * s / lens;
+    *distance = away * s / lens / farness;
     *x = to.x * f / away;
     *y = m.y * was / away; // (its height in metres, -y / f * was, stays)
+    // ROUND 4F: that is where it must STAND. When its keys turn or size it about their pivot, or a moving folder carries
+    // it, its own numbers are not those: the folder's motion is undone, and then - its keys moving it - the key's move is
+    // changed by as much as its centre must go (StoryboardPage::applySetMove takes x - model.x as the key's move), or -
+    // they do not - its own place is the centre's. Neither: exactly as in round 4D2.
+    const Layer *folder = panel.movingFolderOf(layer);
+    const shotcam::LayerPose own = layer.moves() ? panel.layerPoseAt(layer, at, true) : shotcam::LayerPose();
+    if (!folder && own.rotation == 0.0 && own.scale == 1.0)
+        return true;
+    const QPointF c0 = panel.stage().frameCentre();
+    QPointF wanted = c0 + QPointF(*x, *y);
+    if (folder) {
+        bool undone = false;
+        const QTransform back = panel.motionOf(*folder, panel.layerPoseAt(*folder, at, true)).inverted(&undone);
+        if (!undone)
+            return false;
+        wanted = back.map(wanted);
+    }
+    if (layer.moves()) {
+        const QPointF stood = panel.motionOf(layer, own).map(c0 + QPointF(layer.model.x, layer.model.y));
+        *x = layer.model.x + own.dx + (wanted.x() - stood.x());
+        *y = layer.model.y + own.dy + (wanted.y() - stood.y());
+    } else {
+        *x = wanted.x() - c0.x();
+        *y = wanted.y() - c0.y();
+    }
     return true;
 }
 
@@ -1021,7 +1046,7 @@ SetHit hitAt(const Panel &panel, double at, const CameraState3D &state, const Wo
         const double a = panel.depthInSet(layer, at);
         // A card that does not stand (round 4E): the ray meets its own plane.
         CardPlane plane;
-        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
+        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane, at);
         double along = 0.0;
         Vec3 there;
         QPointF posed;
@@ -1094,7 +1119,7 @@ ThroughCamera cardPixelThrough(const Panel &panel, const Layer &layer, double at
     const double a = panel.depthInSet(layer, at);
     CardPlane plane;
     QPointF posed;
-    if (cardPlaneOf(panel, layer, a, state, world, &plane)) {
+    if (cardPlaneOf(panel, layer, a, state, world, &plane, at)) {
         if (planePassed(plane, state))
             return ThroughCamera::Behind;
         const Vec3 n = plane.front();
@@ -1135,7 +1160,7 @@ bool cardPaperToTarget(const Panel &panel, const Layer &layer, double at, const 
     const double a = panel.depthInSet(layer, at);
     CardPlane plane;
     QTransform cardTo;
-    if (cardPlaneOf(panel, layer, a, state, world, &plane)) {
+    if (cardPlaneOf(panel, layer, a, state, world, &plane, at)) {
         if (planePassed(plane, state) || !planeToTarget(plane, state, world, target, false, &cardTo))
             return false;
     } else if (cardPassed(a, state, world)
@@ -1151,7 +1176,7 @@ bool frontOnEye(const Panel &panel, const Layer &layer, double at, const CameraS
 {
     const double a = panel.depthInSet(layer, at);
     CardPlane plane;
-    if (!cardPlaneOf(panel, layer, a, state, world, &plane))
+    if (!cardPlaneOf(panel, layer, a, state, world, &plane, at))
         return false;
     // The paper's pixel p is the set point plane(motion(p)): its centre, and a pixel's step along each of its two ways.
     const QTransform motion = panel.motionAt(layer, at, true);
@@ -1838,7 +1863,7 @@ QStringList passedCards(const Panel &panel, const CameraState3D &state, const Wo
             continue;
         const double a = panel.depthInSet(layer, at);
         CardPlane plane; // a card that does not stand: square to its own plane (round 4E)
-        if (cardPlaneOf(panel, layer, a, state, world, &plane) ? planePassed(plane, state) : cardPassed(a, state, world))
+        if (cardPlaneOf(panel, layer, a, state, world, &plane, at) ? planePassed(plane, state) : cardPassed(a, state, world))
             names.append(layer.name);
     }
     return names;
@@ -1924,8 +1949,57 @@ double cardMetresPerPixel(double a, const World &world)
     return a > 0.0 ? world.metresPerPixel() / a : 0.0;
 }
 
+bool surfaceNow(const Panel &panel, const Layer &owner, double at, const World &world, double out[10])
+{
+    std::copy(owner.surface, owner.surface + 10, out);
+    if (owner.surfaceModel.isEmpty())
+        return false;
+    const Layer *model = nullptr;
+    for (const Layer &l : panel.layers)
+        if (l.id == owner.surfaceModel && l.is3D())
+            model = &l;
+    ModelPlacement p;
+    if (!model || !standsAt(panel, *model, at, world, &p) || !(p.scale > 0.0))
+        return false; // where the click found it
+    const double *s = owner.surfaceOnModel;
+    const Vec3 point = p.centre + p.turn.map(Vec3(s[0], s[1], s[2]) * p.scale);
+    const Vec3 way = p.turn.map(Vec3(s[3], s[4], s[5])), up = p.turn.map(Vec3(s[6], s[7], s[8]));
+    const double now[10] = {point.x, point.y, point.z, way.x, way.y, way.z, up.x, up.y, up.z, s[9] * p.scale};
+    std::copy(now, now + 10, out);
+    return true;
+}
+
+bool flatSurfaceOf(const Panel &panel, const Layer &layer, double a, const World &world, double floor, double out[10])
+{
+    // As cardPlaneOf's Lies Flat below, read the other way: its pixel p lies at origin + u p.x + v p.y, u = (k, 0, 0),
+    // v = (0, 0, k), origin = (-c0.x k, floor, -away - edge k) - so the middle of its art lies at ((mid.x - c0.x) k,
+    // floor, -away + (mid.y - edge) k), x right (u), its top the way of -v.
+    const QRectF art = wayPlaceOf(panel, layer);
+    if (art.isEmpty() || !(a > 0.0))
+        return false;
+    const QPointF c0 = panel.stage().frameCentre(), mid = art.center();
+    const double k = cardMetresPerPixel(a, world), away = world.plane / a, edge = art.y() + art.height();
+    const double s[10] = {(mid.x() - c0.x()) * k, floor, -away + (mid.y() - edge) * k, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, k};
+    std::copy(s, s + 10, out);
+    return true;
+}
+
+bool surfaceOnModel(const Panel &panel, const Layer &model, double at, const World &world, const double surface[10],
+                    double onModel[10])
+{
+    ModelPlacement p;
+    if (!model.is3D() || !standsAt(panel, model, at, world, &p) || !(p.scale > 0.0))
+        return false;
+    const Turn back = p.turn.conjugated();
+    const Vec3 point = back.map(Vec3(surface[0], surface[1], surface[2]) - p.centre) * (1.0 / p.scale);
+    const Vec3 way = back.map(Vec3(surface[3], surface[4], surface[5])), up = back.map(Vec3(surface[6], surface[7], surface[8]));
+    const double own[10] = {point.x, point.y, point.z, way.x, way.y, way.z, up.x, up.y, up.z, surface[9] / p.scale};
+    std::copy(own, own + 10, onModel);
+    return true;
+}
+
 bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraState3D &eye, const World &world,
-                 CardPlane *out)
+                 CardPlane *out, double at)
 {
     const CardWay way = cardWayOf(panel, layer);
     if (way == CardWay::Stands)
@@ -1939,15 +2013,17 @@ bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraS
     const QPointF c0 = panel.stage().frameCentre();
     if (way == CardWay::OnSurface) {
         // Where the click found the face: the middle of its art there, lifted a hair, its front out, its top the face's
-        // up, its size as it was at its Depth then.
-        const double *s = owner.surface;
-        const Vec3 at(s[0], s[1], s[2]), out3(s[3], s[4], s[5]), up(s[6], s[7], s[8]);
+        // up, its size as it was at its Depth then - on its model as the model stands at `at` (round 4F: it rides it).
+        // (Until round 4F: `const double *s = owner.surface;`.)
+        double s[10];
+        surfaceNow(panel, owner, at, world, s);
+        const Vec3 on(s[0], s[1], s[2]), out3(s[3], s[4], s[5]), up(s[6], s[7], s[8]); // (until round 4F named `at`)
         const double size = s[9];
         if (!(size > 0.0) || !(out3.length() > 0.5) || !(up.length() > 0.5))
             return false;
         const Vec3 right = up.cross(out3);
         const QPointF mid = QRectF(art).center();
-        const Vec3 lifted = at + out3 * (kCardLift * at.length());
+        const Vec3 lifted = on + out3 * (kCardLift * on.length());
         out->u = right * size;
         out->v = up * -size;
         out->origin = lifted - out->u * mid.x() - out->v * mid.y();
@@ -1957,6 +2033,25 @@ bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraS
         return false; // the horizon has no place to lie or turn in
     const double k = cardMetresPerPixel(a, world), away = world.plane / a;
     if (way == CardWay::LiesFlat) {
+        // ON A MODEL'S TOP THAT IT RIDES (round 4F, the user's answer 4 to Figma C4-9): the same spot of that top wherever the
+        // model's keys or its folder stand it, turn it or size it - as On a Surface above, its lift off the top the one
+        // below (0.1 % of how far it lies). Its model gone or not to be stood: where it was laid, as below.
+        if (owner.floorOnModel && !owner.surfaceModel.isEmpty()) {
+            double s[10];
+            if (surfaceNow(panel, owner, at, world, s)) {
+                const Vec3 on(s[0], s[1], s[2]), out3(s[3], s[4], s[5]), up(s[6], s[7], s[8]);
+                const double size = s[9];
+                if (size > 0.0 && out3.length() > 0.5 && up.length() > 0.5) {
+                    const Vec3 right = up.cross(out3);
+                    const QPointF mid = QRectF(art).center();
+                    const Vec3 lifted = on + out3 * (kCardLift * away);
+                    out->u = right * size;
+                    out->v = up * -size;
+                    out->origin = lifted - out->u * mid.x() - out->v * mid.y();
+                    return true;
+                }
+            }
+        }
         // Fallen back about its art's bottom edge, which stays where it stood: on the 3D floor found under it, or at that
         // edge's own height; lifted a hair so its edge never flickers into the floor.
         const double edge = art.y() + art.height();
@@ -2212,6 +2307,17 @@ ModelPlacement placementFromPhase3(double orbit, double tilt, double roll, doubl
     // The offset (frame px, y down) moves the centre across at that distance: f px of the frame are `away` metres.
     const double f = world.frame.width() * world.lens / kFrameWidth3DMm;
     p.centre = Vec3(x / f * away, -y / f * away, -away);
+    return p;
+}
+
+ModelPlacement modelPlacement(const Layer &layer, double distance, const Vec3 &modelCentre, const World &world)
+{
+    const Layer::Model3D &m = layer.model;
+    ModelPlacement p = placementFromPhase3(m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale, modelCentre, world);
+    if (m.setFar > 0.0)
+        p.centre = p.centre * m.setFar; // along its ray: the base camera stands at the set's origin
+    if (m.setSize > 0.0)
+        p.scale *= m.setSize;
     return p;
 }
 

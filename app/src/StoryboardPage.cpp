@@ -6061,6 +6061,16 @@ QWidget *StoryboardPage::createCameraPanel()
     });
     // LAYER MOTION (batch I-1): where the playhead is in the panel; the Move box's key.
     m_canvas->setMotionProvider([this] { return motionView(); });
+    // A 3D model turned by its keys, drawn again for the Move tool's view (round 4F; the user's answer 2 to Figma C4-9):
+    // the 3D host draws it into the canvas's copy of the layer. Never while a slider or a drag draws its live pictures.
+    m_canvas->setModelPictureDrawer([this](Layer *layer, const Panel &panel) {
+        if (m_modelLiveOpen)
+            return false;
+        layer3d::Host &host = layer3d::Host::instance();
+        const bool drawn = host.draw(layer, panel);
+        host.rest();
+        return drawn;
+    });
     connect(m_canvas, &DrawingCanvas::layerPoseEdited, this,
             [this](int layerIndex, const shotcam::LayerPose &pose, const QPointF &pivot) {
                 // An animated folder's box: the group's key (round GA-a).
@@ -7966,8 +7976,9 @@ namespace {
 // edge of `owner`'s art at depth `a`, at most 1 m below or above that edge. False: none - it lies at that edge's height.
 // (The art where its way was chosen since round 4E2b, as the card is placed; until then `const QRect art =
 // shotcam::wayArtOf(panel, owner);`.)
+// `index` (round 4F): the 3D layer it lies on, which it rides (the user's answer 4 to Figma C4-9).
 bool floorUnder(const Panel &panel, const Layer &owner, double a, double at, const shotcam::World &world, double *floor,
-                QString *on)
+                QString *on, int *index = nullptr)
 {
     const QRectF art = shotcam::wayPlaceOf(panel, owner);
     if (art.isEmpty() || !(a > 0.0))
@@ -7980,6 +7991,8 @@ bool floorUnder(const Panel &panel, const Layer &owner, double a, double at, con
     if (!shotcam::floorAt(panel, at, world, above, edge - 1.0, floor, &model))
         return false;
     *on = panel.layers.at(model).name;
+    if (index)
+        *index = model;
     return true;
 }
 } // namespace
@@ -8066,13 +8079,20 @@ void StoryboardPage::cardSurfacePicked(const QPointF &fromCentre)
     up = up * (1.0 / up.length());
     const double size = shotcam::cardMetresPerPixel(panel->effectiveParallax(owner), world);
     const double surface[10] = {at.x, at.y, at.z, out.x, out.y, out.z, up.x, up.y, up.z, size > 0.0 ? size : world.metresPerPixel()};
+    // THE MODEL IT RIDES (round 4F; Figma C4-1 section 5, the user's word c): the same spot of that face in the model's own
+    // space, so the card goes, turns and grows with the model wherever its keys or its folder stand it.
+    double onModel[10];
+    const bool rides = shotcam::surfaceOnModel(*panel, panel->layers.at(model), when, world, surface, onModel);
     stop();
     applyCardWay(panel, pick.layerId, int(shotcam::CardWay::OnSurface), pick.every, surface,
-                 panel->layers.at(model).name);
+                 panel->layers.at(model).name, rides ? panel->layers.at(model).id : QString(), rides ? onModel : nullptr);
 }
 
+// (The names by value, not by reference: the caller hands over the clicked model's name from this panel's own layers, and
+// writing to those layers first copies the list - once this panel has nothing new to keep, the old list and the name in it
+// are gone while the other panels are still compared with it. The gate's Debug run of 2026-12-21 stopped there.)
 void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way, bool everyPanel, const double *surface,
-                                  const QString &surfaceOn)
+                                  QString surfaceOn, QString surfaceModel, const double *onModel)
 {
     Scene *scene = currentScene();
     if (!panel || !scene || !scene->panels.contains(panel) || way < 0 || way > 3)
@@ -8106,6 +8126,9 @@ void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way,
         l.cardWay = way;
         l.floorOnModel = false;
         l.cardFloor = 0.0;
+        // A card that stands or faces the camera rides no model (round 4F; Lies Flat and On a Surface find theirs below).
+        if (way == int(shotcam::CardWay::Stands) || way == int(shotcam::CardWay::FacesCamera))
+            l.surfaceModel.clear();
         // WHERE ITS WAY IS CHOSEN (round 4E2b; hand test 4E2, step 10): its art's box now, which the card is placed from
         // from now on - drawing on it moves neither the card nor the view. The same way chosen again keeps the place it
         // has; On a Surface's click places it anew. Standing, none.
@@ -8118,18 +8141,42 @@ void StoryboardPage::applyCardWay(Panel *panel, const QString &layerId, int way,
         if (way == int(shotcam::CardWay::LiesFlat)) {
             double floor = 0.0;
             QString on;
-            if (floorUnder(*p, l, p->effectiveParallax(l), p == panel ? playAt : 0.0, world, &floor, &on)) {
+            int model = -1;
+            const double a = p->effectiveParallax(l), when = p == panel ? playAt : 0.0;
+            // ON A MODEL'S TOP IT RIDES THAT MODEL (round 4F, the user's answer 4 to Figma C4-9): the spot it lies on, in the
+            // model's own space as the model stands now, so the card stays on that top wherever the model's keys or its
+            // folder take it. On the ground, or its model not to be stood: none, as before (it keeps its height).
+            l.surfaceModel.clear();
+            if (floorUnder(*p, l, a, when, world, &floor, &on, &model)) {
                 l.floorOnModel = true;
                 l.cardFloor = floor;
                 if (p == panel)
                     floorOn = on;
+                double flat[10], onModel[10];
+                if (model >= 0 && shotcam::flatSurfaceOf(*p, l, a, world, floor, flat)
+                    && shotcam::surfaceOnModel(*p, p->layers.at(model), when, world, flat, onModel)) {
+                    l.surfaceModel = p->layers.at(model).id;
+                    std::copy(onModel, onModel + 10, l.surfaceOnModel);
+                }
             }
         }
         if (way == int(shotcam::CardWay::OnSurface) && surface)
             std::copy(surface, surface + 10, l.surface);
+        // The model it rides (round 4F): in this panel the one clicked; in the others the 3D layer of that name, if there
+        // is one - the same spot of the same face of that panel's own model. None: where the click found it.
+        if (way == int(shotcam::CardWay::OnSurface) && surface) {
+            l.surfaceModel.clear();
+            if (onModel && !surfaceModel.isEmpty()) {
+                for (const Layer &m : p->layers)
+                    if (m.is3D() && (p == panel ? m.id == surfaceModel : m.name == surfaceOn) && l.surfaceModel.isEmpty())
+                        l.surfaceModel = m.id;
+                std::copy(onModel, onModel + 10, l.surfaceOnModel);
+            }
+        }
         return was.cardWay != l.cardWay || was.floorOnModel != l.floorOnModel || was.cardFloor != l.cardFloor
             || !std::equal(was.surface, was.surface + 10, l.surface) || was.wayArtSet != l.wayArtSet
-            || was.wayArt != l.wayArt;
+            || was.wayArt != l.wayArt || was.surfaceModel != l.surfaceModel
+            || !std::equal(was.surfaceOnModel, was.surfaceOnModel + 10, l.surfaceOnModel);
     };
     for (Panel *p : scene->panels) {
         if (p != panel && !everyPanel)
@@ -14916,9 +14963,12 @@ Panel *StoryboardPage::clonePanel(const Panel *source)
         newIds.insert(layer.id, fresh);
         layer.id = fresh;
     }
-    for (Layer &layer : copy->layers)
+    for (Layer &layer : copy->layers) {
         if (!layer.groupId.isEmpty())
             layer.groupId = newIds.value(layer.groupId, layer.groupId);
+        if (!layer.surfaceModel.isEmpty()) // a card On a Surface rides the copy's model (round 4F)
+            layer.surfaceModel = newIds.value(layer.surfaceModel, layer.surfaceModel);
+    }
     copy->activeLayerIndex = source->activeLayerIndex;
     copy->frames = source->frames; // the source's length, at its own rate
     copy->rate = source->rate;
@@ -16810,20 +16860,46 @@ void StoryboardPage::showModelLive(const Layer::Model3D &live, bool sight, bool 
     if (!panel || !layer || !m_modelLiveOpen || !m_canvas)
         return;
     layer3d::Host &host = layer3d::Host::instance();
-    const Layer::Model3D was = layer->model;
-    layer->model = live;
-    QString why;
-    if (!host.drawLive(layer, *panel, &why)) {
-        layer->model = was;
-        if (!m_modelLiveFailed) // said once for a drag, not for each move of the pen
-            sayWarning(model3DNotDrawn(*layer, why));
-        m_modelLiveFailed = true;
-        return;
+    Layer::Model3D drawn = live;
+    if (m_modelKeyed) {
+        // A RING'S DRAG THAT MAKES THE KEY AT THE PLAYHEAD (round 4F; the user's answer 1 to Figma C4-9): the layer's keys
+        // as they were at the press with that key as the drag has made it so far, its own model as it was - and its
+        // picture drawn at the orbit and tilt that gives (the roll is the key's Rotate: the stage turns the picture).
+        const int index = panel->activeLayerIndex;
+        if (index < 0 || index >= m_modelBefore.size())
+            return;
+        const Layer &atPress = m_modelBefore.at(index);
+        layer->keys = atPress.keys;
+        layer->pivot = atPress.pivot;
+        layer->posingPivotSet = atPress.posingPivotSet;
+        layer->posingPivot = atPress.posingPivot;
+        layer->model = atPress.model;
+        double orbitBy = 0.0, tiltBy = 0.0, rollBy = 0.0;
+        modelKeyDeltas(live, &orbitBy, &tiltBy, &rollBy);
+        if (orbitBy != 0.0 || tiltBy != 0.0 || rollBy != 0.0)
+            writeModelTurnKey(panel, index, orbitBy, tiltBy, rollBy);
+        layer = &panel->layers[index];
+        drawn.roll = atPress.model.roll;
     }
-    m_modelShown = live;
+    // (A keyed drag whose orbit and tilt are as drawn already - only its roll changed: the same picture, the key turns it.)
+    if (!m_modelKeyed || drawn != m_modelShown) {
+        const Layer::Model3D was = layer->model;
+        layer->model = drawn;
+        QString why;
+        if (!host.drawLive(layer, *panel, &why)) {
+            layer->model = was;
+            if (!m_modelLiveFailed) // said once for a drag, not for each move of the pen
+                sayWarning(model3DNotDrawn(*layer, why));
+            m_modelLiveFailed = true;
+            return;
+        }
+        if (m_modelKeyed)
+            layer->model = was; // its own model: its keys turn it
+        m_modelShown = drawn;
+    }
     if (sight) {
         // The ground's grid and the horizon, in the stage's pixels (the host's are the frame's).
-        const layer3d::Sight seen = host.sight(live, panel->stage().frame);
+        const layer3d::Sight seen = host.sight(drawn, panel->stage().frame);
         const QPointF at(panel->frameAt());
         QVector<QLineF> grid;
         grid.reserve(seen.grid.size());
@@ -16877,6 +16953,117 @@ void StoryboardPage::endModelLive(const Layer::Model3D &start, const Layer::Mode
         m_syncModel3DBar();
     if (m_canvas)
         m_canvas->refreshNoteBar();
+}
+
+// ---- A 3D MODEL'S TURN KEYS (round 4F; the user's answers 1 and 3 to Figma C4-9, 2026-12-21) ----------------------------
+bool StoryboardPage::modelTurnKeyed() const
+{
+    const Layer *layer = activeModelLayer();
+    if (!layer || !layer->animate)
+        return false;
+    const DrawingCanvas::MotionView v = motionView();
+    return v.valid && v.inSet;
+}
+
+void StoryboardPage::modelKeyDeltas(const Layer::Model3D &live, double *orbitBy, double *tiltBy, double *rollBy) const
+{
+    // The ring dragged: as far round as it went (Orbit 0 to 360 spins once round, as a drawing's Rotate); the free turn
+    // inside the rings: the nearer way round to where it stands now. Tilt is never wrapped.
+    const bool orbitRing = m_modelDragPart == int(DrawingCanvas::ModelOrbit) && m_canvas;
+    const bool rollRing = m_modelDragPart == int(DrawingCanvas::ModelRoll) && m_canvas;
+    *orbitBy = orbitRing ? m_canvas->modelSwept() : std::remainder(live.orbit - m_modelKeyStart.orbit, 360.0);
+    *tiltBy = live.tilt - m_modelKeyStart.tilt;
+    *rollBy = rollRing ? m_canvas->modelSwept() : std::remainder(live.roll - m_modelKeyStart.roll, 360.0);
+}
+
+bool StoryboardPage::writeModelTurnKey(Panel *panel, int layerIndex, double orbitBy, double tiltBy, double rollBy)
+{
+    const DrawingCanvas::MotionView v = motionView();
+    if (!panel || !m_canvas || !v.valid || layerIndex < 0 || layerIndex >= panel->layers.size())
+        return false;
+    const Layer &l = panel->layers.at(layerIndex);
+    if (!l.is3D())
+        return false;
+    // The key there as it is, or - none - the pose its keys give it there, which becomes one.
+    const int k = layerKeyAtPlayhead(*panel, l);
+    shotcam::LayerPose pose = k >= 0 ? l.keys.at(k).pose : panel->layerPoseAt(l, v.at, v.inSet);
+    const QPointF pivot = l.keys.isEmpty() ? m_canvas->artCentreOf(l) : panel->pivotOnStage(l);
+    pose.orbit += orbitBy;
+    pose.tilt += tiltBy;
+    if (rollBy != 0.0) {
+        // THE BLUE CIRCLE'S ROLL IS THE KEY'S ROTATE (the user's answer 1): the picture turned the other way (y is up in the
+        // model's space: Panel::poseModel), about the model's middle so it stays where it stands - its move changed by as
+        // much as turning about the pivot would carry that middle: d' = d + (R(r) - R(r')) S (middle - pivot).
+        const QPointF q = panel->stage().frameCentre() + QPointF(l.model.x, l.model.y) - pivot;
+        const double s = pose.scale > 0.0 ? pose.scale : 1.0;
+        auto turned = [&q, s](double degrees) {
+            const double a = qDegreesToRadians(degrees), cs = std::cos(a) * s, sn = std::sin(a) * s;
+            return QPointF(cs * q.x() - sn * q.y(), sn * q.x() + cs * q.y());
+        };
+        const double was = pose.rotation;
+        pose.rotation = was - rollBy;
+        const QPointF shift = turned(was) - turned(pose.rotation);
+        pose.dx += shift.x();
+        pose.dy += shift.y();
+    }
+    return writeLayerKeyAtPlayhead(panel, layerIndex, pose, pivot);
+}
+
+bool StoryboardPage::turnModelKeyAtPlayhead(double orbitBy, double tiltBy, double rollBy, const QString &undoText)
+{
+    Panel *panel = currentPanel();
+    if (!panel || !activeModelLayer() || !m_undoStack || m_modelLiveOpen || !modelTurnKeyed())
+        return false;
+    if (orbitBy == 0.0 && tiltBy == 0.0 && rollBy == 0.0)
+        return false;
+    if (m_canvas)
+        m_canvas->commitQuickShape();
+    const QVector<Layer> before = panel->layers; // (before any layer is written: Undo Replaces the Layer List)
+    const int beforeActive = panel->activeLayerIndex;
+    const int index = panel->activeLayerIndex;
+    if (!writeModelTurnKey(panel, index, orbitBy, tiltBy, rollBy)) {
+        panel->layers = before;
+        return false;
+    }
+    pushLayerCommand(panel, before, beforeActive, undoText);
+    refreshLayerCanvas(); // the canvas and the thumbnails
+    refreshLayerMotionUi(); // the LAYER row's diamond, the Move box, the 3D bar's numbers
+    reportLayerMotion(undoText, panel, index);
+    if (m_syncModel3DBar)
+        m_syncModel3DBar();
+    if (m_canvas)
+        m_canvas->refreshNoteBar();
+    return true;
+}
+
+void StoryboardPage::endModelKeyLive(const Layer::Model3D &made, bool cancelled)
+{
+    Panel *panel = currentPanel();
+    if (!m_modelLiveOpen)
+        return;
+    // The deltas first (the canvas's ring is still as the drag left it), then the layers as they were at the press - its
+    // own picture and keys - and the one undo step that writes the key there (Esc, or no turn: none, and no step).
+    double orbitBy = 0.0, tiltBy = 0.0, rollBy = 0.0;
+    if (!cancelled && made != m_modelKeyStart && !m_modelLiveFailed)
+        modelKeyDeltas(made, &orbitBy, &tiltBy, &rollBy);
+    m_modelLiveOpen = false;
+    m_modelKeyed = false;
+    if (panel && !m_modelBefore.isEmpty()) {
+        panel->layers = m_modelBefore;
+        panel->activeLayerIndex = m_modelBeforeActive;
+    }
+    layer3d::Host::instance().rest();
+    m_modelBefore.clear();
+    m_modelLiveFailed = false;
+    if (m_canvas)
+        m_canvas->setModelSight({}, QLineF());
+    if (!turnModelKeyAtPlayhead(orbitBy, tiltBy, rollBy, QStringLiteral("Turn 3D Model"))) {
+        refreshLayerCanvas();
+        if (m_syncModel3DBar)
+            m_syncModel3DBar();
+        if (m_canvas)
+            m_canvas->refreshNoteBar();
+    }
 }
 
 bool StoryboardPage::applyModel(const Layer::Model3D &model, const QString &undoText)
@@ -16990,6 +17177,13 @@ double StoryboardPage::modelNumber(ModelNumber which) const
     const Layer *layer = activeModelLayer();
     if (!layer)
         return 0.0;
+    // ITS TURN AT THE PLAYHEAD (round 4F; the user's answer 3 to Figma C4-9: "A, they show the turn at the playhead"): with
+    // its Animate on in a 3D scene, Orbit, Tilt and Roll are the model as its keys and its folder turn it there - its own
+    // angle and its keys' together, in degrees as typed (never wrapped). Else, and every other number: its own.
+    if ((which == ModelNumber::Orbit || which == ModelNumber::Tilt || which == ModelNumber::Roll) && modelTurnKeyed()) {
+        const Layer::Model3D set = currentPanel()->modelInSet(*layer, motionView().at);
+        return which == ModelNumber::Orbit ? set.orbit : which == ModelNumber::Tilt ? set.tilt : set.roll;
+    }
     switch (which) {
     case ModelNumber::Orbit:
         return layer->model.orbit;
@@ -17024,6 +17218,19 @@ bool StoryboardPage::setModelNumber(ModelNumber which, double value)
     const Layer *layer = activeModelLayer();
     if (!layer || !std::isfinite(value))
         return false;
+    // A TYPED TURN WITH ANIMATE ON (round 4F; the user's answer 3 to Figma C4-9: "a typed number makes or updates the key
+    // there (one undo step)"): the key at the playhead is given what turns the model to the number typed there - in
+    // degrees as typed (400 is once round and 40 more), tilt within its bounds; its own angle stays.
+    if ((which == ModelNumber::Orbit || which == ModelNumber::Tilt || which == ModelNumber::Roll) && modelTurnKeyed()) {
+        double typed = std::round(value * 10.0) / 10.0;
+        if (which == ModelNumber::Tilt)
+            typed = layer3d::boundedTilt(typed);
+        const double by = typed - modelNumber(which);
+        if (std::abs(by) < 1e-9)
+            return false;
+        return turnModelKeyAtPlayhead(which == ModelNumber::Orbit ? by : 0.0, which == ModelNumber::Tilt ? by : 0.0,
+                                      which == ModelNumber::Roll ? by : 0.0, model3DStepText(which));
+    }
     const bool done = applyModel(modelWith(layer->model, which, value), model3DStepText(which));
     layer3d::Host::instance().rest(); // the fitted distance may have read the model
     return done;
@@ -18093,6 +18300,11 @@ void StoryboardPage::createModel3DBar()
     // The canvas's drags of a 3D layer: its box's and its rings'.
     connect(m_canvas, &DrawingCanvas::modelDragBegan, this, [this](int, int part) {
         m_modelDragPart = part;
+        // A RING'S DRAG WITH ANIMATE ON IN A 3D SCENE (round 4F; the user's answer 1 to Figma C4-9): the key at the
+        // playhead, from the model as the view shows it there.
+        m_modelKeyed = part >= int(DrawingCanvas::ModelOrbit) && modelTurnKeyed();
+        if (m_modelKeyed)
+            m_modelKeyStart = m_canvas->modelShownAt(*activeModelLayer());
         beginModelLive();
     });
     connect(m_canvas, &DrawingCanvas::modelDragged, this, [this](int, const Layer::Model3D &live) {
@@ -18100,6 +18312,10 @@ void StoryboardPage::createModel3DBar()
     });
     connect(m_canvas, &DrawingCanvas::modelDragEnded, this,
             [this](int, const Layer::Model3D &start, const Layer::Model3D &made, int part, bool cancelled) {
+        if (m_modelKeyed) {
+            endModelKeyLive(made, cancelled);
+            return;
+        }
         const QString text = part == int(DrawingCanvas::ModelMove) ? QStringLiteral("Move 3D Model")
             : part == int(DrawingCanvas::ModelScale) ? QStringLiteral("Size 3D Model") : QStringLiteral("Turn 3D Model");
         endModelLive(start, made, text, cancelled);
@@ -20165,23 +20381,47 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
             drew3D = true;
         }
     };
+    // A CARD ON A SURFACE IN ANOTHER PANEL (round 4F): it rides the copy of its model when that came along (`ids`), else
+    // the target's 3D layer of its model's name; neither, where its click found it.
+    auto rideIn = [&](Layer &copy, const QHash<QString, QString> &ids) {
+        if (copy.surfaceModel.isEmpty())
+            return;
+        if (ids.contains(copy.surfaceModel)) {
+            copy.surfaceModel = ids.value(copy.surfaceModel);
+            return;
+        }
+        QString modelName;
+        for (const Layer &l : panel->layers)
+            if (l.id == copy.surfaceModel)
+                modelName = l.name;
+        copy.surfaceModel.clear();
+        for (const Layer &l : target->layers)
+            if (l.is3D() && !modelName.isEmpty() && l.name == modelName && copy.surfaceModel.isEmpty())
+                copy.surfaceModel = l.id;
+    };
     if (isGroupLayer(source)) {
         // Whole folder: every member copied (fresh ids, independent pixels)
         // in relative order, remapped under a fresh folder id; the folder row
         // lands directly above its members, frontmost in the target panel.
         Layer folder = source;
         folder.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QHash<QString, QString> newIds; // (round 4F: a card On a Surface rides the copy of its model)
+        newIds.insert(source.id, folder.id);
+        const int firstCopied = target->layers.size();
         for (const Layer &member : panel->layers) {
             if (member.groupId != source.id)
                 continue;
             Layer copy = member;
             copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            newIds.insert(member.id, copy.id);
             copy.groupId = folder.id;
             copy.image = copy.image.copy(); // REAL copy, independent pixels
             fit3D(copy);
             target->layers.append(copy);
         }
         target->layers.append(folder);
+        for (int i = firstCopied; i < target->layers.size(); ++i)
+            rideIn(target->layers[i], newIds);
         pushLayerCommand(target, before, beforeActive,
                          QStringLiteral("Duplicate Group to Panel"));
     } else {
@@ -20196,6 +20436,7 @@ bool StoryboardPage::duplicateLayerToPanelCore(int index, Panel *target)
         copy.groupId.clear();
         copy.image = copy.image.copy(); // REAL copy, independent pixels
         fit3D(copy);
+        rideIn(copy, {});
         target->layers.append(copy);    // frontmost in the target panel
         pushLayerCommand(target, before, beforeActive,
                          QStringLiteral("Duplicate Layer to Panel"));
@@ -20424,6 +20665,8 @@ shotcam::LayerPose gacCompositePose(const Panel &panel, const Layer &member, con
     shotcam::LayerPose pose;
     pose.rotation = own.rotation + group.rotation;
     pose.scale = own.scale * group.scale;
+    pose.orbit = own.orbit; // a 3D model's turn (round 4F): its own (a folder's keys hold none)
+    pose.tilt = own.tilt;
     const QPointF d = chain.map(pivot) - pivot;
     pose.dx = d.x();
     pose.dy = d.y();
@@ -20438,6 +20681,19 @@ double gacKeyDepth(const Panel &panel, const Layer &member, const Layer &folder,
 {
     if (!member.is3D() && shotcam::keysHoldDepth(folder.keys))
         return panel.depthInSet(folder, at);
+    // A 3D MODEL IN A WALKING FOLDER (round 4F; the user's word b): the folder takes it as far again as the folder goes -
+    // its own distance at `at` times the folder's Depth at rest over its Depth then (Panel::modelInSet's farness), so
+    // that after Ungroup it stands where it stood. (Until round 4F a walking folder did not carry its models: a 3D
+    // member's number was its own alone.)
+    if (member.is3D() && shotcam::keysHoldDepth(folder.keys)) {
+        double own = layer3d::modelDistance(member, panel.stage().frame);
+        if (shotcam::keysHoldDepth(member.keys))
+            shotcam::poseInSet(member.keys, at, 1.0, own, true, &own);
+        const double rest = qBound(kMinParallax, folder.parallax, kMaxParallax);
+        double there = rest;
+        shotcam::poseInSet(folder.keys, at, 1.0, rest, false, &there);
+        return there > 0.0 ? own * rest / qBound(kMinParallax, there, kMaxParallax) : own;
+    }
     if (!shotcam::keysHoldDepth(member.keys))
         return 0.0;
     double depth = member.is3D() ? layer3d::modelDistance(member, panel.stage().frame)
@@ -20471,7 +20727,8 @@ void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folde
     const QPointF corners[4] = {art.topLeft(), art.topRight(), art.bottomLeft(), art.bottomRight()};
     QVector<QTransform> wasAt(frames);
     QVector<double> wasOpacity(frames), wasDepth(frames);
-    const bool walks = inSet && !was.is3D() && shotcam::keysHoldDepth(folder.keys);
+    // (A 3D model's too since round 4F, its distance within 1 % of itself; until then `inSet && !was.is3D() && ...`.)
+    const bool walks = inSet && shotcam::keysHoldDepth(folder.keys);
     for (int f = 0; f < frames; ++f) {
         const double at = shotcam::panelAt(f, frames);
         wasAt[f] = panel.ownMotionAt(was, at, inSet) * panel.motionOf(folder, panel.layerPoseAt(folder, at, inSet));
@@ -20494,9 +20751,9 @@ void gacKeysWithinPixel(const Panel &panel, const Layer &was, const Layer &folde
         auto fits = [&](int f) {
             double depth = 0.0;
             const shotcam::LayerPose pose = walks
-                ? shotcam::poseInSet(pair, shotcam::panelAt(f, frames), 1.0, 1.0, false, &depth)
+                ? shotcam::poseInSet(pair, shotcam::panelAt(f, frames), 1.0, 1.0, was.is3D(), &depth)
                 : shotcam::poseFromKeys(pair, shotcam::panelAt(f, frames), 1.0);
-            if (walks && qAbs(depth - wasDepth.at(f)) > 0.01 + 1e-9)
+            if (walks && qAbs(depth - wasDepth.at(f)) > (was.is3D() ? 0.01 * wasDepth.at(f) : 0.01) + 1e-9)
                 return false;
             if (qAbs(qBound(0.0, pose.opacity, 1.0) - wasOpacity.at(f)) > 0.01 + 1e-9)
                 return false;
@@ -20626,7 +20883,7 @@ void gacBakeFolderMotion(const Panel &panel, const Layer &folder, Layer &member,
         if (i + 1 < places.size()) {
             const double next = places.at(i + 1);
             const bool groupChanges = panel.layerPoseAt(folder, next, inSet) != group
-                || (!member.is3D() && shotcam::keysHoldDepth(folder.keys)
+                || (shotcam::keysHoldDepth(folder.keys) // (a 3D member's too since round 4F: `!member.is3D() && ...`)
                     && gacKeyDepth(panel, member, folder, next) != key.depth);
             const bool ownChanges = panel.layerPoseAt(member, next, inSet) != own;
             if (groupChanges || !ownChanges)
@@ -20673,6 +20930,8 @@ bool gacPoseKeepingPlace(const Panel &panel, const Layer &layer, const Layer *ol
     pose->rotation = own.rotation + gOld.rotation - gNew.rotation;
     pose->scale = own.scale * gOld.scale / gNew.scale;
     pose->opacity = own.opacity;
+    pose->orbit = own.orbit; // a 3D model's turn (round 4F): its own, whichever folder it is in
+    pose->tilt = own.tilt;
     const QPointF d = keep.map(pivot) - pivot;
     pose->dx = d.x();
     pose->dy = d.y();
@@ -21232,6 +21491,9 @@ void StoryboardPage::reportLayerMotion(const QString &what, const Panel *panel, 
                     .arg(k.pose.scale, 0, 'f', 3).arg(k.pose.opacity, 0, 'f', 2).arg(shotcam::easeName(k.ease));
         if (k.depth > 0.0) // how far it stands in a 3D scene (round 4D2): a Depth, a 3D layer's distance
             keys.last() += (layer.is3D() ? QStringLiteral(" distance ") : QStringLiteral(" depth ")) + QString::number(k.depth, 'f', 3);
+        if (k.pose.orbit != 0.0 || k.pose.tilt != 0.0) // a 3D model's turn (round 4F): a recording told nothing of it before
+            keys.last() += QStringLiteral(" orbit ") + QString::number(k.pose.orbit, 'f', 1) + QStringLiteral(" tilt ")
+                + QString::number(k.pose.tilt, 'f', 1);
     }
     const DrawingCanvas::MotionView v = motionView();
     emit layerMotionEdited({{QStringLiteral("what"), what},

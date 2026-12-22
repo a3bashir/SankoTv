@@ -205,6 +205,16 @@ struct Layer : LayerPixels
     // On a Surface: where the middle of its art sits (set metres), its face's way out, its top's way, and its size (metres
     // a stage pixel), as the click on the face found them.
     double surface[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0};
+    // ON A SURFACE THAT RIDES ITS MODEL (round 4F, 2026-12-21; Figma C4-1 section 5: "It moves with the model in round
+    // 4F", C4-6 section 4, the user's word c): the id of the 3D layer of this panel whose face it sits on, and the same
+    // ten numbers on that model as it stands in its own space - the place from its centre and the two ways in its own
+    // units, the size in its own units a stage pixel - so the card stays on that spot of that face wherever the model's
+    // keys or its folder stand it, turn it or size it (shotcam::surfaceNow). Empty (a card placed before round 4F, or
+    // whose model is gone or cannot be stood): `surface`, where the click found it. Saved as "surfaceModel" and
+    // "onModel" with "surface" (version 16). A card that LIES FLAT on a model's top rides it so too (the user's answer 4 to
+    // Figma C4-9): the spot it lies on, laid by Lies Flat (shotcam::flatSurfaceOf), saved with its "floor".
+    QString surfaceModel;
+    double surfaceOnModel[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0};
     // WHERE ITS WAY WAS CHOSEN (round 4E2b, 2026-12-20; hand test 4E2, step 10): the box of its art - a folder's, its
     // drawings' together - in FRAME px (stage px less the panel's frameAt(), as `pivot`) when the way was chosen. A card
     // that does not stand is placed from it - its middle on its surface, its bottom edge on its floor, its middle line
@@ -300,13 +310,19 @@ struct Layer : LayerPixels
         // layer's view and follow it (DrawingCanvas::roomGuides). One 3D layer of a panel at a time: the
         // last switched on wins (answer 9). A hidden layer keeps giving them (answer 6).
         bool guides = false;
+        // WHERE ITS KEYS AND ITS FOLDER STAND IT IN A 3D SCENE'S SET (round 4F, 2026-12-21): set only on the copy
+        // Panel::modelInSet returns, never saved, 1 on every layer's own model. `setSize`: how many times larger than
+        // its own size the model is in the set, about its centre (a key's or its folder's Size); `setFar`: how many
+        // times farther its centre is along its ray (a walking folder's). shotcam::modelPlacement applies them.
+        double setSize = 1.0;
+        double setFar = 1.0;
 
         friend bool operator==(const Model3D &a, const Model3D &b)
         {
             return a.file == b.file && a.orbit == b.orbit && a.tilt == b.tilt && a.roll == b.roll && a.lens == b.lens
                 && a.distance == b.distance && a.x == b.x && a.y == b.y && a.scale == b.scale && a.ground == b.ground
                 && a.look == b.look && a.sun == b.sun && a.line == b.line && a.lines == b.lines
-                && a.guides == b.guides;
+                && a.guides == b.guides && a.setSize == b.setSize && a.setFar == b.setFar;
         }
         friend bool operator!=(const Model3D &a, const Model3D &b) { return !(a == b); }
     };
@@ -1147,20 +1163,53 @@ struct Panel
         }
         return qBound(kMinParallax, there, kMaxParallax);
     }
-    // THE MODEL OF A 3D LAYER WHERE ITS KEYS STAND IT in a 3D scene at `at` (round 4D2: its place keys; its turn and
-    // its size keys are round 4F's, and a folder that moves carries no model yet). `stands`: how far a key without the
-    // number stands for - the model's own distance, the fitted one when it says 0 (layer3d::modelDistance).
+    // THE MODEL OF A 3D LAYER WHERE ITS KEYS STAND IT in a 3D scene at `at` (round 4D2: its place keys; round 4F, 2026-12-21:
+    // its turn and its size keys, and a moving folder carries it - the user's words a and b). Its keys first, then its
+    // folder's, as a drawing's motion (motionAt): each pose moves the model's centre as it moves that point of its picture
+    // - about the pose's pivot, so a turn or a size about a pivot off the model carries it round or away - its Rotate
+    // turns it about the camera's line of sight (its roll; clockwise as the picture's), its Size makes it larger in the
+    // set (Model3D::setSize), its orbit and tilt are added to its own; a walking folder takes it nearer or farther along
+    // its ray as it takes its drawings (Model3D::setFar). A key without a distance stands for the model's own (0: fitted,
+    // layer3d::modelDistance). Until round 4F (the 4D2 lines, for the record): model.x += pose.dx; model.y += pose.dy;
+    // model.distance = there - which is what this gives for a key that neither turns nor sizes.
+    bool modelMovesInSet(const Layer &layer) const { return layer.is3D() && (layer.moves() || movingFolderOf(layer)); }
     Layer::Model3D modelInSet(const Layer &layer, double at) const
     {
         Layer::Model3D model = layer.model;
-        if (!layer.is3D() || !layer.moves())
+        if (!modelMovesInSet(layer))
             return model;
-        double there = model.distance;
-        const shotcam::LayerPose pose = shotcam::poseInSet(layer.keys, at, layer.opacity, model.distance, true, &there);
-        model.x += pose.dx;
-        model.y += pose.dy;
-        model.distance = there;
+        const QPointF c0 = stage().frameCentre();
+        if (layer.moves()) {
+            double there = model.distance;
+            const shotcam::LayerPose pose = shotcam::poseInSet(layer.keys, at, layer.opacity, model.distance, true, &there);
+            poseModel(&model, pose, pivotOnStage(layer), c0);
+            model.orbit += pose.orbit;
+            model.tilt += pose.tilt;
+            model.distance = there;
+        }
+        if (const Layer *folder = movingFolderOf(layer)) {
+            poseModel(&model, layerPoseAt(*folder, at, true), pivotOnStage(*folder), c0);
+            if (shotcam::keysHoldDepth(folder->keys)) { // a walking folder: as far again as its Depth is less
+                const double rest = qBound(kMinParallax, folder->parallax, kMaxParallax);
+                double there = rest;
+                shotcam::poseInSet(folder->keys, at, 1.0, rest, false, &there);
+                if (there > 0.0)
+                    model.setFar *= rest / qBound(kMinParallax, there, kMaxParallax);
+            }
+        }
         return model;
+    }
+    // One pose on a model (modelInSet): its centre, `c0` + (x, y) in stage px, goes where the pose takes that point of the
+    // picture - pivot + d + R S (centre - pivot), exactly + d when it neither turns nor sizes - and it turns and grows.
+    static void poseModel(Layer::Model3D *model, const shotcam::LayerPose &pose, const QPointF &pivot, const QPointF &c0)
+    {
+        const double s = pose.scale > 0.0 ? pose.scale : 1.0, r = pose.rotation * (3.14159265358979323846 / 180.0);
+        const double cs = std::cos(r) * s, sn = std::sin(r) * s;
+        const double qx = c0.x() + model->x - pivot.x(), qy = c0.y() + model->y - pivot.y();
+        model->x += (cs - 1.0) * qx - sn * qy + pose.dx;
+        model->y += sn * qx + (cs - 1.0) * qy + pose.dy;
+        model->roll -= pose.rotation; // the picture's clockwise is the model's roll the other way (y up in its space)
+        model->setSize *= s;
     }
     // Any drawing of the panel that walks in a 3D scene's set: its picture is never the 2D camera's (evaluateAtPanel).
     bool cardsWalk() const
@@ -1426,6 +1475,11 @@ struct Panel
         for (const shotcam::LayerKey &k : layer.keys)
             fp << bits(k.at) << bits(k.pose.dx) << bits(k.pose.dy) << bits(k.pose.rotation)
                << bits(k.pose.scale) << bits(k.pose.opacity) << quint64(k.ease);
+        if (shotcam::keysTurnModel(layer.keys)) { // a 3D model's turn (round 4F): only keys that hold one, so others read as before
+            fp.append(0x5455524eull); // "TURN"
+            for (const shotcam::LayerKey &k : layer.keys)
+                fp << bits(k.pose.orbit) << bits(k.pose.tilt);
+        }
         if (!shotcam::keysHoldDepth(layer.keys)) // (round 4D2: keys without the number read as before it)
             return;
         fp.append(0x4445505448ull); // "DEPTH"

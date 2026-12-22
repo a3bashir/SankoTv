@@ -1499,6 +1499,11 @@ QVector<quint64> depthKey(const Panel &panel, const CameraState &state, const St
                 key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
                 for (double s : layer.surface)
                     key << bits(s);
+                if (!layer.surfaceModel.isEmpty()) { // and the model it rides (round 4F)
+                    key << quint64(qHash(layer.surfaceModel)) << quint64(0x52494445ull); // "RIDE"
+                    for (double s : layer.surfaceOnModel)
+                        key << bits(s);
+                }
                 // and where its way was chosen (round 4E2b)
                 key << quint64(layer.wayArtSet ? 1 : 0) << bits(layer.wayArt.x()) << bits(layer.wayArt.y())
                     << bits(layer.wayArt.width()) << bits(layer.wayArt.height());

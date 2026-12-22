@@ -621,11 +621,11 @@ sanko3d::ModelRenderer *Host::setOf(const Panel &panel, const shotcam::Stage &st
         const sanko3d::Model *model = d->modelFor(layer.model.file, nullptr);
         if (!model)
             continue;
-        if (!layer.moves()) {
+        if (!panel.modelMovesInSet(layer)) { // (until round 4F: !layer.moves() - a moving folder carried no model)
             set->append(shotcam::setLayerFromPhase3(layer, i, *model, world, stage.frame));
             continue;
         }
-        Layer there = layer; // where its keys stand it at this moment (round 4D2)
+        Layer there = layer; // where its keys (round 4D2) and its moving folder (round 4F) stand it at this moment
         there.model = panel.modelInSet(layer, at);
         set->append(shotcam::setLayerFromPhase3(there, i, *model, world, stage.frame));
     }
@@ -693,9 +693,8 @@ bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotc
     if (!model)
         return false;
     const QVector3D c = model->centre();
-    const Layer::Model3D &m = layer.model;
-    const shotcam::ModelPlacement stands = shotcam::placementFromPhase3(
-        m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale, shotcam::Vec3(c.x(), c.y(), c.z()), world);
+    // (Round 4F: with its size and farness in the set - shotcam::modelPlacement; until then placementFromPhase3 alone.)
+    const shotcam::ModelPlacement stands = shotcam::modelPlacement(layer, distance, shotcam::Vec3(c.x(), c.y(), c.z()), world);
     // The ray in the model's own space, from its centre.
     const shotcam::Turn back = stands.turn.conjugated();
     const shotcam::Vec3 o = back.map(from - stands.centre) * (1.0 / stands.scale), w = back.map(way) * (1.0 / stands.scale);

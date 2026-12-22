@@ -1,5 +1,263 @@
 # SankoTV — Session Handoff Brief
 
+## STATUS 2026-12-22 (22:17): HAND TEST 4F READ - THE RIGHT BUILD, NOTHING FAILED, SOME PARTS NOT TESTED; ROUND 4F COMMITTED (THIS COMMIT) AND PUSHED AT THE USER'S WORD; FIGMA C4-9 BUILT; ROUND 4G NEXT
+THE USER'S WORD (pasted 2026-12-22, verbatim):
+"Hand test 4F done: all steps looked right. Read every Dev Recorder session made after 00:31 on 22 December, oldest first.
+Confirm from system.txt that they ran the Dec 22 2026 build of 00:30:38 (git c86d1b0ff+dirty) and that the title bar
+named "TEST COPY - turn keys and riding cards, 4F", then report pass, fail or "not tested" per step of handtest_4F.md.
+Record the result in HANDOFF.
+If it ran the right build and nothing failed:
+1. Commit and push round 4F and its HANDOFF notes, matching round4F_gate4.sha, git status clean. Mark Figma C4-9 BUILT.
+2. Then start Camera Phase 4, round 4G, as in phase4-plan.md, with my answers below. Record them in HANDOFF and
+phase4-plan.md.
+   a. Measure first: playback FPS and frame times, export speed, CPU, GPU, RAM and VRAM use, including the 60-layer crowd
+scene left to 4G in GA-d, and the memory measurement that decides BEFORE SELLING item 17. Identify the bottlenecks and
+rank your proposals by expected benefit, risk and complexity. Preserve rendering quality and animation accuracy. Present
+the findings and wait for my approval before implementing any speed or memory change.
+   b. The modest-PC test: use temporary app-level CPU and memory limits on this RTX 4090 PC. Explain what such a
+simulation cannot show, and keep its results apart from real hardware measurements. Prepare a portable benchmark I can
+run later on a modest PC. No permanent system changes and no Windows setting changed.
+   c. The Move tool's key ghosts on a 3D model: a Figma proposal in area 003 first, then use the existing transform logic
+so the ghosts show each key's 3D turn (orbit and tilt) beside its place, roll and size. Preserve the ghosts' transparency
+and the viewport's speed. Stop for my answer on the Figma part.
+   d. The Camera tool's amber "Soft 1.00× 'Sign'" in the 4F copy: investigate and fix it. Check precision, rounding and
+thresholds. No false warning at a true 1.00×; keep genuine quality warnings. Regression checks with controls and red
+runs.
+   Build d now. Stop after the measurements and proposals (a, b), the Figma proposal (c) and d built with its checks,
+and report. Run the quick check and the full gate only after my answers, once the approved changes are built, so one
+gate covers the round; then a fresh TEST COPY, the exe stamp and handtest_4G.md written as exactly as handtest_4F.md.
+Don't commit 4G until my hand test passes. Leave all my windows alone, as recorded; if one covers the test screen, list
+them all, stop and report.
+No tool calls at all while a slice, a red run, a measurement run, the quick check or the gate is running, including
+loading a tool or reading an output file. Don't use Figma or any other window while a measurement run, the quick check
+or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+
+THE RECORDING. One session after 00:31 on 22 December: `Documents\SankoTV-DevRecordings\20261222-200646` (20:06:46,
+6299 s, ended by Developer > Stop Recording). system.txt: `build: Release`, `git: c86d1b0ff+dirty`, `built: Dec 22 2026
+00:30:38` - the gated exe. The title bar named "SANKO TV — TEST COPY - turn keys and riding cards, 4F" from 45.6 s (opened
+through File > Open Project...) to the end. No freeze over 500 ms. Its screenshots begin at 694.5 s: the recorder's 400 MB
+rule deleted the 1006 taken before, so steps 1 to 3 and the start of step 4 are read from the events alone. Step 9 was
+done in the same session (Save, Close Project, the copy reopened from the start screen's Recent Projects at 3037.8 s), not
+by quitting and starting again, so there is one recording, not two. The user also worked freely in the copy between and
+after the steps (a new Layer 2 and Layer 3 drawn frame by frame in ROOM, camera keys, frame lengths, the Statue turned and
+keyed, vanishing points) and saved the copy three more times (5345.8, 6036.4, 6181.4 s); the copy on disk holds that work.
+
+STEP BY STEP (pass / fail / not tested):
+1. PASS for what the record holds: the title bar named the copy. No pictures of the View menu or the Onion Skin button;
+the events agree - Draw Through the Camera was first chosen at 3248.3 s and logged unticked then (the recorder logs a
+tick before the click changes it), and O was pressed twice (on, off) at 629.7 and 632.0 s.
+2. DONE, NOT SEEN: the Camera tool (365 s), Space played clip 3 (frames 102 to 143) and stopped, Space and Esc again at
+402.7 and 403.2 s; the playhead then rested at frame 13. No pictures; frames 25 and 37 were not visited with the Camera
+tool in this step (they were in step 7).
+3. PASS for the tip, the rest NOT SEEN: the Move tool on the Post with the 3D bar from 445.6 s; frames 1, 13, 19 (briefly),
+25 and 37 visited, but no pictures of the bar or the status bar. The pen rested 2.4 s (556.5 to 558.9 s) on the second
+diamond of LAYER · Post and no tooltip was shown (the only one, at 555.66 s, was at the ruler as the pen went to drag the
+playhead). The pen then pressed the fourth diamond (602.7 s), which took the playhead to frame 37.
+4. NOT TESTED AS WRITTEN - done at frame 37 (00:00:05:12), where the Post already has key 4, not at frame 19. What it showed
+(all right): the rings' three notes ("Orbit ring: drag along it ...", "Tilt ring: ...", "Roll ring: ..."), the green ring
+turning the Post (orbit 153.2, 24.6, 45.5), the red band (tilt 72.7, 63.3, 39.9), the blue circle (roll, Rotate -37.9,
+51.3, 81.9), each changing key 4 as one undo step with the 3D bar reading it (Tilt 39.9°, Roll -81.9°) and each Ctrl+Z
+putting it back (Tilt 30°, Roll -20°, "Post · key 4 of 4 · frame 37"); Esc during a drag (714.1 to 716.2 s) left no
+edit. The two Shift drags (693 and 702 s) were pressed on the Post's body, left of the ring, and moved the Post (Set Layer
+Key), each undone. NOT TESTED: the fifth key at frame 19 with "key 3 of 5 · Ease In/Out to key 4", Shift's 15° steps and
+the end state after exactly four Ctrl+Z (the gate's (l4f) checks cover these).
+5. PASS, frame 25 NOT TESTED: the Orbit field read 360° and the status bar "Post · key 2 of 4 · frame 13 · Linear to key 3";
+with the Camera tool the Post turned once round (dark at frames 4, 7 and 8, its light front at 13). The playhead did not
+go to frame 25 before the Ctrl+Z (917.3 s, the typed 360; a second Ctrl+Z found nothing to undo).
+6. PASS: "Cart · frame 13 · between key 1 and key 2" (936.6 s); "Cart · key 2 of 3 · frame 25 · Linear to key 3" with the
+purple box round the leaning Crate (2382 s). A drag of the Crate at frame 25 (2410.9 s) was undone (2418.2 s).
+7. PASS for the parts done: "On a Surface: click a face ..." and "‘Poster’ sits on ‘Post’" (2481 s; undone and done again
+at 2489/2494 s); the yellow tipped with the face at 00:00:05:02 and was rolled and larger at frame 37; at frame 2 a thin
+edge (the face sideways). The user then hid the Post (2537.8 s), changed Cart's opacity, drew on the Poster front-on,
+added a layer with a drawing On a Surface of the Post, and undid it all (2585 to 2771 s): the last Ctrl+Z, at 2771.2 s,
+undid the Poster's own "Card: On a Surface", so from then on the Poster stood as in the copy (pictures at frames 7, 25
+and 37 show it upright, not riding).
+8. PASS: "‘Wall’ lies flat on the ground" (2840 s, undone, done again 3000 s), "‘Sign’ lies flat on ‘Post’" (2920 s, undone,
+again 2955 s); at frame 1 no red square; at frames 25 and 37 the red card on the Post's top, rolled and larger at 37; the
+blue band at the bottom at frames 1 and 7. Frame 19's thin edge was not visited. With the Sign lying on the Post, the Camera
+note said "Passed ‘Sign’" (grey) before the amber "Soft 1.00× ‘Sign’".
+9. PASS for the Sign, the Wall and the 3D bar; the Poster NOT TESTED; no restart: Ctrl+S saved (28 ms), Close Project,
+reopened from Recent Projects; at 00:00:05:01 and frame 37 the red Sign lay on the Post's top and the Wall was a band; the
+Poster stood upright in front of the Post, as it did before the save (step 7's undo), so its ride was not saved to be
+checked. The Move tool on the Post at frame 37: Orbit 90°, Tilt 30°, Roll -20°.
+10. PASS, one look NOT TESTED: "Scene 1: drawings hide behind 3D objects nearer the camera", "Drawing through the camera ·
+strokes land on ‘Wall’ where you see them", the Wall's blue faint over the Statue, the stroke faint over the Statue and full
+elsewhere, Ctrl+Z once, Layer Order ("drawings stack in the Layers panel's order") and the View entry unticked. The stroke
+was undone before the Camera tool was taken, so its hidden part was not seen.
+11. PASS: "‘Hero’ sits on ‘Statue’", "Drawing view · ‘Hero’ front-on"; seven strokes from Hero's orange outwards and nothing
+moved after any of them; with the Camera tool Hero on the Statue's front with the strokes. (The seven strokes were undone
+later, 3503 s.)
+12. PASS: "‘Wall’ lies flat on the ground", the band, "Drawing view · ‘Wall’ front-on", five strokes past the blue and nothing
+moved, the strokes lying on the flat Wall with the Camera tool; through the camera the strokes landed on the band and nothing
+moved. For about a second (3580.6 s) the amber "‘Wall’ is seen almost edge-on: draw on it front-on" showed, for short strokes
+near the band's far edge; the strokes before and after landed. The final untick came only at 5830.6 s.
+13. NOT TESTED: Hero was not made to face the camera. The user tried the card ways on their own Layer 2 instead ("‘Layer 2’
+faces the camera", "stands", "lies flat on the ground", the On a Surface prompt, "stands": the notes right), with no stroke
+while it faced the camera.
+14. PASS, its start and its Ctrl+Z NOT DONE: Draw Through the Camera was still ticked when it began, so the Boat's own paper
+was seen only at the end. Through the camera the blue boat at frame 25 stood right and higher, the red stroke stayed on its
+hull, and unticked the stroke was on the hull of the boat at the left with "Boat · frame 2 of 2 · held to the panel's end";
+HARBOUR's CAMERA row had no key. The stroke was not undone.
+15. Stop Recording at 6299.2 s; closing without saving comes after the recording.
+
+SEEN ON THE WAY, FOR ROUND 4G (part d): the amber "Soft 1.00×" note appears for ‘Right’ in ROOM, ‘Sign’ in YARD, with no name
+in HARBOUR (2D, "SHOT CAMERA · ANIMATE ON · new key at ... · Soft 1.00×"), and "Soft 1.95× ‘Layer 2’", "Soft 1.05× ‘Layer 1’"
+on the user's own layers.
+
+VERDICT: the right build and the right copy; no step failed. Not tested: step 4 at frame 19 (the new key), step 5's frame 25,
+step 9's Poster and the restart, step 10's camera look, step 13. At the user's word ("If it ran the right build and nothing
+failed") round 4F is committed: the tree matched round4F_gate4.sha 16/16 (the 14 files and both exes) at 22:17.
+
+## STATUS 2026-12-22 (02:31): CAMERA PHASE 4 ROUND 4F BUILT AND GATED - TURN AND SIZE KEYS ON A 3D MODEL (THE RINGS AND THE 3D BAR KEY ITS TURN AT THE PLAYHEAD), A MOVING FOLDER CARRIES ITS 3D MODELS, A CARD ON A SURFACE OR LYING FLAT ON A MODEL'S TOP RIDES THAT MODEL, FILE VERSION 16; FIGMA C4-9 (934:762) APPROVED, THE USER'S FIVE ANSWERS BUILT; A DEBUG-ONLY FAULT (A MODEL'S NAME READ FROM FREED MEMORY, THERE SINCE ROUND 4E) FOUND BY THE GATE AND MENDED; RED RUNS R1 TO R15; FULL GATE 4F4 (SERIAL) GREEN (EVERY FAMILY, BOTH BUILDS; LIFECYCLE 2831/2831 TWICE); EXE 00:31:02 d57c4a98..., git c86d1b0ff+dirty; TEST COPY "turn keys and riding cards, 4F", handtest_4F.md; NOT COMMITTED - IT WAITS FOR THE USER'S HAND TEST
+THE USER'S WORD (pasted 2026-12-21, verbatim; the round's own word is in the next section, 04:56):
+"I've closed the Snipping Tool; the Cintiq shows only the desktop and the Claude window is on the Dell. Pick up at the l4f
+slice and carry on in your order (1 to 9).
+My answers to Figma C4-9. Record them in HANDOFF and mark C4-9 APPROVED:
+1. Turn keys: with a 3D layer's Animate on, a drag on the green ring, the red band or the blue circle makes or updates the
+key at the playhead (one undo step, the readout as today, Shift for 15° steps, Esc puts it back); the blue circle's roll
+is the key's Rotate. Between keys the turn goes in degrees as typed, as a drawing's Rotate: 0° to 360° spins once round.
+2. The Move tool's view: A, the model drawn again at the playhead's orbit and tilt.
+3. The 3D bar's Orbit, Tilt and Roll with Animate on: A, they show the turn at the playhead, and a typed number makes or
+updates the key there (one undo step).
+4. A card that lies flat on top of a 3D model rides the model, as a card On a Surface does: it stays on that top as the
+model moves, turns or changes size. A card lying flat on the ground with no model under it stays as today.
+5. No data tip on a 3D model's LAYER-row keys, as with other layers.
+Section 4 of C4-9 stands as built.
+Build answers 1 to 4 into round 4F before the quick check, with checks with controls and red runs, none judged by the
+clock. Then the quick check, the full gate before stopping (every family green in both builds), a fresh TEST COPY, the exe
+stamp and handtest_4F.md, written as exactly as handtest_4E2b.md (every button and menu entry named in full, the clip,
+frame and timecode for each step, each switch's state at the start of each step, exact Ctrl+Z counts), with at most five
+steps from handtest_4E2b.md, the On a Surface strokes among them. Keep every existing check; for the four you changed on
+purpose, keep the old wording beside the new and quote both in the report. Mark C4-9 BUILT when 4F is committed. Don't
+commit 4F until my hand test passes. Don't start round 4G yet. Leave all my windows alone, as recorded; if one covers the
+test screen, list them all, stop and report.
+No tool calls at all while a slice, a red run, the quick check or the gate is running, including loading a tool or
+reading an output file. Don't use Figma or any other window while the quick check or the gate runs.
+If anything failed or the build is wrong, commit nothing and report.
+ALL DONE when finished, and send a notification."
+FIGMA C4-9 (area 003, frame 934:762, title 934:763; drawn 2026-12-21 01:12, marked APPROVED 2026-12-21 14:49, before the
+ gates): "4F - how a 3D model's turn keys are made and shown". Section 1: the three rings with Animate on (question 1);
+ section 2: the Move tool's view of a model its keys turn, mocks A and B (question 2); section 3: the 3D bar's Orbit, Tilt
+ and Roll with Animate on (question 3); section 4: what the film shows - a model turned and sized by its keys, a moving
+ folder carrying its models, the riding cards, the file (question 4: a card lying flat on a model's top; question 5: the
+ LAYER row's data tip). The answers above: 1 to 4 BUILT, 5 needs nothing (no layer key has a data tip: hoverTipAt gives
+ tips to camera keys, chips and scene locks only). Mark C4-9 BUILT only when 4F is committed.
+WHAT ROUND 4F BUILT (14 files; Edit tool only; CR count = line count in the CRLF files, 0 in the LF ones - Layer3D.cpp,
+ StoryboardModel.h, Camera3D.cpp, Camera3D.h, Shot3D.cpp):
+ a KEYS ON A 3D MODEL'S TURN AND SIZE, on its LAYER row, with the same keys, anchors, pins and five eases as any layer. In a
+   3D scene a 3D layer's keys stand its model in the set (Panel::modelInSet, shotcam::modelPlacement): a key's Rotate
+   rolls it about its line of sight through its centre (the roll goes the other way to the Rotate, as the Move tool turns
+   its picture), its Size makes it that much larger about its centre, and a key may hold an ORBIT and a TILT
+   (LayerPose.orbit/tilt), added to the model's own. Between keys each number goes in a straight line on the key's ease,
+   in degrees as typed: 0 to 360 spins once round (answer 1). Keys that hold no orbit or tilt move it exactly as in 4D2.
+   - THE RINGS (answer 1): with the 3D layer's Animate on, a drag on the green ring, the red band or the blue circle makes
+     or updates the key at the playhead: one undo step "Turn 3D Model", the readout at the pen as before, Shift 15°
+     steps, Esc puts it back. The blue circle's roll is the key's Rotate. Animate off: the rings turn the model's own
+     angle in every frame, as before.
+   - THE 3D BAR (answer 3): with Animate on, Orbit, Tilt and Roll read the turn at the playhead (its own and its keys'
+     together); a typed number makes or updates the key there (one undo step). Animate off: its own angle, as before.
+   - THE MOVE TOOL'S VIEW (answer 2, A): in a 3D scene the model is drawn again at the playhead's orbit and tilt
+     (DrawingCanvas::showTurnedModels / modelShownAt, one picture kept per layer), its box round that picture.
+ b A MOVING FOLDER CARRIES ITS 3D MODELS (the user's word b): its slide moves them, its Rotate turns them about its swing
+   point, its Size makes them larger, and a folder that walks nearer or farther takes them as far again (setFar); their
+   own keys first, then the folder's. Ungroup keeps a model where its folder had it (gacCompositePose keeps its orbit).
+ c A CARD ON A SURFACE RIDES ITS MODEL (the user's word c; C4-6 section 4): Layer::surfaceModel (the 3D layer's id) and
+   surfaceOnModel[10] (the spot in the model's own frame); shotcam::surfaceNow puts it on that spot of that face as the
+   model's keys or folder stand it, turn it or size it at that moment. Duplicate: it rides the copy's model. "Every
+   panel": in the other panels it rides the 3D layer of the same name, if there is one, else stays where the click found
+   it. A card placed before 4F rides nothing and stays as it was.
+ d A CARD LYING FLAT ON A MODEL'S TOP RIDES IT (answer 4): Lies Flat finds the model's top under it at the playhead
+   ("‘Sign’ lies flat on ‘Post’") and keeps the spot; a card lying flat on the ground stays as before.
+ e FILE VERSION 16 (ProjectIO::kFileVersionTurnKeys) only for a project in which a key holds an orbit or a tilt ("orbit",
+   "tilt") or a card rides a model ("surfaceModel", "onModel"); every other project is saved as before.
+ f THE DEV RECORDER'S KEY LINE (StoryboardPage::reportLayerMotion) now ends each key that holds a turn with " orbit X tilt
+   Y" (found missing in hand test 4F's dry run, 2026-12-22: a recording told nothing of the turn keys).
+ g THE DEBUG-ONLY FAULT: the gate 4F's Debug Lifecycle stopped (exit 127, an ASSERT in qstring.h) at (l4f-9). The cause,
+   there since round 4E (dabbac2eb): StoryboardPage::applyCardWay took the clicked model's name BY REFERENCE from this
+   panel's own layers, and its first write to those layers copied the list - once this panel had nothing new to keep, the
+   old list and the name in it were freed while the other panels were still compared with it. Release passed by luck.
+   Mended: `surfaceOn` and `surfaceModel` by value (StoryboardPage.cpp and .h). The check "(l4f-9) THE SAME PLACE CHOSEN
+   AGAIN" was added for it (red run R14 below). Memory note: a name taken from a layer list and passed by reference
+   dangles once that list is written to; the quick check is Release only, so only the full gate's Debug run sees it.
+THE CHECKS (slice l4f, 124 with (ct); all new): (l4f-1) a Rotate key turns the model in the set as the Move tool turns
+ its picture; (l4f-2) a Size key grows it; (l4f-3) orbit and tilt keys turn it by the degrees typed (0 to 270), control
+ keys with no turn; (l4f-4) keys that neither turn nor size it move it exactly as in 4D2; (l4f-5) a moving folder carries
+ its model, control the folder's Animate off; (l4f-6) the Move tool's box sizes a model by a key, the pen's way; (l4f-7) a
+ card On a Surface rides its model, control a card riding no model; (l4f-8) the shot and the clip thumbnail are drawn
+ afresh when only a turn key or a riding card's place changes, control nothing changed; (l4f-9) every panel, control the
+ model renamed, and the same place chosen again; (l4f-10) Duplicate rides the copy's model; (l4f-11) Ungroup keeps a model
+ where its folder had it; (l4f-12) the file, version 16, control no turn key nor riding card is not 16; (l4f-13) the
+ green ring, red band and blue circle make the key at the playhead (one step, Shift, Esc), control Animate off;
+ (l4f-14) the Move tool's view draws the model at its keys' orbit, control frame 0; (l4f-15) the 3D bar shows and keys
+ the turn at the playhead, typed the user's way (click and real keys), the Roll typed as the key's Rotate, control Animate
+ off, and THE DEV RECORDER'S LINE SAYS THE TURN (one layerMotion event "Turn 3D Model", its key ending "orbit 40.0 tilt
+ 0.0", control the first key says neither); (l4f-16) a card laid flat on a model's top rides it, control on the ground.
+ New checks whose measure changed while I built them (not existing checks): (l4f-5) its height compared with frame 12's,
+ then the top's rise above the folder's pivot (the foot leaves the frame at frame 18); (l4f-8) the clip thumbnail added
+ (R3 was not caught by the preview alone: shotThumb is cached under the fingerprint, the preview is not); (l4f-9) the
+ "same place chosen again" check added after the Debug fault, its step undone after it (else (l4f-12)'s control saved a
+ riding card); (l4f-14) set up with one key at frame 12 (a lone key draws no ghost of itself; with two keys the views
+ differed by the ghost alone, 3332 px).
+FOUR EXISTING CHECKS CHANGED ON PURPOSE (the file's newest version is 16 now), each with its old wording kept beside it in
+ a comment:
+ (l3l) condition: OLD `ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCards`; NEW `ProjectIO::kFileVersionNewest
+   == ProjectIO::kFileVersionTurnKeys`. Name unchanged.
+ (ga-9) condition: OLD `... kFileVersionNewest == ProjectIO::kFileVersionCards ... && ProjectIO::kFileVersionCards == 15`;
+   NEW `... kFileVersionNewest == ProjectIO::kFileVersionTurnKeys ... && ProjectIO::kFileVersionCards == 15 &&
+   ProjectIO::kFileVersionTurnKeys == 16`. Name unchanged.
+ (l4e-17) OLD name: "(l4e-17) THE FILE: version 15 with "card": "onSurface" and its ten numbers on FX, "liesFlat" and the
+   floor found on the Sign, "facesCamera" on Hero, none on the standing Wall or the statue; it opens again with every card
+   as it was"; condition version == 15. NEW name: "(l4e-17) THE FILE: version 16 (round 4F: FX rides the statue,
+   "surfaceModel" and "onModel") with "card": "onSurface" and its ten numbers on FX, "liesFlat" and the floor found on the
+   Sign, "facesCamera" on Hero, none on the standing Wall or the statue; it opens again with every card as it was, FX
+   riding the statue"; condition version == 16 and FX rides the statue. NEW CONTROL beside it: "(l4e-17) control (round
+   4F): FX on the statue's face riding no model is version 15, its "card": "onSurface" with no "surfaceModel" or
+   "onModel"".
+ (l4e2b-file) OLD name: "(l4e2b-file) THE KEPT PLACE IN THE FILE: FX put on the statue's front and drawn on beyond its art
+   is saved (version 15) with "wayArt": [560, 200, 160, 240], its art's box when its way was chosen, and none on the
+   standing Hero and Wall; it opens again with that place and the same plane"; condition version == 15. NEW name: the same
+   with "(version 16 since round 4F: FX rides the statue)" for "(version 15)"; condition version == 16.
+RED RUNS (each planted and restored with the Edit tool, every file back to its hash): R1 the roll's sign -> six checks
+ ((l4f-1), (2), (5), (7), (13) blue circle, (15) roll); R2 the folder ignored in modelInSet -> (l4f-5) twice, (l4f-11); R3
+ orbit and tilt left out of the shot's fingerprint -> first NOT caught, (l4f-8) strengthened with the thumbnail, then
+ caught; R4 setSize ignored -> (2), (5), (6), (7); R5 surfaceNow ignoring the model -> (7), (8), (16); R6 a key's orbit
+ saved as 0 -> (12); R7 Duplicate not remapping the model -> (10); R8 the other panels matched by id -> (9); R9 Ungroup
+ dropping the orbit -> (11); R10 the rings never keying -> five (13); R11 a typed turn not keyed -> three (15); R12 no
+ turned picture in the Move view -> (14); R13 a flat card riding nothing -> three (16); R14 the name lost once panel 1
+ has nothing new -> (9) twice, the new one among them; R15 (2026-12-22) the recorder's turn left out -> the new (l4f-15)
+ recorder check alone.
+QUICK CHECK quick_4F (Release, 2026-12-21 18:48): nine families green (Lifecycle 2829).
+GATES: 4F (normal, 18:50-20:20): Release green; Debug Lifecycle stopped at (l4f-9) (exit 127, 1232 passed: the fault g).
+ 4F2 (normal, 20:31-22:17, after the mend): Debug all nine green (Lifecycle 2830/2830); Release eight green, Lifecycle
+ 2827/2830 - (l3k-e) the Lens box closed, (uirules-d) a menu "not shown", (l3d-d) the Line box after Ctrl+Z. Cause:
+ another program took the foreground while those popover checks ran (a Qt::Popup closes when its window loses the
+ foreground): foreground lost at 624.7, 625.9, 637.1, 642.8, 645.4 s into the family, mostly to the Claude window, once
+ to Chrome; the three checks ran at about 623-628, 638-643 and 643-648 s. Slices rel4f4 (Release) l3k 14/14, uirules
+ 10/10, l3d 20/20. By the gate rule (a check failing only in normal mode is rerun serial): 4F3 (SERIAL, 22:19-00:15):
+ EVERY FAMILY GREEN IN BOTH BUILDS (Lifecycle 2830/2830 twice; 6956 s). Then the dry run and two changes (f, and the
+ copy maker below), so 4F4 (SERIAL, 2026-12-22 00:25-02:24, after slices l4f Release and Debug 124/124): EVERY FAMILY
+ GREEN IN BOTH BUILDS - Lifecycle 2831/2831, Camera 492, CanvasSize 170, BrushLibrary 187, EdgeLock 74, DevRecorder 60,
+ QuickShape 19, PaintPixel 13, BrushLock 3, in each build; 6964 s.
+THE GATED TREE: app/build/_probe/split/round4F_gate4.sha (the 14 sources and tests and both exes; run `sha256sum -c` from
+ C:\SankoTv): Release SankoTV.exe 00:31:02 d57c4a98..., Debug 01:16:07 c37dee8e.... The exe says Release,
+ c86d1b0ff+dirty, built Dec 22 2026 00:30:38. (round4F_gate.sha is gate 4F3's, superseded.) Commit 4F only from a tree
+ that matches round4F_gate4.sha.
+HAND TEST 4F'S DRY RUN (2026-12-22 00:19 and 00:21, a temporary block runTry4f on a copy of the copy, taken out before the
+ last gate; the file hashes back to what it was without it): it found the copy maker's fault - the Crate's picture was not
+ drawn again after its model was moved 1.6 m left, so the Move tool's view showed it in the middle - now drawn again
+ there; the Sign made red (grey on the grey model was hard to see); the Poster's step put at frame 13 (the Post's dark
+ face towards you); and the recorder line (f). The maker is not a check.
+TEST COPY: C:\SankoTV-TestCopies\TEST COPY - turn keys and riding cards, 4F (made afresh 2026-12-22 02:24 by the gated
+ test exe, version 16; ROOM and HARBOUR as round 4E1b's copy, YARD with the Post on four turning keys, the Crate in the
+ moving folder Cart, Poster, Sign, Wall). The list: C:\Users\User\Documents\SankoTV-Design\handtest_4F.md - 15 steps,
+ steps 10 to 14 from handtest_4E2b.md (its 3, 4 - the On a Surface strokes - 5, 6 and 7).
+OPEN POINT (not changed; would need a Figma proposal): the Move tool's ghosts of a model's other keys show its own
+ standing picture moved, rolled and sized, not turned round in 3D.
+NOT COMMITTED: 4F waits for the user's hand test (handtest_4F.md). Figma C4-9 marked BUILT when 4F is committed. Round 4G
+ NOT STARTED.
+
 ## STATUS 2026-12-21 (04:56): ROUNDS 4E2 AND 4E2b COMMITTED TOGETHER (THIS COMMIT) AND PUSHED WITHOUT THE USER'S HAND TEST OF 4E2b, AT THE USER'S REQUEST ("THIS TIME ONLY"); handtest_4E2b.md AND ITS TEST COPY KEPT FOR A LATER CHECK; THE USER'S TWO ANSWERS RECORDED; ROUND 4F NEXT
 THE USER'S WORD (pasted 2026-12-21, verbatim):
 "I'm skipping the hand test for 4E2b, this time only. Commit rounds 4E2 and 4E2b on my word, without a hand test. Record

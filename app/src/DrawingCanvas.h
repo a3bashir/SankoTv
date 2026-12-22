@@ -1167,6 +1167,20 @@ public:
     bool modelRingsShownForTest() const { return m_modelRingsPainted; }
     bool modelBoxShownForTest() const { return m_modelBoxPainted; }
     int modelTicksShownForTest() const { return m_modelTicksPainted; }
+    // A 3D MODEL TURNED BY ITS KEYS IN THE MOVE TOOL'S VIEW (round 4F; the user's answers 1 and 2 to Figma C4-9): in a 3D
+    // scene, with an animated layer's box on the stage, a 3D layer is shown at the orbit and tilt its keys give it at the
+    // playhead - drawn again for the canvas alone (its own picture, which the file keeps and a 2D scene shows, is left at
+    // its own angle) - and its rings with it; its roll, place and size are its keys' pose of the picture, as before. Its
+    // own model elsewhere. `modelSwept`: the degrees the ring being dragged has gone round (unwrapped, as applied), which
+    // the page writes into the key at the playhead.
+    Layer::Model3D modelShownAt(const Layer &layer) const;
+    double modelSwept() const { return m_modelSwept; }
+    // Who draws a 3D layer's picture of its model as it is (the page: the 3D host; the canvas is built without it in the
+    // lock targets) - true when drawn into the layer given. Unset: a turned model is shown at its own angle.
+    void setModelPictureDrawer(std::function<bool(Layer *, const Panel &)> draw) { m_modelPictureDrawer = std::move(draw); }
+    // For the checks: how many such pictures have been drawn, and the one kept for a layer (null: none).
+    int turnedPicturesDrawnForTest() const { return m_turnedDrawn; }
+    QImage turnedPictureForTest(const QString &layerId) const { return m_turnedPictures.value(layerId).image; }
 
 signals:
     // A 3D LAYER'S DRAG WITH THE MOVE TOOL (round 3C): the pen went down on its box or a ring; where
@@ -2154,6 +2168,20 @@ private:
     mutable bool m_gizmoResize = false;
     mutable bool m_modelGridPainted = false, m_modelRingsPainted = false, m_modelBoxPainted = false;
     mutable int m_modelTicksPainted = 0;
+    // The pictures of 3D layers turned by their keys, as the Move tool's view shows them (round 4F, modelShownAt): one a
+    // layer, drawn again when the turn shown or its own picture changes - kept while the playhead stays on a frame.
+    struct TurnedPicture
+    {
+        Layer::Model3D model; // the model drawn
+        qint64 own = 0;       // its own picture's cacheKey then
+        QImage image, sharp;  // the picture, and its sharp one (Layer::modelSharp) when its keys make it larger
+        double sharpBy = 1.0;
+        QRect stageRect;
+    };
+    QHash<QString, TurnedPicture> m_turnedPictures;
+    int m_turnedDrawn = 0;
+    std::function<bool(Layer *, const Panel &)> m_modelPictureDrawer;
+    void showTurnedModels(Panel &walked, double at); // into the view's copy of the panel: the layers' own are left
     PoseDrag m_poseDrag = PoseNone;
     shotcam::LayerPose m_poseStart, m_poseLive;
     QPointF m_posePressC;  // canvas px

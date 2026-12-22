@@ -312,6 +312,10 @@ QJsonObject layerMotionJson(const Layer &layer)
         k[QStringLiteral("ease")] = shotcam::easeName(key.ease);
         if (key.depth > 0.0) // how far it stands in a 3D scene at this key (round 4D2): only a key that holds it
             k[QStringLiteral("depth")] = key.depth;
+        if (key.pose.orbit != 0.0) // a 3D model's turn at this key (round 4F, version 16): only a key that holds one
+            k[QStringLiteral("orbit")] = key.pose.orbit;
+        if (key.pose.tilt != 0.0)
+            k[QStringLiteral("tilt")] = key.pose.tilt;
         keys.append(k);
     }
     motion[QStringLiteral("keys")] = keys;
@@ -356,6 +360,10 @@ int layerMotionFromJson(const QJsonObject &motion, Layer *layer)
         const double depth = k.value(QStringLiteral("depth")).toDouble(0.0);
         if (std::isfinite(depth) && depth > 0.0)
             key.depth = layer->is3D() ? qMin(depth, 1e12) : qBound(0.01, depth, kMaxParallax);
+        // A 3D model's turn at this key (round 4F): a number that is none reads as none.
+        const double orbit = k.value(QStringLiteral("orbit")).toDouble(0.0), tilt = k.value(QStringLiteral("tilt")).toDouble(0.0);
+        key.pose.orbit = std::isfinite(orbit) ? qBound(-1e6, orbit, 1e6) : 0.0;
+        key.pose.tilt = std::isfinite(tilt) ? qBound(-1e6, tilt, 1e6) : 0.0;
         layer->keys.append(key);
     }
     return dropped;
@@ -1612,6 +1620,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     bool anyPath = false;        // a 3D key that says its move's path (round 4D): version 13
     bool anyDepthKey = false;    // a layer's or folder's key that says how far it stands (round 4D2): version 14
     bool anyCards = false;       // a Depth-Tested scene or a drawing's own Hide Behind 3D Objects (round 4E): version 15
+    bool anyTurnKeys = false;    // a key that holds a 3D model's orbit or tilt, or a card that rides a model (round 4F): 16
 
     QJsonArray scenesArray;
     for (int i = 0; i < data.scenes.size() && !saver.failed(); ++i) {
@@ -1684,13 +1693,33 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     && layer.type != QLatin1String("background")) {
                     static const char *const ways[] = {"stands", "liesFlat", "facesCamera", "onSurface"};
                     layerObj[QStringLiteral("card")] = QLatin1String(ways[layer.cardWay]);
-                    if (layer.cardWay == 1 && layer.floorOnModel)
+                    if (layer.cardWay == 1 && layer.floorOnModel) {
                         layerObj[QStringLiteral("floor")] = layer.cardFloor;
+                        // The model whose top it lies on and rides (round 4F, the user's answer 4 to Figma C4-9; version
+                        // 16): as On a Surface's below.
+                        if (!layer.surfaceModel.isEmpty()) {
+                            QJsonArray on;
+                            for (double v : layer.surfaceOnModel)
+                                on.append(v);
+                            layerObj[QStringLiteral("surfaceModel")] = layer.surfaceModel;
+                            layerObj[QStringLiteral("onModel")] = on;
+                            anyTurnKeys = true;
+                        }
+                    }
                     if (layer.cardWay == 3) {
                         QJsonArray where;
                         for (double v : layer.surface)
                             where.append(v);
                         layerObj[QStringLiteral("surface")] = where;
+                        // The model it rides (round 4F, version 16): its layer's id and the ten numbers on it.
+                        if (!layer.surfaceModel.isEmpty()) {
+                            QJsonArray on;
+                            for (double v : layer.surfaceOnModel)
+                                on.append(v);
+                            layerObj[QStringLiteral("surfaceModel")] = layer.surfaceModel;
+                            layerObj[QStringLiteral("onModel")] = on;
+                            anyTurnKeys = true;
+                        }
                     }
                     // Where its way was chosen (round 4E2b), frame px: x, y, width, height - or [] while it had no art
                     // then. (Still version 15: an older build reads past it and places the card from its art.)
@@ -1720,6 +1749,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
                     if (layer.type == QLatin1String("group"))
                         anyGroupMotion = true;
                     anyDepthKey = anyDepthKey || shotcam::keysHoldDepth(layer.keys); // (round 4D2)
+                    anyTurnKeys = anyTurnKeys || shotcam::keysTurnModel(layer.keys);  // (round 4F)
                 }
                 // A 3D LAYER (round 3B): its model's file as worked out above, and its angle. Its
                 // picture is its "imageFile" below, as any layer's pixels; with one, the file is
@@ -1880,6 +1910,7 @@ WriteResult projectToJson(const SaveData &data, const QString &projectFilePath,
     QJsonObject root;
     root[QStringLiteral("version")] = g_writeVersion2ForTest.load()
         ? 2
+        : anyTurnKeys ? kFileVersionTurnKeys
         : anyCards ? kFileVersionCards
         : anyDepthKey ? kFileVersionDepthKeys
         : anyPath ? kFileVersionCameraPath
@@ -2655,11 +2686,33 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                     // its two ways one long and a size, stands.
                     {
                         const QString card = layerObj.value(QStringLiteral("card")).toString();
+                        // The model a card rides (round 4F): an id and ten finite numbers, its two ways one long and a
+                        // size above 0 - else none, and the card stays where it was placed.
+                        auto readRides = [&layerObj](Layer *into) {
+                            const QString model = layerObj.value(QStringLiteral("surfaceModel")).toString();
+                            const QJsonArray on = layerObj.value(QStringLiteral("onModel")).toArray();
+                            double s[10] = {};
+                            bool rides = !model.isEmpty() && on.size() == 10;
+                            for (int k = 0; rides && k < 10; ++k) {
+                                rides = on.at(k).isDouble() && std::isfinite(on.at(k).toDouble());
+                                s[k] = rides ? on.at(k).toDouble() : 0.0;
+                            }
+                            auto oneLong = [&s](int k) {
+                                return std::abs(std::sqrt(s[k] * s[k] + s[k + 1] * s[k + 1] + s[k + 2] * s[k + 2]) - 1.0) < 1e-3;
+                            };
+                            if (rides && oneLong(3) && oneLong(6) && s[9] > 0.0) {
+                                into->surfaceModel = model;
+                                std::copy(s, s + 10, into->surfaceOnModel);
+                            }
+                        };
                         if (card == QLatin1String("liesFlat")) {
                             layer.cardWay = 1;
                             const QJsonValue floor = layerObj.value(QStringLiteral("floor"));
                             layer.floorOnModel = floor.isDouble() && std::isfinite(floor.toDouble());
                             layer.cardFloor = layer.floorOnModel ? floor.toDouble() : 0.0;
+                            // On a model's top, the model it rides (round 4F, the user's answer 4 to Figma C4-9).
+                            if (layer.floorOnModel)
+                                readRides(&layer);
                         } else if (card == QLatin1String("facesCamera")) {
                             layer.cardWay = 2;
                         } else if (card == QLatin1String("onSurface")) {
@@ -2676,6 +2729,19 @@ LoadedProject projectFromJson(const QJsonObject &root, const QString &folder,
                             if (good && oneLong(3) && oneLong(6) && s[9] > 0.0) {
                                 layer.cardWay = 3;
                                 std::copy(s, s + 10, layer.surface);
+                                // The model it rides (round 4F): an id and ten numbers as good as the surface's; else it
+                                // stays where the click found it.
+                                const QString model = layerObj.value(QStringLiteral("surfaceModel")).toString();
+                                const QJsonArray on = layerObj.value(QStringLiteral("onModel")).toArray();
+                                bool rides = !model.isEmpty() && on.size() == 10;
+                                for (int k = 0; rides && k < 10; ++k) {
+                                    rides = on.at(k).isDouble() && std::isfinite(on.at(k).toDouble());
+                                    s[k] = rides ? on.at(k).toDouble() : 0.0;
+                                }
+                                if (rides && oneLong(3) && oneLong(6) && s[9] > 0.0) {
+                                    layer.surfaceModel = model;
+                                    std::copy(s, s + 10, layer.surfaceOnModel);
+                                }
                             }
                         }
                         // Where its way was chosen (round 4E2b): four numbers, a box of some size; [] none drawn then.

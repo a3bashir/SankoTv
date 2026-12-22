@@ -3091,6 +3091,24 @@ QRect DrawingCanvas::poseArt() const
         return QRect();
     if (isGroupLayer(*layer)) // round GA-a: round all its layers' art
         return folderArt(*layer).toAlignedRect();
+    // A 3D MODEL TURNED BY ITS KEYS (round 4F): the box goes round the picture the view shows of it, drawn at the
+    // playhead's orbit and tilt (showTurnedModels) - not round its own picture at its own angle.
+    if (layer->is3D() && m_modelDrag == ModelNone) {
+        const auto kept = m_turnedPictures.constFind(layer->id);
+        if (kept != m_turnedPictures.cend() && !kept->image.isNull() && kept->own == layer->image.cacheKey()
+            && kept->model == modelShownAt(*layer) && !(kept->model == layer->model)) {
+            const qint64 key = kept->image.cacheKey() ^ qint64(qHash(layer->id)) ^ (qint64(m_panel->frameAt().x()) << 40);
+            if (key != m_poseArtKey) {
+                Layer shown = *layer; // (a 3D layer keeps no art past the stage: its picture alone)
+                shown.image = kept->image;
+                shown.tiles.reset();
+                shown.tilesOf = 0;
+                m_poseArtRect = layerArtBounds(shown);
+                m_poseArtKey = key;
+            }
+            return m_poseArtRect;
+        }
+    }
     const qint64 key = layer->contentKey() ^ qint64(qHash(layer->id)) ^ (qint64(m_panel->frameAt().x()) << 40);
     if (key != m_poseArtKey) {
         m_poseArtRect = layerArtBounds(*layer);
@@ -3434,7 +3452,73 @@ Layer::Model3D DrawingCanvas::modelNow() const
     if (m_modelDrag != ModelNone)
         return m_modelLive;
     const Layer *layer = modelLayer();
-    return layer ? layer->model : Layer::Model3D();
+    // (Round 4F: as the Move tool's view shows it - turned by its keys at the playhead in a 3D scene. Until then
+    // `return layer ? layer->model : Layer::Model3D();`, which this still is everywhere else.)
+    return layer ? modelShownAt(*layer) : Layer::Model3D();
+}
+
+Layer::Model3D DrawingCanvas::modelShownAt(const Layer &layer) const
+{
+    // THE MOVE TOOL'S VIEW OF A 3D SCENE (round 4F; the user's answer 2 to Figma C4-9: "A, the model drawn again at the
+    // playhead's orbit and tilt"): where an animated layer's box is on the stage and the keys' motion is shown at the
+    // playhead (poseMode), a 3D layer's orbit and tilt are those its keys give it there (Panel::modelInSet) - its roll,
+    // place and size stay its own, which the keys' pose of its picture shows, as before round 4F. Anywhere else, and in
+    // a 2D scene, its own model.
+    if (!m_panel || !layer.is3D() || !poseMode())
+        return layer.model;
+    const MotionView mv = motionView();
+    if (!mv.valid || !mv.inSet || !m_panel->modelMovesInSet(layer))
+        return layer.model;
+    const Layer::Model3D set = m_panel->modelInSet(layer, mv.at);
+    Layer::Model3D shown = layer.model;
+    shown.orbit = set.orbit;
+    shown.tilt = set.tilt;
+    return shown;
+}
+
+void DrawingCanvas::showTurnedModels(Panel &walked, double at)
+{
+    // Each 3D layer its keys turn at the playhead: its picture drawn again at that orbit and tilt, for this view alone (the
+    // copy of the panel the view paints) - kept while it stays the same, so the playhead resting on a frame draws it once
+    // and playing draws one a frame (C4-9 section 2). None drawn anew while a model is dragged - the 3D host is the drag's
+    // then, and the one a ring turns has its live picture in its layer (which is then not its own: not the one kept).
+    Q_UNUSED(at) // (modelShownAt asks the motion view, which is at `at`)
+    if (!m_panel || !m_modelPictureDrawer)
+        return;
+    for (int i = 0; i < m_panel->layers.size() && i < walked.layers.size(); ++i) {
+        const Layer &layer = m_panel->layers.at(i);
+        if (!layer.is3D() || layer.image.isNull())
+            continue;
+        const Layer::Model3D shown = modelShownAt(layer);
+        if (shown == layer.model)
+            continue;
+        TurnedPicture &kept = m_turnedPictures[layer.id];
+        if (!(kept.model == shown) || kept.own != layer.image.cacheKey()) {
+            if (m_modelDrag != ModelNone)
+                continue;
+            kept = TurnedPicture();
+            kept.model = shown;
+            kept.own = layer.image.cacheKey();
+            Layer copy = layer;
+            copy.model = shown;
+            if (m_modelPictureDrawer(&copy, *m_panel)) {
+                kept.image = copy.image;
+                kept.sharp = copy.modelSharp;
+                kept.sharpBy = copy.modelSharpBy;
+                kept.stageRect = copy.stageRect;
+                ++m_turnedDrawn;
+            }
+        }
+        if (kept.image.isNull())
+            continue; // (not drawn: its own picture, as before)
+        Layer &there = walked.layers[i];
+        there.image = kept.image;
+        there.tiles.reset();
+        there.tilesOf = 0;
+        there.modelSharp = kept.sharp;
+        there.modelSharpBy = kept.sharpBy;
+        there.stageRect = kept.stageRect;
+    }
 }
 
 QTransform DrawingCanvas::modelToWidget() const
@@ -3830,7 +3914,9 @@ void DrawingCanvas::modelPress(const QPointF &widgetPos, ModelPart part, int cor
     const Layer *layer = modelLayer();
     if (!layer || part == ModelNone)
         return;
-    m_modelStart = m_modelLive = layer->model;
+    // (Round 4F: from the model as the view shows it - turned by its keys at the playhead in a 3D scene, where the page
+    // writes the drag into the key there. Until then `= layer->model`, which this still is everywhere else.)
+    m_modelStart = m_modelLive = modelShownAt(*layer);
     m_modelCorner = corner;
     m_modelBack = backHalf;
     m_modelGrabAt = grabAt;
@@ -7700,8 +7786,9 @@ PerspectiveTool::Room DrawingCanvas::roomGuidesOf(int index) const
     const shotcam::Stage st = stage();
     if (st.frame.isEmpty())
         return room;
-    // Live while the Move tool turns or moves it; else as it is kept.
-    const Layer::Model3D m = modelLayer() == &layer ? modelNow() : layer.model;
+    // Live while the Move tool turns or moves it; else as it is kept - as the view shows it (round 4F: turned by its keys
+    // at the playhead in a 3D scene's Move tool view; until then `: layer.model`).
+    const Layer::Model3D m = modelLayer() == &layer ? modelNow() : modelShownAt(layer);
     sanko3d::View view;
     view.orbitDeg = float(m.orbit);
     view.tiltDeg = float(m.tilt);
@@ -12063,9 +12150,15 @@ const QHash<int, QRegion> *DrawingCanvas::drawingViewHidden()
             key << quint64(folder->floorOnModel ? 1 : 0) << bits(folder->cardFloor);
             for (double s : folder->surface)
                 key << bits(s);
+            key << quint64(qHash(folder->surfaceModel)); // and the model it rides (round 4F)
+            for (double s : folder->surfaceOnModel)
+                key << bits(s);
         }
         key << quint64(layer.floorOnModel ? 1 : 0) << bits(layer.cardFloor);
         for (double s : layer.surface)
+            key << bits(s);
+        key << quint64(qHash(layer.surfaceModel)); // the model it rides (round 4F)
+        for (double s : layer.surfaceOnModel)
             key << bits(s);
         if (shotcam::cardWayOf(*m_panel, layer) != shotcam::CardWay::Stands) { // and where its way was chosen (4E2b)
             const QRectF place = shotcam::wayPlaceOf(*m_panel, layer);
@@ -12878,8 +12971,10 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
         // white), after the Background layer as below; drawStage takes it from the canvas alone.
         // (In a 3D scene, where a layer's keys say how far it stands, the others are where they have walked to: 4D2.)
         std::optional<Panel> walked;
-        if (poseView && motionNow.inSet)
+        if (poseView && motionNow.inSet) {
             walked.emplace(m_panel->standingInSet(motionAt, true));
+            showTurnedModels(*walked, motionAt); // (round 4F: each 3D model at the orbit and tilt its keys give it here)
+        }
         shotcam::drawStage(painter, walked ? *walked : *m_panel,
                            depthView ? shotCameraShownState(depthCam) : shotcam::neutral(stage()), stage(),
                            T.inverted().mapRect(QRectF(event->rect())) & canvasR, m_paperColor, motionAt,

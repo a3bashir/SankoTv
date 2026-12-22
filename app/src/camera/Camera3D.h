@@ -436,9 +436,10 @@ QRectF wayPlaceOf(const Panel &panel, const Layer &layer);
 void keepWayPlace(const Panel &panel, Layer *owner);
 // The plane of `layer`'s card of depth `a` as the camera at `eye` sees it (Faces the Camera turns to it). False for a
 // card that stands, the horizon's (a = 0) and a card with no art. Placed from wayPlaceOf (round 4E2b; until then from
-// wayArtOf, the art as it is now).
+// wayArtOf, the art as it is now). `at` (round 4F): the place in the panel - On a Surface rides its model as it stands
+// there (surfaceNow); 0, the panel's start, for the checks that ask without it.
 bool cardPlaneOf(const Panel &panel, const Layer &layer, double a, const CameraState3D &eye, const World &world,
-                 CardPlane *out);
+                 CardPlane *out, double at = 0.0);
 // cardToTarget for any plane.
 bool planeToTarget(const CardPlane &plane, const CameraState3D &state, const World &world, const QRectF &target,
                    bool cover, QTransform *out);
@@ -491,5 +492,24 @@ struct ModelPlacement
 };
 ModelPlacement placementFromPhase3(double orbit, double tilt, double roll, double lens, double distance, double x,
                                    double y, double scale, const Vec3 &modelCentre, const World &world);
+// A 3D LAYER'S MODEL IN THE SET (round 4F): placementFromPhase3 from its numbers at `distance`, then as many times larger
+// and farther along its ray as its keys and its folder make it there (Layer::Model3D::setSize, setFar, which
+// Panel::modelInSet sets; 1 on a layer's own model). The one way the set, the clicks and Top View place a model.
+ModelPlacement modelPlacement(const Layer &layer, double distance, const Vec3 &modelCentre, const World &world);
+// ON A SURFACE, WHERE IT IS NOW (round 4F; Layer::surfaceModel): the ten numbers of `owner`'s surface (point, way out,
+// top's way, metres a stage pixel - as Layer::surface) at `at` of the panel - on its model as that model stands there,
+// or, its model not in the panel or not to be stood, where the click found it. True: on its model (a Lies Flat card
+// riding its model asks this - round 4F, the user's answer 4 to Figma C4-9); false: where the click found it.
+// (Until the answer: `void surfaceNow(...)`, the same numbers.)
+bool surfaceNow(const Panel &panel, const Layer &owner, double at, const World &world, double out[10]);
+// A CARD THAT LIES FLAT ON A 3D MODEL'S TOP (round 4F, the user's answer 4 to Figma C4-9: "rides the model, as a card On a
+// Surface does: it stays on that top as the model moves, turns or changes size"): its surface as Layer::surface has it -
+// the middle of its art on the floor at `floor` m (unlifted), its way out straight up, its top away from the camera, its
+// size cardMetresPerPixel - exactly where Lies Flat lays it at depth `a`. False: no art, or no depth to lie at.
+bool flatSurfaceOf(const Panel &panel, const Layer &layer, double a, const World &world, double floor, double out[10]);
+// The other way (the click, round 4F): a surface found in the set (`surface`, as Layer::surface) on the model of
+// `model` as it stands at `at`, in that model's own space (Layer::surfaceOnModel). False: the model cannot be stood.
+bool surfaceOnModel(const Panel &panel, const Layer &model, double at, const World &world, const double surface[10],
+                    double onModel[10]);
 
 } // namespace shotcam

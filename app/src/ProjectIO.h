@@ -297,8 +297,17 @@ inline constexpr int kFileVersionDepthKeys = 14;
 // with a Depth-Tested scene, a drawing's own choice or a card that does not stand is written so - an older build
 // refuses it rather than show the drawings otherwise - and one without stays the version it was. Reads 1 to 15.
 inline constexpr int kFileVersionCards = 15;
-// The newest version this build reads (MainWindow refuses a later one).
-inline constexpr int kFileVersionNewest = kFileVersionCards;
+//
+// VERSION 16 (Camera Phase 4, round 4F, 2026-12-21; Figma C4-1's plan row 4F and section 5, C4-9 section 4): a key of a
+// layer's "motion" may say "orbit" and "tilt" - a 3D model's turn in a 3D scene's set at that key, degrees added to its
+// model's own - and a drawing or folder "onSurface" may say "surfaceModel" (the id of the 3D layer of its panel it rides)
+// with "onModel" (the ten numbers of "surface" on that model as it stands in its own space); so may a "liesFlat" card
+// with a "floor" on a model's top, which rides that model (the user's answer 4 to Figma C4-9). A 2D scene reads neither.
+// Only a project with such a key or such a card is written so - an older build refuses it rather than show the model
+// unturned or the card left behind - and one without stays the version it was. Reads 1 to 16.
+inline constexpr int kFileVersionTurnKeys = 16;
+// The newest version this build reads (MainWindow refuses a later one). (Until round 4F: kFileVersionCards.)
+inline constexpr int kFileVersionNewest = kFileVersionTurnKeys;
 // The older form, for the checks' fixtures only: version 2, every layer's file the
 // whole stage, with no "origin" or "fill".
 void setWriteVersion2ForTest(bool on);

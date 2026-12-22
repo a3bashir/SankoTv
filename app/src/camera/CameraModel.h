@@ -342,9 +342,15 @@ struct LayerPose
     double rotation = 0.0;     // degrees, clockwise, about the pivot
     double scale = 1.0;        // one size for both directions, about the pivot (1 = as drawn)
     double opacity = 1.0;      // 0 .. 1, the Layers panel's slider
+    // A 3D MODEL'S TURN IN A 3D SCENE'S SET (round 4F, 2026-12-21; Figma C4-1's plan row 4F: "add the turn, rather than a
+    // second kind of key, so a 3D model and a drawing animate the same way"): degrees added to its model's own orbit and
+    // tilt (Layer::Model3D) at this pose - its roll is `rotation` and its size in the set `scale` (Panel::modelInSet).
+    // 0 for every other layer, and read in 3D scenes only, as a key's distance is.
+    double orbit = 0.0, tilt = 0.0;
     bool operator==(const LayerPose &o) const
     {
-        return dx == o.dx && dy == o.dy && rotation == o.rotation && scale == o.scale && opacity == o.opacity;
+        return dx == o.dx && dy == o.dy && rotation == o.rotation && scale == o.scale && opacity == o.opacity
+            && orbit == o.orbit && tilt == o.tilt;
     }
     bool operator!=(const LayerPose &o) const { return !(*this == o); }
 };
@@ -397,7 +403,19 @@ inline LayerPose poseBetween(const LayerPose &a, const LayerPose &b, double w, d
         ? (w < 1.0 ? a.scale : b.scale)
         : std::exp(std::log(a.scale) + (std::log(b.scale) - std::log(a.scale)) * w);
     p.opacity = a.opacity + (b.opacity - a.opacity) * w;
+    // A 3D model's turn (round 4F): in a straight line on w, in the degrees as typed - as `rotation` and the camera's roll
+    // (0 to 360 turns once round).
+    p.orbit = a.orbit + (b.orbit - a.orbit) * w;
+    p.tilt = a.tilt + (b.tilt - a.tilt) * w;
     return p;
+}
+// Whether any key holds a 3D model's orbit or tilt (round 4F): what the file version and the fingerprints follow.
+inline bool keysTurnModel(const QVector<LayerKey> &keys)
+{
+    for (const LayerKey &k : keys)
+        if (k.pose.orbit != 0.0 || k.pose.tilt != 0.0)
+            return true;
+    return false;
 }
 
 // The keys sorted by time, and the two that `at` is between (null: at or past the first or the last key, which is then

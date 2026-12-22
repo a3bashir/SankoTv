@@ -615,6 +615,15 @@ public:
     int importDroppedModels(const QStringList &paths);
     static bool isModelFile(const QString &path); // by its ending: .glb, .gltf, .obj
     double modelNumber(ModelNumber which) const;          // what the active 3D layer has (Distance: per cent)
+    // A 3D MODEL'S TURN KEYS (round 4F; the user's answers 1 and 3 to Figma C4-9, 2026-12-21). In a 3D scene, with the 3D
+    // layer's Animate on (modelTurnKeyed), a drag on the green ring, the red band or the blue circle - and Orbit, Tilt or
+    // Roll typed in the 3D bar - make or update its key at the playhead: one undo step "Turn 3D Model", one diamond on its
+    // LAYER row. The key holds the turn ON TOP of the model's own angle: its orbit and tilt added, the blue circle's roll
+    // its Rotate (the Move box's turn handle's number), turned about the model's middle so it stays where it stands. The
+    // bar's Orbit, Tilt and Roll show the turn at the playhead (its own angle and its keys' together). Animate off, or a
+    // 2D scene: the model's own angle in every frame, as before.
+    bool modelTurnKeyed() const;
+    bool turnModelKeyAtPlayhead(double orbitBy, double tiltBy, double rollBy, const QString &undoText);
     // The keys of the gizmo's size (the user's answer 5): Insert, and [ / ] (-1 / +1). True when the
     // key was the gizmo's - only with the Move tool on a 3D layer, [ and ] only in Gizmo Resize mode.
     bool gizmoResizeKey();
@@ -1529,9 +1538,11 @@ private:
     SurfacePick m_surfacePick;
     void cardSurfacePicked(const QPointF &fromCentre);
     // The card's way set on the layer `layerId` of `panel` (and, `everyPanel`, of its name in the scene's other panels):
-    // one undo step and the grey note. `surface`: On a Surface's ten numbers, `surfaceOn` the model's name.
+    // one undo step and the grey note. `surface`: On a Surface's ten numbers, `surfaceOn` the model's name. Round 4F: the
+    // model the card rides - `surfaceModel` its layer's id in `panel`, `onModel` the ten numbers on it (Layer::surfaceOnModel);
+    // none: it stays where the click found it. (The two names by value: they come from the very layers it writes to.)
     void applyCardWay(Panel *panel, const QString &layerId, int way, bool everyPanel, const double *surface = nullptr,
-                      const QString &surfaceOn = QString());
+                      QString surfaceOn = QString(), QString surfaceModel = QString(), const double *onModel = nullptr);
     QPointer<QWidget> m_easePopover; // the five eases on a move's mark (batch E), while open
     std::function<QColor(const QColor &)> m_sceneColorPickForTest; // Custom...'s picker, in the gate
     ZoomToolbar *m_zoomToolbar = nullptr; // custom-painted view controls
@@ -1882,6 +1893,18 @@ private:
     bool m_modelLiveOpen = false, m_modelLiveFailed = false;
     int m_modelDragPart = 0;
     Layer::Model3D m_modelShown; // the model the layer's picture was last drawn for, live
+    // A ring drag that makes the key at the playhead (round 4F, modelTurnKeyed at its press): the model as the view showed
+    // it then (the drag's start). While it goes on, the layer's key there is the drag's (live, from m_modelBefore's) and its
+    // picture is drawn at the orbit and tilt now; its own model is left as it is.
+    bool m_modelKeyed = false;
+    Layer::Model3D m_modelKeyStart;
+    // The turn a keyed drag has made of m_modelKeyStart so far: degrees of orbit and tilt added, and of roll (the ring
+    // being dragged as it went round, unwrapped - DrawingCanvas::modelSwept).
+    void modelKeyDeltas(const Layer::Model3D &live, double *orbitBy, double *tiltBy, double *rollBy) const;
+    // That turn written into the key at the playhead of `panel`'s layer (made there if it has none): its orbit and tilt
+    // added, its Rotate less the roll - its move changed so the model's middle stays where it stands. No undo step.
+    bool writeModelTurnKey(Panel *panel, int layerIndex, double orbitBy, double tiltBy, double rollBy);
+    void endModelKeyLive(const Layer::Model3D &made, bool cancelled);
     void beginModelLive();
     void showModelLive(const Layer::Model3D &live, bool sight, bool sightNow = false);
     void endModelLive(const Layer::Model3D &start, const Layer::Model3D &made, const QString &undoText, bool cancelled);

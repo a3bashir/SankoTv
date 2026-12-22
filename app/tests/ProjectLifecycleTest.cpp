@@ -48802,10 +48802,11 @@ void run3bPass(const QString &scratch)
               // this line read kFileVersionNewest == kFileVersionCamera3D; and the camera path's 13 since round 4D,
               // 2026-12-17 - until then kFileVersionNewest == kFileVersionCameraTarget; and a key's depth's 14 since round
               // 4D2, 2026-12-17 - until then kFileVersionNewest == kFileVersionCameraPath; and the cards' 15 since round 4E,
-              // 2026-12-19 - until then kFileVersionNewest == kFileVersionDepthKeys; a project with a 3D layer, no
-              // group's motion and no 3D scene stays 9.)
+              // 2026-12-19 - until then kFileVersionNewest == kFileVersionDepthKeys; and a 3D model's turn keys' and
+              // riding cards' 16 since round 4F, 2026-12-21 - until then kFileVersionNewest == kFileVersionCards; a
+              // project with a 3D layer, no group's motion and no 3D scene stays 9.)
               saved && root.value(QStringLiteral("version")).toInt() == 9 && ProjectIO::kFileVersion3DLayers == 9
-                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCards && ProjectIO::kFileVersionCycles == 8
+                  && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionTurnKeys && ProjectIO::kFileVersionCycles == 8
                   && entry.value(QStringLiteral("type")).toString() == QLatin1String("model3d")
                   && model.value(QStringLiteral("file")).toString() == QLatin1String("Room_assets/models/sanko_room/sanko_room.glb")
                   && model.value(QStringLiteral("orbit")).toDouble(-1) == 0.0 && model.value(QStringLiteral("tilt")).toDouble(-1) == 0.0
@@ -59573,8 +59574,9 @@ void runGroupAnimPass(const QString &scratch)
     // newest - until then the line below read kFileVersionNewest == kFileVersionCamera3D - and since round 4D, 2026-12-17,
     // the camera path's 13, the newest - until then kFileVersionNewest == kFileVersionCameraTarget - and since round 4D2,
     // the same day, a key's depth's 14 - until then kFileVersionNewest == kFileVersionCameraPath - and since round 4E,
-    // 2026-12-19, the cards' 15, the newest - until then kFileVersionNewest == kFileVersionDepthKeys: this project has
-    // none of the five, so 10.)
+    // 2026-12-19, the cards' 15 - until then kFileVersionNewest == kFileVersionDepthKeys - and since round 4F, 2026-12-21,
+    // a 3D model's turn keys' and riding cards' 16, the newest - until then kFileVersionNewest == kFileVersionCards: this
+    // project has none of the six, so 10.)
     {
         const QString saved = dir + QStringLiteral("/Saved.sankotv");
         const bool ok = rp->window.saveProjectForTest(saved);
@@ -59583,10 +59585,10 @@ void runGroupAnimPass(const QString &scratch)
         const QHash<QString, QJsonObject> objects = lmui::layerObjects(root);
         const QJsonObject motion = objects.value(QStringLiteral("Ball")).value(QStringLiteral("motion")).toObject();
         const bool written = ok && root.value(QStringLiteral("version")).toInt() == 10
-            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionCards
+            && ProjectIO::kFileVersionGroupMotion == 10 && ProjectIO::kFileVersionNewest == ProjectIO::kFileVersionTurnKeys
             && ProjectIO::kFileVersionCamera3D == 11 && ProjectIO::kFileVersionCameraTarget == 12
             && ProjectIO::kFileVersionCameraPath == 13 && ProjectIO::kFileVersionDepthKeys == 14
-            && ProjectIO::kFileVersionCards == 15
+            && ProjectIO::kFileVersionCards == 15 && ProjectIO::kFileVersionTurnKeys == 16
             && ProjectIO::kFileVersionGroupMotion > ProjectIO::kFileVersion3DLayers
             && motion.value(QStringLiteral("animate")).toBool() && motion.value(QStringLiteral("keys")).toArray().size() == 2
             && !objects.value(QStringLiteral("Kite")).contains(QStringLiteral("motion"));
@@ -72222,7 +72224,15 @@ void run4eCardsPass(const QString &scratch)
         bool surfaceSame = surface.size() == 10;
         for (int i = 0; surfaceSame && i < 10; ++i)
             surfaceSame = surface.at(i).toDouble() == fxWas.surface[i];
-        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 15
+        // ROUND 4F, 2026-12-21, ON PURPOSE: FX, put on the statue's face by a click, now rides the statue ("surfaceModel",
+        // "onModel"), so the file is version 16. Until then this line read `root.value(QStringLiteral("version")).toInt()
+        // == 15` and the check's name "THE FILE: version 15 with ..."; version 15 itself is the control below this check
+        // (FX on the face without its model).
+        const QString statueId = indexOf("Statue") >= 0 ? panel->layers.at(indexOf("Statue")).id : QString();
+        const bool rides = !statueId.isEmpty() && fxWas.surfaceModel == statueId
+            && objects.value(QStringLiteral("FX")).value(QStringLiteral("surfaceModel")).toString() == statueId
+            && objects.value(QStringLiteral("FX")).value(QStringLiteral("onModel")).toArray().size() == 10;
+        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 16 && rides
             && objects.value(QStringLiteral("FX")).value(QStringLiteral("card")).toString() == QLatin1String("onSurface")
             && surfaceSame
             && objects.value(QStringLiteral("Sign")).value(QStringLiteral("card")).toString() == QLatin1String("liesFlat")
@@ -72241,19 +72251,47 @@ void run4eCardsPass(const QString &scratch)
             const Layer &fx = panel->layers.at(indexOf("FX")), &sign = panel->layers.at(indexOf("Sign"));
             readBack = fx.cardWay == 3 && std::equal(fx.surface, fx.surface + 10, fxWas.surface) && sign.cardWay == 1
                 && sign.floorOnModel && sign.cardFloor == signWas.cardFloor && panel->layers.at(indexOf("Hero")).cardWay == 2
-                && panel->layers.at(indexOf("Wall")).cardWay == 0;
+                && panel->layers.at(indexOf("Wall")).cardWay == 0 && fx.surfaceModel == statueId
+                && std::equal(fx.surfaceOnModel, fx.surfaceOnModel + 10, fxWas.surfaceOnModel);
         }
-        check(QStringLiteral("(l4e-17) THE FILE: version 15 with \"card\": \"onSurface\" and its ten numbers on FX, \"liesFlat\" "
-                             "and the floor found on the Sign, \"facesCamera\" on Hero, none on the standing Wall or the statue; "
-                             "it opens again with every card as it was"),
+        // (Until round 4F the name read "(l4e-17) THE FILE: version 15 with \"card\": \"onSurface\" and its ten numbers on
+        // FX, \"liesFlat\" and the floor found on the Sign, \"facesCamera\" on Hero, none on the standing Wall or the statue;
+        // it opens again with every card as it was".)
+        check(QStringLiteral("(l4e-17) THE FILE: version 16 (round 4F: FX rides the statue, \"surfaceModel\" and \"onModel\") "
+                             "with \"card\": \"onSurface\" and its ten numbers on FX, \"liesFlat\" and the floor found on the "
+                             "Sign, \"facesCamera\" on Hero, none on the standing Wall or the statue; it opens again with every "
+                             "card as it was, FX riding the statue"),
               written && readBack,
-              QStringLiteral("saved %1, version %2, FX '%3' (surface same %4), Sign '%5' floor %6, Hero '%7'; reopened %8, read "
-                             "back %9")
+              QStringLiteral("saved %1, version %2, rides %10, FX '%3' (surface same %4), Sign '%5' floor %6, Hero '%7'; reopened "
+                             "%8, read back %9")
                   .arg(ok).arg(root.value(QStringLiteral("version")).toInt())
                   .arg(objects.value(QStringLiteral("FX")).value(QStringLiteral("card")).toString()).arg(surfaceSame)
                   .arg(objects.value(QStringLiteral("Sign")).value(QStringLiteral("card")).toString())
                   .arg(objects.value(QStringLiteral("Sign")).value(QStringLiteral("floor")).toDouble())
-                  .arg(objects.value(QStringLiteral("Hero")).value(QStringLiteral("card")).toString()).arg(reopened).arg(readBack));
+                  .arg(objects.value(QStringLiteral("Hero")).value(QStringLiteral("card")).toString()).arg(reopened).arg(readBack)
+                  .arg(rides));
+        // ROUND 4F's control: FX on the face without its model (as a card of round 4E) is version 15 and says no model.
+        {
+            const int fxNow = indexOf("FX");
+            const QString keptModel = fxNow >= 0 ? panel->layers.at(fxNow).surfaceModel : QString();
+            if (fxNow >= 0)
+                panel->layers[fxNow].surfaceModel.clear();
+            const QString unridden = dir + QStringLiteral("/Unridden.sankotv");
+            const bool unriddenOk = rp->window.saveProjectForTest(unridden);
+            pump(200);
+            const QJsonObject unriddenRoot = lmui::manifestOf(unridden);
+            const QJsonObject fxObj = firstPanel(unriddenRoot).value(QStringLiteral("FX"));
+            if (fxNow >= 0)
+                panel->layers[fxNow].surfaceModel = keptModel;
+            check(QStringLiteral("(l4e-17) control (round 4F): FX on the statue's face riding no model is version 15, its "
+                                 "\"card\": \"onSurface\" with no \"surfaceModel\" or \"onModel\""),
+                  fxNow >= 0 && !keptModel.isEmpty() && unriddenOk && unriddenRoot.value(QStringLiteral("version")).toInt() == 15
+                      && fxObj.value(QStringLiteral("card")).toString() == QLatin1String("onSurface")
+                      && !fxObj.contains(QStringLiteral("surfaceModel")) && !fxObj.contains(QStringLiteral("onModel")),
+                  QStringLiteral("FX at %1, its model '%2', saved %3, version %4, keys '%5'")
+                      .arg(fxNow).arg(keptModel).arg(unriddenOk).arg(unriddenRoot.value(QStringLiteral("version")).toInt())
+                      .arg(fxObj.keys().join(QLatin1Char(','))));
+        }
         // The odd file: FX's surface one number short, Hero's way a word it does not know, the Sign's floor a word.
         QJsonObject odd = root;
         QJsonArray scenesArray = odd.value(QStringLiteral("scenes")).toArray();
@@ -76272,7 +76310,10 @@ void run4e2bWaysPass(const QString &scratch)
         const QJsonObject root = lmui::manifestOf(saved);
         const QHash<QString, QJsonObject> objects = firstPanel(root);
         const QJsonArray place = objects.value(QStringLiteral("FX")).value(QStringLiteral("wayArt")).toArray();
-        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 15 && place.size() == 4
+        // ROUND 4F, 2026-12-21, ON PURPOSE: FX put on the statue's front now rides the statue, so the file is version 16;
+        // until then this line read `root.value(QStringLiteral("version")).toInt() == 15` (its "wayArt" is still the
+        // version-15 word: an older build reads past it). Version 15 without a model: (l4e-17)'s round-4F control.
+        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 16 && place.size() == 4
             && place.at(0).toDouble() == 560.0 && place.at(1).toDouble() == 200.0 && place.at(2).toDouble() == 160.0
             && place.at(3).toDouble() == 240.0 && !objects.value(QStringLiteral("Hero")).contains(QStringLiteral("wayArt"))
             && !objects.value(QStringLiteral("Wall")).contains(QStringLiteral("wayArt"));
@@ -76293,10 +76334,11 @@ void run4e2bWaysPass(const QString &scratch)
                            .arg(fx.cardWay).arg(fx.wayArtSet).arg(fx.wayArt.x()).arg(fx.wayArt.y()).arg(fx.wayArt.width())
                            .arg(fx.wayArt.height()).arg(vecText(plane.origin));
         }
+        // (Until round 4F the name read "... art is saved (version 15) with \"wayArt\": ...".)
         check(QStringLiteral("(l4e2b-file) THE KEPT PLACE IN THE FILE: FX put on the statue's front and drawn on beyond its "
-                             "art is saved (version 15) with \"wayArt\": [560, 200, 160, 240], its art's box when its way was "
-                             "chosen, and none on the standing Hero and Wall; it opens again with that place and the same "
-                             "plane"),
+                             "art is saved (version 16 since round 4F: FX rides the statue) with \"wayArt\": [560, 200, 160, "
+                             "240], its art's box when its way was chosen, and none on the standing Hero and Wall; it opens "
+                             "again with that place and the same plane"),
               pressed && written && reopened && readBack,
               QStringLiteral("On a Surface %1, saved %2, version %3, FX's \"wayArt\" %4; reopened %5: %6 (kept plane %7)")
                   .arg(pressed).arg(ok).arg(root.value(QStringLiteral("version")).toInt()).arg(placeText).arg(reopened)
@@ -77356,6 +77398,1750 @@ void runMake4e1bCopy()
     ok = ok && back.scenes.size() == 2;
     qDeleteAll(back.scenes);
     out() << "MAKE4E1B: " << (ok ? "made " : "NOT made ") << path << " (file version "
+          << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
+    if (rp->ok)
+        rp->window.markCleanForTest();
+    rig.reset();
+    host.close();
+}
+
+// ==== ROUND 4F (2026-12-21; Figma C4-1's plan row 4F, C4-6 section 4 and C4-9 section 4; the user's words a, b and c of
+// 2026-12-21): a 3D model's turn and size in the set from its LAYER row's keys, a moving folder carrying its models, a card
+// On a Surface riding its model, the file's version 16.
+namespace l4f {
+// A 3D model on the paper: the pixels of `picture` that differ from `ground` (the same frame without it) by more than 12
+// in a channel - how many, their box, their middle, and how the top leans (its upper half's mean column less its lower
+// half's: > 0 leaning right at the top).
+struct Shape
+{
+    int n = 0;
+    QRectF box;
+    QPointF centre;
+    double lean = 0.0;
+    QVector<bool> mask;
+    QSize size;
+};
+Shape shapeOf(const QImage &picture, const QImage &ground)
+{
+    Shape s;
+    s.size = picture.size();
+    if (l4e::differing(picture, ground, 12, &s.mask) <= 0)
+        return s;
+    const int w = picture.width(), h = picture.height();
+    double sx = 0.0, sy = 0.0;
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c)
+            if (s.mask.at(r * w + c)) {
+                ++s.n;
+                sx += c + 0.5;
+                sy += r + 0.5;
+                x0 = qMin(x0, c);
+                x1 = qMax(x1, c);
+                y0 = qMin(y0, r);
+                y1 = qMax(y1, r);
+            }
+    s.centre = QPointF(sx / s.n, sy / s.n);
+    s.box = QRectF(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    double ux = 0.0, lx = 0.0;
+    int un = 0, ln = 0;
+    for (int r = 0; r < h; ++r)
+        for (int c = 0; c < w; ++c)
+            if (s.mask.at(r * w + c)) {
+                if (r + 0.5 < s.centre.y()) {
+                    ux += c + 0.5;
+                    ++un;
+                } else {
+                    lx += c + 0.5;
+                    ++ln;
+                }
+            }
+    s.lean = un > 0 && ln > 0 ? ux / un - lx / ln : 0.0;
+    return s;
+}
+// `shape`'s pixels taken through `t` (frame px to frame px) - the Move tool's way of posing a picture - as a mask.
+QVector<bool> movedMask(const Shape &shape, const QTransform &t)
+{
+    const int w = shape.size.width(), h = shape.size.height();
+    QImage src(shape.size, QImage::Format_ARGB32_Premultiplied);
+    src.fill(Qt::black);
+    for (int r = 0; r < h; ++r) {
+        QRgb *line = reinterpret_cast<QRgb *>(src.scanLine(r));
+        for (int c = 0; c < w; ++c)
+            if (shape.mask.at(r * w + c))
+                line[c] = qRgb(255, 255, 255);
+    }
+    QImage dst(shape.size, QImage::Format_ARGB32_Premultiplied);
+    dst.fill(Qt::black);
+    {
+        QPainter p(&dst);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.setTransform(t);
+        p.drawImage(0, 0, src);
+    }
+    QVector<bool> moved(w * h, false);
+    for (int r = 0; r < h; ++r) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(dst.constScanLine(r));
+        for (int c = 0; c < w; ++c)
+            moved[r * w + c] = qRed(line[c]) >= 128;
+    }
+    return moved;
+}
+// How much two masks of one size share: the pixels in both over the pixels in either.
+double sharing(const QVector<bool> &a, const QVector<bool> &b)
+{
+    if (a.size() != b.size() || a.isEmpty())
+        return -1.0;
+    int both = 0, either = 0;
+    for (int i = 0; i < a.size(); ++i) {
+        both += a.at(i) && b.at(i);
+        either += a.at(i) || b.at(i);
+    }
+    return either > 0 ? double(both) / either : 0.0;
+}
+// A key at `at` of the panel (0 its first frame, 1 its end): moved, turned, sized, a 3D model's orbit and tilt, how far
+// it stands (0: not said), Linear.
+shotcam::LayerKey key(double at, double dx = 0.0, double dy = 0.0, double rotation = 0.0, double scale = 1.0,
+                      double orbit = 0.0, double tilt = 0.0, double depth = 0.0)
+{
+    shotcam::LayerKey k;
+    k.at = at;
+    k.pose.dx = dx;
+    k.pose.dy = dy;
+    k.pose.rotation = rotation;
+    k.pose.scale = scale;
+    k.pose.orbit = orbit;
+    k.pose.tilt = tilt;
+    k.depth = depth;
+    k.ease = shotcam::Ease::Linear;
+    return k;
+}
+} // namespace l4f
+
+void run4fPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e;
+    using shotcam::Vec3;
+    out() << "--- (l4f) round 4F: a 3D model's turn and size keys in the set, a folder carrying its models, a card riding "
+             "its model, the file ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4f");
+    const QString project = l4e::writeSet(dir, true);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance(); // (as (l4e)'s: the 3D drawing's host, fresh)
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *moveBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolMove")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    auto finish = [&] {
+        if (rp->ok) {
+            rp->storyboard->setPointerDeviceForTest(-1);
+            rp->window.markCleanForTest();
+        }
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    if (!wrote || !stack || !scene || scene->panels.size() != 2 || !camBtn || !moveBtn || !switch3D) {
+        check(QStringLiteral("(l4f) the set opens, with the statue's file, the Camera and Move tools and the Camera bar's 3D "
+                             "switch"),
+              false, QStringLiteral("figure %1, rig %2, scene %3, switch %4").arg(wrote).arg(rp->ok).arg(scene != nullptr)
+                         .arg(switch3D != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    DrawingCanvas *canvas = rp->canvas;
+    const int fps = 24;
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    Panel *panel = scene->panels.at(0);
+    auto indexIn = [](const Panel *p, const char *name) {
+        for (int i = 0; p && i < p->layers.size(); ++i)
+            if (p->layers.at(i).name == QLatin1String(name))
+                return i;
+        return -1;
+    };
+    auto indexOf = [&](const char *name) { return indexIn(panel, name); };
+    auto stepText = [&] { return stack->index() > 0 ? stack->text(stack->index() - 1) : QString(); };
+    // Panel `index` of scene 1 at its frame `frame`: exported (its film), and previewed (the preview's drawShot).
+    auto shotAt = [&](int frame, int index = 0) {
+        const Panel *p = scene->panels.at(index);
+        return shotcam::renderShot(*p, shotcam::evaluateAtPanel(*scene, index, frame, fps, 0), p->stage(), p->stage().frame,
+                                   shotcam::panelAt(frame, 24))
+            .convertToFormat(QImage::Format_RGB32);
+    };
+    auto previewedAt = [&](int frame, int index = 0) {
+        const Panel *p = scene->panels.at(index);
+        QImage image(p->stage().frame, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        shotcam::drawShot(painter, *p, p->stage(), shotcam::evaluateAtPanel(*scene, index, frame, fps, 0),
+                          QRectF(QPointF(0.0, 0.0), QSizeF(image.size())), false, shotcam::panelAt(frame, 24));
+        painter.end();
+        return image.convertToFormat(QImage::Format_RGB32);
+    };
+    // A pen tap on the canvas through the window system, and a frame point - its pixels from its centre - there (as
+    // (l4e2b)'s).
+    auto penTap = [&](const QPointF &at) {
+        l4e2::pen(canvas, at, Qt::NoButton);
+        l4e2::pen(canvas, at, Qt::LeftButton);
+        l4e2::pen(canvas, at, Qt::NoButton);
+        settle();
+    };
+    auto onCanvas = [&](const QPointF &fromCentre) {
+        const QPolygonF q = canvas->shotCameraQuadForTest();
+        if (q.size() < 4)
+            return QPointF();
+        const QPointF centre = (q.at(0) + q.at(1) + q.at(2) + q.at(3)) / 4.0;
+        return centre + (q.at(1) - q.at(0)) * (fromCentre.x() / l3::kFrame.width())
+            + (q.at(3) - q.at(0)) * (fromCentre.y() / l3::kFrame.height());
+    };
+    // A layer's row in the Layers panel, scrolled into view, its name chosen with the pen; its Depth popover opened by its
+    // badge the pen's way, a Card button pressed the pen's way (as (l4e2b)'s).
+    auto rowName = [&](int index) -> QLabel * {
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0)
+                row = f;
+        if (!row)
+            return nullptr;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        return row->findChild<QLabel *>(QStringLiteral("layerName"));
+    };
+    auto select = [&](int index) {
+        if (QLabel *name = rowName(index))
+            l3k::penClick(name, QPointF(qMin(12.0, name->width() / 2.0), name->height() / 2.0));
+        settle();
+        return panel->activeLayerIndex == index;
+    };
+    auto popover = [&]() -> LayerDepthPopover * {
+        LayerDepthPopover *p = rp->storyboard->depthPopoverForTest();
+        return p && p->isVisible() ? p : nullptr;
+    };
+    auto openByBadge = [&](int index) -> LayerDepthPopover * {
+        rowName(index);
+        QPushButton *b = dppins::badgeOf(rp->storyboard, index);
+        if (!b)
+            return nullptr;
+        l3k::penClick(b, QPointF(b->rect().center()));
+        l3k::until([&] { return popover() != nullptr; }, 60);
+        pump(60);
+        return popover();
+    };
+    auto pressCard = [&](int way) {
+        LayerDepthPopover *p = popover();
+        QAbstractButton *b = p ? p->cardButtonForTest(way) : nullptr;
+        if (!b)
+            return false;
+        l3k::penClick(b, QPointF(b->rect().center()));
+        settle();
+        return true;
+    };
+    // On a Surface, the user's way: FX's badge, the "every panel" box as `every` asks, On a Surface, a press on the
+    // statue's front (the frame's pixels (20, 30) from its centre, as (l4e-15)'s).
+    auto putFxOnStatue = [&](bool every) {
+        LayerDepthPopover *pop = openByBadge(indexOf("FX"));
+        if (!pop)
+            return false;
+        if (pop->everyPanel() != every)
+            if (auto *box = pop->findChild<QAbstractButton *>(QStringLiteral("layerDepthEvery")))
+                l3k::penClick(box, QPointF(box->rect().center()));
+        settle();
+        const bool asked = popover() && popover()->everyPanel() == every;
+        const bool pressed = pressCard(3);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        penTap(onCanvas(QPointF(20.0, 30.0)));
+        return asked && pressed && panel->layers.at(indexOf("FX")).cardWay == 3;
+    };
+    auto vecText = [](const Vec3 &v) {
+        return QStringLiteral("(%1, %2, %3)").arg(v.x, 0, 'f', 5).arg(v.y, 0, 'f', 5).arg(v.z, 0, 'f', 5);
+    };
+    auto ptText = [](const QPointF &p) { return QStringLiteral("(%1, %2)").arg(p.x(), 0, 'f', 1).arg(p.y(), 0, 'f', 1); };
+
+    // THE SET (as (l4e2b)'s): the Camera tool and the frame in view, scene 1 switched to 3D with the Camera bar's switch,
+    // the statue imported into panel 1 at its real size, 5 m away, just above the paper.
+    press(camBtn);
+    {
+        const QSize fr = panel->stage().frame;
+        const double scale = qMin(0.6 * canvas->width() / fr.width(), 0.7 * canvas->height() / fr.height());
+        canvas->placeViewForTest(scale, panel->stage().frameCentre(), QPointF(canvas->width() / 2.0, canvas->height() / 2.0));
+    }
+    press(switch3D);
+    bool set = scene->camera.is3D && rp->storyboard->importModelFile(figure);
+    pump(300);
+    if (set)
+        panel->layers[panel->activeLayerIndex].name = QStringLiteral("Statue");
+    rp->storyboard->rebuildLayerPanelForTest();
+    settle();
+    const shotcam::CameraState s0 = shotcam::evaluateAtPanel(*scene, 0, 0, fps, 0);
+    const shotcam::World world = s0.view3D ? s0.view3D->world : shotcam::World();
+    set = set && s0.view3D && indexOf("Statue") == 1 && indexOf("FX") == 3 && panel->layers.at(1).is3D();
+    check(QStringLiteral("(l4f) the set is made: scene 1 switched to the 3D camera, the statue 5 m away in panel 1 below the "
+                         "Wall, FX, Hero and the Sign"),
+          set, QStringLiteral("statue %1, FX %2, 3D %3").arg(indexOf("Statue")).arg(indexOf("FX")).arg(s0.view3D != nullptr));
+    if (!set) {
+        finish();
+        return;
+    }
+    auto statue = [&]() -> Layer & { return panel->layers[indexOf("Statue")]; };
+    auto atRest = [&] {
+        Layer &s = statue();
+        s.keys.clear();
+        s.animate = false;
+    };
+    // The statue alone on the paper: the cards hidden (FX comes back for the riding card).
+    for (const char *name : {"Wall", "FX", "Hero", "Sign"})
+        if (indexOf(name) >= 0)
+            panel->layers[indexOf(name)].visible = false;
+    const QSize fs = panel->stage().frame;
+    const QPointF toFrame = panel->stage().frameCentre() - QPointF(fs.width() / 2.0, fs.height() / 2.0); // stage px less
+    statue().visible = false;
+    const QImage ground = shotAt(0);
+    statue().visible = true;
+    auto shapeAt = [&](int frame) { return l4f::shapeOf(shotAt(frame), ground); };
+    // Its keys' motion centre: its model's middle (c0 + its x and y, frame px as Layer::pivot), so its own turn and size
+    // leave it where it stands.
+    auto middleOf = [&]() {
+        return panel->stage().frameCentre() + QPointF(statue().model.x, statue().model.y) - QPointF(panel->frameAt());
+    };
+    statue().pivot = middleOf();
+    const QPointF pivotF = panel->pivotOnStage(statue()) - toFrame; // frame px
+    const l4f::Shape still = shapeAt(0);
+    auto poseOf = [](double dx, double rotation, double scale) {
+        shotcam::LayerPose p;
+        p.dx = dx;
+        p.rotation = rotation;
+        p.scale = scale;
+        return p;
+    };
+    // Where the model stands in the set at `at`: its centre, turn and size (as Camera3D's standsAt).
+    auto placementAt = [&](const Layer &layer, double at) {
+        Layer there = layer;
+        there.model = panel->modelInSet(layer, at);
+        return shotcam::modelPlacement(there, layer3d::modelDistance(there, world.frame.toSize()), Vec3(), world);
+    };
+
+    // ---- (l4f-1) A ROTATE KEY TURNS THE MODEL IN THE SET AS THE MOVE TOOL TURNS ITS PICTURE (the user's word a; C4-9
+    // section 4: the key's Rotate rolls the model about the line from the camera through its centre).
+    {
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 0.0, 0.0, 30.0), l4f::key(0.75, 0.0, 0.0, 0.0, 1.5)};
+        const l4f::Shape turned = shapeAt(12), grown = shapeAt(18), first = shapeAt(0);
+        const double withPlus = l4f::sharing(turned.mask, l4f::movedMask(still, layerPoseTransform(pivotF, poseOf(0, 30, 1))));
+        const double withMinus = l4f::sharing(turned.mask, l4f::movedMask(still, layerPoseTransform(pivotF, poseOf(0, -30, 1))));
+        const double atFirst = l4f::sharing(first.mask, still.mask);
+        check(QStringLiteral("(l4f-1) A 3D MODEL'S ROTATE KEY TURNS IT IN THE SET AS THE MOVE TOOL TURNS ITS PICTURE: the "
+                             "Statue's key at frame 12 turned 30 degrees - the frame shows it turned clockwise about its "
+                             "pivot, its top leaning right: its pixels are frame 0's turned so (shared over 0.85), and not "
+                             "turned the other way"),
+              still.n > 20000 && withPlus > 0.85 && withPlus > withMinus + 0.2 && turned.lean > 20.0
+                  && std::abs(still.lean) < 3.0,
+              QStringLiteral("statue %1 px at frame 0 (lean %2); at frame 12 shared with frame 0 turned +30: %3, turned -30: %4; "
+                             "lean %5")
+                  .arg(still.n).arg(still.lean, 0, 'f', 1).arg(withPlus, 0, 'f', 3).arg(withMinus, 0, 'f', 3)
+                  .arg(turned.lean, 0, 'f', 1));
+        check(QStringLiteral("(l4f-1) control: at frame 0, its first key unturned, the frame is as it was without keys (shared "
+                             "over 0.98)"),
+              atFirst > 0.98, QStringLiteral("shared %1").arg(atFirst, 0, 'f', 4));
+        // ---- (l4f-2) A SIZE KEY GROWS IT IN THE SET.
+        const double tall = still.box.height() > 0.0 ? grown.box.height() / still.box.height() : 0.0;
+        const double withBig = l4f::sharing(grown.mask, l4f::movedMask(still, layerPoseTransform(pivotF, poseOf(0, 0, 1.5))));
+        check(QStringLiteral("(l4f-2) A 3D MODEL'S SIZE KEY GROWS IT IN THE SET: at frame 18, its key half as large again, the "
+                             "frame shows it half as tall again (1.5 within 5 %) about its pivot, its pixels frame 0's grown "
+                             "so (shared over 0.85)"),
+              std::abs(tall - 1.5) < 0.075 && withBig > 0.85,
+              QStringLiteral("height %1 px at frame 0, %2 at frame 18: x %3; shared with frame 0 grown 1.5: %4")
+                  .arg(still.box.height()).arg(grown.box.height()).arg(tall, 0, 'f', 3).arg(withBig, 0, 'f', 3));
+        const Layer::Model3D m12 = panel->modelInSet(s, 0.5), m18 = panel->modelInSet(s, 0.75);
+        check(QStringLiteral("(l4f-2) its numbers: at frame 12 its roll 30 degrees less (the key's Rotate), its place and size "
+                             "kept (turned about its own middle); at frame 18 its size in the set 1.5, its roll back"),
+              std::abs(m12.roll - (s.model.roll - 30.0)) < 1e-9 && std::abs(m12.x - s.model.x) < 0.75
+                  && std::abs(m12.y - s.model.y) < 0.75 && m12.setSize == 1.0 && std::abs(m18.setSize - 1.5) < 1e-12
+                  && std::abs(m18.roll - s.model.roll) < 1e-9 && m18.setFar == 1.0,
+              QStringLiteral("frame 12: roll %1 (own %2), place %3, %4 (own %5, %6), size %7; frame 18: size %8, roll %9")
+                  .arg(m12.roll).arg(s.model.roll).arg(m12.x).arg(m12.y).arg(s.model.x).arg(s.model.y).arg(m12.setSize)
+                  .arg(m18.setSize).arg(m18.roll));
+        atRest();
+    }
+
+    // ---- (l4f-3) ORBIT AND TILT KEYS, BY THE DEGREES TYPED (C4-9's question 1 asks how the rings make them; the keys
+    // themselves are built: Linear here, the number typed, never the shortest way).
+    {
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 270.0), l4f::key(0.75, 0, 0, 0, 1, 0.0, 90.0)};
+        const Layer::Model3D own = s.model, mid = panel->modelInSet(s, 0.25), at12 = panel->modelInSet(s, 0.5),
+                             at15 = panel->modelInSet(s, 0.625);
+        const l4f::Shape side = shapeAt(12), above = shapeAt(18);
+        const double wide = still.box.width() > 0.0 ? side.box.width() / still.box.width() : 0.0;
+        const double tall = still.box.height() > 0.0 ? above.box.height() / still.box.height() : 0.0;
+        check(QStringLiteral("(l4f-3) ORBIT AND TILT KEYS TURN THE MODEL IN THE SET BY THE DEGREES TYPED: from 0 to orbit 270 "
+                             "at frame 12, halfway (frame 6) it is turned 135 degrees - not the shortest way, -45 - and at "
+                             "frame 12 it shows its side (its 0.4 m of depth for its 0.6 m of width: about two thirds as "
+                             "wide); halfway to tilt 90 (frame 15) it is tilted 45 and its orbit back at 135; at frame 18, "
+                             "tilted 90, it is seen from above (under half as tall)"),
+              std::abs(mid.orbit - (own.orbit + 135.0)) < 1e-9 && std::abs(at12.orbit - (own.orbit + 270.0)) < 1e-9
+                  && std::abs(at15.tilt - (own.tilt + 45.0)) < 1e-9 && std::abs(at15.orbit - (own.orbit + 135.0)) < 1e-9
+                  && mid.tilt == own.tilt && wide > 0.55 && wide < 0.8 && tall < 0.45,
+              QStringLiteral("orbit own %1, frame 6 %2, frame 12 %3; frame 15 tilt %4 orbit %5; width x %6 at frame 12, height "
+                             "x %7 at frame 18")
+                  .arg(own.orbit).arg(mid.orbit).arg(at12.orbit).arg(at15.tilt).arg(at15.orbit).arg(wide, 0, 'f', 3)
+                  .arg(tall, 0, 'f', 3));
+        s.keys = {l4f::key(0.0), l4f::key(0.5)};
+        const Layer::Model3D plain = panel->modelInSet(s, 0.5);
+        const double same = l4f::sharing(shapeAt(12).mask, still.mask);
+        check(QStringLiteral("(l4f-3) control: keys that hold no orbit or tilt (nor any move) leave the model as it is - its "
+                             "orbit, tilt, roll, place and size its own - and frame 12 is frame 0 (shared over 0.98)"),
+              plain == own && same > 0.98,
+              QStringLiteral("orbit %1 (own %2), tilt %3 (%4), shared %5").arg(plain.orbit).arg(own.orbit).arg(plain.tilt)
+                  .arg(own.tilt).arg(same, 0, 'f', 4));
+        // ---- (l4f-4) KEYS THAT NEITHER TURN NOR SIZE MOVE IT EXACTLY AS ROUND 4D2 DID.
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 120.0, -40.0)};
+        const Layer::Model3D slid = panel->modelInSet(s, 0.5);
+        check(QStringLiteral("(l4f-4) A 3D MODEL'S KEYS THAT NEITHER TURN NOR SIZE IT MOVE IT EXACTLY AS IN ROUND 4D2: 120 px "
+                             "right and 40 up at frame 12 - its numbers its own plus the key's move, nothing turned, its size "
+                             "and farness in the set 1"),
+              slid.x == own.x + 120.0 && slid.y == own.y - 40.0 && slid.roll == own.roll && slid.orbit == own.orbit
+                  && slid.tilt == own.tilt && slid.scale == own.scale && slid.setSize == 1.0 && slid.setFar == 1.0,
+              QStringLiteral("x %1 (own %2), y %3 (own %4), roll %5, size %6, farness %7").arg(slid.x).arg(own.x).arg(slid.y)
+                  .arg(own.y).arg(slid.roll).arg(slid.setSize).arg(slid.setFar));
+        atRest();
+    }
+
+    // ---- (l4f-5) A MOVING FOLDER CARRIES ITS 3D MODEL (the user's word b): slid, turned about the folder's own pivot,
+    // sized, walked - as it carries its cards.
+    {
+        Layer folder;
+        folder.id = QStringLiteral("folder-rig");
+        folder.name = QStringLiteral("Rig");
+        folder.type = QStringLiteral("group");
+        folder.parallax = 1.0;
+        folder.pivot = statue().pivot - QPointF(300.0, 0.0); // 300 px left of the statue's middle
+        folder.animate = true;
+        folder.keys = {l4f::key(0.0), l4f::key(0.25, 200.0), l4f::key(0.5, 200.0, 0.0, 20.0),
+                       l4f::key(0.75, 200.0, 0.0, 20.0, 1.25)};
+        panel->layers.insert(indexOf("Statue") + 1, folder);
+        statue().groupId = folder.id;
+        auto rigLayer = [&]() -> Layer & { return panel->layers[indexOf("Rig")]; };
+        const QPointF folderPivotF = panel->pivotOnStage(rigLayer()) - toFrame;
+        const QImage slidShot = shotAt(6);
+        const l4f::Shape swung = shapeAt(12), sized = shapeAt(18);
+        // Frame 6 against the statue itself put 200 px to the right (its own x, no folder): the same picture.
+        rigLayer().animate = false;
+        statue().model.x += 200.0;
+        const QImage putThere = shotAt(6);
+        statue().model.x -= 200.0;
+        rigLayer().animate = true;
+        const int slidDiffers = differing(slidShot, putThere, 24);
+        const QTransform swing = layerPoseTransform(folderPivotF, poseOf(200.0, 20.0, 1.0));
+        const QPointF swungTo = swing.map(still.centre);
+        const double swungShared = l4f::sharing(swung.mask, l4f::movedMask(still, swing));
+        // (The first run, slice l4f2 of 2026-12-21, measured frame 18 - turned 20 degrees AND grown - against frame 0, which
+        // is unturned: a turned figure's box is shorter, and it read x 1.145. Frame 12 is turned the same 20 degrees at size
+        // 1: the growth alone. And frame 18 against frame 0 slid, turned and grown so.)
+        // (The second run, slice l4f3 of 2026-12-21, measured frame 18's box height against frame 12's - `tall =
+        // sized.box.height() / swung.box.height()`, the name "(height 1.25 within 5 % of frame 12's, both turned 20
+        // degrees; ...)" - and read x 1.089: grown about the pivot 300 px to its left, the 468 px statue's foot goes past
+        // the frame's bottom at frame 18 (its middle near y 490 of 720), and its box is cut there. What the frame shows
+        // whole is its top: grown about the pivot, it rises 1.25 times as far above the pivot's height - 1.27 or so with the
+        // nearer side of a larger box, so the same 5 %.)
+        const double pivotY = folderPivotF.y();
+        const double tall = pivotY - swung.box.top() > 1.0 ? (pivotY - sized.box.top()) / (pivotY - swung.box.top()) : 0.0;
+        const double sizedShared =
+            l4f::sharing(sized.mask, l4f::movedMask(still, layerPoseTransform(folderPivotF, poseOf(200.0, 20.0, 1.25))));
+        const Layer::Model3D m12 = panel->modelInSet(statue(), 0.5);
+        check(QStringLiteral("(l4f-5) A MOVING FOLDER CARRIES ITS 3D MODEL: the folder Rig, holding the Statue (no keys of its "
+                             "own), slides 200 px right by frame 6 - the frame is the statue's own put 200 px right; by frame "
+                             "12 it is turned 20 degrees about its pivot 300 px left of the statue - the statue swings round "
+                             "that point and turns with it (its middle within 8 px of where the turn takes it, shared over 0.8 "
+                             "with frame 0 so moved); by frame 18 a quarter as large again - the statue too (its top 1.25 "
+                             "times as far above the pivot as at frame 12, within 5 %, both turned 20 degrees - its foot is "
+                             "past the frame's bottom then; shared over 0.8 with frame 0 slid, turned and grown so)"),
+              slidDiffers >= 0 && slidDiffers <= still.n / 500 && QLineF(swung.centre, swungTo).length() < 8.0
+                  && swungShared > 0.8 && std::abs(tall - 1.25) < 0.0625 && sizedShared > 0.8
+                  && std::abs(m12.roll - (statue().model.roll - 20.0)) < 1e-9,
+              QStringLiteral("frame 6 differs from the statue put 200 px right in %1 px; at frame 12 its middle %2 (the "
+                             "folder's turn takes it to %3), shared %4, roll %5; its top above the pivot x %6 at frame 18 "
+                             "against frame 12 (pivot y %8; tops %9 and %10, bottoms %11 and %12), shared %7 with frame 0 slid, "
+                             "turned and grown")
+                  .arg(slidDiffers).arg(ptText(swung.centre), ptText(swungTo)).arg(swungShared, 0, 'f', 3).arg(m12.roll)
+                  .arg(tall, 0, 'f', 3).arg(sizedShared, 0, 'f', 3).arg(pivotY, 0, 'f', 1)
+                  .arg(swung.box.top(), 0, 'f', 1).arg(sized.box.top(), 0, 'f', 1).arg(swung.box.bottom(), 0, 'f', 1)
+                  .arg(sized.box.bottom(), 0, 'f', 1));
+        rigLayer().keys = {l4f::key(0.0, 0, 0, 0, 1, 0, 0, 1.0), l4f::key(0.5, 0, 0, 0, 1, 0, 0, 0.5)};
+        const l4f::Shape walked = shapeAt(12);
+        const double half = still.box.height() > 0.0 ? walked.box.height() / still.box.height() : 0.0;
+        const Layer::Model3D w12 = panel->modelInSet(statue(), 0.5);
+        check(QStringLiteral("(l4f-5) A WALKING FOLDER TAKES ITS MODEL WITH IT: the folder's keys going from Depth 100 % to "
+                             "50 % by frame 12, the statue there stands twice as far (half as tall, within 5 %), where the "
+                             "base camera sees it in the same place"),
+              std::abs(w12.setFar - 2.0) < 1e-9 && std::abs(half - 0.5) < 0.025
+                  && QLineF(walked.centre, still.centre).length() < 4.0,
+              QStringLiteral("farness %1, height x %2, middle %3 (at frame 0 %4)").arg(w12.setFar).arg(half, 0, 'f', 3)
+                  .arg(ptText(walked.centre), ptText(still.centre)));
+        rigLayer().animate = false;
+        const double resting = l4f::sharing(shapeAt(12).mask, still.mask);
+        check(QStringLiteral("(l4f-5) control: the folder's Animate off, its keys kept, the statue stands as it was (frame 12 "
+                             "shares over 0.98 with frame 0)"),
+              resting > 0.98 && !panel->modelMovesInSet(statue()), QStringLiteral("shared %1").arg(resting, 0, 'f', 4));
+        statue().groupId.clear();
+        panel->layers.removeAt(indexOf("Rig"));
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+    }
+
+    // ---- (l4f-6) THE MOVE TOOL'S BOX MAKES A SIZE KEY ON A 3D MODEL, THE PEN'S WAY, AND THE SET SHOWS IT (the keys are
+    // the same keys as any layer's: the user's word a).
+    {
+        atRest();
+        const int iStatue = indexOf("Statue");
+        const bool chosen = select(iStatue);
+        QAbstractButton *diamond = rp->storyboard->layerAnimateButtonForTest(iStatue);
+        if (diamond)
+            l3k::penClick(diamond, QPointF(diamond->rect().center()));
+        settle();
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        settle();
+        press(moveBtn);
+        const QPolygonF box = canvas->poseBoxForTest();
+        const int before = stack->index();
+        double grownBy = 0.0;
+        if (box.size() >= 4) {
+            // The box's size is about the key's pivot (DrawingCanvas's PoseScale: the pen's distance from it over the
+            // press's): the corner pulled out along the line from the pivot, a quarter as far again.
+            const QPointF pivotW = l4e2::onWidget(canvas, fs, panel->pivotOnStage(statue()), panel->stage().frameCentre());
+            const QPointF corner = box.at(2), end = corner + (corner - pivotW) * 0.25;
+            grownBy = QLineF(pivotW, end).length() / QLineF(pivotW, corner).length();
+            l4e2::pen(canvas, corner, Qt::NoButton);
+            l4e2::pen(canvas, corner, Qt::LeftButton);
+            for (int i = 1; i <= 8; ++i)
+                l4e2::pen(canvas, corner + (end - corner) * (i / 8.0), Qt::LeftButton);
+            l4e2::pen(canvas, end, Qt::NoButton);
+            settle();
+        }
+        const Layer &s = statue();
+        double keyed = 0.0;
+        for (const shotcam::LayerKey &k : s.keys)
+            if (std::abs(k.at - 0.5) < 1e-9)
+                keyed = k.pose.scale;
+        const l4f::Shape sized = shapeAt(12);
+        const double tall = still.box.height() > 0.0 ? sized.box.height() / still.box.height() : 0.0;
+        check(QStringLiteral("(l4f-6) THE MOVE TOOL'S BOX SIZES A 3D MODEL BY A KEY, THE PEN'S WAY: the Statue chosen, its "
+                             "Animate diamond pressed, the playhead at frame 12, a corner of its box dragged out a quarter "
+                             "of the way again - one step \"Set Layer Key\", a key at frame 12 that size; the set at frame "
+                             "12 shows the statue that much taller (within 5 %)"),
+              chosen && diamond && s.animate && box.size() >= 4 && stack->index() == before + 1
+                  && stepText() == QLatin1String("Set Layer Key") && std::abs(keyed - grownBy) < 0.03
+                  && std::abs(tall - keyed) < 0.05 * keyed,
+              QStringLiteral("chosen %1, Animate %2, box %3 points, steps %4 ('%5'), key's size %6 (dragged %7), height x %8")
+                  .arg(chosen).arg(s.animate).arg(box.size()).arg(stack->index() - before).arg(stepText())
+                  .arg(keyed, 0, 'f', 3).arg(grownBy, 0, 'f', 3).arg(tall, 0, 'f', 3));
+        while (stack->index() > before)
+            stack->undo();
+        settle();
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        press(camBtn);
+        atRest();
+        statue().pivot = middleOf();
+    }
+
+    // ---- (l4f-7) A CARD ON A SURFACE RIDES ITS MODEL (the user's word c; C4-6 section 4): put on the statue's front the
+    // user's way, it goes, turns and grows with the statue as its keys move, turn and size it.
+    panel->layers[indexOf("FX")].visible = true;
+    const QString statueId = statue().id;
+    {
+        const int before = stack->index();
+        const bool put = putFxOnStatue(false);
+        const Layer fx = panel->layers.at(indexOf("FX"));
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 150.0), l4f::key(0.75, 150.0, 0.0, 30.0, 1.5)};
+        double n0[10], n12[10], n18[10];
+        shotcam::surfaceNow(*panel, fx, 0.0, world, n0);
+        shotcam::surfaceNow(*panel, fx, 0.5, world, n12);
+        shotcam::surfaceNow(*panel, fx, 0.75, world, n18);
+        const shotcam::ModelPlacement p0 = placementAt(s, 0.0), p12 = placementAt(s, 0.5);
+        const Vec3 went = Vec3(n12[0], n12[1], n12[2]) - Vec3(n0[0], n0[1], n0[2]), wanted = p12.centre - p0.centre;
+        const Vec3 up18(n18[6], n18[7], n18[8]);
+        const double turn = 30.0 * 3.14159265358979323846 / 180.0;
+        bool atClick = true;
+        for (int i = 0; i < 10; ++i)
+            atClick = atClick && std::abs(n0[i] - fx.surface[i]) < 1e-9;
+        QVector<bool> all(fs.width() * fs.height(), true);
+        const int yellow0 = colourIn(shotAt(0), all, kFx), yellow18 = colourIn(shotAt(18), all, kFx);
+        const double grew = yellow0 > 0 ? double(yellow18) / yellow0 : 0.0;
+        check(QStringLiteral("(l4f-7) A CARD ON A SURFACE RIDES ITS MODEL: FX put on the statue's front (its badge, On a "
+                             "Surface, a press on the face: one step) rides the Statue - where the click put it at frame 0; at "
+                             "frame 12, the statue keyed 150 px right, FX has gone as far in the set as the statue's middle; "
+                             "at frame 18, the statue turned 30 degrees and half as large again, FX's top leans the same 30 "
+                             "degrees and FX is half as large again (its pixels x 2.25 within 10 %)"),
+              put && stack->index() == before + 1 && fx.surfaceModel == statueId && atClick
+                  && (went - wanted).length() < 1e-9 && (wanted.length() > 0.1)
+                  && (up18 - Vec3(std::sin(turn), std::cos(turn), 0.0)).length() < 1e-6
+                  && fx.surface[9] > 0.0 && std::abs(n18[9] - 1.5 * fx.surface[9]) < 1e-9 * fx.surface[9]
+                  && std::abs(grew - 2.25) < 0.225,
+              QStringLiteral("put %1 (steps %2), rides '%3' (the statue '%4'), at the click %5; went %6 (the statue's middle %7); "
+                             "up at frame 18 %8; size %9 (at the click %10); FX %11 px at frame 0, %12 at frame 18")
+                  .arg(put).arg(stack->index() - before).arg(fx.surfaceModel, statueId).arg(atClick)
+                  .arg(vecText(went), vecText(wanted), vecText(up18)).arg(n18[9]).arg(fx.surface[9]).arg(yellow0).arg(yellow18));
+        Layer unridden = fx;
+        unridden.surfaceModel.clear();
+        double u18[10];
+        shotcam::surfaceNow(*panel, unridden, 0.75, world, u18);
+        check(QStringLiteral("(l4f-7) control: a card On a Surface riding no model (as round 4E made them, or its model gone) "
+                             "stays where the click found it at every frame"),
+              std::equal(u18, u18 + 10, fx.surface), QStringLiteral("at frame 18 %1 (the click %2)")
+                  .arg(vecText(Vec3(u18[0], u18[1], u18[2])), vecText(Vec3(fx.surface[0], fx.surface[1], fx.surface[2]))));
+
+        // ---- (l4f-8) THE SHOT IS DRAWN AFRESH when only a key's turn or a riding card's place on its model changes (the
+        // pictures kept are told by them).
+        const QImage was18 = previewedAt(18), again18 = previewedAt(18);
+        // The clip's thumbnail at frame 18 (shotThumb: kept under the panel's fingerprint, as the clips' thumbnails are).
+        auto thumbAt = [&](int frame) {
+            const Panel *p = scene->panels.at(0);
+            return shotcam::shotThumb(*p, shotcam::evaluateAtPanel(*scene, 0, frame, fps, 0), p->stage(), QSize(640, 360),
+                                      false, shotcam::panelAt(frame, 24))
+                .convertToFormat(QImage::Format_RGB32);
+        };
+        s.keys[2].pose.orbit = 40.0;
+        const QImage orbited = previewedAt(18), thumb40 = thumbAt(18);
+        // (Red run R3 of 2026-12-21, the key's orbit and tilt left out of the fingerprint, was not caught by 0 -> 40 alone:
+        // a key that turns adds the "TURN" mark itself - nor by the preview, which is drawn afresh each time. 40 -> 80
+        // changes only the number, the keys turning both times, and the thumbnail is the picture kept by the fingerprint.)
+        s.keys[2].pose.orbit = 80.0;
+        const QImage orbited80 = previewedAt(18), thumb80 = thumbAt(18);
+        s.keys[2].pose.orbit = 0.0;
+        const QImage back = previewedAt(18);
+        double *on = panel->layers[indexOf("FX")].surfaceOnModel;
+        const double onWas = on[0];
+        on[0] += 0.15;
+        const QImage slidOn = previewedAt(18);
+        on[0] = onWas;
+        const int byOrbit = differing(was18, orbited, 24), byRide = differing(was18, slidOn, 24),
+                  unchanged = differing(was18, again18, 0), restored = differing(was18, back, 0),
+                  byOrbitAgain = differing(orbited, orbited80, 24), thumbAgain = differing(thumb40, thumb80, 24);
+        check(QStringLiteral("(l4f-8) THE SHOT IS DRAWN AFRESH WHEN ONLY A MODEL'S TURN KEY OR A RIDING CARD'S PLACE ON ITS "
+                             "MODEL CHANGES: the preview at frame 18 differs when the key there is given orbit 40, again when "
+                             "that orbit becomes 80 - and so does the clip's kept thumbnail - and when FX's spot on the statue "
+                             "is moved 15 cm"),
+              byOrbit > 500 && byOrbitAgain > 500 && thumbAgain > 200 && byRide > 300,
+              QStringLiteral("%1 px by the orbit, %2 px by 40 -> 80 (the thumbnail %4 px), %3 px by FX's spot").arg(byOrbit)
+                  .arg(byOrbitAgain).arg(byRide).arg(thumbAgain));
+        check(QStringLiteral("(l4f-8) control: drawn twice with nothing changed, and with the orbit put back, it is the same "
+                             "picture"),
+              unchanged == 0 && restored == 0, QStringLiteral("%1 and %2 px differ").arg(unchanged).arg(restored));
+        atRest();
+    }
+
+    // ---- (l4f-9) EVERY PANEL: the popover's "every panel" box pressed, the other panel's FX rides THAT panel's model of
+    // the same name - its own statue - and none where the panel has no model of that name.
+    {
+        Panel *other = scene->panels.at(1);
+        emit rp->animatic->panelSelectRequested(1);
+        settle();
+        bool second = rp->storyboard->currentPanelForTest() == other;
+        if (second) {
+            other->activeLayerIndex = 0;
+            second = rp->storyboard->importModelFile(figure);
+            pump(300);
+            if (second)
+                other->layers[other->activeLayerIndex].name = QStringLiteral("Statue");
+        }
+        emit rp->animatic->panelSelectRequested(0);
+        settle();
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+        const int iOther = indexIn(other, "Statue");
+        const QString otherId = iOther >= 0 ? other->layers.at(iOther).id : QString();
+        const int before = stack->index();
+        const bool put = second && rp->storyboard->currentPanelForTest() == panel && putFxOnStatue(true);
+        const Layer &fxHere = panel->layers.at(indexOf("FX")), &fxThere = other->layers.at(indexIn(other, "FX"));
+        check(QStringLiteral("(l4f-9) EVERY PANEL: a statue imported into panel 2 too; the popover's \"every panel\" box "
+                             "pressed, On a Surface on panel 1's statue - in one step FX sits On a Surface in both panels, "
+                             "riding panel 1's statue here and panel 2's own statue there"),
+              put && stack->index() == before + 1 && fxHere.surfaceModel == statueId && fxThere.cardWay == 3
+                  && !otherId.isEmpty() && otherId != statueId && fxThere.surfaceModel == otherId,
+              QStringLiteral("second statue %1, put %2 (steps %3); here '%4' (the statue '%5'), there way %6 '%7' (its statue "
+                             "'%8')")
+                  .arg(second).arg(put).arg(stack->index() - before).arg(fxHere.surfaceModel, statueId).arg(fxThere.cardWay)
+                  .arg(fxThere.surfaceModel, otherId));
+        if (iOther >= 0)
+            other->layers[iOther].name = QStringLiteral("Plinth");
+        const bool again = putFxOnStatue(true);
+        const Layer &fxThere2 = other->layers.at(indexIn(other, "FX"));
+        check(QStringLiteral("(l4f-9) control: panel 2's model renamed Plinth, the same press puts panel 2's FX On a Surface "
+                             "where the click found it, riding no model"),
+              again && fxThere2.cardWay == 3 && fxThere2.surfaceModel.isEmpty()
+                  && panel->layers.at(indexOf("FX")).surfaceModel == statueId,
+              QStringLiteral("again %1, there way %2 '%3'").arg(again).arg(fxThere2.cardWay).arg(fxThere2.surfaceModel));
+        // THE SAME PLACE CHOSEN AGAIN, nothing new in panel 1: the clicked model's name is still the one panel 2's models
+        // are compared with. (The gate's Debug run of 2026-12-21 stopped at the first press above - FX was at that place
+        // already - on the name read from the layer list the first write had replaced: the app's own fault, mended in
+        // applyCardWay. In Release the freed name still read "Statue", so nothing showed.)
+        if (iOther >= 0)
+            other->layers[iOther].name = QStringLiteral("Statue");
+        const int stepsThen = stack->index();
+        const bool once = putFxOnStatue(true);
+        const Layer &fxThere3 = other->layers.at(indexIn(other, "FX"));
+        check(QStringLiteral("(l4f-9) THE SAME PLACE CHOSEN AGAIN, panel 2's model named Statue once more: nothing new in "
+                             "panel 1, one step for panel 2 alone, its FX riding its own statue again"),
+              once && stack->index() == stepsThen + 1 && fxThere3.cardWay == 3 && !otherId.isEmpty()
+                  && fxThere3.surfaceModel == otherId && panel->layers.at(indexOf("FX")).surfaceModel == statueId,
+              QStringLiteral("once %1 (steps %2), there way %3 '%4' (its statue '%5')").arg(once)
+                  .arg(stack->index() - stepsThen).arg(fxThere3.cardWay).arg(fxThere3.surfaceModel, otherId));
+        // Its step taken back, so panel 2's FX rides no model, as the control left it: (l4f-12)'s control saves the whole
+        // project and wants no riding card in it (the Debug slice of 2026-12-21 found this one still riding).
+        while (stack->index() > stepsThen)
+            stack->undo();
+        settle();
+    }
+
+    // ---- (l4f-10) DUPLICATE: the panel's copy has its FX riding the copy's own statue.
+    {
+        const int panelsBefore = scene->panels.size();
+        const int before = stack->index();
+        rp->storyboard->duplicateSelectedPanelForTest();
+        settle();
+        // The copy goes just after the panel copied (panel 1).
+        Panel *copy = scene->panels.size() == panelsBefore + 1 && scene->panels.at(0) == panel ? scene->panels.at(1) : nullptr;
+        const int iCopyStatue = indexIn(copy, "Statue"), iCopyFx = indexIn(copy, "FX");
+        const QString copyStatueId = iCopyStatue >= 0 ? copy->layers.at(iCopyStatue).id : QString();
+        const QString copyRides = iCopyFx >= 0 ? copy->layers.at(iCopyFx).surfaceModel : QString();
+        check(QStringLiteral("(l4f-10) DUPLICATE: the panel's copy - its layers with new ids - has FX riding the copy's own "
+                             "statue, not the first panel's"),
+              copy && copy != panel && iCopyStatue >= 0 && !copyStatueId.isEmpty() && copyStatueId != statueId
+                  && copyRides == copyStatueId,
+              QStringLiteral("panels %1 -> %2; the copy's statue '%3', its FX rides '%4' (the first panel's statue '%5')")
+                  .arg(panelsBefore).arg(scene->panels.size()).arg(copyStatueId, copyRides, statueId));
+        check(QStringLiteral("(l4f-10) control: the first panel's FX still rides its own statue"),
+              panel->layers.at(indexOf("FX")).surfaceModel == statueId,
+              panel->layers.at(indexOf("FX")).surfaceModel);
+        while (stack->index() > before)
+            stack->undo();
+        settle();
+        emit rp->animatic->panelSelectRequested(0);
+        settle();
+    }
+
+    // ---- (l4f-11) UNGROUP keeps a model where its walking, turning folder had it, its own turn keys kept.
+    {
+        panel->layers[indexOf("FX")].visible = false;
+        Layer folder;
+        folder.id = QStringLiteral("folder-rig");
+        folder.name = QStringLiteral("Rig");
+        folder.type = QStringLiteral("group");
+        folder.parallax = 1.0;
+        folder.pivot = statue().pivot - QPointF(300.0, 0.0);
+        folder.animate = true;
+        folder.keys = {l4f::key(0.0, 0, 0, 0, 1, 0, 0, 1.0), l4f::key(0.5, 200.0, 0.0, 20.0, 1.0, 0, 0, 0.5)};
+        panel->layers.insert(indexOf("Statue") + 1, folder);
+        Layer &s = statue();
+        s.groupId = folder.id;
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 60.0)};
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+        const shotcam::ModelPlacement b0 = placementAt(statue(), 0.0), b12 = placementAt(statue(), 0.5);
+        const Layer::Model3D m12 = panel->modelInSet(statue(), 0.5);
+        const l4f::Shape before6 = shapeAt(6);
+        const int steps = stack->index();
+        const bool picked = gac::rowMenuPick(rp->storyboard, &rp->window, indexOf("Rig"), QStringLiteral("Ungroup"));
+        settle();
+        const bool apart = picked && indexOf("Rig") < 0 && statue().groupId.isEmpty() && stack->index() == steps + 1;
+        const shotcam::ModelPlacement a0 = placementAt(statue(), 0.0), a12 = placementAt(statue(), 0.5);
+        const Layer::Model3D n12 = panel->modelInSet(statue(), 0.5);
+        const l4f::Shape after6 = shapeAt(6);
+        auto same = [](const Vec3 &a, const Vec3 &b) { return (a - b).length() <= 1e-6 * qMax(1.0, a.length()); };
+        const double tall6 = before6.box.height() > 0.0 ? after6.box.height() / before6.box.height() : 0.0;
+        check(QStringLiteral("(l4f-11) UNGROUP KEEPS A MODEL WHERE ITS FOLDER HAD IT: the Statue (its own key turning it to "
+                             "orbit 60 by frame 12) in the folder Rig, which goes 200 px right, turns 20 degrees and walks to "
+                             "Depth 50 % by frame 12; Ungroup from the folder's row menu - one step - and the statue stands "
+                             "where it stood at frames 0 and 12 (its middle, size, roll and orbit), and at frame 6 within "
+                             "1.5 px and 1.5 % of its height"),
+              apart && same(a0.centre, b0.centre) && same(a12.centre, b12.centre) && std::abs(a12.scale - b12.scale) < 1e-9
+                  && std::abs(n12.roll - m12.roll) < 1e-9 && std::abs(n12.orbit - m12.orbit) < 1e-9
+                  && QLineF(after6.centre, before6.centre).length() < 1.5 && std::abs(tall6 - 1.0) < 0.015
+                  && b12.centre.length() > 1.8 * b0.centre.length(),
+              QStringLiteral("picked %1, apart %2; frame 0 %3 / %4; frame 12 %5 / %6 (farther than at frame 0: %7); roll %8 / "
+                             "%9, orbit %10 / %11; frame 6 middle %12 / %13, height x %14")
+                  .arg(picked).arg(apart).arg(vecText(b0.centre), vecText(a0.centre), vecText(b12.centre), vecText(a12.centre))
+                  .arg(b12.centre.length() / qMax(1e-9, b0.centre.length()), 0, 'f', 3).arg(m12.roll).arg(n12.roll)
+                  .arg(m12.orbit).arg(n12.orbit).arg(ptText(before6.centre), ptText(after6.centre)).arg(tall6, 0, 'f', 4));
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        const int iRig = indexOf("Rig");
+        if (iRig >= 0) {
+            statue().groupId.clear();
+            panel->layers.removeAt(iRig);
+        }
+        atRest();
+        panel->layers[indexOf("FX")].visible = true;
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+    }
+
+    // ==== THE USER'S ANSWERS 1 TO 4 TO FIGMA C4-9 (2026-12-21): the rings and the 3D bar make the key at the playhead, the
+    // Move tool's view draws the model at its keys' orbit and tilt, a card lying flat on a model's top rides it.
+    // The pen on the canvas through the window system with keys held (as l4e2::pen, with its modifiers).
+    auto penHeld = [&](const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods) {
+        QWindow *win = canvas->window()->windowHandle();
+        const QPointF global = canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen, mods);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    // A ring dragged with the pen: down at `points`' first, through the others, up at the last.
+    auto ringDrag = [&](const QVector<QPointF> &points, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        if (points.size() < 2)
+            return;
+        penHeld(points.first(), Qt::NoButton, mods);
+        penHeld(points.first(), Qt::LeftButton, mods);
+        for (int i = 1; i < points.size(); ++i)
+            penHeld(points.at(i), Qt::LeftButton, mods);
+        penHeld(points.last(), Qt::NoButton, mods);
+        settle();
+    };
+    auto along = [](const QPointF &from, const QPointF &by) {
+        QVector<QPointF> points;
+        for (int i = 0; i <= 8; ++i)
+            points << from + by * (i / 8.0);
+        return points;
+    };
+    auto keyAt = [](const Layer &layer, double at) -> const shotcam::LayerKey * {
+        for (const shotcam::LayerKey &k : layer.keys)
+            if (std::abs(k.at - at) < 1e-9)
+                return &k;
+        return nullptr;
+    };
+    auto degText = [](double degrees) { // the 3D bar's way of writing a number of degrees
+        double v = std::round(degrees * 10.0) / 10.0;
+        if (v == 0.0)
+            v = 0.0;
+        return (v == std::round(v) ? QString::number(qRound(v)) : QString::number(v, 'f', 1)) + QChar(0x00B0);
+    };
+    auto keysText = [](const Layer &layer) {
+        QStringList out;
+        for (const shotcam::LayerKey &k : layer.keys)
+            out << QStringLiteral("%1: orbit %2 tilt %3 rot %4 d (%5, %6)").arg(k.at).arg(k.pose.orbit).arg(k.pose.tilt)
+                       .arg(k.pose.rotation).arg(k.pose.dx, 0, 'f', 3).arg(k.pose.dy, 0, 'f', 3);
+        return out.join(QStringLiteral("; "));
+    };
+    // The Statue chosen with the pen, its Animate on with a first key as it stands (frame 0 keeps its own angle), the
+    // playhead at `frame`, the Move tool's button pressed.
+    auto keyedAt = [&](int frame, const QVector<shotcam::LayerKey> &keys) {
+        atRest();
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = keys;
+        statue().pivot = middleOf();
+        const bool chosen = select(indexOf("Statue"));
+        rp->animatic->setPlayheadFrameInPanel(0, frame);
+        settle();
+        press(moveBtn);
+        return chosen && canvas->modelMode();
+    };
+    panel->layers[indexOf("FX")].visible = false;
+
+    // ---- (l4f-13) THE RINGS MAKE THE KEY AT THE PLAYHEAD (the user's answer 1 to Figma C4-9: "with a 3D layer's Animate
+    // on, a drag on the green ring, the red band or the blue circle makes or updates the key at the playhead (one undo
+    // step, the readout as today, Shift for 15° steps, Esc puts it back); the blue circle's roll is the key's Rotate").
+    {
+        const bool ready = keyedAt(12, {l4f::key(0.0)});
+        const Layer::Model3D own = statue().model;
+        const int steps = stack->index();
+        // The green ring, 40 px along it, the pen's way.
+        const QPointF g = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        const bool onGreen = canvas->modelHitForTest(g) == DrawingCanvas::ModelOrbit;
+        ringDrag(along(g, QPointF(40.0, 0.0)));
+        const double swept = canvas->modelSwept();
+        const shotcam::LayerKey *k12 = keyAt(statue(), 0.5);
+        const Layer::Model3D at0 = panel->modelInSet(statue(), 0.0), at12 = panel->modelInSet(statue(), 0.5);
+        const bool oneStep = stack->index() == steps + 1 && stepText() == QLatin1String("Turn 3D Model");
+        QLineEdit *orbitField = rp->storyboard->model3DBarForTest()
+            ? rp->storyboard->model3DBarForTest()->findChild<QLineEdit *>(QStringLiteral("model3DOrbit")) : nullptr;
+        const QString fieldAt12 = orbitField ? orbitField->text() : QString();
+        check(QStringLiteral("(l4f-13) THE GREEN RING MAKES THE KEY AT THE PLAYHEAD: the Statue chosen, its Animate on (a first "
+                             "key at frame 0), the playhead at frame 12, the Move tool - the green ring dragged 40 px with the "
+                             "pen: one undo step \"Turn 3D Model\", a key at frame 12 holding the orbit the ring went round "
+                             "(not 0), the model's own orbit unchanged, frame 0 still at its own angle, frame 12 at its own "
+                             "plus the key's, and the 3D bar's Orbit reading it"),
+              ready && onGreen && oneStep && k12 && std::abs(swept) > 5.0 && k12->pose.orbit == swept
+                  && statue().model == own && at0.orbit == own.orbit && std::abs(at12.orbit - (own.orbit + swept)) < 1e-9
+                  && statue().keys.size() == 2 && fieldAt12 == degText(own.orbit + swept),
+              QStringLiteral("ready %1, on the green ring %2; steps %3 ('%4'); swept %5; keys %6; own orbit %7 (kept %8); frame 0 "
+                             "%9, frame 12 %10; field '%11'")
+                  .arg(ready).arg(onGreen).arg(stack->index() - steps).arg(stepText()).arg(swept).arg(keysText(statue()))
+                  .arg(own.orbit).arg(statue().model == own).arg(at0.orbit).arg(at12.orbit).arg(fieldAt12));
+        // Shift: the turn at the playhead in steps of 15 degrees; the key updated, not another made.
+        const int stepsShift = stack->index();
+        const QPointF g2 = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        ringDrag(along(g2, QPointF(40.0, 0.0)), Qt::ShiftModifier);
+        const double shifted = panel->modelInSet(statue(), 0.5).orbit;
+        const double off15 = std::abs(std::remainder(shifted, 15.0));
+        check(QStringLiteral("(l4f-13) SHIFT: the green ring dragged again with Shift held - one more step, the same key "
+                             "updated (two keys still), the turn at frame 12 a whole number of 15 degrees"),
+              stack->index() == stepsShift + 1 && statue().keys.size() == 2 && off15 < 1e-9 && shifted != at12.orbit,
+              QStringLiteral("steps %1, keys %2, orbit at frame 12 %3 (was %4)").arg(stack->index() - stepsShift)
+                  .arg(keysText(statue())).arg(shifted).arg(at12.orbit));
+        // Esc during the drag: nothing kept, no step.
+        const int stepsEsc = stack->index();
+        const QVector<shotcam::LayerKey> keysBefore = statue().keys;
+        const QPointF g3 = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        penHeld(g3, Qt::NoButton, Qt::NoModifier);
+        penHeld(g3, Qt::LeftButton, Qt::NoModifier);
+        penHeld(g3 + QPointF(20.0, 0.0), Qt::LeftButton, Qt::NoModifier);
+        penHeld(g3 + QPointF(40.0, 0.0), Qt::LeftButton, Qt::NoModifier);
+        const double liveOrbit = panel->modelInSet(statue(), 0.5).orbit;
+        l3k::key(Qt::Key_Escape);
+        pump(100);
+        const bool endedByEsc = canvas->modelDrag() == DrawingCanvas::ModelNone;
+        penHeld(g3 + QPointF(40.0, 0.0), Qt::NoButton, Qt::NoModifier);
+        settle();
+        bool keysSame = statue().keys.size() == keysBefore.size();
+        for (int i = 0; keysSame && i < keysBefore.size(); ++i)
+            keysSame = statue().keys.at(i).pose == keysBefore.at(i).pose && statue().keys.at(i).at == keysBefore.at(i).at;
+        check(QStringLiteral("(l4f-13) ESC: the green ring dragged 40 px - the turn at frame 12 shown live - and Esc before the "
+                             "pen lifts: no step, the keys as they were"),
+              liveOrbit != shifted && endedByEsc && stack->index() == stepsEsc && keysSame,
+              QStringLiteral("live orbit %1 (before %2), ended by Esc %3, steps %4, keys same %5").arg(liveOrbit).arg(shifted)
+                  .arg(endedByEsc).arg(stack->index() - stepsEsc).arg(keysSame));
+        // The red band: the key's tilt.
+        const int stepsTilt = stack->index();
+        const double tiltWas = panel->modelInSet(statue(), 0.5).tilt;
+        const QPointF r = canvas->modelRingPointForTest(DrawingCanvas::ModelTilt, 0.6);
+        const bool onRed = canvas->modelHitForTest(r) == DrawingCanvas::ModelTilt;
+        ringDrag(along(r, QPointF(0.0, -30.0)));
+        const shotcam::LayerKey *kt = keyAt(statue(), 0.5);
+        const double tiltNow = panel->modelInSet(statue(), 0.5).tilt;
+        check(QStringLiteral("(l4f-13) THE RED BAND: dragged 30 px up - one step \"Turn 3D Model\", the key at frame 12 holding "
+                             "the tilt (its own tilt unchanged, frame 0's tilt its own)"),
+              onRed && stack->index() == stepsTilt + 1 && stepText() == QLatin1String("Turn 3D Model") && kt
+                  && std::abs(kt->pose.tilt) > 3.0 && std::abs(tiltNow - (own.tilt + kt->pose.tilt)) < 1e-9
+                  && std::abs(tiltNow - tiltWas) > 3.0 && statue().model.tilt == own.tilt
+                  && panel->modelInSet(statue(), 0.0).tilt == own.tilt,
+              QStringLiteral("on the red band %1, steps %2 ('%3'), keys %4; tilt at frame 12 %5 (was %6)").arg(onRed)
+                  .arg(stack->index() - stepsTilt).arg(stepText()).arg(keysText(statue())).arg(tiltNow).arg(tiltWas));
+        // The blue circle: the key's Rotate, the model's middle kept.
+        const int stepsRoll = stack->index();
+        const Layer::Model3D rollWas = panel->modelInSet(statue(), 0.5);
+        const double rotWas = keyAt(statue(), 0.5) ? keyAt(statue(), 0.5)->pose.rotation : 0.0;
+        QVector<QPointF> circle;
+        for (int i = 0; i <= 8; ++i)
+            circle << canvas->modelRingPointForTest(DrawingCanvas::ModelRoll, 30.0 + 20.0 * i / 8.0);
+        const bool onBlue = canvas->modelHitForTest(circle.first()) == DrawingCanvas::ModelRoll;
+        ringDrag(circle);
+        const double rolled = canvas->modelSwept();
+        const shotcam::LayerKey *kr = keyAt(statue(), 0.5);
+        const Layer::Model3D rollNow = panel->modelInSet(statue(), 0.5);
+        QLineEdit *rollField = rp->storyboard->model3DBarForTest()
+            ? rp->storyboard->model3DBarForTest()->findChild<QLineEdit *>(QStringLiteral("model3DRoll")) : nullptr;
+        check(QStringLiteral("(l4f-13) THE BLUE CIRCLE IS THE KEY'S ROTATE: dragged 20 degrees round - one step, the key at "
+                             "frame 12 turned that much the other way (its Rotate, clockwise as the picture's), the model at "
+                             "frame 12 rolled by it, its middle where it stood (within 1e-6 px), its own roll unchanged, the "
+                             "3D bar's Roll reading the roll at the playhead"),
+              onBlue && stack->index() == stepsRoll + 1 && kr && std::abs(rolled) > 5.0
+                  && std::abs(kr->pose.rotation - (rotWas - rolled)) < 1e-9
+                  && std::abs(rollNow.roll - (rollWas.roll + rolled)) < 1e-9 && std::abs(rollNow.x - rollWas.x) < 1e-6
+                  && std::abs(rollNow.y - rollWas.y) < 1e-6 && statue().model.roll == own.roll && rollField
+                  && rollField->text() == degText(rollNow.roll),
+              QStringLiteral("on the blue circle %1, steps %2, rolled %3, keys %4; roll %5 -> %6, middle (%7, %8) -> (%9, %10); "
+                             "field '%11'")
+                  .arg(onBlue).arg(stack->index() - stepsRoll).arg(rolled).arg(keysText(statue())).arg(rollWas.roll)
+                  .arg(rollNow.roll).arg(rollWas.x).arg(rollWas.y).arg(rollNow.x).arg(rollNow.y)
+                  .arg(rollField ? rollField->text() : QString()));
+        // One Ctrl+Z takes back one ring's key.
+        const QVector<shotcam::LayerKey> keysRolled = statue().keys;
+        stack->undo();
+        settle();
+        const shotcam::LayerKey *ku = keyAt(statue(), 0.5);
+        check(QStringLiteral("(l4f-13) one undo takes back the blue circle's turn alone: the key at frame 12 has its Rotate "
+                             "back, its orbit and tilt kept"),
+              ku && std::abs(ku->pose.rotation - rotWas) < 1e-9 && kr && ku->pose.orbit == keysRolled.at(1).pose.orbit
+                  && ku->pose.tilt == keysRolled.at(1).pose.tilt,
+              keysText(statue()));
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        // Controls: its Animate off, and a 2D scene - the ring turns its own model, as before; no key.
+        statue().animate = false;
+        settle();
+        const QVector<shotcam::LayerKey> keysOff = statue().keys;
+        const int stepsOff = stack->index();
+        const QPointF go = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        ringDrag(along(go, QPointF(40.0, 0.0)));
+        const double sweptOff = canvas->modelSwept();
+        const bool offOwn = stack->index() == stepsOff + 1
+            && std::abs(std::remainder(statue().model.orbit - (own.orbit + sweptOff), 360.0)) < 0.051
+            && statue().keys.size() == keysOff.size() && std::abs(sweptOff) > 5.0;
+        const double offOrbit = statue().model.orbit;
+        while (stack->index() > stepsOff)
+            stack->undo();
+        settle();
+        statue().animate = true;
+        const int steps2D = stack->index();
+        press(camBtn);
+        press(switch3D);
+        const bool flat = !scene->camera.is3D;
+        press(moveBtn);
+        const int stepsTurn2D = stack->index();
+        const QPointF g2D = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        ringDrag(along(g2D, QPointF(40.0, 0.0)));
+        const double swept2D = canvas->modelSwept();
+        const bool own2D = flat && stack->index() == stepsTurn2D + 1 && std::abs(swept2D) > 5.0
+            && std::abs(std::remainder(statue().model.orbit - (own.orbit + swept2D), 360.0)) < 0.051
+            && statue().keys.size() == 1;
+        const double orbit2D = statue().model.orbit;
+        while (stack->index() > steps2D)
+            stack->undo();
+        settle();
+        if (!scene->camera.is3D) {
+            press(camBtn);
+            press(switch3D);
+        }
+        check(QStringLiteral("(l4f-13) control: with its Animate off, and in a 2D scene (Animate on), the green ring turns the "
+                             "model's own orbit as before - one step, no key made"),
+              offOwn && own2D && scene->camera.is3D,
+              QStringLiteral("Animate off: orbit %1 (own %2, swept %3), keys %4; 2D scene %5: orbit %6 (swept %7), keys %8; 3D "
+                             "again %9")
+                  .arg(offOrbit).arg(own.orbit).arg(sweptOff).arg(keysOff.size()).arg(flat).arg(orbit2D).arg(swept2D)
+                  .arg(statue().keys.size()).arg(scene->camera.is3D));
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        press(camBtn);
+        atRest();
+        settle();
+    }
+
+    // ---- (l4f-14) THE MOVE TOOL'S VIEW DRAWS THE MODEL AT ITS KEYS' ORBIT AND TILT (the user's answer 2 to Figma C4-9: "A,
+    // the model drawn again at the playhead's orbit and tilt") - for the view alone: its own picture, which the file keeps,
+    // is left as it is.
+    {
+        const QString statueIdNow = statue().id;
+        const Layer ownLayer = statue();
+        const qint64 ownKey = statue().image.cacheKey();
+        const int drawnBefore = canvas->turnedPicturesDrawnForTest();
+        // ONE KEY, AT THE PLAYHEAD (it holds orbit 90 at every frame). The Move tool's view draws a faint ghost of the layer
+        // at each of its OTHER keys (paintPoseGhosts, 0.22 x its opacity + 0.06), and the first run of this check (slice
+        // l4f3 of 2026-12-21, keys at frames 0 and 12 - `{l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0)}`, then
+        // `statue().keys[1].pose.orbit = 0.0` for the second view) read 3332 px against the second view: rightly, frame 0's
+        // ghost is the statue unturned in the first view and turned in the second (its pictures, SANKO_4F_PICTURES, show
+        // the wider pale ghost and the turned statue under it at 0.28). With one key there is no ghost in either view.
+        const bool ready = keyedAt(12, {l4f::key(0.5, 0, 0, 0, 1, 90.0)});
+        canvas->repaint();
+        const QImage turned = canvas->turnedPictureForTest(statueIdNow);
+        const QImage viewKeyed = canvas->grab().toImage();
+        const QRectF box12 = canvas->poseBoxForTest().boundingRect();
+        canvas->repaint();
+        const int drawnAfter = canvas->turnedPicturesDrawnForTest();
+        // (Read before this check draws the model's own picture again below.)
+        const bool ownKept = statue().image.cacheKey() == ownKey && statue().model == ownLayer.model;
+        // The engine's own picture of the model at that orbit.
+        Layer direct = statue();
+        direct.model.orbit = panel->modelInSet(statue(), 0.5).orbit;
+        const bool drew = host.draw(&direct, *panel);
+        host.rest();
+        const int unlikeDirect = drew ? l3c::unlike(turned, direct.image, 2) : -1;
+        const int unlikeOwn = l3c::unlike(turned, statue().image, 2);
+        // The same view with the model's OWN orbit 90 and no turn in its keys: the same picture shown.
+        statue().model.orbit = ownLayer.model.orbit + 90.0;
+        host.draw(&statue(), *panel);
+        host.rest();
+        statue().keys[0].pose.orbit = 0.0;
+        settle();
+        const QImage viewOwn90 = canvas->grab().toImage();
+        statue() = ownLayer;
+        statue().animate = true;
+        statue().keys = {l4f::key(0.5)};
+        statue().pivot = middleOf();
+        settle();
+        const QImage viewPlain = canvas->grab().toImage();
+        const QRectF boxPlain = canvas->poseBoxForTest().boundingRect();
+        const int sameAsOwn90 = differing(viewKeyed, viewOwn90, 24), unlikePlain = differing(viewKeyed, viewPlain, 24);
+        // PICTURES, only when asked for (they judge nothing): SANKO_4F_PICTURES names a folder.
+        const QString pictures = qEnvironmentVariable("SANKO_4F_PICTURES");
+        if (!pictures.isEmpty()) {
+            viewKeyed.save(pictures + QStringLiteral("/l4f14_view_keyed.png"));
+            viewOwn90.save(pictures + QStringLiteral("/l4f14_view_own90.png"));
+            viewPlain.save(pictures + QStringLiteral("/l4f14_view_plain.png"));
+            turned.save(pictures + QStringLiteral("/l4f14_turned_picture.png"));
+            direct.image.save(pictures + QStringLiteral("/l4f14_engine_picture.png"));
+        }
+        check(QStringLiteral("(l4f-14) THE MOVE TOOL'S VIEW DRAWS THE MODEL AT ITS KEYS' ORBIT: the Statue's one key, at "
+                             "frame 12, says orbit 90 (no ghost of another key) - with the Move tool at frame 12 the canvas "
+                             "shows the engine's own picture of the "
+                             "model at that orbit (the very picture), drawn once and kept while the playhead stays, the view "
+                             "as it is when the model's own orbit is 90 (within 50 px) and not the plain one; the Move box "
+                             "goes round it (narrower than round its own picture)"),
+              ready && !turned.isNull() && unlikeDirect == 0 && unlikeOwn > 1000 && drawnAfter == drawnBefore + 1
+                  && sameAsOwn90 >= 0 && sameAsOwn90 < 50 && unlikePlain > 1000 && box12.width() < 0.9 * boxPlain.width(),
+              QStringLiteral("ready %1, kept picture %2; unlike the engine's %3 px, unlike its own %4 px; drawn %5 -> %6; the view "
+                             "differs from the own-orbit-90 one in %7 px and from the plain one in %8; box %9 px wide (%10 "
+                             "plain)")
+                  .arg(ready).arg(!turned.isNull()).arg(unlikeDirect).arg(unlikeOwn).arg(drawnBefore).arg(drawnAfter)
+                  .arg(sameAsOwn90).arg(unlikePlain).arg(box12.width()).arg(boxPlain.width()));
+        check(QStringLiteral("(l4f-14) control: while the view shows it turned, its own picture and model are left as they were "
+                             "(the file keeps them)"),
+              ownKept, QStringLiteral("own picture and model kept %1").arg(ownKept));
+        statue().keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0)};
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        settle();
+        const QImage view0 = canvas->grab().toImage();
+        statue().keys = {l4f::key(0.0), l4f::key(0.5)};
+        settle();
+        const QImage view0Plain = canvas->grab().toImage();
+        const int at0 = differing(view0, view0Plain, 24);
+        check(QStringLiteral("(l4f-14) control: at frame 0 (its first key, no turn) the view with the orbit-90 key at frame 12 "
+                             "is the plain one (within 50 px)"),
+              at0 >= 0 && at0 < 50, QStringLiteral("%1 px differ").arg(at0));
+        press(camBtn);
+        atRest();
+        settle();
+    }
+
+    // ---- (l4f-15) THE 3D BAR WITH ANIMATE ON (the user's answer 3 to Figma C4-9: "A, they show the turn at the playhead,
+    // and a typed number makes or updates the key there (one undo step)").
+    {
+        const bool ready = keyedAt(12, {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0)});
+        const Layer::Model3D own = statue().model;
+        QWidget *bar = rp->storyboard->model3DBarForTest();
+        QLineEdit *orbitF = bar ? bar->findChild<QLineEdit *>(QStringLiteral("model3DOrbit")) : nullptr;
+        QLineEdit *rollF = bar ? bar->findChild<QLineEdit *>(QStringLiteral("model3DRoll")) : nullptr;
+        QWindow *mainHandle = rp->window.windowHandle();
+        auto canvasHasKeys = [&] { return QGuiApplication::focusWindow() == mainHandle && QApplication::focusWidget() == canvas; };
+        auto typeInto = [&](QLineEdit *f, const QString &text) {
+            if (!f || !bar)
+                return false;
+            const bool pressed = l3k::penClick(f, QPointF(f->rect().center()));
+            const bool took = l3k::until([&] {
+                return QGuiApplication::focusWindow() == bar->windowHandle() && QApplication::focusWidget() == f;
+            }, 60);
+            const bool all = l3k::until([&] { return !f->text().isEmpty() && f->selectedText() == f->text(); }, 60);
+            l3k::type(text);
+            l3k::key(Qt::Key_Return);
+            const bool back = l3k::until(canvasHasKeys);
+            settle();
+            return pressed && took && all && back;
+        };
+        const QString shown12 = orbitF ? orbitF->text() : QString();
+        const int steps = stack->index();
+        QVector<QVariantMap> events; // the Dev Recorder's layerMotion events (as (lm8)'s)
+        const QMetaObject::Connection listen = QObject::connect(
+            rp->storyboard, &StoryboardPage::layerMotionEdited, rp->storyboard, [&events](const QVariantMap &e) { events << e; });
+        const bool typed = typeInto(orbitF, QStringLiteral("40"));
+        QObject::disconnect(listen);
+        const shotcam::LayerKey *k12 = keyAt(statue(), 0.5);
+        const Layer::Model3D at12 = panel->modelInSet(statue(), 0.5), at0 = panel->modelInSet(statue(), 0.0);
+        check(QStringLiteral("(l4f-15) THE 3D BAR SHOWS AND KEYS THE TURN AT THE PLAYHEAD: the Statue's key at frame 12 says "
+                             "orbit 90 - with the playhead there the bar's Orbit reads its own orbit and the key's together; "
+                             "\"40\" typed into it the user's way and Enter: one undo step \"Turn 3D Model\", the turn at frame "
+                             "12 is 40 degrees (its key updated, no other made), its own orbit and frame 0's unchanged, the "
+                             "field reads \"40°\""),
+              ready && typed && shown12 == degText(own.orbit + 90.0) && stack->index() == steps + 1
+                  && stepText() == QLatin1String("Turn 3D Model") && k12 && std::abs(at12.orbit - 40.0) < 1e-9
+                  && statue().keys.size() == 2 && statue().model == own && at0.orbit == own.orbit
+                  && orbitF->text() == degText(40.0),
+              QStringLiteral("ready %1, typed %2; shown '%3' (own %4); steps %5 ('%6'); keys %7; frame 12 orbit %8, frame 0 %9; "
+                             "field '%10'")
+                  .arg(ready).arg(typed).arg(shown12).arg(own.orbit).arg(stack->index() - steps).arg(stepText())
+                  .arg(keysText(statue())).arg(at12.orbit).arg(at0.orbit).arg(orbitF ? orbitF->text() : QString()));
+        // THE DEV RECORDER'S LINE SAYS THE TURN (found in hand test 4F's dry run, 2026-12-22: until then a recording told a
+        // key's move, Rotate, size and distance, and nothing of its orbit and tilt).
+        const QStringList told = events.value(0).value(QStringLiteral("keys")).toString().split(QStringLiteral("; "));
+        check(QStringLiteral("(l4f-15) THE DEV RECORDER'S LINE SAYS THE TURN: the typed 40 makes one layerMotion event, \"Turn "
+                             "3D Model\", whose key at frame 12 ends in \"orbit 40.0 tilt 0.0\" - control: its first key, which "
+                             "holds no turn, says neither"),
+              events.size() == 1
+                  && events.value(0).value(QStringLiteral("what")).toString() == QLatin1String("Turn 3D Model")
+                  && told.size() == 2 && told.value(1).endsWith(QLatin1String(" orbit 40.0 tilt 0.0"))
+                  && !told.value(0).isEmpty() && !told.value(0).contains(QLatin1String("orbit"))
+                  && !told.value(0).contains(QLatin1String("tilt")),
+              QStringLiteral("%1 event(s): '%2' keys '%3'").arg(events.size())
+                  .arg(events.value(0).value(QStringLiteral("what")).toString(), told.join(QStringLiteral("; "))));
+        // Roll typed: the key's Rotate, the model's middle kept.
+        const int stepsRoll = stack->index();
+        const Layer::Model3D before = panel->modelInSet(statue(), 0.5);
+        const bool typedRoll = typeInto(rollF, QStringLiteral("15"));
+        const Layer::Model3D after = panel->modelInSet(statue(), 0.5);
+        const shotcam::LayerKey *kr = keyAt(statue(), 0.5);
+        check(QStringLiteral("(l4f-15) ROLL TYPED: \"15\" - one step, the roll at frame 12 is 15 degrees by the key's Rotate "
+                             "(turned the other way), the model's middle where it stood (within 1e-6 px), its own roll "
+                             "unchanged"),
+              typedRoll && stack->index() == stepsRoll + 1 && std::abs(after.roll - 15.0) < 1e-9 && kr
+                  && std::abs(kr->pose.rotation - (own.roll - 15.0)) < 1e-9 && std::abs(after.x - before.x) < 1e-6
+                  && std::abs(after.y - before.y) < 1e-6 && statue().model.roll == own.roll,
+              QStringLiteral("typed %1, steps %2, roll %3 (was %4), keys %5, middle (%6, %7) -> (%8, %9)").arg(typedRoll)
+                  .arg(stack->index() - stepsRoll).arg(after.roll).arg(before.roll).arg(keysText(statue())).arg(before.x)
+                  .arg(before.y).arg(after.x).arg(after.y));
+        // The bar follows the playhead: at frame 0 its own orbit.
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        settle();
+        const QString shown0 = orbitF ? orbitF->text() : QString();
+        rp->animatic->setPlayheadFrameInPanel(0, 12);
+        settle();
+        // Control: Animate off - the number typed is the model's own, as before; no key changed.
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        statue().animate = false;
+        settle();
+        const QVector<shotcam::LayerKey> keysOff = statue().keys;
+        const int stepsOff = stack->index();
+        const bool typedOff = typeInto(orbitF, QStringLiteral("40"));
+        bool keysSame = statue().keys.size() == keysOff.size();
+        for (int i = 0; keysSame && i < keysOff.size(); ++i)
+            keysSame = statue().keys.at(i).pose == keysOff.at(i).pose;
+        check(QStringLiteral("(l4f-15) control: at frame 0 the bar reads its own orbit; with its Animate off \"40\" typed "
+                             "turns the model's own orbit to 40 - one step - and no key changes"),
+              shown0 == degText(own.orbit) && typedOff && stack->index() == stepsOff + 1 && statue().model.orbit == 40.0
+                  && keysSame,
+              QStringLiteral("at frame 0 '%1'; typed %2, steps %3, own orbit %4, keys same %5").arg(shown0).arg(typedOff)
+                  .arg(stack->index() - stepsOff).arg(statue().model.orbit).arg(keysSame));
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        press(camBtn);
+        atRest();
+        settle();
+    }
+
+    // ---- (l4f-16) A CARD LYING FLAT ON A MODEL'S TOP RIDES IT (the user's answer 4 to Figma C4-9: "it stays on that top
+    // as the model moves, turns or changes size. A card lying flat on the ground with no model under it stays as today").
+    {
+        atRest();
+        const int iSign = indexOf("Sign"), iHero = indexOf("Hero");
+        panel->layers[iSign].visible = true;
+        panel->layers[iHero].visible = true;
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+        Vec3 box[8];
+        const bool boxed = shotcam::modelBox(*panel, statue(), 0.0, world, box);
+        double top = -1e9;
+        for (const Vec3 &c : box)
+            top = qMax(top, c.y);
+        const int steps = stack->index();
+        const bool picked = gac::rowMenuPick(rp->storyboard, &rp->window, iSign, QStringLiteral("Depth..."));
+        const bool opened = picked && l3k::until([&] { return popover() != nullptr; }, 60);
+        const bool pressed = pressCard(1);
+        if (popover())
+            l3k::key(Qt::Key_Escape);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        settle();
+        const Layer sign = panel->layers.at(iSign);
+        const shotcam::CameraState3D eye = s0.view3D ? s0.view3D->camera : shotcam::CameraState3D();
+        Layer classic = sign;
+        classic.surfaceModel.clear();
+        const double aSign = panel->effectiveParallax(sign); // (Depth 100 %: 1)
+        shotcam::CardPlane rides0, plain0, rides18, plain18;
+        const bool planes = shotcam::cardPlaneOf(*panel, sign, aSign, eye, world, &rides0, 0.0)
+            && shotcam::cardPlaneOf(*panel, classic, aSign, eye, world, &plain0, 0.0);
+        auto near3 = [](const Vec3 &a, const Vec3 &b) { return (a - b).length() < 1e-9 * qMax(1.0, a.length()); };
+        const bool sameAtRest = planes && near3(rides0.origin, plain0.origin) && near3(rides0.u, plain0.u)
+            && near3(rides0.v, plain0.v);
+        check(QStringLiteral("(l4f-16) A CARD LAID FLAT ON A MODEL'S TOP RIDES IT: the Sign (above the statue), its Depth "
+                             "popover opened from its row menu, Lies Flat pressed - one step; it lies on the statue's top and "
+                             "rides the Statue, its plane where Lies Flat laid it before round 4F (within 1e-9)"),
+              boxed && opened && pressed && stack->index() == steps + 1 && sign.cardWay == 1 && sign.floorOnModel
+                  && std::abs(sign.cardFloor - top) < 1e-6 && sign.surfaceModel == statueId && sameAtRest,
+              QStringLiteral("opened %1, pressed %2, steps %3, way %4, on a model %5, floor %6 (top %7), rides '%8' (the statue "
+                             "'%9'), the same plane at rest %10 (origin %11 / %12)")
+                  .arg(opened).arg(pressed).arg(stack->index() - steps).arg(sign.cardWay).arg(sign.floorOnModel)
+                  .arg(sign.cardFloor).arg(top).arg(sign.surfaceModel, statueId).arg(sameAtRest)
+                  .arg(vecText(rides0.origin), vecText(plain0.origin)));
+        // The statue keyed 150 px right and half as large again by frame 18 (turned 30 degrees too): the Sign's middle stays
+        // on the same spot of its top.
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.75, 150.0, 0.0, 30.0, 1.5)};
+        const QPointF mid = shotcam::wayPlaceOf(*panel, sign).center();
+        const bool planes18 = shotcam::cardPlaneOf(*panel, sign, aSign, eye, world, &rides18, 0.75)
+            && shotcam::cardPlaneOf(*panel, classic, aSign, eye, world, &plain18, 0.75);
+        const shotcam::ModelPlacement p0 = placementAt(s, 0.0), p18 = placementAt(s, 0.75);
+        const double lift = shotcam::kCardLift * world.plane / aSign;
+        const Vec3 up0(0.0, 1.0, 0.0);
+        const Vec3 on0 = rides0.point(mid) - up0 * lift;
+        const Vec3 q = p0.turn.conjugated().map(on0 - p0.centre) * (1.0 / p0.scale);
+        const Vec3 up18 = p18.turn.map(p0.turn.conjugated().map(up0));
+        const Vec3 wanted18 = p18.centre + p18.turn.map(q * p18.scale) + up18 * lift;
+        const Vec3 got18 = rides18.point(mid);
+        check(QStringLiteral("(l4f-16) IT STAYS ON THAT TOP: the Statue keyed 150 px right, turned 30 degrees and half as large "
+                             "again by frame 18 - there the Sign's middle is on the same spot of the statue's top as at frame 0 "
+                             "(within 1e-6 m), lying on it as it turns"),
+              planes18 && (got18 - wanted18).length() < 1e-6 && (got18 - rides0.point(mid)).length() > 0.1,
+              QStringLiteral("frame 18: middle %1, the top's spot %2 (at frame 0 %3)")
+                  .arg(vecText(got18), vecText(wanted18), vecText(rides0.point(mid))));
+        // Control: Hero laid flat on the ground (no model under it) rides nothing and stays where it lies at every frame.
+        const int stepsHero = stack->index();
+        const bool heroPicked = gac::rowMenuPick(rp->storyboard, &rp->window, iHero, QStringLiteral("Depth..."));
+        const bool heroOpened = heroPicked && l3k::until([&] { return popover() != nullptr; }, 60);
+        const bool heroPressed = pressCard(1);
+        if (popover())
+            l3k::key(Qt::Key_Escape);
+        l3k::until([&] { return popover() == nullptr; }, 40);
+        settle();
+        const Layer hero = panel->layers.at(iHero);
+        shotcam::CardPlane h0, h18;
+        const bool heroPlanes = shotcam::cardPlaneOf(*panel, hero, panel->effectiveParallax(hero), eye, world, &h0, 0.0)
+            && shotcam::cardPlaneOf(*panel, hero, panel->effectiveParallax(hero), eye, world, &h18, 0.75);
+        check(QStringLiteral("(l4f-16) control: Hero laid flat on the ground (no model under it) - one step - rides no model "
+                             "and lies where it lies at frame 0 and at frame 18, the statue's keys notwithstanding"),
+              heroOpened && heroPressed && stack->index() == stepsHero + 1 && hero.cardWay == 1 && !hero.floorOnModel
+                  && hero.surfaceModel.isEmpty() && heroPlanes && near3(h0.origin, h18.origin) && near3(h0.u, h18.u)
+                  && near3(h0.v, h18.v),
+              QStringLiteral("opened %1, pressed %2, steps %3, way %4, on a model %5, rides '%6'").arg(heroOpened)
+                  .arg(heroPressed).arg(stack->index() - stepsHero).arg(hero.cardWay).arg(hero.floorOnModel)
+                  .arg(hero.surfaceModel));
+        // The file: "liesFlat" with its floor, "surfaceModel" and "onModel"; read back.
+        const QString saved = dir + QStringLiteral("/Flat.sankotv");
+        const bool ok = rp->window.saveProjectForTest(saved);
+        pump(200);
+        const QJsonObject root = lmui::manifestOf(saved);
+        QJsonObject signObj;
+        for (const QJsonValue &l : root.value(QStringLiteral("scenes")).toArray().at(0).toObject()
+                                       .value(QStringLiteral("panels")).toArray().at(0).toObject()
+                                       .value(QStringLiteral("layers")).toArray())
+            if (l.toObject().value(QStringLiteral("name")).toString() == QLatin1String("Sign"))
+                signObj = l.toObject();
+        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 16
+            && signObj.value(QStringLiteral("card")).toString() == QLatin1String("liesFlat")
+            && signObj.value(QStringLiteral("floor")).toDouble() == sign.cardFloor
+            && signObj.value(QStringLiteral("surfaceModel")).toString() == statueId
+            && signObj.value(QStringLiteral("onModel")).toArray().size() == 10;
+        // Read back as the app opens a file (the rig's own project stays open for the checks below).
+        const ProjectIO::LoadedProject back = ProjectIO::projectFromJson(l3::readJson(saved), dir, saved);
+        bool readBack = false;
+        if (!back.scenes.isEmpty() && !back.scenes.at(0)->panels.isEmpty())
+            for (const Layer &l : back.scenes.at(0)->panels.at(0)->layers)
+                if (l.name == QLatin1String("Sign"))
+                    readBack = l.cardWay == 1 && l.floorOnModel && l.cardFloor == sign.cardFloor && l.surfaceModel == statueId
+                        && std::equal(l.surfaceOnModel, l.surfaceOnModel + 10, sign.surfaceOnModel);
+        qDeleteAll(back.scenes);
+        check(QStringLiteral("(l4f-16) THE FILE: the Sign says \"card\": \"liesFlat\", its \"floor\", \"surfaceModel\" (the "
+                             "statue's id) and \"onModel\" (ten numbers) - version 16 - and opens again riding the statue at "
+                             "the same spot"),
+              written && readBack,
+              QStringLiteral("saved %1, version %2, Sign '%3'; read back %4").arg(ok)
+                  .arg(root.value(QStringLiteral("version")).toInt())
+                  .arg(QString::fromUtf8(QJsonDocument(signObj).toJson(QJsonDocument::Compact))).arg(readBack));
+        // (The Sign and Hero stand again, hidden, for the file's checks below: Lies Flat taken back.)
+        while (stack->index() > steps)
+            stack->undo();
+        atRest();
+        panel->layers[indexOf("Sign")].visible = false;
+        panel->layers[indexOf("Hero")].visible = false;
+        rp->storyboard->rebuildLayerPanelForTest();
+        settle();
+    }
+    panel->layers[indexOf("FX")].visible = true;
+
+    // ---- (l4f-12) THE FILE (version 16): a key's "orbit" and "tilt", a riding card's "surfaceModel" and "onModel", read
+    // back. Controls: odd numbers read as none; without either the version is 15 or less.
+    {
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 270.0, -15.0)};
+        const Layer fxWas = panel->layers.at(indexOf("FX"));
+        const QString saved = dir + QStringLiteral("/Saved.sankotv");
+        const bool ok = rp->window.saveProjectForTest(saved);
+        pump(200);
+        const QJsonObject root = lmui::manifestOf(saved);
+        QHash<QString, QJsonObject> objects;
+        const QJsonArray layersArray = root.value(QStringLiteral("scenes")).toArray().at(0).toObject()
+                                           .value(QStringLiteral("panels")).toArray().at(0).toObject()
+                                           .value(QStringLiteral("layers")).toArray();
+        for (const QJsonValue &l : layersArray)
+            objects.insert(l.toObject().value(QStringLiteral("name")).toString(), l.toObject());
+        const QJsonArray keys = objects.value(QStringLiteral("Statue")).value(QStringLiteral("motion")).toObject()
+                                    .value(QStringLiteral("keys")).toArray();
+        const QJsonObject k1 = keys.at(1).toObject(), k0 = keys.at(0).toObject();
+        const QJsonObject fxObj = objects.value(QStringLiteral("FX"));
+        const bool written = ok && root.value(QStringLiteral("version")).toInt() == 16 && keys.size() == 2
+            && k1.value(QStringLiteral("orbit")).toDouble() == 270.0 && k1.value(QStringLiteral("tilt")).toDouble() == -15.0
+            && !k0.contains(QStringLiteral("orbit")) && !k0.contains(QStringLiteral("tilt"))
+            && fxObj.value(QStringLiteral("surfaceModel")).toString() == statueId
+            && fxObj.value(QStringLiteral("onModel")).toArray().size() == 10;
+        rp->window.markCleanForTest();
+        const bool reopened = rp->window.loadProjectForTest(saved);
+        pump(400);
+        scene = rp->window.scenesForTest().value(0);
+        panel = scene ? scene->panels.value(0) : nullptr;
+        bool readBack = reopened && panel && indexOf("Statue") >= 0 && indexOf("FX") >= 0;
+        if (readBack) {
+            const Layer &st = panel->layers.at(indexOf("Statue")), &fx = panel->layers.at(indexOf("FX"));
+            readBack = st.keys.size() == 2 && st.keys.at(1).pose.orbit == 270.0 && st.keys.at(1).pose.tilt == -15.0
+                && st.keys.at(0).pose.orbit == 0.0 && fx.surfaceModel == statueId && st.id == statueId
+                && std::equal(fx.surfaceOnModel, fx.surfaceOnModel + 10, fxWas.surfaceOnModel) && fx.cardWay == 3;
+        }
+        check(QStringLiteral("(l4f-12) THE FILE: version 16 - the Statue's key at frame 12 says \"orbit\": 270 and \"tilt\": "
+                             "-15 (its first key, holding none, neither); FX says \"surfaceModel\" (the statue's id) and "
+                             "\"onModel\" (ten numbers); it opens again with the same keys and FX riding the statue at the "
+                             "same spot"),
+              written && readBack,
+              QStringLiteral("saved %1, version %2, keys %3, key 2 '%4'; FX's model '%5'; reopened %6, read back %7")
+                  .arg(ok).arg(root.value(QStringLiteral("version")).toInt()).arg(keys.size())
+                  .arg(QString::fromUtf8(QJsonDocument(k1).toJson(QJsonDocument::Compact)))
+                  .arg(fxObj.value(QStringLiteral("surfaceModel")).toString()).arg(reopened).arg(readBack));
+        // The odd file: the key's orbit a word, FX's onModel nine numbers.
+        QJsonObject odd = root;
+        QJsonArray scenesArray = odd.value(QStringLiteral("scenes")).toArray();
+        QJsonObject firstScene = scenesArray.at(0).toObject();
+        QJsonArray panelsArray = firstScene.value(QStringLiteral("panels")).toArray();
+        QJsonObject firstPanelObj = panelsArray.at(0).toObject();
+        QJsonArray oddLayers = firstPanelObj.value(QStringLiteral("layers")).toArray();
+        for (int i = 0; i < oddLayers.size(); ++i) {
+            QJsonObject l = oddLayers.at(i).toObject();
+            const QString name = l.value(QStringLiteral("name")).toString();
+            if (name == QLatin1String("Statue")) {
+                QJsonObject motion = l.value(QStringLiteral("motion")).toObject();
+                QJsonArray ks = motion.value(QStringLiteral("keys")).toArray();
+                QJsonObject k = ks.at(1).toObject();
+                k[QStringLiteral("orbit")] = QStringLiteral("round");
+                ks[1] = k;
+                motion[QStringLiteral("keys")] = ks;
+                l[QStringLiteral("motion")] = motion;
+            } else if (name == QLatin1String("FX")) {
+                QJsonArray on = l.value(QStringLiteral("onModel")).toArray();
+                on.removeLast();
+                l[QStringLiteral("onModel")] = on;
+            }
+            oddLayers[i] = l;
+        }
+        firstPanelObj[QStringLiteral("layers")] = oddLayers;
+        panelsArray[0] = firstPanelObj;
+        firstScene[QStringLiteral("panels")] = panelsArray;
+        scenesArray[0] = firstScene;
+        odd[QStringLiteral("scenes")] = scenesArray;
+        const QString oddPath = dir + QStringLiteral("/Odd.sankotv");
+        bool oddWritten = false;
+        {
+            QFile f(oddPath);
+            oddWritten = f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(odd).toJson(QJsonDocument::Indented)) > 0;
+        }
+        rp->window.markCleanForTest();
+        const bool oddOpened = rp->window.loadProjectForTest(oddPath);
+        pump(400);
+        scene = rp->window.scenesForTest().value(0);
+        panel = scene ? scene->panels.value(0) : nullptr;
+        bool oddRead = oddOpened && panel && indexOf("Statue") >= 0 && indexOf("FX") >= 0;
+        if (oddRead) {
+            const Layer &st = panel->layers.at(indexOf("Statue")), &fx = panel->layers.at(indexOf("FX"));
+            oddRead = st.keys.size() == 2 && st.keys.at(1).pose.orbit == 0.0 && st.keys.at(1).pose.tilt == -15.0
+                && fx.cardWay == 3 && fx.surfaceModel.isEmpty()
+                && std::equal(fx.surface, fx.surface + 10, fxWas.surface);
+        }
+        check(QStringLiteral("(l4f-12) control: a key's \"orbit\" that is a word reads as none (its tilt kept), and an "
+                             "\"onModel\" of nine numbers leaves FX On a Surface where the click found it, riding no model"),
+              oddWritten && oddOpened && oddRead,
+              QStringLiteral("written %1, opened %2, read %3").arg(oddWritten).arg(oddOpened).arg(oddRead));
+        bool plainOk = false;
+        int plainVersion = -1;
+        if (panel && indexOf("Statue") >= 0 && indexOf("FX") >= 0) {
+            panel->layers[indexOf("Statue")].keys.clear();
+            panel->layers[indexOf("Statue")].animate = false;
+            panel->layers[indexOf("FX")].surfaceModel.clear();
+            const QString plain = dir + QStringLiteral("/Plain.sankotv");
+            plainOk = rp->window.saveProjectForTest(plain);
+            pump(200);
+            plainVersion = lmui::manifestOf(plain).value(QStringLiteral("version")).toInt();
+        }
+        check(QStringLiteral("(l4f-12) control: without a turn key or a riding card the project is not version 16"),
+              plainOk && plainVersion >= 11 && plainVersion <= 15,
+              QStringLiteral("saved %1, version %2").arg(plainOk).arg(plainVersion));
+    }
+    finish();
+}
+
+// THE HAND TEST'S COPY FOR ROUND 4F (2026-12-21): a project made here, opened and saved by the app - not a check. Asked
+// for by name:  SANKO_LIFECYCLE_ONLY=make4f  SANKO_MAKE4F_OUT=<the copy's .sankotv path, in a folder of its own, not there
+// yet>. Round 4E1b's copy (clip 1 ROOM, 3D; clip 2 HARBOUR, 2D - for hand test 4E2b's steps), and clip 3, YARD - the 3D
+// camera on, 48 frames, from the bottom row up:
+//   the paper; the Wall (blue, Depth 50 %: 10 m away); the Post (the box figure, imported just above the Wall, its keys'
+//   pivot at its middle, Animate on) with Linear keys at frame 1 (as it stands), frame 13 (orbit 90), frame 25 (orbit 90
+//   and tilt 30), frame 37 (orbit 90, tilt 30, turned 20 degrees, half as large again); the Crate (the box figure again,
+//   1.6 m left of the Post) in the folder Cart (Animate on, CLOSED, its pivot at (440, 360)): Linear keys at frame 1
+//   (Depth 100 %), frame 25 (300 px right, turned 15 degrees) and frame 37 (there, Depth 50 %: twice as far); Poster (a
+//   yellow card over the Post's front, Depth 100 %); the Sign (a small red card high up in the middle, Depth 100 %, above
+//   the Post's top: the user's answer 4 to Figma C4-9) at the top.
+void runMake4fCopy()
+{
+    using namespace workspace; // (the Rig)
+    const QString path = qEnvironmentVariable("SANKO_MAKE4F_OUT");
+    if (path.isEmpty() || !path.endsWith(QLatin1String(".sankotv")) || QFileInfo::exists(path)) {
+        out() << "MAKE4F: SANKO_MAKE4F_OUT must name the copy's .sankotv file, not there yet" << Qt::endl;
+        return;
+    }
+    const QSize size = l3::kFrame;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    auto card = [&](const char *name, const QRect &at, const QColor &colour, double depth) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), size);
+        QPainter p(&layer.image);
+        p.fillRect(at, colour);
+        p.end();
+        layer.parallax = depth;
+        return layer;
+    };
+    // Clips 1 and 2: round 4E1b's copy exactly (runMake4e1bCopy's set, built the same way).
+    Scene *room = new Scene;
+    room->number = 1;
+    room->location = QStringLiteral("ROOM");
+    {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        Layer folder;
+        folder.id = QStringLiteral("folder-pair");
+        folder.name = QStringLiteral("Pair");
+        folder.type = QStringLiteral("group");
+        folder.groupExpanded = false;
+        folder.parallax = 0.5;
+        Layer left = card("Left", QRect(640, 140, 200, 440), l4e1b::kLeft, 0.5);
+        Layer right = card("Right", QRect(1040, 220, 150, 360), QColor(232, 192, 40), 0.5);
+        left.groupId = right.groupId = folder.id;
+        panel->layers << card("Wall", QRect(340, 40, 600, 640), l4e::kWall, 0.5)
+                      << card("Hero", QRect(60, 260, 120, 200), l4e::kHero, 1.0) << left << right << folder;
+        panel->activeLayerIndex = 0;
+        panel->setLength(48, 24);
+        room->panels << panel;
+    }
+    auto run = [&](const char *name, const QVector<int> &starts, const std::function<void(QPainter &, int)> &paint) {
+        Layer layer = makeRasterLayer(QString::fromLatin1(name), size);
+        layer.runRate = 24;
+        for (int k = 0; k < starts.size(); ++k) {
+            LayerDrawing d;
+            d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            d.start = starts.at(k);
+            QImage image = makeLayerImage(size);
+            QPainter p(&image);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            paint(p, k);
+            p.end();
+            if (k == 0)
+                layer.image = image;
+            else
+                d.px.image = image;
+            layer.drawings.append(d);
+        }
+        layer.shown = 0;
+        return layer;
+    };
+    Scene *harbour = new Scene;
+    harbour->number = 2;
+    harbour->location = QStringLiteral("HARBOUR");
+    {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        panel->layers << run("Kite", {0, 6}, [](QPainter &p, int k) {
+            const QPointF c = k == 0 ? QPointF(1000, 150) : QPointF(1060, 130);
+            p.setBrush(QColor(30, 170, 60));
+            p.drawPolygon(QPolygonF({c + QPointF(0, -40), c + QPointF(28, 0), c + QPointF(0, 50), c + QPointF(-28, 0)}));
+        });
+        Layer boat = run("Boat", {0, 12}, [](QPainter &p, int k) {
+            const QColor colour = k == 0 ? QColor(210, 40, 40) : QColor(40, 70, 210);
+            p.setBrush(colour);
+            p.drawPolygon(QPolygonF({QPointF(170, 430), QPointF(350, 430), QPointF(318, 482), QPointF(202, 482)}));
+            p.setBrush(colour.darker(150));
+            p.drawRect(QRectF(256, k == 0 ? 300 : 370, 8, k == 0 ? 130 : 60));
+            p.setBrush(colour.lighter(130));
+            if (k == 0)
+                p.drawPolygon(QPolygonF({QPointF(268, 306), QPointF(268, 420), QPointF(345, 420)}));
+            else
+                p.drawRect(QRectF(214, 412, 96, 14));
+        });
+        boat.animate = true;
+        boat.pivot = QPointF(260, 456);
+        boat.keys = {l4f::key(0.0), l4f::key(0.5, 500, -60), l4f::key(0.75, 500, -60, 20.0, 1.5)};
+        panel->layers << boat;
+        panel->activeLayerIndex = 2;
+        panel->setLength(48, 24);
+        harbour->panels << panel;
+    }
+    Scene *yard = new Scene;
+    yard->number = 3;
+    yard->location = QStringLiteral("YARD");
+    {
+        Panel *panel = makeBlankPanel(size);
+        panel->layers.removeLast();
+        Layer folder;
+        folder.id = QStringLiteral("folder-cart");
+        folder.name = QStringLiteral("Cart");
+        folder.type = QStringLiteral("group");
+        folder.groupExpanded = false;
+        folder.parallax = 1.0;
+        folder.pivot = QPointF(440.0, 360.0);
+        folder.animate = true;
+        folder.keys = {l4f::key(0.0, 0, 0, 0, 1, 0, 0, 1.0), l4f::key(0.5, 300.0, 0.0, 15.0, 1.0, 0, 0, 1.0),
+                       l4f::key(0.75, 300.0, 0.0, 15.0, 1.0, 0, 0, 0.5)};
+        // (The Sign, the user's answer 4 to Figma C4-9: a small red card high up in the middle, Depth 100 %, above the
+        // Post's top - laid flat in the hand test, it lies on that top and rides the Post, as (l4f-16)'s Sign. Red to be
+        // seen on the grey model.)
+        panel->layers << card("Wall", QRect(140, 40, 1000, 640), l4e::kWall, 0.5)
+                      << card("Poster", QRect(600, 260, 80, 120), l4e::kFx, 1.0) << folder
+                      << card("Sign", QRect(600, 0, 80, 60), QColor(210, 40, 40), 1.0);
+        panel->activeLayerIndex = 0;
+        panel->setLength(48, 24);
+        yard->panels << panel;
+    }
+    ProjectIO::SaveData data;
+    data.projectName = QFileInfo(path).completeBaseName();
+    data.fps = 24;
+    data.canvasSize = size;
+    data.scenes = {room, harbour, yard};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    {
+        QFile f(path);
+        if (w.ok && f.open(QIODevice::WriteOnly))
+            f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    }
+    delete room;
+    delete harbour;
+    delete yard;
+    if (!w.ok) {
+        out() << "MAKE4F: the project could not be written" << Qt::endl;
+        return;
+    }
+    // Opened in the app: clip 1's scene switched to the 3D camera with the Camera bar's switch and the Statue imported just
+    // above its paper (as round 4E1b's copy); then clip 3's panel chosen, its scene switched so, the Post imported just
+    // above the Wall and the Crate into the folder Cart (the figure written into the copy's own folder first), keys
+    // given, and saved in place.
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(path);
+    Rig *rp = rig.get();
+    Scene *roomScene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(2) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    const QString figure = QFileInfo(path).absolutePath() + QStringLiteral("/statue model/Statue.obj");
+    bool ok = roomScene && scene && camBtn && switch3D && scene->panels.size() == 1 && roomScene->panels.size() == 1
+        && rp->window.scenesForTest().size() == 3 && l4c::writeFigure(figure);
+    if (ok) {
+        rp->storyboard->setPointerDeviceForTest(lr::kPen);
+        l3k::penClick(camBtn, QPointF(camBtn->rect().center()));
+        pump(200);
+        // Clip 1, ROOM: as round 4E1b's copy.
+        Panel *roomPanel = roomScene->panels.at(0);
+        emit rp->animatic->panelSelectRequested(0);
+        pump(300);
+        ok = rp->storyboard->currentPanelForTest() == roomPanel;
+        if (ok && !roomScene->camera.is3D) {
+            l3k::penClick(switch3D, QPointF(switch3D->rect().center()));
+            pump(300);
+        }
+        ok = ok && roomScene->camera.is3D;
+        roomPanel->activeLayerIndex = 0; // the statue goes just above the paper, under the cards
+        ok = ok && rp->storyboard->importModelFile(figure);
+        pump(300);
+        ok = ok && roomPanel->layers.value(1).is3D();
+        if (ok)
+            roomPanel->layers[1].name = QStringLiteral("Statue");
+    }
+    if (ok) {
+        // Clip 3, YARD.
+        Panel *panel = scene->panels.at(0);
+        emit rp->animatic->panelSelectRequested(2);
+        pump(300);
+        ok = rp->storyboard->currentPanelForTest() == panel;
+        if (ok && !scene->camera.is3D) {
+            l3k::penClick(switch3D, QPointF(switch3D->rect().center()));
+            pump(300);
+        }
+        ok = ok && scene->camera.is3D;
+        auto import = [&](int above, const char *name) {
+            panel->activeLayerIndex = above;
+            const int count = panel->layers.size();
+            if (!rp->storyboard->importModelFile(figure))
+                return -1;
+            pump(300);
+            const int at = panel->activeLayerIndex;
+            if (panel->layers.size() != count + 1 || !panel->layers.value(at).is3D())
+                return -1;
+            panel->layers[at].name = QString::fromLatin1(name);
+            return at;
+        };
+        // The Post just above the Wall (so the Wall is behind it in Layer Order), the Crate just above the Post.
+        const int iPost = ok ? import(1, "Post") : -1;
+        const int iCrate = ok && iPost >= 0 ? import(iPost, "Crate") : -1;
+        ok = ok && iPost >= 0 && iCrate >= 0;
+        if (ok) {
+            Layer &post = panel->layers[iPost];
+            post.animate = true;
+            post.pivot = panel->stage().frameCentre() + QPointF(post.model.x, post.model.y) - QPointF(panel->frameAt());
+            post.keys = {l4f::key(0.0), l4f::key(0.25, 0, 0, 0, 1, 90.0), l4f::key(0.5, 0, 0, 0, 1, 90.0, 30.0),
+                         l4f::key(0.75, 0, 0, 20.0, 1.5, 90.0, 30.0)};
+            Layer &crate = panel->layers[iCrate];
+            crate.model.x -= 1.6 / 5.0 * (size.width() * 35.0 / 36.0); // 1.6 m left at 5 m (the base lens)
+            // Its picture drawn again there: the Move tool's view shows that picture. (Left out at first: the Crate stood in
+            // the middle in that view and 1.6 m left in the shot - found in hand test 4F's dry run, 2026-12-22.)
+            ok = host.draw(&crate, *panel);
+            host.rest();
+            crate.groupId = QStringLiteral("folder-cart");
+            // The folder's row just above its member.
+            int iCart = -1;
+            for (int i = 0; i < panel->layers.size(); ++i)
+                if (panel->layers.at(i).name == QLatin1String("Cart"))
+                    iCart = i;
+            if (iCart >= 0) {
+                const Layer cart = panel->layers.takeAt(iCart);
+                int iCrateNow = -1;
+                for (int i = 0; i < panel->layers.size(); ++i)
+                    if (panel->layers.at(i).name == QLatin1String("Crate"))
+                        iCrateNow = i;
+                panel->layers.insert(iCrateNow + 1, cart);
+            }
+            ok = ok && iCart >= 0;
+        }
+        rp->storyboard->rebuildLayerPanelForTest();
+        pump(100);
+        ok = ok && rp->window.saveProjectForTest(path);
+        pump(300);
+        rp->storyboard->setPointerDeviceForTest(-1);
+    }
+    // What the copy holds, read back from the file.
+    const ProjectIO::LoadedProject back = ProjectIO::projectFromJson(l3::readJson(path), QFileInfo(path).absolutePath(), path);
+    for (const Scene *s : back.scenes) {
+        QStringList names;
+        for (const Layer &l : s->panels.value(0) ? s->panels.at(0)->layers : QVector<Layer>())
+            names << l.name + (l.is3D() ? QStringLiteral(" (3D)") : QString())
+                    + (l.groupId.isEmpty() ? QString() : QStringLiteral(" (in %1)").arg(l.groupId))
+                    + (l.keys.isEmpty() ? QString() : QStringLiteral(" (%1 keys%2)").arg(l.keys.size())
+                                                          .arg(shotcam::keysTurnModel(l.keys) ? QStringLiteral(", turning")
+                                                                                             : QString()));
+        out() << "MAKE4F: scene " << s->number << " " << s->location << ": 3D " << s->camera.is3D << ", "
+              << s->panels.size() << " panel(s); " << names.join(QStringLiteral(", ")) << Qt::endl;
+    }
+    ok = ok && back.scenes.size() == 3;
+    qDeleteAll(back.scenes);
+    out() << "MAKE4F: " << (ok ? "made " : "NOT made ") << path << " (file version "
           << l3::readJson(path).value(QStringLiteral("version")).toInt() << ")" << Qt::endl;
     if (rp->ok)
         rp->window.markCleanForTest();
@@ -80738,6 +82524,19 @@ int main(int argc, char **argv)
         runMake4e1bCopy(); // the hand test's copy for round 4E1b: not a check
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4f")) {
+        runMake4fCopy(); // the hand test's copy for round 4F: not a check
+        return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4f")) {
+        run4fPass(scratch);         // round 4F: turn and size keys on a 3D model, a folder carrying it, a riding card
+        runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4e")) {
         run4ePass(scratch); // round 4E: Layer Order or Depth-Tested, Hide Behind 3D Objects, the hidden edge
         run4eCardsPass(scratch); // round 4E, part E: the card ways
@@ -81418,6 +83217,7 @@ int main(int argc, char **argv)
     run4e2CardsPass(scratch);     // round 4E2: a turned card in the 2D paths, the refusals, front-on (2026-12-20)
     run4e2bWaysPass(scratch);     // round 4E2b: a card keeps its place when drawn on; C4-8's answers 2 and 7 (2026-12-20)
     run4e2bHarbourPass(scratch);  // round 4E2b: C4-8's answers 1, 5 and 6 on the 2D Harbour (2026-12-20)
+    run4fPass(scratch);           // round 4F: a 3D model's turn and size keys, a folder carrying it, a riding card (2026-12-21)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

@@ -58,10 +58,11 @@ public:
         return cardToTarget(a, *state, *world, stageCentre, target, cover, t);
     }
     const Panel *panel = nullptr; // whose cards (round 4E: their ways)
+    double at = 0.0;              // the place in the panel (round 4F: a card On a Surface rides its model as it stands there)
     bool placeLayer(const Layer &layer, double a, QTransform *t) const override
     {
         CardPlane plane; // a card that lies flat, faces the camera or sits on a surface (round 4E)
-        if (!panel || !cardPlaneOf(*panel, layer, a, *state, *world, &plane))
+        if (!panel || !cardPlaneOf(*panel, layer, a, *state, *world, &plane, at))
             return place(a, t);
         if (!everyCard && planePassed(plane, *state))
             return false;
@@ -154,8 +155,8 @@ SetLayer setLayerFromPhase3(const Layer &layer, int index, const sanko3d::Model 
     s.look = view;
     const double distance = sanko3d::distanceOf(model, view, frame);
     const QVector3D c = model.centre();
-    s.placement = placementFromPhase3(m.orbit, m.tilt, m.roll, m.lens, distance, m.x, m.y, m.scale,
-                                      Vec3(c.x(), c.y(), c.z()), world);
+    // (Round 4F: with its size and farness in the set - modelPlacement; until then placementFromPhase3 alone.)
+    s.placement = modelPlacement(layer, distance, Vec3(c.x(), c.y(), c.z()), world);
     return s;
 }
 
@@ -217,8 +218,8 @@ void setForGraphicsCard(const Panel &panel, const Stage &stage, const CameraStat
         if (!hides)
             continue;
         const double a = panel.effectiveParallax(layer);
-        CardPlane plane; // a card that does not stand (round 4E): its own plane
-        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane);
+        CardPlane plane; // a card that does not stand (round 4E): its own plane (On a Surface: on its model at `at`, 4F)
+        const bool turned = cardPlaneOf(panel, layer, a, state, world, &plane, options.at);
         if (!explore && (turned ? planePassed(plane, state) : cardPassed(a, state, world)))
             continue;
         // Its plane, five times the stage each way (only the plane counts: a moving card stays on it); the
@@ -299,6 +300,7 @@ QImage renderShot3D(const Panel &asked, const Stage &stage, const CameraState3D 
 
     Placer placer;
     placer.panel = &panel;
+    placer.at = options.at;
     placer.general = !straight;
     placer.everyCard = explore;
     placer.state = &state;
