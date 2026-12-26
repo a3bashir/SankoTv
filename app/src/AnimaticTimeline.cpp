@@ -2491,7 +2491,11 @@ int AnimaticTimeline::playheadFrame() const
     // the host's own.
     const int elapsedMs = m_liveElapsedMs >= 0 ? m_liveElapsedMs
         : m_host ? m_host->elapsedMsInCurrentPanel() : 0;
-    int elapsedFrames = static_cast<int>(elapsedMs / (1000.0 / m_fps));
+    // (Round 4G, the 60 fps fault.) The one reading the camera and the timecode take, in whole numbers. Until 4G
+    // its own expression in doubles, which read some frames' first millisecond as the frame before (at 60 fps,
+    // 1050 ms as frame 62):
+    //   int elapsedFrames = static_cast<int>(elapsedMs / (1000.0 / m_fps));
+    int elapsedFrames = shotcam::frameInPanelFromMs(elapsedMs, m_fps);
     elapsedFrames = qBound(0, elapsedFrames, b.frames);
     return b.startFrame + elapsedFrames;
 }

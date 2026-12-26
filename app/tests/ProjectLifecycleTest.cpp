@@ -8591,8 +8591,14 @@ void runTimecodeRatePass(const QString &project)
     const QString shown = r.animatic->timecodeTextForTest();
     r.animatic->leavePreview();
     pump(200);
-    const int at60 = int(elapsed / (1000.0 / 60)) % 60;
-    const int at24 = int(elapsed / (1000.0 / 24)) % 24;
+    // CHANGED ON PURPOSE in round 4G (2026-12-26, the 60 fps fault mended): the frame expected is counted in whole
+    // numbers, as the timecode now counts it. Until then, the app's old expression in doubles:
+    //   const int at60 = int(elapsed / (1000.0 / 60)) % 60;
+    //   const int at24 = int(elapsed / (1000.0 / 24)) % 24;
+    // which reads a frame's first millisecond as the frame before at 450, 500, 850, 900 and 950 ms of this check's
+    // 400 to 999 (500 ms: 29, not 30). The check's words and what it judges are as they were.
+    const int at60 = int(qint64(elapsed) * 60 / 1000) % 60;
+    const int at24 = int(qint64(elapsed) * 24 / 1000) % 24;
     check(QStringLiteral("(ap) part-way through the first second of a 60 fps "
                          "project the frames field counts sixtieths (it "
                          "counted in 24ths whatever the project was)"),
@@ -38061,8 +38067,15 @@ void runI1bPass(const QString &scratch)
     }
 
     // (ns2) THE CAMERA TOOL'S NOTE: in the bar too, and live - while the frame's corner is dragged in, the zoom the bar
-    // names changes before the release (the user's rule: the Move and Camera notes may update while dragging). This
-    // fixture's frame is past the sharp limit already at rest ("Soft 1.00x").
+    // names changes before the release (the user's rule: the Move and Camera notes may update while dragging).
+    // CHANGED ON PURPOSE IN ROUND 4G (the user's answer d, 2026-12-22: "No false warning at a true 1.00x"). This fixture
+    // (960 x 540, smaller than the 1920 x 1080 film) rested past the old sharp limit, and the control read the note's
+    // "Soft 1.00x" at rest. A shot at its own size is never soft now, so the control reads that the note at rest says no
+    // Soft at all; the drag still has to bring "Soft" and a zoom other than 1.00. Before 4G the check said:
+    //   "(ns2) THE CAMERA TOOL'S NOTE is in the status bar too, and follows a drag: with a corner pulled in, the bar
+    //   names the new zoom while the mouse is still down (a camera drag holds nothing); control: at rest it named 1.00"
+    //   !chip.isEmpty() && said == chip && said.endsWith(restZoom) && !held && during.contains(QLatin1String("Soft"))
+    //       && !during.endsWith(restZoom) && during == soft && keyed
     {
         cameraBtn->click();
         pump(150);
@@ -38092,10 +38105,10 @@ void runI1bPass(const QString &scratch)
         pump(100);
         const QString restZoom = QStringLiteral("Soft 1.00") + QChar(0x00D7);
         check(QStringLiteral("(ns2) THE CAMERA TOOL'S NOTE is in the status bar too, and follows a drag: with a corner "
-                             "pulled in, the bar names the new zoom while the mouse is still down (a camera drag holds "
-                             "nothing); control: at rest it named 1.00"),
-              !chip.isEmpty() && said == chip && said.endsWith(restZoom) && !held && during.contains(QLatin1String("Soft"))
-                  && !during.endsWith(restZoom) && during == soft && keyed,
+                             "pulled in, the bar names the new zoom (\"Soft\", not 1.00) while the mouse is still down (a "
+                             "camera drag holds nothing); control: at rest, at its own size, it says no Soft (round 4G)"),
+              !chip.isEmpty() && said == chip && !said.contains(QLatin1String("Soft")) && !held
+                  && during.contains(QLatin1String("Soft")) && !during.endsWith(restZoom) && during == soft && keyed,
               QStringLiteral("before '%1' (the bar '%2'); during the drag '%3' (the chip '%4'), held %5; keyed %6")
                   .arg(chip, said, during, soft).arg(held).arg(keyed));
     }
@@ -39666,8 +39679,18 @@ void runI1b2Pass(const QString &scratch)
               QStringLiteral("the film's keys %1; Space free %2, Esc free %3").arg(!noFilmKeys).arg(spaceFree).arg(escFree));
     }
 
-    // (sf1) THE CAMERA NOTE'S "SOFT" IN AMBER (the user's answer): the fixture's frame rests past the sharp limit
-    // ("Soft 1.00x") - that part amber, the rest of the note grey.
+    // (sf1) THE CAMERA NOTE'S "SOFT" IN AMBER (the user's answer): the frame past the sharp limit - that part amber,
+    // the rest of the note grey.
+    // CHANGED ON PURPOSE IN ROUND 4G (the user's answer d, 2026-12-22: "No false warning at a true 1.00x"). This fixture
+    // (960 x 540) rested past the old sharp limit and the check read its "Soft 1.00x" at rest. A shot at its own size is
+    // never soft now, so the frame is first pushed in the user's way (its corner dragged a third of the way to the
+    // middle, which keys it; undone after) and the check reads the "Soft 1.4..x" that brings; a new control reads that
+    // at rest the note has no amber at all. Before 4G the check said:
+    //   "(sf1) THE CAMERA NOTE'S SOFT IN AMBER (your answer): with the frame past the sharp limit the bar says the Camera
+    //   tool's note in grey with its \"Soft 1.00x\" in amber - amber only there"
+    //   said.endsWith(softZoom) && amber == softZoom && !noteBar->warning()
+    //       && noteBar->textColor() == QColor(0x99, 0x99, 0x99) && amberLeft == 0 && amberRight > 20
+    //   (softZoom = "Soft 1.00x", read at rest)
     StatusNoteBar *noteBar = r.storyboard->noteBarForTest();
     auto amberPx = [](const QImage &img, int fromX, int toX) {
         int n = 0;
@@ -39684,6 +39707,26 @@ void runI1b2Pass(const QString &scratch)
         pump(150);
         r.canvas->expireNoteForTest();
         pump(80);
+        // At rest, at its own size: no Soft and no amber (round 4G).
+        const QString restSaid = barNote(r);
+        const QString restAmber = noteBar->amberShownText();
+        const int restAmberPx = amberPx(noteBar->grab().toImage(), 0, noteBar->width());
+        // Pushed in the user's way: the frame's first corner a third of the way to its middle (a key, undone below).
+        const int steps = stack ? stack->index() : -1;
+        const QPolygonF q = r.canvas->shotCameraQuadForTest();
+        const QVector<QPointF> handles = r.canvas->shotCameraHandlesForTest();
+        if (q.size() == 4 && !handles.isEmpty()) {
+            const QPointF h0 = handles.at(0);
+            const QPointF c = (q.at(0) + q.at(2)) / 2.0;
+            sendMouse(r.canvas, QEvent::MouseButtonPress, h0, Qt::LeftButton);
+            sendMouse(r.canvas, QEvent::MouseMove, h0 + (c - h0) * 0.15, Qt::LeftButton);
+            sendMouse(r.canvas, QEvent::MouseMove, h0 + (c - h0) * 0.3, Qt::LeftButton);
+            sendMouse(r.canvas, QEvent::MouseButtonRelease, h0 + (c - h0) * 0.3, Qt::LeftButton);
+            pump(150);
+        }
+        const bool keyed = stack && stack->index() == steps + 1;
+        r.canvas->expireNoteForTest();
+        pump(80);
         const QString said = barNote(r);
         const QString amber = noteBar->amberShownText();
         const QString shown = noteBar->shownText();
@@ -39694,12 +39737,21 @@ void runI1b2Pass(const QString &scratch)
         const QImage img = noteBar->grab().toImage();
         const int amberLeft = amberPx(img, 0, headEnd - 2), amberRight = amberPx(img, headEnd - 2, img.width());
         const QString softZoom = QStringLiteral("Soft 1.00") + QChar(0x00D7);
-        check(QStringLiteral("(sf1) THE CAMERA NOTE'S SOFT IN AMBER (your answer): with the frame past the sharp limit the "
-                             "bar says the Camera tool's note in grey with its \"Soft 1.00x\" in amber - amber only there"),
-              said.endsWith(softZoom) && amber == softZoom && !noteBar->warning()
-                  && noteBar->textColor() == QColor(0x99, 0x99, 0x99) && amberLeft == 0 && amberRight > 20,
-              QStringLiteral("'%1'; amber part '%2' (warning %3); amber px before the Soft %4, in it %5")
-                  .arg(said, amber).arg(noteBar->warning()).arg(amberLeft).arg(amberRight));
+        check(QStringLiteral("(sf1) THE CAMERA NOTE'S SOFT IN AMBER (your answer): with the frame pushed in past the sharp "
+                             "limit the bar says the Camera tool's note in grey with its \"Soft 1.4..x\" in amber - amber "
+                             "only there"),
+              keyed && amber.startsWith(QLatin1String("Soft ")) && amber != softZoom && said.endsWith(amber)
+                  && !noteBar->warning() && noteBar->textColor() == QColor(0x99, 0x99, 0x99) && amberLeft == 0
+                  && amberRight > 20,
+              QStringLiteral("'%1'; amber part '%2' (warning %3); amber px before the Soft %4, in it %5; keyed %6")
+                  .arg(said, amber).arg(noteBar->warning()).arg(amberLeft).arg(amberRight).arg(keyed));
+        check(QStringLiteral("(sf1) control (round 4G): at rest, at its own size (1.00), the Camera tool's note says no "
+                             "Soft - no amber part and no amber pixel - though this project is smaller than the film"),
+              !restSaid.isEmpty() && !restSaid.contains(QLatin1String("Soft")) && restAmber.isEmpty() && restAmberPx == 0,
+              QStringLiteral("'%1', amber part '%2', amber px %3").arg(restSaid, restAmber).arg(restAmberPx));
+        if (keyed)
+            stack->undo();
+        pump(100);
         moveBtn->click();
         pump(150);
         const QString moveNote = barNote(r);
@@ -78510,17 +78562,69 @@ void run4fPass(const QString &scratch)
         check(QStringLiteral("(l4f-14) control: while the view shows it turned, its own picture and model are left as they were "
                              "(the file keeps them)"),
               ownKept, QStringLiteral("own picture and model kept %1").arg(ownKept));
+        // CHANGED ON PURPOSE IN ROUND 4G (2026-12-23, Figma C4-10, APPROVED: "Full-size ghost pictures; until a key's own
+        // picture is ready its ghost shows today's picture"). Until 4G the frame-12 key's ghost showed the layer's own
+        // picture whatever its key's turn, and the check read
+        //     statue().keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0)};
+        //     rp->animatic->setPlayheadFrameInPanel(0, 0);
+        //     settle();
+        //     const QImage view0 = canvas->grab().toImage();
+        //     statue().keys = {l4f::key(0.0), l4f::key(0.5)};
+        //     settle();
+        //     const QImage view0Plain = canvas->grab().toImage();
+        //     const int at0 = differing(view0, view0Plain, 24);
+        //     check(..., at0 >= 0 && at0 < 50, QStringLiteral("%1 px differ").arg(at0));
+        // and was worded "(l4f-14) control: at frame 0 (its first key, no turn) the view with the orbit-90 key at frame
+        // 12 is the plain one (within 50 px)". Since C4-10 that ghost shows its key's own turn (the first 4G slice found
+        // the view 80 px off the plain one there), so the two views are compared everywhere but where the frame-12 ghost
+        // itself differs between them (2 px round it), read from the very paint of the ghosts laid out in the grab's own
+        // pixels; the model at the playhead is what is compared, as before. (The ghost itself is (l4g-c)'s; (l4g-c3) also
+        // finds no turned picture drawn for the view at frame 0.)
         statue().keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0)};
         rp->animatic->setPlayheadFrameInPanel(0, 0);
         settle();
+        pump(100);
+        canvas->repaint();
         const QImage view0 = canvas->grab().toImage();
+        const double grabScale = view0.devicePixelRatio();
+        const QTransform toGrab = canvas->viewTransformForTest() * QTransform::fromScale(grabScale, grabScale);
+        const QImage ghosts0 = canvas->poseGhostsImageForTest(view0.size(), toGrab);
+        const QVector<int> shown0 = canvas->keyGhostsShownForTest();
         statue().keys = {l4f::key(0.0), l4f::key(0.5)};
         settle();
         const QImage view0Plain = canvas->grab().toImage();
-        const int at0 = differing(view0, view0Plain, 24);
+        const QImage ghosts0Plain = canvas->poseGhostsImageForTest(view0.size(), toGrab);
+        QVector<bool> viewDiffers;
+        const int whole0 = differing(view0, view0Plain, 24, &viewDiffers);
+        // Where the frame-12 ghost differs between the two (any channel, its cover too), 2 px round.
+        const int gw = ghosts0.width(), gh = ghosts0.height();
+        QVector<bool> ghostDiffers(gw * gh, false);
+        int ghostPixels = 0;
+        if (ghosts0.size() == ghosts0Plain.size() && ghosts0.size() == view0.size()) {
+            for (int r = 0; r < gh; ++r) {
+                const QRgb *p = reinterpret_cast<const QRgb *>(ghosts0.constScanLine(r));
+                const QRgb *q = reinterpret_cast<const QRgb *>(ghosts0Plain.constScanLine(r));
+                for (int c = 0; c < gw; ++c)
+                    if (p[c] != q[c]) {
+                        ++ghostPixels;
+                        for (int y = qMax(0, r - 2); y <= qMin(gh - 1, r + 2); ++y)
+                            for (int x = qMax(0, c - 2); x <= qMin(gw - 1, c + 2); ++x)
+                                ghostDiffers[y * gw + x] = true;
+                    }
+            }
+        }
+        int at0 = whole0 < 0 || ghosts0.size() != view0.size() ? -1 : 0;
+        for (int i = 0; at0 >= 0 && i < viewDiffers.size(); ++i)
+            if (viewDiffers.at(i) && !ghostDiffers.at(i))
+                ++at0;
         check(QStringLiteral("(l4f-14) control: at frame 0 (its first key, no turn) the view with the orbit-90 key at frame 12 "
-                             "is the plain one (within 50 px)"),
-              at0 >= 0 && at0 < 50, QStringLiteral("%1 px differ").arg(at0));
+                             "is the plain one (within 50 px) everywhere but where the frame-12 key's ghost differs - since "
+                             "C4-10 it shows that key's turn"),
+              at0 >= 0 && at0 < 50 && shown0 == QVector<int>({1}) && ghostPixels > 0,
+              QStringLiteral("%1 px differ outside the ghost (%2 in the whole view); the frame-12 ghost its key's own picture "
+                             "%3, differing in %4 px")
+                  .arg(at0).arg(whole0).arg(shown0.isEmpty() ? QStringLiteral("none") : QString::number(shown0.first()))
+                  .arg(ghostPixels));
         press(camBtn);
         atRest();
         settle();
@@ -78876,6 +78980,1997 @@ void run4fPass(const QString &scratch)
               plainOk && plainVersion >= 11 && plainVersion <= 15,
               QStringLiteral("saved %1, version %2").arg(plainOk).arg(plainVersion));
     }
+    finish();
+}
+
+// ===== ROUND 4G (2026-12-22), PART d: THE FALSE "SOFT 1.00x" =====================================================
+// Hand test 4F's copy (1280 x 720) said "Soft 1.00x 'Sign'" in amber with the 3D camera where it first stands, and
+// "Soft 1.00x" in its 2D HARBOUR. The cause: the sharp limit is the frame's pixels against the 1920 x 1080 film's
+// (shotcam::sharpLimit, the Phase 1 spec's section 5), 0.67 for that project, so every shot in it at its own size was
+// "soft". The user's answer d: "No false warning at a true 1.00x; keep genuine quality warnings". Since 4G a shot is
+// soft past max(1, the limit), judged at the hundredths the note shows (shotcam::shotSoft).
+namespace l4g {
+const QSize kFrame(1280, 720); // the 4F copy's size: smaller than the film
+
+// Scene 1, YARD: one panel of 24 frames, the paper, the Wall over the whole stage at Depth 50 % and the Sign, a box in
+// the middle on the picture plane (switched to the 3D camera by the pass). Scene 2, HARBOUR (2D): one panel, the paper,
+// the Sea over the whole stage (Depth 100 %) and the Boat, a box in the middle. (The ground under the frame's and the
+// strip's 1.5 px lines is the blue-grey, not the white paper, so their colour reads by hue where they are blended.)
+QString writeSet(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Soft.sankotv");
+    auto panelOf = [](const QString &name, const QString &ground, double groundDepth) {
+        Panel *panel = makeBlankPanel(kFrame);
+        panel->layers.removeLast();
+        auto add = [&](const QString &n, double depth, const QRect &at, const QColor &colour) {
+            Layer layer = makeRasterLayer(n, kFrame);
+            QPainter p(&layer.image);
+            p.fillRect(at, colour);
+            p.end();
+            layer.parallax = depth;
+            panel->layers << layer;
+        };
+        add(ground, groundDepth, QRect(QPoint(0, 0), kFrame), QColor(90, 120, 150));
+        add(name, 1.0, QRect(540, 260, 200, 200), QColor(70, 160, 90)); // (nothing here is amber or purple)
+        panel->activeLayerIndex = int(panel->layers.size()) - 1;
+        panel->setLength(24, 24);
+        return panel;
+    };
+    Scene *yard = new Scene;
+    yard->number = 1;
+    yard->location = QStringLiteral("YARD");
+    yard->panels << panelOf(QStringLiteral("Sign"), QStringLiteral("Wall"), 0.5);
+    Scene *harbour = new Scene;
+    harbour->number = 2;
+    harbour->location = QStringLiteral("HARBOUR");
+    harbour->panels << panelOf(QStringLiteral("Boat"), QStringLiteral("Sea"), 1.0);
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Soft");
+    data.fps = 24;
+    data.canvasSize = kFrame;
+    data.scenes = {yard, harbour};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete yard;
+    delete harbour;
+    return path;
+}
+
+// (l4g-p4b) A MOVIE ENCODER THAT REFUSES BY COUNT, NOT BY A CLOCK: it keeps a copy of every frame it takes and writes no
+// file (the job's read-back then says so: not judged). With `refuses` it says "not now" to every second offer, as the
+// real encoder does when its turn is over, and asks again as the real one's next turn does. Of each refusal it holds the
+// picture refused, and counts the times that frame came back as that very picture (QImage::cacheKey: the same pixels in
+// the same memory, not a picture drawn again).
+class TurnKeeper : public sankoexport::MovieEncoder
+{
+public:
+    explicit TurnKeeper(bool refuses) : m_refuses(refuses) {}
+    QHash<int, QImage> frames;
+    int offers = 0, refusals = 0, sameAgain = 0, takenTwice = 0, outOfOrder = 0;
+    bool begin(const sankoexport::MovieSpec &, QString *) override
+    {
+        QMetaObject::invokeMethod(this, &MovieEncoder::videoWanted, Qt::QueuedConnection);
+        return true;
+    }
+    bool addFrame(const QImage &frame, int index) override
+    {
+        ++offers;
+        if (index != int(frames.size()))
+            ++outOfOrder; // the frame offered is always the one after the last taken
+        if (m_refusedIndex == index && frame.cacheKey() == m_refused.cacheKey())
+            ++sameAgain;
+        m_refusedIndex = -1;
+        if (m_refuses && offers % 2 == 0) {
+            ++refusals;
+            m_refusedIndex = index;
+            m_refused = frame; // held (shared, not copied): no other picture can be given its key meanwhile
+            QMetaObject::invokeMethod(this, &MovieEncoder::videoWanted, Qt::QueuedConnection);
+            return false;
+        }
+        if (frames.contains(index))
+            ++takenTwice;
+        frames.insert(index, frame.copy());
+        return true;
+    }
+    bool endVideo() override
+    {
+        QMetaObject::invokeMethod(this, [this] { emit finished(true, QString()); }, Qt::QueuedConnection);
+        return true;
+    }
+    bool addAudio(const QByteArray &, qint64) override { return true; }
+    bool endAudio() override { return true; }
+    void cancel() override
+    {
+        QMetaObject::invokeMethod(this, [this] { emit finished(false, QString()); }, Qt::QueuedConnection);
+    }
+
+private:
+    bool m_refuses = false;
+    int m_refusedIndex = -1;
+    QImage m_refused;
+};
+} // namespace l4g
+
+void run4gSoftPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (l4g) round 4G, part d: no \"Soft\" at a true 1.00x, the genuine warnings kept ---" << Qt::endl;
+    const l4c2::DockLayoutKept layoutKept; // (put back last, after the rig has gone)
+    const QString dir = scratch + QStringLiteral("/l4g");
+    const QString project = l4g::writeSet(dir);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    Scene *yard = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    Scene *harbour = rp->ok ? rp->window.scenesForTest().value(1) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    if (!yard || !harbour || yard->panels.size() != 1 || harbour->panels.size() != 1 || !camBtn || !switch3D) {
+        check(QStringLiteral("(l4g) the fixture opens: a 1280 x 720 project, YARD and HARBOUR of one panel each, the Camera "
+                             "tool and the Camera bar's 3D switch"),
+              false, QStringLiteral("rig %1, scenes %2 %3, button %4, switch %5").arg(rp->ok).arg(yard != nullptr)
+                         .arg(harbour != nullptr).arg(camBtn != nullptr).arg(switch3D != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const int fps = 24;
+    auto settle = [&] {
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto selectPanel = [&](int flat) {
+        emit rp->animatic->panelSelectRequested(flat);
+        pump(300);
+    };
+    auto note = [&] { return rp->canvas->noteBarText(); };
+    auto clearNote = [&] {
+        rp->canvas->expireNoteForTest();
+        pump(30);
+    };
+    auto amberShown = [&] {
+        QCoreApplication::processEvents();
+        StatusNoteBar *bar = rp->storyboard->noteBarForTest();
+        return bar ? bar->amberShownText() : QString();
+    };
+    // The panel strip's outline: amber pixels and purple ones (as (l4c2-9)).
+    auto stripOutline = [&](Panel *panel) {
+        const QImage i = rp->storyboard->stripThumbForTest(panel, 1.0).toImage().convertToFormat(QImage::Format_RGB32);
+        int amber = 0, purple = 0;
+        for (int y = 0; y < i.height(); ++y)
+            for (int x = 0; x < i.width(); ++x) {
+                const QColor c = i.pixelColor(x, y);
+                amber += c.red() > 170 && c.green() > 120 && c.green() < 200 && c.blue() < 110 ? 1 : 0;
+                purple += c.blue() > 190 && c.blue() > c.green() + 70 ? 1 : 0;
+            }
+        return amber > 40 && purple > 40 ? QStringLiteral("both") : amber > 40 ? QStringLiteral("amber") : purple > 40 ? QStringLiteral("purple") : QStringLiteral("neither");
+    };
+    // The Camera tool's frame on the canvas (a 2D scene's): the colour on its four sides, read at 20 places on the
+    // middle 80 % of each (the handles at the corners left out), a 5 x 5 square round each.
+    auto frameColour = [&] {
+        const QPolygonF q = rp->canvas->shotCameraQuadForTest();
+        if (q.size() != 4)
+            return QStringLiteral("no frame");
+        const QImage img = rp->canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const qreal dpr = img.devicePixelRatio();
+        int amber = 0, purple = 0;
+        for (int side = 0; side < 4; ++side) {
+            const QPointF a = q.at(side), b = q.at((side + 1) % 4);
+            for (int k = 0; k < 20; ++k) {
+                const QPointF at = (a + (b - a) * (0.1 + 0.8 * (k + 0.5) / 20.0)) * dpr;
+                bool isAmber = false, isPurple = false;
+                for (int dy = -2; dy <= 2; ++dy)
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        const QPoint p = at.toPoint() + QPoint(dx, dy);
+                        if (!img.rect().contains(p))
+                            continue;
+                        const QColor c = img.pixelColor(p);
+                        // #f5a623 and #7c6ef6, alone or blended with the blue-grey or the dimmed well (by hue)
+                        isAmber = isAmber || (c.red() > 180 && c.red() - c.blue() > 100 && c.green() > 100 && c.green() < 200);
+                        isPurple = isPurple || (c.blue() > 180 && c.blue() > c.red() + 60 && c.blue() > c.green() + 60);
+                    }
+                amber += isAmber ? 1 : 0;
+                purple += isPurple ? 1 : 0;
+            }
+        }
+        return amber >= 50 && purple < 10 ? QStringLiteral("amber")
+            : purple >= 50 && amber < 10  ? QStringLiteral("purple")
+                                          : QStringLiteral("amber %1, purple %2 of 80").arg(amber).arg(purple);
+    };
+    auto recorded = [&](const char *what) { return rp->animatic->shotCamDevrecState().value(QLatin1String(what)); };
+    struct SoftSeen
+    {
+        QString note, amber, strip, frame;
+        bool soft = false;
+    };
+    auto seeSoft = [&](Panel *panel, bool withFrame) {
+        clearNote();
+        settle();
+        return SoftSeen{note(), amberShown(), stripOutline(panel), withFrame ? frameColour() : QString(),
+                        recorded("shotCam.soft").toBool()};
+    };
+    auto textOf = [](const SoftSeen &s) {
+        return QStringLiteral("'%1' (amber '%2', strip %3, frame %4, recorded %5)").arg(s.note, s.amber, s.strip, s.frame)
+            .arg(s.soft);
+    };
+    auto calm = [](const SoftSeen &s) {
+        return !s.note.contains(QLatin1String("Soft")) && s.amber.isEmpty() && s.strip == QLatin1String("purple") && !s.soft
+            && (s.frame.isEmpty() || s.frame == QLatin1String("purple"));
+    };
+    auto says = [](const SoftSeen &s, const QString &text) {
+        return s.note.endsWith(text) && s.amber == text && s.strip == QLatin1String("amber") && s.soft
+            && (s.frame.isEmpty() || s.frame == QLatin1String("amber"));
+    };
+    const QString open = QString(QChar(0x2018)), shut = QString(QChar(0x2019)), times = QString(QChar(0x00D7));
+    auto sign = [&](const QString &zoom) { return QStringLiteral("Soft ") + zoom + times + QLatin1Char(' ') + open + QStringLiteral("Sign") + shut; };
+    const double limitHere = shotcam::sharpLimit(yard->panels.at(0)->stage());
+
+    // ---- (l4g-d1) THE 4F COPY'S CASE: a 1280 x 720 project, its scene switched to the 3D camera, which stands where it
+    // first stands - every drawing at its own size.
+    selectPanel(0);
+    press(camBtn);
+    press(switch3D);
+    const shotcam::World world = shotcam::sceneWorld(*yard);
+    auto keyYard = [&](double timesNearer) { // the 3D camera that many times nearer the picture plane, straight ahead
+        shotcam::CameraState3D s;
+        s.place = shotcam::Vec3(0.0, 0.0, world.plane * (1.0 / timesNearer - 1.0));
+        shotcam::SceneCamera camera = yard->camera;
+        camera.keys.clear();
+        shotcam::CameraKey key = shotcam::makeKey(*yard, 0, 0, fps, shotcam::nearest2D(s, world));
+        key.state3D = s;
+        camera.keys << key;
+        rp->storyboard->applyCameraForUndo(yard, camera);
+        settle();
+        return s;
+    };
+    Panel *yardPanel = yard->panels.at(0);
+    const shotcam::CameraState3D first = keyYard(1.0);
+    const double softestFirst = shotcam::softestDrawing(*yardPanel, 0.0, first, world).times;
+    const SoftSeen atFirst = seeSoft(yardPanel, false);
+    check(QStringLiteral("(l4g-d1) NO \"SOFT\" AT A TRUE 1.00x (the user's answer d): in a 1280 x 720 project (the 4F copy's size, "
+                         "a sharp limit of 0.67 against the film) the 3D camera where it first stands shows every drawing at "
+                         "its own size, the Sign 1.00 times - the Camera tool's note says no Soft, nothing in it is amber, the "
+                         "panel strip's outline is purple and the recorder says not soft (before 4G: \"Soft 1.00x 'Sign'\")"),
+          yard->camera.is3D && qAbs(limitHere - 2.0 / 3.0) < 1e-9 && qAbs(softestFirst - 1.0) < 1e-6 && calm(atFirst),
+          QStringLiteral("3D %1, limit %2, the softest %3 times; %4").arg(yard->camera.is3D).arg(limitHere, 0, 'f', 4)
+              .arg(softestFirst, 0, 'f', 6).arg(textOf(atFirst)));
+    keyYard(1.25);
+    const SoftSeen pushed = seeSoft(yardPanel, false);
+    check(QStringLiteral("(l4g-d1) control: the 3D camera 1.25 times nearer, the note ends \"Soft 1.25x 'Sign'\", that part amber, "
+                         "the strip's outline amber and the recorder says soft - a genuine warning is kept"),
+          says(pushed, sign(QStringLiteral("1.25"))), textOf(pushed));
+
+    // ---- (l4g-d2) THE ROUNDING, at the hundredths the note shows: 1.004 times nearer is shown "1.00x" and is not soft; 1.006
+    // is "Soft 1.01x".
+    keyYard(1.004);
+    const SoftSeen justOver = seeSoft(yardPanel, false);
+    keyYard(1.006);
+    const SoftSeen pastIt = seeSoft(yardPanel, false);
+    check(QStringLiteral("(l4g-d2) THE NOTE NEVER SAYS \"SOFT 1.00x\": the 3D camera 1.004 times nearer (shown 1.00x) is not soft; "
+                         "control: 1.006 times nearer the note ends \"Soft 1.01x 'Sign'\" in amber"),
+          calm(justOver) && says(pastIt, sign(QStringLiteral("1.01"))),
+          QStringLiteral("1.004: %1; 1.006: %2").arg(textOf(justOver), textOf(pastIt)));
+
+    // ---- (l4g-d3) THE 2D HARBOUR OF THE SAME PROJECT: a key at zoom 1.00 (the frame the whole stage) - no Soft, the Camera
+    // tool's frame purple; at 1.004 the same; controls: at 1.10 "Soft 1.10x", at 1.006 "Soft 1.01x", the frame amber.
+    selectPanel(1);
+    settle();
+    Panel *boatPanel = harbour->panels.at(0);
+    auto keyHarbour = [&](double zoom) {
+        shotcam::CameraState s = shotcam::neutral(boatPanel->stage());
+        s.zoom = zoom;
+        shotcam::SceneCamera camera = harbour->camera;
+        camera.keys = {shotcam::makeKey(*harbour, 0, 0, fps, s, shotcam::Ease::Linear)};
+        rp->storyboard->applyCameraForUndo(harbour, camera);
+        settle();
+    };
+    keyHarbour(1.0);
+    const SoftSeen flatRest = seeSoft(boatPanel, true);
+    keyHarbour(1.004);
+    const SoftSeen flatJust = seeSoft(boatPanel, true);
+    keyHarbour(1.10);
+    const SoftSeen flatPushed = seeSoft(boatPanel, true);
+    keyHarbour(1.006);
+    const SoftSeen flatPast = seeSoft(boatPanel, true);
+    check(QStringLiteral("(l4g-d3) A 2D SCENE AT 1.00x IS NOT SOFT EITHER: HARBOUR in the same 1280 x 720 project, a key at zoom "
+                         "1.00 and one at 1.004 - no Soft, no amber, the frame and the strip's outline purple, the recorder not "
+                         "soft (before 4G: \"Soft 1.00x\")"),
+          !harbour->camera.is3D && calm(flatRest) && calm(flatJust),
+          QStringLiteral("1.00: %1; 1.004: %2").arg(textOf(flatRest), textOf(flatJust)));
+    check(QStringLiteral("(l4g-d3) control: zoom 1.10 says \"Soft 1.10x\" and 1.006 \"Soft 1.01x\", in amber, the frame and the "
+                         "strip's outline amber, the recorder soft - the 2D note's words as before"),
+          says(flatPushed, QStringLiteral("Soft 1.10") + times) && says(flatPast, QStringLiteral("Soft 1.01") + times),
+          QStringLiteral("1.10: %1; 1.006: %2").arg(textOf(flatPushed), textOf(flatPast)));
+
+    // ---- (l4g-d4) THE GENUINE WARNINGS AT EVERY PROJECT SIZE (shotcam::shotSoft and sharpLimit, as the note, the frame, the
+    // strip and the recorder ask them): each project is sharp up to max(1, its limit) as shown and soft one hundredth past it.
+    {
+        struct Size
+        {
+            QSize size;
+            double sharpUpTo; // as the note shows it
+        };
+        const QVector<Size> sizes{{{1280, 720}, 1.00}, {{1920, 1080}, 1.00}, {{1001, 777}, 1.00},
+                                  {{2048, 1080}, 1.07}, {{3840, 2160}, 2.00}};
+        QStringList wrong, seen;
+        for (const Size &s : sizes) {
+            const double limit = shotcam::sharpLimit(shotcam::Stage(s.size));
+            auto at = [&](double zoom, QString *text) {
+                shotcam::CameraState c = shotcam::neutral(shotcam::Stage(s.size));
+                c.zoom = zoom;
+                return shotcam::shotSoft(*boatPanel, c, 0.0, limit, text);
+            };
+            QString atLimit, pastLimit, atHalf;
+            const bool sharp = !at(s.sharpUpTo, &atLimit) && !at(0.5 * (1.0 + s.sharpUpTo), &atHalf);
+            const double over = (qRound(s.sharpUpTo * 100.0) + 1) / 100.0;
+            const bool soft = at(over, &pastLimit);
+            const QString want = QStringLiteral("Soft ") + QString::number(over, 'f', 2) + times;
+            seen << QStringLiteral("%1x%2: limit %3, %4 '%5', %6 '%7'").arg(s.size.width()).arg(s.size.height())
+                        .arg(limit, 0, 'f', 4).arg(s.sharpUpTo, 0, 'f', 2).arg(atLimit).arg(over, 0, 'f', 2).arg(pastLimit);
+            if (!sharp || !atLimit.isEmpty() || !atHalf.isEmpty() || !soft || pastLimit != want)
+                wrong << QStringLiteral("%1x%2").arg(s.size.width()).arg(s.size.height());
+        }
+        check(QStringLiteral("(l4g-d4) THE GENUINE WARNINGS ARE KEPT AT EVERY SIZE: 1280 x 720, 1920 x 1080 and 1001 x 777 are sharp "
+                             "to 1.00x and \"Soft 1.01x\" past it; 2048 x 1080 sharp to 1.07x (its own limit, 1.0667) and soft at "
+                             "1.08x; 3840 x 2160 sharp to 2.00x and \"Soft 2.01x\" at 2.01x"),
+              wrong.isEmpty(), (wrong.isEmpty() ? QString() : QStringLiteral("wrong: %1; ").arg(wrong.join(QLatin1String(", "))))
+                                   + seen.join(QLatin1String("; ")));
+    }
+    while (rp->window.undoStackForTest() && rp->window.undoStackForTest()->canUndo())
+        rp->window.undoStackForTest()->undo();
+    settle();
+    finish();
+}
+
+// ---- (l4g-p) ROUND 4G, P1, P4 AND P5 (the user's answer 1 of 2026-12-23: "Build P1 (release the shot camera's kept
+// copies when a project closes), P4 (measure where 3D export spends its time and report it; no change from it without my
+// approval) and P5 (a precise camera tick for even frame spacing). Each must keep every picture pixel-identical."). On
+// (l4g)'s set: YARD (switched to the 3D camera here) and HARBOUR (2D), 24 frames each. None is judged by the clock: P4's
+// times are only reported in the details and its checks count; P5's tick is read as the timer it is and as the frames its
+// waits land in; P1 counts the copies and compares pictures.
+void run4gPartsPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (l4g-p) round 4G, P1, P4 and P5: the export's time measured, the camera's tick at each frame, the kept "
+             "copies let go of at a close ---"
+          << Qt::endl;
+    const l4c2::DockLayoutKept layoutKept; // (put back last, after the rig has gone)
+    const QString dir = scratch + QStringLiteral("/l4gp");
+    const QString project = l4g::writeSet(dir);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok) {
+            if (rp->animatic->isPlaying())
+                rp->animatic->togglePlay();
+            rp->storyboard->setPointerDeviceForTest(-1);
+            rp->window.markCleanForTest();
+        }
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    Scene *yard = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    Scene *harbour = rp->ok ? rp->window.scenesForTest().value(1) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    const QTimer *tick = rp->ok ? rp->animatic->cameraTimerForTest() : nullptr;
+    if (!yard || !harbour || yard->panels.size() != 1 || harbour->panels.size() != 1 || !camBtn || !switch3D || !tick) {
+        check(QStringLiteral("(l4g-p) the fixture opens: YARD and HARBOUR of one panel each, the Camera tool, the Camera bar's "
+                             "3D switch and the preview's camera tick"),
+              false, QStringLiteral("rig %1, scenes %2 %3, button %4, switch %5, tick %6").arg(rp->ok).arg(yard != nullptr)
+                         .arg(harbour != nullptr).arg(camBtn != nullptr).arg(switch3D != nullptr).arg(tick != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const int fps = 24;
+    auto settle = [&] {
+        pump(150);
+        rp->canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    auto selectPanel = [&](int flat) {
+        emit rp->animatic->panelSelectRequested(flat);
+        pump(300);
+    };
+
+    // ---- (l4g-p4) P4: WHERE THE EXPORT'S TIME GOES, reported - YARD through its 3D camera, turned 4 degrees to its right
+    // at frame 0 and 8 at frame 23 (a camera aimed straight ahead with the set's lens is drawn exactly by the 2D paths -
+    // View3D::exact2D - and never reaches the 3D host), HARBOUR in 2D, File > Export > MP4. Counted: the frames the 3D
+    // host drew and the ones the split timed, the pictures drawn, the pictures the encoder turned to its colours.
+    {
+        selectPanel(0);
+        press(camBtn);
+        press(switch3D);
+        const shotcam::World world = shotcam::sceneWorld(*yard);
+        shotcam::SceneCamera camera = yard->camera;
+        camera.keys.clear();
+        for (int frame : {0, 23}) {
+            shotcam::CameraState3D s;
+            s.place = shotcam::Vec3(0.0, 0.0, 0.0);
+            s.pan = frame == 0 ? 4.0 : 8.0;
+            shotcam::CameraKey key = shotcam::makeKey(*yard, 0, frame, fps, shotcam::nearest2D(s, world));
+            key.state3D = s;
+            camera.keys << key;
+        }
+        rp->storyboard->applyCameraForUndo(yard, camera);
+        settle();
+        const bool threeD = yard->camera.is3D && yard->camera.keys.size() == 2;
+        auto exportOnce = [&](const QString &name, int *shots, layer3d::Host::ShotTimes *times) {
+            const QString mp4 = dir + QLatin1Char('/') + name;
+            QFile::remove(mp4);
+            host.resetShotTimesForTest();
+            const int before = host.shots3DForTest();
+            const sankoexport::MovieResult movie = rp->window.exportMp4ForTest(mp4);
+            *shots = host.shots3DForTest() - before;
+            *times = host.shotTimesForTest();
+            return movie;
+        };
+        auto partsText = [](const sankoexport::MovieResult &m, const layer3d::Host::ShotTimes &t, int shots) {
+            const auto ms = [](double v) { return QString::number(v, 'f', 1); };
+            return QStringLiteral("written %1, %2 frames in the file; the whole %3 ms: pictures drawn %4 ms (%5 pictures), "
+                                  "handed to the encoder %6 ms (NV12 %7 ms over %8 pictures, the writer %9 ms), the file "
+                                  "closed %10 ms; the 3D host drew %11 frames, the split timed %12: worked out %13 ms, on the "
+                                  "card %14 ms (models %15, masks %16, read back %17), cards painted %18 ms, whole %19 ms")
+                .arg(m.ok).arg(m.framesInFile).arg(ms(m.totalMs)).arg(ms(m.renderMs)).arg(m.framesDrawn).arg(ms(m.handMs))
+                .arg(ms(m.convertMs)).arg(m.framesConverted).arg(ms(m.writeMs)).arg(ms(m.finalizeMs)).arg(shots)
+                .arg(t.frames).arg(ms(t.setOfMs)).arg(ms(t.setMs)).arg(ms(t.modelsMs)).arg(ms(t.masksMs))
+                .arg(ms(t.readMs)).arg(ms(t.cardsMs)).arg(ms(t.wholeMs));
+        };
+        int shots3 = 0, shots2 = 0;
+        layer3d::Host::ShotTimes t3, t2;
+        const sankoexport::MovieResult m3 = exportOnce(QStringLiteral("p4_3d.mp4"), &shots3, &t3);
+        check(QStringLiteral("(l4g-p4) THE EXPORT SAYS WHERE ITS TIME WENT (P4, reported, never judged): YARD through its 3D "
+                             "camera turning from 4 to 8 degrees and HARBOUR in 2D exported to MP4 - written, its 48 frames in "
+                             "the file; YARD's 24 frames each drawn by the 3D host and each counted in the 3D split, no other; "
+                             "25 pictures drawn (YARD's 24, HARBOUR's one held for its 24 frames) and the encoder turning "
+                             "those 25 to its colours, no other"),
+              threeD && m3.ok && m3.framesInFile == 48 && shots3 == 24 && t3.frames == 24 && m3.framesDrawn == 25
+                  && m3.framesConverted == 25,
+              QStringLiteral("3D %1; %2").arg(threeD).arg(partsText(m3, t3, shots3)));
+        // Control: YARD's 3D switch off again - the same export, nothing through a 3D camera.
+        press(switch3D);
+        const bool flat = !yard->camera.is3D;
+        const sankoexport::MovieResult m2 = exportOnce(QStringLiteral("p4_2d.mp4"), &shots2, &t2);
+        check(QStringLiteral("(l4g-p4) control: YARD's 3D switch off, the same export - written, 48 frames, no frame through a "
+                             "3D camera and none in the 3D split; its pictures drawn and turned counted as before"),
+              flat && m2.ok && m2.framesInFile == 48 && shots2 == 0 && t2.frames == 0 && m2.framesDrawn >= 2
+                  && m2.framesConverted >= 2 && m2.framesConverted <= m2.framesDrawn,
+              QStringLiteral("2D %1; %2").arg(flat).arg(partsText(m2, t2, shots2)));
+        press(camBtn);
+        settle();
+    }
+
+    // ---- (l4g-p4b) P4 FINDING 1 MENDED: EACH FRAME DRAWN ONCE (the user's answer of 2026-12-25: "fix it now in 4G. Keep
+    // the drawn frame until the encoder takes it, so each frame is drawn once. Every exported picture must stay
+    // pixel-identical. Checks with controls and red runs, none judged by the clock"). The encoder says "not now" to a
+    // frame when its turn is over and is offered the same frame again; until 4G a frame of a panel that changes over time
+    // was DRAWN again for that second offer (measured: 327 pictures for a film of 164 frames). Here HARBOUR's Boat is
+    // given a move from 300 px left to 300 px right over its 24 frames - every frame another picture - and the film goes
+    // (a) through an encoder that refuses every second offer BY COUNT, with YARD held (its camera left out of the
+    // request: one picture for its 24 frames), (b) through one that never refuses, and (c) through File > Export > MP4's
+    // own, whose turns end by its 15 ms clock: how often that one refuses is not judged - what is counted there is the
+    // same however often it does.
+    {
+        Panel *hp = harbour->panels.at(0);
+        const int iBoat = int(hp->layers.size()) - 1;
+        const bool animateBefore = hp->layers.at(iBoat).animate;
+        const QVector<shotcam::LayerKey> keysBefore = hp->layers.at(iBoat).keys;
+        const QPointF pivotBefore = hp->layers.at(iBoat).pivot;
+        auto boatMoves = [&](bool on) {
+            Layer &boat = hp->layers[iBoat];
+            boat.animate = on ? true : animateBefore;
+            boat.keys = on ? QVector<shotcam::LayerKey>{l4f::key(0.0, -300.0), l4f::key(1.0, 300.0)} : keysBefore;
+            boat.pivot = on ? QPointF(640, 360) : pivotBefore;
+            settle();
+        };
+        auto rowsNow = [&] {
+            QVector<sankoexport::ExportPanel> rows = sankoexport::collectPanels(rp->window.scenesForTest(), fps);
+            if (!rows.isEmpty())
+                rows[0].scene = nullptr; // YARD held: no camera, one picture
+            return rows;
+        };
+        struct Through
+        {
+            bool done = false;
+            int offers = 0, refusals = 0, sameAgain = 0, takenTwice = 0, outOfOrder = 0, drawn = -1;
+            QHash<int, QImage> frames;
+        };
+        const QSize frameSize(640, 360);
+        auto filmThrough = [&](bool refuses) {
+            Through t;
+            sankoexport::MovieRequest request;
+            request.outPath = dir + QStringLiteral("/p4b_kept.mp4");
+            request.panels = rowsNow();
+            request.fps = fps;
+            request.frameSize = frameSize;
+            auto *keeper = new l4g::TurnKeeper(refuses);
+            sankoexport::MovieExportJob job(request, keeper); // (the job owns the keeper)
+            job.start();
+            t.done = l3k::until([&] { return job.isDone(); }, 3000); // a wait for its end, not a judgement
+            t.offers = keeper->offers;
+            t.refusals = keeper->refusals;
+            t.sameAgain = keeper->sameAgain;
+            t.takenTwice = keeper->takenTwice;
+            t.outOfOrder = keeper->outOfOrder;
+            t.frames = keeper->frames;
+            t.drawn = job.result().framesDrawn;
+            return t;
+        };
+        boatMoves(true);
+        const bool moving = hp->layers.at(iBoat).name == QLatin1String("Boat") && hp->changesOverTime()
+            && !yard->panels.at(0)->changesOverTime();
+        const Through refused = filmThrough(true);
+        const Through plain = filmThrough(false);
+        const QVector<sankoexport::ExportPanel> rows = rowsNow();
+        int framesUnlike = 0, directUnlike = 0, steps = 0;
+        for (int f = 0; f < 48; ++f)
+            framesUnlike += l3c::unlike(refused.frames.value(f), plain.frames.value(f), 0) != 0; // (a missing one is -1)
+        for (int f = 0; f < 24 && rows.size() == 2; ++f)
+            directUnlike += l3c::unlike(refused.frames.value(24 + f),
+                                        sankoexport::renderMovieFrameAt(rows.at(1), f, frameSize), 0) != 0;
+        for (int f = 25; f < 48; ++f)
+            steps += l3c::unlike(plain.frames.value(f), plain.frames.value(f - 1), 0) > 0;
+        const auto told = [](const Through &t) {
+            return QStringLiteral("ended %1, %2 offers, %3 refused, %4 frames taken (%5 twice, %6 out of order), %7 "
+                                  "pictures drawn, %8 refused frames back as the very picture")
+                .arg(t.done).arg(t.offers).arg(t.refusals).arg(t.frames.size()).arg(t.takenTwice).arg(t.outOfOrder)
+                .arg(t.drawn).arg(t.sameAgain);
+        };
+        check(QStringLiteral("(l4g-p4b) EACH FRAME IS DRAWN ONCE, HOWEVER OFTEN THE ENCODER SAYS \"NOT NOW\" (P4 finding 1, "
+                             "mended in 4G): YARD held and HARBOUR's Boat moving over its 24 frames, the film handed to an "
+                             "encoder that refuses every second offer - its 48 frames each taken once and in order after "
+                             "47 refusals; 25 pictures drawn (YARD's one, HARBOUR's 24) and no more; and each of the 47 "
+                             "frames refused came back as the very picture refused, not one drawn again"),
+              moving && refused.done && refused.frames.size() == 48 && refused.takenTwice == 0 && refused.outOfOrder == 0
+                  && refused.offers == 95 && refused.refusals == 47 && refused.drawn == 25 && refused.sameAgain == 47,
+              QStringLiteral("the Boat moves %1; %2").arg(moving).arg(told(refused)));
+        check(QStringLiteral("(l4g-p4b) EVERY PICTURE THE SAME, PIXEL FOR PIXEL: the 48 frames that encoder took are the 48 "
+                             "an encoder that never refuses takes, and HARBOUR's 24 are the film's own pictures of those "
+                             "frames, drawn apart from any export - not one pixel unlike"),
+              refused.frames.size() == 48 && plain.frames.size() == 48 && framesUnlike == 0 && rows.size() == 2
+                  && directUnlike == 0,
+              QStringLiteral("frames unlike the never-refusing encoder's: %1 of 48; HARBOUR's unlike the film's own "
+                             "pictures: %2 of 24")
+                  .arg(framesUnlike).arg(directUnlike));
+        check(QStringLiteral("(l4g-p4b) control: through an encoder that never refuses - 48 offers, none refused, the same "
+                             "25 pictures drawn; and the Boat does move: each of HARBOUR's frames after its first is "
+                             "another picture than the frame before it, so \"the same\" above is said of pictures that "
+                             "differ from one another"),
+              plain.done && plain.offers == 48 && plain.refusals == 0 && plain.frames.size() == 48 && plain.drawn == 25
+                  && steps == 23,
+              QStringLiteral("%1; HARBOUR's frames unlike the one before: %2 of 23").arg(told(plain)).arg(steps));
+        // (c) File > Export > MP4 itself: with the Boat at rest (the count to start from), then moving.
+        auto exportReal = [&](const QString &name) {
+            const QString mp4 = dir + QLatin1Char('/') + name;
+            QFile::remove(mp4);
+            return rp->window.exportMp4ForTest(mp4);
+        };
+        boatMoves(false);
+        const sankoexport::MovieResult rest = exportReal(QStringLiteral("p4b_rest.mp4"));
+        boatMoves(true);
+        const sankoexport::MovieResult moved = exportReal(QStringLiteral("p4b_moving.mp4"));
+        boatMoves(false);
+        const bool back = !hp->changesOverTime() && hp->layers.at(iBoat).keys.size() == keysBefore.size();
+        check(QStringLiteral("(l4g-p4b) FILE > EXPORT > MP4 ITSELF (the real encoder; how often it refuses is not judged): "
+                             "the film with the Boat moving is written with its 48 frames; 23 pictures more are drawn "
+                             "than with the Boat at rest (HARBOUR's 24 for its one), and every picture drawn is one the "
+                             "encoder turned to its colours - none drawn and thrown away; the Boat at rest again after"),
+              rest.ok && moved.ok && rest.framesInFile == 48 && moved.framesInFile == 48
+                  && moved.framesDrawn == rest.framesDrawn + 23 && moved.framesConverted == moved.framesDrawn
+                  && rest.framesConverted == rest.framesDrawn && back,
+              QStringLiteral("at rest: written %1, %2 frames, %3 pictures drawn, %4 turned; moving: written %5, %6 frames, "
+                             "%7 pictures drawn, %8 turned (%9 ms drawing of %10 ms); at rest again %11")
+                  .arg(rest.ok).arg(rest.framesInFile).arg(rest.framesDrawn).arg(rest.framesConverted).arg(moved.ok)
+                  .arg(moved.framesInFile).arg(moved.framesDrawn).arg(moved.framesConverted)
+                  .arg(QString::number(moved.renderMs, 'f', 1), QString::number(moved.totalMs, 'f', 1)).arg(back));
+    }
+
+    // ---- (l4g-p5) P5: THE CAMERA'S TICK AT EACH FRAME'S OWN TIME. Until 4G the preview's camera was asked every 16 ms by
+    // a coarse repeating timer, which Windows rounds to its 15.6 ms beat: a 24 fps frame (41.7 ms) was shown up to a beat
+    // late, so frames stood 31 or 47 ms apart (the 4G measurements' "paint to paint" bands). Now one precise single shot
+    // is aimed at the first whole millisecond of the next frame and aimed again from there.
+    {
+        // (a) Space the user's way: the pen resting over the canvas (the page hears this pen), the keyboard at the
+        // canvas, and Windows' own Space key, down and up, posted to the window (as (pmb1)'s) - a tap over the canvas
+        // starts Playback Mode and plays (round PM-b).
+        rp->window.activateWindow();
+        rp->canvas->setFocus(Qt::OtherFocusReason);
+        const bool keys = l3k::until([&] {
+            return QGuiApplication::focusWindow() == rp->window.windowHandle() && QApplication::focusWidget() == rp->canvas;
+        }, 60);
+        {
+            QWindow *win = rp->canvas->window()->windowHandle();
+            const QPointF global = rp->canvas->mapToGlobal(QPointF(rp->canvas->width() / 2.0, rp->canvas->height() / 2.0));
+            const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+            QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                      int(QPointingDevice::PointerType::Pen), Qt::NoButton, 0.0, 0, 0, 0,
+                                                      0, 0, lr::kPen, Qt::NoModifier);
+            QCoreApplication::processEvents();
+            pump(60);
+        }
+        const bool idle = !tick->isActive() && !rp->animatic->isPlaying();
+        const bool tapped = pm::space();
+        const bool playing = l3k::until([&] { return rp->animatic->isPlaying(); }, 60);
+        pump(120); // ticks have come and been aimed again
+        const bool single = tick->isSingleShot();
+        const bool precise = tick->timerType() == Qt::PreciseTimer;
+        const bool active = tick->isActive();
+        const int interval = tick->interval();
+        const int oneFrame = int(std::ceil(1000.0 / fps)); // 42 ms at 24 fps, the clock at its own speed
+        const bool tappedAgain = pm::space(); // while the film is up, Space is the film's wherever the pointer is
+        const bool paused = l3k::until([&] { return !rp->animatic->isPlaying(); }, 60);
+        pump(80);
+        const bool stopped = !tick->isActive();
+        check(QStringLiteral("(l4g-p5a) THE CAMERA'S TICK IS AIMED AT EACH FRAME (P5): Space tapped the user's way over the "
+                             "canvas (the pen resting there, Windows' own key) plays the film - the preview's camera tick is "
+                             "one precise single shot, running, set for at most one frame's time (1 to 42 ms at 24 fps); "
+                             "Space again pauses the film and the tick stops"),
+              keys && idle && tapped && playing && single && precise && active && interval >= 1 && interval <= oneFrame
+                  && tappedAgain && paused && stopped,
+              QStringLiteral("keyboard at the canvas %1, idle %2; Space %3, playing %4; single shot %5, precise %6, running "
+                             "%7, set for %8 ms; Space %9, paused %10, the tick stopped %11")
+                  .arg(keys).arg(idle).arg(tapped).arg(playing).arg(single).arg(precise).arg(active).arg(interval)
+                  .arg(tappedAgain).arg(paused).arg(stopped));
+        pm::escape(); // out of Playback Mode, the user's way
+        pump(150);
+        if (rp->animatic->previewVisible())
+            rp->animatic->leavePreview();
+        settle();
+        // (b) Where each wait lands, worked out for itself with the clock as the camera reads it
+        // (liveElapsedMsInCurrentPanel: the base plus the wall's milliseconds times the speed, rounded): from every wall
+        // millisecond of a panel's first two seconds, its clock started at 0 and at 137 ms, at 12, 24, 25, 30 and 60 fps
+        // and at 0.5, 1, 1.5 and 2 times the wall's speed - the wait the tick is set for brings the camera's reading into
+        // the very next frame, and a millisecond less would have left it in the frame it is in. A speed not above 0
+        // keeps the old 16 ms.
+        QStringList wrong;
+        int cases = 0;
+        for (qint64 base : {qint64(0), qint64(137)})
+            for (int rate : {12, 24, 25, 30, 60})
+                for (double speed : {0.5, 1.0, 1.5, 2.0})
+                    for (qint64 wall = 0; wall <= 2000; ++wall) {
+                        const auto frameAt = [&](qint64 w) {
+                            return shotcam::frameInPanelFromMs(qMax<qint64>(0, base + qRound(w * speed)), rate);
+                        };
+                        const int wait = AnimaticPage::cameraTickDelayMs(base, wall, rate, speed);
+                        const int now = frameAt(wall), then = frameAt(wall + wait);
+                        const int sooner = wait > 1 ? frameAt(wall + wait - 1) : now;
+                        ++cases;
+                        if ((wait < 1 || then != now + 1 || sooner != now) && wrong.size() < 8)
+                            wrong << QStringLiteral("%1 fps x%2 from %3 ms at %4 ms: wait %5 ms -> frame %6 (from %7; a "
+                                                    "ms sooner %8)")
+                                         .arg(rate).arg(speed).arg(base).arg(wall).arg(wait).arg(then).arg(now).arg(sooner);
+                    }
+        const bool still = AnimaticPage::cameraTickDelayMs(0, 100, 24, 0.0) == 16
+            && AnimaticPage::cameraTickDelayMs(0, 100, 24, -1.0) == 16;
+        check(QStringLiteral("(l4g-p5b) EACH WAIT LANDS IN THE NEXT FRAME'S FIRST MILLISECOND (P5): from every wall millisecond "
+                             "of two seconds, the panel's clock started at 0 and at 137 ms, at 12, 24, 25, 30 and 60 fps and "
+                             "the clock at 0.5x, 1x, 1.5x and 2x - the tick's wait brings the camera's reading of the clock "
+                             "into the next frame, never the same one nor the one after, and is the shortest that does (a "
+                             "millisecond less leaves it in its frame); control: a speed not above 0 keeps the old 16 ms"),
+              wrong.isEmpty() && cases == 2 * 5 * 4 * 2001 && still,
+              QStringLiteral("%1 cases%2; still %3").arg(cases)
+                  .arg(wrong.isEmpty() ? QString() : QStringLiteral(", wrong: ") + wrong.join(QLatin1String("; ")))
+                  .arg(still));
+    }
+
+    // ---- (l4g-p1) P1: THE KEPT COPIES LET GO OF WHEN A PROJECT CLOSES. HARBOUR's small pictures made - the SHOTS clip's,
+    // the frame's at 192 x 108 and the strip's - so that the reduced copies and the clip and strip pictures are kept; File >
+    // Close; then the same project opened again draws them anew.
+    {
+        auto smallPictures = [](const Panel &q) {
+            const shotcam::Stage s = q.stage();
+            const shotcam::CameraState n = shotcam::neutral(s);
+            return QVector<QImage>{shotcam::shotThumb(q, n, s, QSize(160, 90), false),
+                                   shotcam::renderShot(q, n, s, QSize(192, 108)),
+                                   shotcam::stageThumb(q, n, s, QSize(128, 72))};
+        };
+        const QVector<QImage> before = smallPictures(*harbour->panels.at(0));
+        shotcam::waitWarmIdleForTest();
+        const int mipsBefore = shotcam::layerMipCountForTest(), thumbsBefore = shotcam::thumbCountForTest();
+        const qint64 bytesBefore = shotcam::layerMipBytesForTest();
+        const int releasesBefore = shotcam::keptReleasesForTest();
+        rp->window.markCleanForTest();
+        rp->window.closeProjectForTest(); // File > Close (nothing unsaved: no question)
+        pump(300);
+        const int mipsClosed = shotcam::layerMipCountForTest(), thumbsClosed = shotcam::thumbCountForTest();
+        const qint64 bytesClosed = shotcam::layerMipBytesForTest();
+        const int releasesClosed = shotcam::keptReleasesForTest();
+        const bool reopened = rp->window.loadProjectForTest(project);
+        pump(300);
+        Scene *again = reopened ? rp->window.scenesForTest().value(1) : nullptr;
+        const QVector<QImage> after = again && again->panels.size() == 1 ? smallPictures(*again->panels.at(0))
+                                                                         : QVector<QImage>();
+        QStringList unlikeText;
+        bool same = after.size() == before.size();
+        for (int i = 0; same && i < before.size(); ++i) {
+            const int n = l3c::unlike(before.at(i), after.at(i), 0);
+            unlikeText << QString::number(n);
+            same = n == 0 && !before.at(i).isNull();
+        }
+        check(QStringLiteral("(l4g-p1) THE KEPT COPIES GO WHEN A PROJECT CLOSES (P1): HARBOUR's SHOTS clip, frame and strip "
+                             "drawn small - reduced copies and clip and strip pictures kept; File > Close - none kept, 0 "
+                             "bytes, the copies let go of once; the project opened again draws the three small pictures "
+                             "pixel for pixel as before"),
+              mipsBefore > 0 && bytesBefore > 0 && thumbsBefore > 0 && mipsClosed == 0 && bytesClosed == 0
+                  && thumbsClosed == 0 && releasesClosed == releasesBefore + 1 && reopened && same,
+              QStringLiteral("before: %1 copies (%2 bytes), %3 clip and strip pictures; closed: %4 copies (%5 bytes), %6; "
+                             "let go of %7 times (was %8); opened again %9, pixels unlike %10")
+                  .arg(mipsBefore).arg(bytesBefore).arg(thumbsBefore).arg(mipsClosed).arg(bytesClosed).arg(thumbsClosed)
+                  .arg(releasesClosed).arg(releasesBefore).arg(reopened).arg(unlikeText.join(QLatin1String(", "))));
+    }
+    finish();
+}
+
+// ---- (l4g-f) ROUND 4G: A FRAME'S OWN MILLISECOND AT EVERY FRAME RATE (the user's answer of 2026-12-25: "The 60 fps fault
+// (frame 63's 1050 ms read back as frame 62): fix it now in 4G, with a check at 24, 25, 30 and 60 fps that fails without
+// the fix."). The playhead is kept as milliseconds inside its panel. The frame was read from them, and a frame's first
+// millisecond worked out, in doubles - int(ms / (1000.0 / fps)) and ceil(frame x (1000.0 / fps)) - and a double holds
+// 1000.0 / 30 and 1000.0 / 60 only nearly: a frame that begins on a whole millisecond could be read as the frame before
+// it. So at 30 and 60 fps frame 63 (and 123, 126, 246 ...) could not hold the playhead: a tap on it, or Right from frame
+// 62, left it on frame 62. At 24 and 25 fps the doubles were exact. Since 4G both are whole-number arithmetic
+// (shotcam::frameInPanelFromMs and msForFrameInPanel), and the timeline's playhead and the timecode ask that function.
+namespace l4g {
+// One scene, QUAY: one panel of six seconds (144 frames at 24), the paper and a crate.
+QString writeLongPanel(const QString &dir)
+{
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Rates.sankotv");
+    Panel *panel = makeBlankPanel(kFrame);
+    panel->layers.removeLast();
+    Layer layer = makeRasterLayer(QStringLiteral("Crate"), kFrame);
+    {
+        QPainter p(&layer.image);
+        p.fillRect(QRect(540, 260, 200, 200), QColor(70, 160, 90));
+    }
+    panel->layers << layer;
+    panel->activeLayerIndex = int(panel->layers.size()) - 1;
+    panel->setLength(144, 24);
+    Scene *quay = new Scene;
+    quay->number = 1;
+    quay->location = QStringLiteral("QUAY");
+    quay->panels << panel;
+    ProjectIO::SaveData data;
+    data.projectName = QStringLiteral("Rates");
+    data.fps = 24;
+    data.canvasSize = kFrame;
+    data.scenes = {quay};
+    const ProjectIO::WriteResult w = ProjectIO::projectToJson(data, path);
+    QFile f(path);
+    if (w.ok && f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(w.root).toJson(QJsonDocument::Indented));
+    f.close();
+    delete quay;
+    return path;
+}
+} // namespace l4g
+
+void run4gFrameTimePass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (l4g-f) round 4G, the 60 fps fault: a frame's first millisecond reads back as that frame, at 24, 25, 30 "
+             "and 60 fps ---"
+          << Qt::endl;
+    const int rates[4] = {24, 25, 30, 60};
+
+    // ---- (l4g-f1) THE TWO READINGS THEMSELVES, every frame and every millisecond of an hour at each rate, against the
+    // whole-number facts (not against their own expressions): frame f holds a millisecond when f x 1000 <= ms x fps <
+    // (f + 1) x 1000, and a frame's first millisecond is the least one it holds.
+    {
+        const auto holds = [](int frame, qint64 ms, int fps) {
+            return qint64(frame) * 1000 <= ms * fps && ms * fps < (qint64(frame) + 1) * 1000;
+        };
+        // What the app did until 4G, kept here for the control: what this check sees of it.
+        const auto oldFrame = [](qint64 ms, int fps) { return static_cast<int>(ms / (1000.0 / qMax(1, fps))); };
+        const auto oldMs = [](int frame, int fps) { return int(std::ceil(frame * (1000.0 / qMax(1, fps)))); };
+        QStringList said, saidOld;
+        bool exact = true;
+        int oldWrong[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 4; ++i) {
+            const int fps = rates[i];
+            int notBack = 0, notFirst = 0, msWrong = 0, firstWrong = -1, oldBack = 0, oldMsWrong = 0, oldFirstWrong = -1;
+            for (int f = 0; f <= 3600 * fps; ++f) {
+                const int ms = shotcam::msForFrameInPanel(f, fps);
+                const bool back = shotcam::frameInPanelFromMs(ms, fps) == f;
+                const bool first = holds(f, ms, fps) && (ms == 0 || !holds(f, ms - 1, fps))
+                    && (f == 0 || shotcam::frameInPanelFromMs(ms - 1, fps) == f - 1);
+                notBack += !back;
+                notFirst += !first;
+                if ((!back || !first) && firstWrong < 0)
+                    firstWrong = f;
+                const bool wasBack = oldFrame(oldMs(f, fps), fps) == f;
+                oldBack += !wasBack;
+                if (!wasBack && oldFirstWrong < 0)
+                    oldFirstWrong = f;
+            }
+            for (qint64 ms = 0; ms <= 3600000; ++ms) {
+                msWrong += !holds(shotcam::frameInPanelFromMs(ms, fps), ms, fps);
+                oldMsWrong += !holds(oldFrame(ms, fps), ms, fps);
+            }
+            exact = exact && notBack == 0 && notFirst == 0 && msWrong == 0;
+            oldWrong[i] = oldBack + oldMsWrong;
+            said << QStringLiteral("%1 fps: %2 frames not read back, %3 not their frame's first millisecond, %4 "
+                                   "milliseconds in the wrong frame%5")
+                        .arg(fps).arg(notBack).arg(notFirst).arg(msWrong)
+                        .arg(firstWrong < 0 ? QString() : QStringLiteral(" (first: frame %1)").arg(firstWrong));
+            saidOld << QStringLiteral("%1 fps: %2 frames not read back%3, %4 milliseconds in the wrong frame")
+                           .arg(fps).arg(oldBack)
+                           .arg(oldFirstWrong < 0 ? QString() : QStringLiteral(" (first: frame %1)").arg(oldFirstWrong))
+                           .arg(oldMsWrong);
+        }
+        check(QStringLiteral("(l4g-f1) A FRAME'S FIRST MILLISECOND READS BACK AS THAT FRAME, at 24, 25, 30 and 60 fps (the 60 "
+                             "fps fault, mended in 4G): for every frame of an hour the millisecond named for it is read "
+                             "back as that frame, is the least millisecond the frame holds, and the one before it reads "
+                             "as the frame before; and every millisecond of the hour is read as the frame that holds it"),
+              exact && shotcam::msForFrameInPanel(63, 60) == 1050 && shotcam::frameInPanelFromMs(1050, 60) == 63,
+              QStringLiteral("%1; at 60 fps frame 63 is at %2 ms, read back as frame %3")
+                  .arg(said.join(QLatin1String("; "))).arg(shotcam::msForFrameInPanel(63, 60))
+                  .arg(shotcam::frameInPanelFromMs(1050, 60)));
+        check(QStringLiteral("(l4g-f1) control: the expressions in doubles the app used until 4G, through the same counts - "
+                             "right at 24 and 25 fps (nothing changes there), wrong at 30 and at 60, where frame 63's 1050 "
+                             "ms read back as frame 62"),
+              oldWrong[0] == 0 && oldWrong[1] == 0 && oldWrong[2] > 0 && oldWrong[3] > 0 && oldMs(63, 60) == 1050
+                  && oldFrame(1050, 60) == 62,
+              QStringLiteral("%1; at 60 fps frame 63 was at %2 ms, read back as frame %3")
+                  .arg(saidOld.join(QLatin1String("; "))).arg(oldMs(63, 60)).arg(oldFrame(1050, 60)));
+    }
+
+    // ---- (l4g-f2..f4) IN THE APP: a six-second panel, the project's frame rate set to each of the four in turn (Project
+    // Settings' own slot).
+    const l4c2::DockLayoutKept layoutKept; // (put back last, after the rig has gone)
+    const QString dir = scratch + QStringLiteral("/l4gf");
+    const QString project = l4g::writeLongPanel(dir);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    auto finish = [&] {
+        if (rp->ok)
+            rp->window.markCleanForTest();
+        rig.reset();
+        pump(50);
+    };
+    Scene *quay = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    if (!quay || quay->panels.size() != 1) {
+        check(QStringLiteral("(l4g-f) the fixture opens: QUAY, one panel of six seconds"), false,
+              QStringLiteral("rig %1, scene %2").arg(rp->ok).arg(quay != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    const QPointF mid(rp->canvas->width() / 2.0, rp->canvas->height() / 2.0);
+    const auto timelineFrame = [&] {
+        return rp->timeline->devrecState().value(QStringLiteral("timeline.playheadFrame")).toInt();
+    };
+    const auto timecodeOf = [](int frame, int fps) {
+        return QStringLiteral("00:00:%1:%2").arg(frame / fps, 2, 10, QLatin1Char('0')).arg(frame % fps, 2, 10, QLatin1Char('0'));
+    };
+    const auto key = [&](int k) { return keyClaimed(&rp->window, k, Qt::NoModifier); };
+    emit rp->animatic->panelSelectRequested(0);
+    pump(300);
+    QStringList sweepSaid, stepSaid, tapSaid;
+    bool sweepOk = true, stepOk = true, tapOk = true, tapControl = true;
+    for (const int fps : rates) {
+        rp->window.applyProjectSettingsForTest(rp->window.projectNameForTest(), fps);
+        pump(250);
+        const int frames = shotcam::panelFrames(*quay->panels.at(0), fps);
+        const bool sized = rp->window.projectFpsForTest() == fps && frames == 6 * fps;
+
+        // (f2) Every frame of the panel in turn, put there as a tap or a step puts it.
+        QStringList wrong;
+        for (int f = 0; f < frames; ++f) {
+            rp->animatic->setPlayheadFrameInPanel(0, f);
+            const int onTimeline = timelineFrame(), ofCamera = rp->animatic->playheadFrameInPanel();
+            const QString code = rp->animatic->timecodeTextForTest();
+            if (onTimeline != f || ofCamera != f || code != timecodeOf(f, fps))
+                wrong << QStringLiteral("%1 (timeline %2, camera %3, %4)").arg(f).arg(onTimeline).arg(ofCamera).arg(code);
+        }
+        sweepOk = sweepOk && sized && wrong.isEmpty();
+        sweepSaid << QStringLiteral("%1 fps: %2 frames, %3 wrong%4").arg(fps).arg(frames).arg(wrong.size())
+                         .arg(wrong.isEmpty() ? QString() : QStringLiteral(": ") + wrong.mid(0, 6).join(QLatin1String(", ")));
+
+        // (f3) Right eight times from frame 60, then Left eight times: the real keys, the pen over the canvas.
+        lr::penOver(rp->canvas, mid);
+        rp->animatic->setPlayheadFrameInPanel(0, 60);
+        pump(120);
+        QStringList walked;
+        bool taken = true, walkedRight = true;
+        for (int i = 1; i <= 8; ++i) {
+            taken = key(Qt::Key_Right) && taken;
+            const int at = rp->animatic->playheadFrameInPanel();
+            walkedRight = walkedRight && at == 60 + i && timelineFrame() == 60 + i;
+            walked << QString::number(at);
+        }
+        for (int i = 7; i >= 0; --i) {
+            taken = key(Qt::Key_Left) && taken;
+            const int at = rp->animatic->playheadFrameInPanel();
+            walkedRight = walkedRight && at == 60 + i && timelineFrame() == 60 + i;
+            walked << QString::number(at);
+        }
+        stepOk = stepOk && sized && taken && walkedRight;
+        stepSaid << QStringLiteral("%1 fps: from 60: %2 (keys taken %3)").arg(fps).arg(walked.join(QLatin1Char(' '))).arg(taken);
+
+        // (f4) A pen tap on the ruler at frame 63, and at frame 62: six pixels a frame (zoom 600), the taps further
+        // apart in time than a double-click. THE AIM: the playhead is a line at a frame's left edge and a tap puts it
+        // on the line nearest the tap (AnimaticTimeline::frameAtScreenX rounds), so the tap is a pixel right of the
+        // frame's own line. (The first form of this check, 2026-12-26, tapped the MIDDLE of the frame - half-way
+        // between two lines - and landed on 64 for 63 at every rate, 24 and 25 too: the check's aim, not the app.)
+        rp->timeline->setZoomForTest(600);
+        pump(250);
+        const double perFrame = rp->timeline->pxPerFrameForTest();
+        const auto tapOn = [&](int frame) {
+            const QPointF at(rp->timeline->frameScreenXForTest(frame) + 1.0, 10);
+            rp->animatic->setPlayheadFrameInPanel(0, 5);
+            pump(QApplication::doubleClickInterval() + 150);
+            l3k::penClick(rp->surface, at);
+            pump(250);
+            return at.x() > 0 && at.x() < rp->surface->width() ? rp->animatic->playheadFrameInPanel() : -1;
+        };
+        const int on63 = tapOn(63), line63 = timelineFrame();
+        const int on62 = tapOn(62), line62 = timelineFrame();
+        tapOk = tapOk && sized && perFrame >= 4.0 && on63 == 63 && line63 == 63;
+        tapControl = tapControl && on62 == 62 && line62 == 62;
+        tapSaid << QStringLiteral("%1 fps (%2 px a frame): a tap at frame 63's line -> %3 (the timeline's %4), at 62's -> %5 (%6)")
+                       .arg(fps).arg(perFrame, 0, 'f', 2).arg(on63).arg(line63).arg(on62).arg(line62);
+        rp->timeline->setZoomForTest(100);
+        pump(150);
+    }
+    check(QStringLiteral("(l4g-f2) EVERY FRAME OF A PANEL CAN HOLD THE PLAYHEAD, at 24, 25, 30 and 60 fps: the playhead put on "
+                         "each frame of a six-second panel in turn, as a tap or a step puts it - the timeline's playhead, the "
+                         "camera's frame and the timecode each say that frame (at 30 and 60 fps frames 63, 123 and 126 read "
+                         "as the frame before, until 4G)"),
+          sweepOk, sweepSaid.join(QLatin1String("; ")));
+    check(QStringLiteral("(l4g-f3) RIGHT AND LEFT PASS FRAME 63, at 24, 25, 30 and 60 fps (at 30 and 60 Right stopped at frame "
+                         "62, until 4G): the pen over the canvas, the playhead on frame 60 - the Right key eight times takes "
+                         "it a frame each to 68, the Left key eight times a frame each back to 60, the timeline's playhead "
+                         "with it, each key taken by its shortcut"),
+          stepOk, stepSaid.join(QLatin1String("; ")));
+    check(QStringLiteral("(l4g-f4) A PEN TAP ON THE RULER AT FRAME 63 PUTS THE PLAYHEAD ON FRAME 63, at 24, 25, 30 and 60 "
+                         "fps (at 30 and 60 it landed on 62, until 4G): the camera's frame and the timeline's playhead"),
+          tapOk, tapSaid.join(QLatin1String("; ")));
+    check(QStringLiteral("(l4g-f4) control: the same tap at frame 62 puts it on frame 62 at each rate - the tap goes where "
+                         "it is aimed"),
+          tapControl, tapSaid.join(QLatin1String("; ")));
+    rp->window.applyProjectSettingsForTest(rp->window.projectNameForTest(), 24);
+    pump(150);
+    finish();
+}
+
+// ---- (l4g-k) ROUND 4G, THE SPACE FAULT (the user's answer 1 of 2026-12-26 to the review of session 20261225-170819) ---
+// What the user met, 12 times in that session: the pen went from the timeline straight onto the canvas, Space was held
+// for a pan - and the film played instead, from its start (in 8 of them the pan was lost and the playhead left the frame
+// being drawn). The timeline's keys were still on: Qt's Enter had set "over the timeline" and only Qt's Leave cleared it,
+// and a pen that moves onto the canvas makes none - the canvas takes the pen's moves itself, so Qt builds no mouse move
+// from them, and it is the mouse move that carries Enter and Leave. The page now hears the pen's own moves and presses
+// for this too (StoryboardPage::notePointerAt).
+// THE CHECKS DO WHAT THE USER DID: the pen (the window system's, as Windows sends it) over the timeline's ruler, then
+// over the canvas, then the keys - Space as Windows' own key going down and coming up, Esc as Windows' key, the others
+// through the window system to whatever has the keyboard. For these the page hears the pointer AS IN THE APP, Qt's own
+// Enter and Leave included (the rig otherwise keeps those from it): so a red run meets the fault by Qt's own events, not
+// by a hook. The machine's own pointer at rest is kept out by RealPointerDeaf, as in (pmb). Each check has its control
+// at the timeline, where the same key is still the timeline's. Nothing waits on the clock.
+namespace l4gk {
+// A key going down as the application first hears of it: Windows' press reaches Qt as a ShortcutOverride, and as a
+// KeyPress only when no shortcut took it (a shortcut's own key never arrives as a press).
+struct KeyHeard : QObject
+{
+    int key;
+    int downs = 0, ups = 0;
+    explicit KeyHeard(int k) : key(k) { qApp->installEventFilter(this); }
+    ~KeyHeard() override { qApp->removeEventFilter(this); }
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() != QEvent::ShortcutOverride && e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)
+            return false;
+        if (static_cast<QKeyEvent *>(e)->key() != key)
+            return false;
+        if (e->type() == QEvent::ShortcutOverride || (e->type() == QEvent::KeyPress && e->spontaneous()))
+            ++downs;
+        else if (e->type() == QEvent::KeyRelease && e->spontaneous())
+            ++ups;
+        return false;
+    }
+};
+
+// Qt's own Enter and Leave as they reach a widget.
+struct EnterLeave : QObject
+{
+    int enters = 0, leaves = 0;
+    explicit EnterLeave(QWidget *w) { w->installEventFilter(this); }
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() == QEvent::Enter)
+            ++enters;
+        else if (e->type() == QEvent::Leave)
+            ++leaves;
+        return false;
+    }
+};
+
+// A box that asks (the timeline's Delete: "Delete this panel?") is answered No as it shows, and counted.
+struct BoxWatch : QObject
+{
+    int asked = 0;
+    QString text;
+    BoxWatch() { qApp->installEventFilter(this); }
+    ~BoxWatch() override { qApp->removeEventFilter(this); }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() == QEvent::Show)
+            if (auto *box = qobject_cast<QMessageBox *>(o)) {
+                ++asked;
+                text = box->text();
+                QMetaObject::invokeMethod(box, "reject", Qt::QueuedConnection);
+            }
+        return false;
+    }
+};
+} // namespace l4gk
+
+void run4gPenKeysPass(const QString &scratch)
+{
+    using namespace workspace;
+    out() << "--- (l4g-k) round 4G, the Space fault: the pen gone from the timeline straight onto the canvas, Space, Esc, "
+             "Delete, Home, End and the zoom keys are the canvas's ---"
+          << Qt::endl;
+    RealPointerDeaf deaf; // the machine's pointer at rest is not heard, as in (pmb)
+    const QString dir = scratch + QStringLiteral("/l4gk");
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    const QString project = writeProject(dir, QStringLiteral("PenKeys"), QSize(960, 540), 24, 1, 4);
+    Rig r(project);
+    check(QStringLiteral("(l4g-k) the workspace opened"), r.ok);
+    if (!r.ok)
+        return;
+    Scene *s0 = r.window.scenesForTest().value(0);
+    QUndoStack *stack = r.window.undoStackForTest();
+    QWidget *display = r.animatic->previewDisplayForTest();
+    QWindow *win = r.canvas->window()->windowHandle();
+    auto *selectBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolSelect"));
+    auto *brushBtn = r.storyboard->findChild<QPushButton *>(QStringLiteral("toolBrush"));
+    const QVector<QLabel *> strip = thumbs(r.storyboard);
+    if (!s0 || s0->panels.size() != 4 || s0->panels.at(2)->layers.size() < 2 || !stack || !display || !win
+        || !selectBtn || !brushBtn || strip.size() != 4) {
+        check(QStringLiteral("(l4g-k) found the scene's four panels (panel 3 with its two layers) and their thumbnails, "
+                             "the history, the preview, the window, the Select tool and the Brush"),
+              false);
+        return;
+    }
+    QLabel *thumb = strip.at(0);
+    // Panel 3's "Layer 1": a red block on the left and a small blue one at the right edge (art to draw on and to select).
+    Panel *p2 = s0->panels.at(2);
+    clickThumb(r, 2);
+    pump(80);
+    {
+        Layer &art = p2->layers[1];
+        art.image.fill(Qt::transparent);
+        QPainter p(&art.image);
+        p.fillRect(QRect(100, 100, 100, 100), QColor(255, 0, 0));
+        p.fillRect(QRect(500, 100, 10, 10), QColor(0, 0, 255));
+    }
+    p2->activeLayerIndex = 1;
+    r.storyboard->rebuildLayerPanelForTest();
+    r.canvas->invalidateComposite();
+    pump(60);
+
+    // THE PAGE HEARS THE POINTER AS IN THE APP for this pass (see the header): the test's pen, and Qt's own Enter and
+    // Leave. Put back at the end.
+    r.storyboard->setPointerDeviceForTest(pm::kPen);
+    r.storyboard->setRealPointerIgnoredForTest(false);
+    l4gk::EnterLeave timelineHeard(r.animatic);
+
+    auto inPm = [&] { return r.animatic->previewVisible() && display->isVisible(); };
+    auto keysHere = [&] {
+        r.window.activateWindow();
+        pm::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+    };
+    // Each check starts in the workspace: a Playback Mode an earlier check left up (a red run's) is left with Esc, so
+    // that a check fails for its own reason only.
+    auto fromWorkspace = [&] {
+        keysHere();
+        if (r.animatic->previewVisible()) {
+            pm::escape();
+            pm::until([&] { return !inPm(); }, 50);
+        }
+    };
+    // Windows' Space going down, or coming up, posted to the window with the keyboard; true once Qt has heard it (a
+    // press its shortcut took is heard as the ShortcutOverride - l4gk::KeyHeard).
+    auto spaceEdge = [&](bool down) {
+        QWidget *focus = QApplication::focusWidget();
+        QWidget *to = focus ? focus->window() : QApplication::activeWindow();
+        if (!to)
+            return false;
+        l4gk::KeyHeard heard(Qt::Key_Space);
+        const HWND h = reinterpret_cast<HWND>(to->winId());
+        if (down)
+            PostMessageW(h, WM_KEYDOWN, WPARAM(VK_SPACE), LPARAM(1u | (0x39u << 16)));
+        else
+            PostMessageW(h, WM_KEYUP, WPARAM(VK_SPACE), LPARAM(quint32(1u | (0x39u << 16) | (1u << 30) | (1u << 31))));
+        return pm::until([&] { return (down ? heard.downs : heard.ups) > 0; }, 100);
+    };
+    // The test's pen at `at` in `w`, hovering (no button) or touching (LeftButton), the pen's way - (pmb)'s.
+    auto penAt = [&](QWidget *w, const QPointF &at, Qt::MouseButtons buttons) {
+        const QPointF global = w->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        deaf.setDeaf(false);
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, pm::kPen);
+        QWindowSystemInterface::flushWindowSystemEvents();
+        deaf.setDeaf(true);
+        pump(30);
+    };
+    const QPointF mid(r.canvas->width() / 2.0, r.canvas->height() / 2.0);
+    const QPointF onRuler(r.surface->width() / 2.0, 10.0);
+    // What the user's pen did: onto the timeline's ruler from another part of the window (two moves there), then
+    // straight onto the canvas (three moves there) - hovering, nothing pressed.
+    // HOW QT'S ENTER REACHES THE TIMELINE, in the app and here: neither the timeline nor the Panel Strip takes the pen
+    // itself, so Qt builds a mouse move from each pen move over them, and a mouse move that comes over the timeline from
+    // another widget brings its Enter (the first form of this pass, 2026-12-26, went to the ruler from the canvas only -
+    // the canvas takes the pen, no mouse move had ever been elsewhere, and Qt sent the timeline no Enter at all: 0 in
+    // that run, so a red run would not have met the fault the way the user did). So the pen comes by a Panel Strip
+    // thumbnail first.
+    auto penToTimeline = [&] {
+        penAt(thumb, QPointF(thumb->width() / 2.0, thumb->height() / 2.0), Qt::NoButton);
+        penAt(r.surface, onRuler, Qt::NoButton);
+        penAt(r.surface, onRuler + QPointF(8, 0), Qt::NoButton);
+    };
+    auto penToCanvas = [&] {
+        penAt(r.canvas, mid + QPointF(-30, 40), Qt::NoButton);
+        penAt(r.canvas, mid + QPointF(-15, 20), Qt::NoButton);
+        penAt(r.canvas, mid, Qt::NoButton);
+    };
+    auto armed = [&] { return r.storyboard->timelineKeysArmedForTest(); };
+    auto viewMoved = [&](const QTransform &from) {
+        return r.canvas->viewTransformForTest().map(QPointF(0, 0)) - from.map(QPointF(0, 0));
+    };
+    auto nearTo = [](const QPointF &p, const QPointF &want) { return qAbs(p.x() - want.x()) <= 2.0 && qAbs(p.y() - want.y()) <= 2.0; };
+    auto at = [](const QPointF &p) { return QStringLiteral("(%1, %2)").arg(p.x(), 0, 'f', 1).arg(p.y(), 0, 'f', 1); };
+    int plays = 0; // every start of Play, however short
+    QObject playWitness;
+    QObject::connect(r.animatic, &AnimaticPage::playingChanged, &playWitness, [&](bool on) {
+        if (on)
+            ++plays;
+    });
+
+    // --- (l4g-k1) the pen from the timeline straight onto the canvas: Space held with a pen drag pans ---------------
+    // The Brush, the tool the fault needs (the canvas takes the pen's own moves with the Brush and the Eraser only). It is
+    // the tool a project opens with; by its key if it is not - a click on its button would open the Brush Library.
+    if (!brushBtn->isChecked()) {
+        r.window.activateWindow();
+        r.canvas->setFocus(Qt::OtherFocusReason);
+        pump(40);
+        l3k::key(Qt::Key_B);
+    }
+    pump(150);
+    const bool brushAtStart = brushBtn->isChecked();
+    r.animatic->setPlayheadFrameInPanel(2, 7); // the frame the user is drawing on
+    pump(120);
+    {
+        fromWorkspace();
+        penToTimeline();
+        const bool armedThere = armed();
+        const int enters = timelineHeard.enters, leaves0 = timelineHeard.leaves;
+        penToCanvas();
+        const int leavesOnTheWay = timelineHeard.leaves - leaves0;
+        const bool armedOnCanvas = armed();
+        const QTransform t0 = r.canvas->viewTransformForTest();
+        const int steps0 = stack->index(), plays0 = plays;
+        const bool down = spaceEdge(true);
+        const bool held = r.canvas->spaceHeld();
+        const bool quietOnPress = !inPm() && !r.animatic->isPlaying() && plays == plays0;
+        penAt(r.canvas, mid, Qt::LeftButton);
+        for (int i = 1; i <= 10; ++i)
+            penAt(r.canvas, mid + QPointF(12.0 * i, 6.0 * i), Qt::LeftButton);
+        penAt(r.canvas, mid + QPointF(120, 60), Qt::NoButton); // the lift
+        const QPointF moved = viewMoved(t0);
+        const bool up = spaceEdge(false);
+        pump(60);
+        const bool stayed = !inPm() && !r.animatic->isPlaying() && plays == plays0;
+        const int flat = r.storyboard->selectedFlatIndexForTest(), frame = r.animatic->playheadFrameInPanel();
+        check(QStringLiteral("(l4g-k1) THE PEN GONE FROM THE TIMELINE STRAIGHT ONTO THE CANVAS, SPACE HELD WITH A PEN DRAG "
+                             "PANS (in session 20261225-170819 it played the film instead, and the pan was lost): the pen "
+                             "over the timeline's ruler - the timeline's keys on - then over the canvas, nothing pressed: "
+                             "the timeline's keys are off; Space (Windows' key) goes down - the canvas holds it and nothing "
+                             "plays; the pen pressed, dragged 120 px right and 60 down and lifted, Space up - the view "
+                             "moved with the pen, the film never played, nothing was drawn, and the playhead is still on "
+                             "panel 3, frame 7"),
+              brushAtStart && armedThere && !armedOnCanvas && down && held && quietOnPress
+                  && nearTo(moved, QPointF(120, 60)) && up && stayed && flat == 2 && frame == 7
+                  && stack->index() == steps0,
+              QStringLiteral("the Brush active %15; over the ruler: keys on %1 (Qt's Enters to the timeline so far %2); "
+                             "onto the canvas: Qt's "
+                             "Leaves to the timeline %3, keys on %4; Space down %5, the canvas holds it %6, quiet on the "
+                             "press %7; the view moved %8; up %9; never played %10 (Play started %11 times); panel index "
+                             "%12, frame %13; undo steps +%14")
+                  .arg(armedThere).arg(enters).arg(leavesOnTheWay).arg(armedOnCanvas).arg(down).arg(held).arg(quietOnPress)
+                  .arg(at(moved)).arg(up).arg(stayed).arg(plays - plays0).arg(flat).arg(frame).arg(stack->index() - steps0)
+                  .arg(brushAtStart));
+    }
+
+    // --- (l4g-k2) a Space tap there plays on its release, not on its press -------------------------------------------
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToTimeline();
+        penToCanvas();
+        const int plays0 = plays;
+        const bool down = spaceEdge(true);
+        const bool held = r.canvas->spaceHeld() && r.canvas->spaceTapPendingForTest()
+            && r.storyboard->spaceDownOverCanvasForTest();
+        const bool notYet = !inPm() && !r.animatic->isPlaying() && plays == plays0;
+        const bool up = spaceEdge(false);
+        const bool played = pm::until([&] { return inPm() && r.animatic->isPlaying(); }, 50);
+        check(QStringLiteral("(l4g-k2) A SPACE TAP THERE PLAYS ON ITS RELEASE, NOT ON ITS PRESS: the pen over the "
+                             "timeline's ruler, then over the canvas, nothing pressed; Space (Windows' key) goes down - "
+                             "the canvas holds it for a pan, a tap pending, and nothing plays yet - and comes up: Playback "
+                             "Mode starts and the film plays (the canvas's Space, as (pmb1))"),
+              down && held && notYet && up && played && plays == plays0 + 1,
+              QStringLiteral("down %1, held for a pan with a tap pending %2, nothing yet %3; up %4; in Playback Mode "
+                             "playing %5; Play started %6 time(s)")
+                  .arg(down).arg(held).arg(notYet).arg(up).arg(played).arg(plays - plays0));
+        fromWorkspace();
+    }
+
+    // --- (l4g-k1), (l4g-k2) control: over the timeline the same Space is the timeline's, on its press -----------------
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToCanvas();
+        const bool offOnCanvas = !armed();
+        penToTimeline();
+        const bool armedThere = armed();
+        const int plays0 = plays;
+        const bool down = spaceEdge(true);
+        const bool onPress = pm::until([&] { return inPm() && r.animatic->isPlaying(); }, 50);
+        const bool canvasHeld = r.canvas->spaceHeld();
+        const int playsOnPress = plays - plays0;
+        const bool up = spaceEdge(false);
+        pump(60);
+        check(QStringLiteral("(l4g-k1), (l4g-k2) control: THE PEN OVER THE TIMELINE'S RULER (come there from the canvas, "
+                             "past the Panel Strip), THE SAME SPACE IS THE TIMELINE'S - Windows' Space goes down and the film plays at once, on "
+                             "the press; the canvas never held it"),
+              armedThere && down && onPress && !canvasHeld && playsOnPress == 1 && up,
+              QStringLiteral("(keys off over the canvas before %1;) on over the ruler %2 (Qt's Enters to the timeline so "
+                             "far %8); down %3; playing on the press %4 (Play started %5 time(s)); the canvas held the "
+                             "Space %6; up %7")
+                  .arg(offOnCanvas).arg(armedThere).arg(down).arg(onPress).arg(playsOnPress).arg(canvasHeld).arg(up)
+                  .arg(timelineHeard.enters));
+        fromWorkspace();
+    }
+
+    // --- (l4g-k3) Esc there is the canvas's: it clears the selection --------------------------------------------------
+    // WITH THE BRUSH, AS THE FAULT WAS. The canvas takes the pen's own moves with the Brush and the Eraser only
+    // (DrawingCanvas::tabletEvent lets every other tool's go by; Qt then makes mouse moves of them, and those bring the
+    // timeline its Leave) - so the fault needed the Brush or the Eraser, and so does its check. Everything selected (the
+    // Select tool's bar, Select All), then the Brush again: the canvas's Esc clears the selection ("A plain selection:
+    // Esc clears it", whatever the tool); the timeline's Esc leaves it alone.
+    // (The first form of this check, 2026-12-26, used the Move tool's open box and a Flip taken back by Esc. It stayed
+    // GREEN in the red run, the fix taken out: with the Move tool Qt's own Leave had already made the Esc the canvas's.
+    // A check that cannot fail proves nothing, so it was replaced by this one before the round's gate.)
+    // (By the tools' keys, M and B: a click on the tools bar's Select opens its flyout - a popup, which then has the
+    // mouse's moves and the Esc - and a click on its Brush opens the Brush Library. The first run of this form, with the
+    // clicks, failed with the fix in place for that: the flyout took the Esc.)
+    auto allSelected = [&] {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        l3k::key(Qt::Key_M);
+        pump(150);
+        QPushButton *all = nullptr;
+        for (QWidget *w : QApplication::allWidgets()) {
+            auto *b = qobject_cast<QPushButton *>(w);
+            if (b && b->isVisible() && b->toolTip() == QStringLiteral("Select All"))
+                all = b;
+        }
+        if (all)
+            all->click();
+        pump(80);
+        keysHere();
+        l3k::key(Qt::Key_B);
+        pump(150);
+        keysHere();
+        return selectBtn && all && r.canvas->hasSelection() && brushBtn->isChecked()
+            && !QApplication::activePopupWidget();
+    };
+    auto selectionUndone = [&](int steps0) { // (the selection is on the one undo stack: back to where the check began)
+        while (stack->index() > steps0) {
+            r.storyboard->editUndo();
+            pump(120);
+        }
+    };
+    {
+        const int steps0 = stack->index();
+        const bool selected = allSelected();
+        penToTimeline();
+        const bool armedThere = armed();
+        const int leaves0 = timelineHeard.leaves;
+        penToCanvas();
+        const int leavesOnTheWay = timelineHeard.leaves - leaves0;
+        const bool armedOnCanvas = armed();
+        const bool esc = pm::escape();
+        pump(80);
+        const bool cleared = !r.canvas->hasSelection();
+        check(QStringLiteral("(l4g-k3) ESC THERE IS THE CANVAS'S: the Brush, everything selected (the Select tool's Select "
+                             "All); the pen over the timeline's ruler, then over the canvas; Esc (Windows' key) clears the "
+                             "selection"),
+              selected && armedThere && esc && cleared,
+              QStringLiteral("everything selected, the Brush active, no popup %1; over the ruler: keys on %2; onto the "
+                             "canvas: Qt's Leaves to the timeline %3, keys on %6; Esc pressed %4; the selection cleared %5")
+                  .arg(selected).arg(armedThere).arg(leavesOnTheWay).arg(esc).arg(cleared).arg(armedOnCanvas));
+        selectionUndone(steps0);
+    }
+    {
+        const int steps0 = stack->index();
+        const bool selected = allSelected();
+        penToCanvas();
+        penToTimeline();
+        const bool armedThere = armed();
+        const bool esc = pm::escape();
+        pump(80);
+        const bool kept = r.canvas->hasSelection();
+        check(QStringLiteral("(l4g-k3) control: THE PEN OVER THE TIMELINE'S RULER, THE SAME ESC IS THE TIMELINE'S - the "
+                             "selection is left alone"),
+              selected && armedThere && esc && kept,
+              QStringLiteral("everything selected, the Brush active, no popup %1; over the ruler: keys on %4; Esc pressed "
+                             "%2; the selection still there %3")
+                  .arg(selected).arg(esc).arg(kept).arg(armedThere));
+        selectionUndone(steps0);
+    }
+    if (!brushBtn->isChecked()) { // (a red run's: the Brush again, by its key - a click would open the Brush Library)
+        keysHere();
+        l3k::key(Qt::Key_B);
+    }
+    pump(150);
+
+    // --- (l4g-k4) Delete there is the canvas's: nothing asks to delete the panel --------------------------------------
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        l4gk::BoxWatch boxes;
+        penToTimeline();
+        penToCanvas();
+        const int steps0 = stack->index();
+        l3k::key(Qt::Key_Delete);
+        pump(150);
+        const int askedOnCanvas = boxes.asked;
+        const int panelsOnCanvas = int(s0->panels.size());
+        const int stepsOnCanvas = stack->index() - steps0;
+        check(QStringLiteral("(l4g-k4) DELETE THERE IS THE CANVAS'S: the pen over the timeline's ruler, then over the "
+                             "canvas (the Brush, nothing selected); Delete - no box asks to delete the panel, the scene "
+                             "keeps its four panels, no step"),
+              askedOnCanvas == 0 && panelsOnCanvas == 4 && stepsOnCanvas == 0,
+              QStringLiteral("boxes that asked %1 (\"%2\"); panels %3; undo steps +%4")
+                  .arg(askedOnCanvas).arg(boxes.text).arg(panelsOnCanvas).arg(stepsOnCanvas));
+        keysHere();
+        penToCanvas();
+        penToTimeline();
+        const int asked0 = boxes.asked;
+        l3k::key(Qt::Key_Delete);
+        pm::until([&] { return boxes.asked > asked0 && !QApplication::activeModalWidget(); }, 100);
+        pump(150);
+        check(QStringLiteral("(l4g-k4) control: THE PEN OVER THE TIMELINE'S RULER, THE SAME DELETE IS THE TIMELINE'S - it "
+                             "asks \"Delete the selected panel?\" (answered No here: the four panels stay)"),
+              boxes.asked == asked0 + 1 && boxes.text.contains(QStringLiteral("Delete the selected panel"))
+                  && s0->panels.size() == 4,
+              QStringLiteral("boxes that asked %1 (\"%2\"); panels %3").arg(boxes.asked - asked0).arg(boxes.text)
+                  .arg(s0->panels.size()));
+    }
+
+    // --- (l4g-k5) Home and End there do not move the playhead ---------------------------------------------------------
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToTimeline();
+        penToCanvas();
+        l3k::key(Qt::Key_End);
+        pump(120);
+        const int afterEnd = r.storyboard->selectedFlatIndexForTest();
+        l3k::key(Qt::Key_Home);
+        pump(120);
+        const int afterHome = r.storyboard->selectedFlatIndexForTest();
+        check(QStringLiteral("(l4g-k5) HOME AND END THERE ARE NOT THE TIMELINE'S: panel 3 selected; the pen over the "
+                             "timeline's ruler, then over the canvas; End, then Home - panel 3 is still the one selected"),
+              afterEnd == 2 && afterHome == 2,
+              QStringLiteral("panel index after End %1, after Home %2 (2 = panel 3)").arg(afterEnd).arg(afterHome));
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToCanvas();
+        penToTimeline();
+        l3k::key(Qt::Key_End);
+        pump(120);
+        const int endThere = r.storyboard->selectedFlatIndexForTest();
+        l3k::key(Qt::Key_Home);
+        pump(120);
+        const int homeThere = r.storyboard->selectedFlatIndexForTest();
+        check(QStringLiteral("(l4g-k5) control: THE PEN OVER THE TIMELINE'S RULER, THE SAME END AND HOME ARE THE "
+                             "TIMELINE'S - End selects the last panel (4), Home the first"),
+              endThere == 3 && homeThere == 0,
+              QStringLiteral("panel index after End %1, after Home %2").arg(endThere).arg(homeThere));
+    }
+
+    // --- (l4g-k6) the zoom keys there zoom the canvas, not the timeline -----------------------------------------------
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToTimeline();
+        penToCanvas();
+        const double canvas0 = r.canvas->viewZoom(), timeline0 = r.timeline->zoomForTest();
+        l3k::key(Qt::Key_Equal, Qt::ControlModifier);
+        pump(150);
+        const double canvasIn = r.canvas->viewZoom(), timelineIn = r.timeline->zoomForTest();
+        l3k::key(Qt::Key_Minus, Qt::ControlModifier);
+        pump(150);
+        const double canvasOut = r.canvas->viewZoom(), timelineOut = r.timeline->zoomForTest();
+        check(QStringLiteral("(l4g-k6) THE ZOOM KEYS THERE ZOOM THE CANVAS: the pen over the timeline's ruler, then over "
+                             "the canvas; Ctrl+= makes the canvas's view larger and Ctrl+- brings it back - the timeline's "
+                             "own zoom does not change"),
+              canvasIn > canvas0 * 1.2 && qAbs(canvasOut - canvas0) < canvas0 * 0.01 && timelineIn == timeline0
+                  && timelineOut == timeline0,
+              QStringLiteral("the canvas's zoom %1 -> %2 -> %3; the timeline's %4 -> %5 -> %6")
+                  .arg(canvas0, 0, 'f', 4).arg(canvasIn, 0, 'f', 4).arg(canvasOut, 0, 'f', 4).arg(timeline0, 0, 'f', 1)
+                  .arg(timelineIn, 0, 'f', 1).arg(timelineOut, 0, 'f', 1));
+        keysHere();
+        penToCanvas();
+        penToTimeline();
+        const double canvas1 = r.canvas->viewZoom(), timeline1 = r.timeline->zoomForTest();
+        l3k::key(Qt::Key_Equal, Qt::ControlModifier);
+        pump(150);
+        const double canvasThere = r.canvas->viewZoom(), timelineThere = r.timeline->zoomForTest();
+        l3k::key(Qt::Key_Minus, Qt::ControlModifier);
+        pump(150);
+        const double timelineBack = r.timeline->zoomForTest();
+        check(QStringLiteral("(l4g-k6) control: THE PEN OVER THE TIMELINE'S RULER, THE SAME ZOOM KEYS ARE THE TIMELINE'S - "
+                             "Ctrl+= makes the timeline's zoom larger and Ctrl+- brings it back; the canvas's view does "
+                             "not change"),
+              timelineThere > timeline1 && timelineBack == timeline1 && canvasThere == canvas1
+                  && r.canvas->viewZoom() == canvas1,
+              QStringLiteral("the timeline's zoom %1 -> %2 -> %3; the canvas's %4 -> %5 -> %6")
+                  .arg(timeline1, 0, 'f', 1).arg(timelineThere, 0, 'f', 1).arg(timelineBack, 0, 'f', 1)
+                  .arg(canvas1, 0, 'f', 4).arg(canvasThere, 0, 'f', 4).arg(r.canvas->viewZoom(), 0, 'f', 4));
+    }
+
+    // --- (l4g-k7) a scrub that runs off the timeline is still the timeline's ------------------------------------------
+    // A drag's moves go to the widget it began on, wherever the pen is: the pen pressed on the ruler and dragged up over
+    // the canvas, still down, is scrubbing - the timeline's keys stay on until it has lifted and moved on the canvas.
+    {
+        fromWorkspace();
+        clickThumb(r, 2);
+        pump(80);
+        keysHere();
+        penToCanvas();
+        const bool offBefore = !armed();
+        const QPointF overCanvas = QPointF(r.surface->mapFromGlobal(r.canvas->mapToGlobal(mid.toPoint())));
+        penAt(r.surface, onRuler, Qt::NoButton);
+        penAt(r.surface, onRuler, Qt::LeftButton);
+        penAt(r.surface, (onRuler + overCanvas) / 2.0, Qt::LeftButton);
+        penAt(r.surface, overCanvas + QPointF(4, 0), Qt::LeftButton);
+        penAt(r.surface, overCanvas, Qt::LeftButton);
+        const bool penOverCanvas = r.canvas->rect().contains(r.canvas->mapFromGlobal(r.surface->mapToGlobal(overCanvas.toPoint())));
+        const bool onWhileScrubbing = armed();
+        penAt(r.surface, overCanvas, Qt::NoButton); // the lift, over the canvas
+        penToCanvas();
+        const bool offAfter = !armed();
+        check(QStringLiteral("(l4g-k7) A SCRUB THAT RUNS OFF THE TIMELINE IS STILL THE TIMELINE'S: the pen pressed on the "
+                             "ruler and dragged, still down, up over the canvas - the timeline's keys stay on (a drag is "
+                             "its first widget's, wherever the pen is); lifted there and moved on the canvas - they are "
+                             "off"),
+              offBefore && penOverCanvas && onWhileScrubbing && offAfter,
+              QStringLiteral("keys off before %1; the pen, down, over the canvas %2 with the keys on %3; off after the "
+                             "lift and a move on the canvas %4")
+                  .arg(offBefore).arg(penOverCanvas).arg(onWhileScrubbing).arg(offAfter));
+    }
+
+    QObject::disconnect(r.animatic, nullptr, &playWitness, nullptr);
+    penAt(r.canvas, mid, Qt::NoButton);
+    r.storyboard->setRealPointerIgnoredForTest(true);
+    r.storyboard->setPointerDeviceForTest(-1);
+    r.window.markCleanForTest();
+}
+
+// ---- (l4g-c) ROUND 4G, PART c: A 3D MODEL'S KEY GHOSTS TURNED AS THEIR KEYS TURN IT (Figma C4-10 943:762, APPROVED
+// 2026-12-23 with the user's answers: "A for all three. Full-size ghost pictures; until a key's own picture is ready its
+// ghost shows today's picture; if a picture cannot be drawn, today's ghost."). (l4f)'s set: the statue in scene 1's 3D set,
+// the cards hidden. The ghosts are read three ways: which picture each ghost used (its key's own turned picture, or today's
+// - the layer's own), those pictures against the 3D engine's own picture of the model at that key's orbit and tilt, and the
+// ghosts alone in pixels (DrawingCanvas::poseGhostsImageForTest: the very paint) against the pictures laid at 0.22 x the
+// key's opacity + 0.06; and how many pictures were asked of the 3D host, and when.
+void run4gGhostPass(const QString &scratch)
+{
+    using namespace workspace;
+    using namespace l4e;
+    out() << "--- (l4g-c) round 4G, part c: the Move tool's key ghosts of a 3D model turned as their keys turn it (Figma "
+             "C4-10) ---"
+          << Qt::endl;
+    const QString dir = scratch + QStringLiteral("/l4gc");
+    const QString project = l4e::writeSet(dir, true);
+    const QString figure = dir + QStringLiteral("/model/Statue.obj");
+    const bool wrote = l4c::writeFigure(figure);
+    layer3d::Host &host = layer3d::Host::instance();
+    host.close();
+    host.setNoOpenGlForTest(false);
+    auto rig = std::make_unique<Rig>(project);
+    Rig *rp = rig.get();
+    QUndoStack *stack = rp->ok ? rp->window.undoStackForTest() : nullptr;
+    Scene *scene = rp->ok ? rp->window.scenesForTest().value(0) : nullptr;
+    auto *camBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolCamera")) : nullptr;
+    auto *moveBtn = rp->ok ? rp->storyboard->findChild<QPushButton *>(QStringLiteral("toolMove")) : nullptr;
+    QWidget *camBar = rp->ok ? rp->storyboard->cameraBarForTest() : nullptr;
+    QWidget *switch3D = camBar ? camBar->findChild<QWidget *>(QStringLiteral("cam3D")) : nullptr;
+    auto finish = [&] {
+        host.setNoOpenGlForTest(false);
+        if (rp->ok) {
+            rp->storyboard->setPointerDeviceForTest(-1);
+            rp->window.markCleanForTest();
+        }
+        rig.reset();
+        host.close();
+        pump(50);
+    };
+    if (!wrote || !stack || !scene || scene->panels.size() != 2 || !camBtn || !moveBtn || !switch3D) {
+        check(QStringLiteral("(l4g-c) the set opens, with the statue's file, the Camera and Move tools and the Camera bar's 3D "
+                             "switch"),
+              false, QStringLiteral("figure %1, rig %2, scene %3, switch %4").arg(wrote).arg(rp->ok).arg(scene != nullptr)
+                         .arg(switch3D != nullptr));
+        finish();
+        return;
+    }
+    rp->storyboard->setPointerDeviceForTest(lr::kPen);
+    wincur::RealPointerUnheard unheard;
+    DrawingCanvas *canvas = rp->canvas;
+    auto settle = [&] {
+        pump(150);
+        canvas->repaint();
+    };
+    auto press = [&](QWidget *w) {
+        l3k::penClick(w, QPointF(w->rect().center()));
+        settle();
+    };
+    Panel *panel = scene->panels.at(0);
+    auto indexOf = [&](const char *name) {
+        for (int i = 0; i < panel->layers.size(); ++i)
+            if (panel->layers.at(i).name == QLatin1String(name))
+                return i;
+        return -1;
+    };
+    // A layer's row in the Layers panel, scrolled into view, its name chosen with the pen (as (l4f)'s).
+    auto rowName = [&](int index) -> QLabel * {
+        pump(60);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pump(40);
+        QFrame *row = nullptr;
+        for (QFrame *f : rp->storyboard->findChildren<QFrame *>(QStringLiteral("layerRow")))
+            if (f->property("layerIndex").toInt() == index && f->isVisible() && f->width() > 0)
+                row = f;
+        if (!row)
+            return nullptr;
+        for (QWidget *up = row->parentWidget(); up; up = up->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+                scroll->ensureWidgetVisible(row, 0, 0);
+                pump(40);
+                break;
+            }
+        return row->findChild<QLabel *>(QStringLiteral("layerName"));
+    };
+    auto select = [&](int index) {
+        if (QLabel *name = rowName(index))
+            l3k::penClick(name, QPointF(qMin(12.0, name->width() / 2.0), name->height() / 2.0));
+        settle();
+        return panel->activeLayerIndex == index;
+    };
+    // THE SET (as (l4f)'s): the Camera tool and the frame in view, scene 1 switched to 3D with the Camera bar's switch, the
+    // statue imported into panel 1.
+    press(camBtn);
+    {
+        const QSize fr = panel->stage().frame;
+        const double scale = qMin(0.6 * canvas->width() / fr.width(), 0.7 * canvas->height() / fr.height());
+        canvas->placeViewForTest(scale, panel->stage().frameCentre(), QPointF(canvas->width() / 2.0, canvas->height() / 2.0));
+    }
+    press(switch3D);
+    bool set = scene->camera.is3D && rp->storyboard->importModelFile(figure);
+    pump(300);
+    if (set)
+        panel->layers[panel->activeLayerIndex].name = QStringLiteral("Statue");
+    rp->storyboard->rebuildLayerPanelForTest();
+    settle();
+    set = set && indexOf("Statue") >= 0 && panel->layers.at(indexOf("Statue")).is3D() && indexOf("Wall") >= 0;
+    check(QStringLiteral("(l4g-c) the set is made: scene 1 switched to the 3D camera, the statue imported into panel 1"), set,
+          QStringLiteral("statue %1, 3D %2").arg(indexOf("Statue")).arg(scene->camera.is3D));
+    if (!set) {
+        finish();
+        return;
+    }
+    auto statue = [&]() -> Layer & { return panel->layers[indexOf("Statue")]; };
+    for (const char *name : {"Wall", "FX", "Hero", "Sign"})
+        if (indexOf(name) >= 0)
+            panel->layers[indexOf(name)].visible = false;
+    auto middleOf = [&]() {
+        return panel->stage().frameCentre() + QPointF(statue().model.x, statue().model.y) - QPointF(panel->frameAt());
+    };
+    auto atRest = [&] {
+        Layer &s = statue();
+        s.keys.clear();
+        s.animate = false;
+    };
+    // The Statue chosen with the pen, its Animate on with `keys`, the playhead at `frame`, the Move tool's button pressed.
+    auto keyedAt = [&](int frame, const QVector<shotcam::LayerKey> &keys) {
+        atRest();
+        Layer &s = statue();
+        s.animate = true;
+        s.keys = keys;
+        statue().pivot = middleOf();
+        const bool chosen = select(indexOf("Statue"));
+        rp->animatic->setPlayheadFrameInPanel(0, frame);
+        settle();
+        press(moveBtn);
+        return chosen && canvas->modelMode();
+    };
+    auto keyAt = [&](double at) -> const shotcam::LayerKey * {
+        for (const shotcam::LayerKey &k : statue().keys)
+            if (std::abs(k.at - at) < 1e-9)
+                return &k;
+        return nullptr;
+    };
+    auto asked = [&] { return canvas->keyGhostPicturesAskedForTest(); };
+    auto drawnNow = [&] { return canvas->keyGhostPicturesDrawnForTest(); };
+    auto shown = [&] { return canvas->keyGhostsShownForTest(); };
+    auto shownText = [&] {
+        QStringList t;
+        for (int k : shown())
+            t << QString::number(k);
+        return QStringLiteral("[%1]").arg(t.join(QLatin1Char(',')));
+    };
+    // The 3D engine's own picture of the statue at the orbit and tilt its keys give at `at` (as (l4f-14)'s).
+    auto engineAt = [&](double at) {
+        Layer direct = statue();
+        const Layer::Model3D turned = panel->modelInSet(statue(), at);
+        direct.model.orbit = turned.orbit;
+        direct.model.tilt = turned.tilt;
+        const bool drew = host.draw(&direct, *panel);
+        host.rest();
+        return drew ? direct.image : QImage();
+    };
+    auto ghostsAlone = [&] { return canvas->poseGhostsImageForTest(statue().image.size(), QTransform()); };
+    // Pictures laid where the layer lies, one over the other, at a ghost's opacity (keys of opacity 1: 0.22 + 0.06).
+    auto laid = [&](const QVector<QImage> &pictures) {
+        QImage image(statue().image.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.setOpacity(0.22 * 1.0 + 0.06);
+        for (const QImage &picture : pictures)
+            p.drawImage(0, 0, picture);
+        p.end();
+        return image;
+    };
+    // Paints and the pictures drawn after them, until the ghosts are `want` and nothing more is wanted.
+    auto ghostsSettle = [&](const QVector<int> &want) {
+        return l3k::until([&] {
+            canvas->repaint();
+            return shown() == want && canvas->keyGhostPicturesWantedForTest() == 0;
+        }, 100);
+    };
+    // The pen on the canvas through the window system (as (l4f)'s), and a ring dragged with it.
+    auto penHeld = [&](const QPointF &at, Qt::MouseButtons buttons) {
+        QWindow *win = canvas->window()->windowHandle();
+        const QPointF global = canvas->mapToGlobal(at);
+        const QPointF local = global - QPointF(win->mapToGlobal(QPoint(0, 0)));
+        QWindowSystemInterface::handleTabletEvent(win, local, global, int(QInputDevice::DeviceType::Stylus),
+                                                  int(QPointingDevice::PointerType::Pen), buttons,
+                                                  buttons == Qt::NoButton ? 0.0 : 0.6, 0, 0, 0, 0, 0, lr::kPen,
+                                                  Qt::NoModifier);
+        QCoreApplication::processEvents();
+        pump(30);
+    };
+    auto ringDrag = [&](const QPointF &from, const QPointF &by) {
+        penHeld(from, Qt::NoButton);
+        penHeld(from, Qt::LeftButton);
+        for (int i = 1; i <= 8; ++i)
+            penHeld(from + by * (i / 8.0), Qt::LeftButton);
+        penHeld(from + by, Qt::NoButton);
+        settle();
+    };
+    const QVector<shotcam::LayerKey> turning = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 90.0),
+                                                l4f::key(0.75, 0, 0, 0, 1, 90.0, 30.0)};
+    const QString pictures = qEnvironmentVariable("SANKO_4G_PICTURES"); // (only when asked for: they judge nothing)
+
+    // ---- (l4g-c1) ANSWER 2: TODAY'S GHOST UNTIL ITS OWN PICTURE IS READY, never drawn inside a paint.
+    {
+        const bool ready = keyedAt(0, {l4f::key(0.0)}); // (one key, at the playhead: no ghost)
+        const int asks0 = asked(), drawn0 = drawnNow();
+        statue().keys = turning;
+        canvas->repaint(); // the first paint with the keys that turn it
+        const QVector<int> first = shown();
+        const int asksFirst = asked() - asks0;
+        const int wantedFirst = canvas->keyGhostPicturesWantedForTest();
+        const QImage viewFirst = canvas->grab().toImage();
+        const bool settled = ghostsSettle({1, 1});
+        const QImage viewAfter = canvas->grab().toImage();
+        const int changed = differing(viewFirst, viewAfter, 12);
+        if (!pictures.isEmpty()) {
+            viewFirst.save(pictures + QStringLiteral("/l4gc1_ghosts_todays.png"));
+            viewAfter.save(pictures + QStringLiteral("/l4gc1_ghosts_turned.png"));
+        }
+        check(QStringLiteral("(l4g-c1) ANSWER 2 - TODAY'S GHOST UNTIL ITS OWN PICTURE IS READY: the Statue with keys at frames "
+                             "0, 12 (orbit 90) and 18 (orbit 90, tilt 30), the playhead at frame 0, the Move tool - the first "
+                             "paint shows both ghosts as today's (the layer's own picture), asks nothing of the 3D host itself "
+                             "and wants two pictures; once the events after it have run both ghosts show their own pictures - "
+                             "two asked, two drawn, two kept - and the canvas has changed where they lie"),
+              ready && first == QVector<int>({0, 0}) && asksFirst == 0 && wantedFirst == 2 && settled
+                  && asked() - asks0 == 2 && drawnNow() - drawn0 == 2 && canvas->keyGhostPicturesKeptForTest() == 2
+                  && changed > 100,
+              QStringLiteral("ready %1; first paint %2, asked %3, wanted %4; settled %5 %6, asked %7, drawn %8, kept %9; the "
+                             "canvas changed in %10 px")
+                  .arg(ready).arg(first.size() == 2 ? QStringLiteral("%1,%2").arg(first.at(0)).arg(first.at(1)) : QString())
+                  .arg(asksFirst).arg(wantedFirst).arg(settled).arg(shownText()).arg(asked() - asks0)
+                  .arg(drawnNow() - drawn0).arg(canvas->keyGhostPicturesKeptForTest()).arg(changed));
+    }
+
+    // ---- (l4g-c2) ANSWER 1: FULL-SIZE PICTURES OF EACH KEY'S TURN, laid where the layer lies at the ghosts' opacity.
+    {
+        const QImage g12 = canvas->keyGhostPictureForTest(0), g18 = canvas->keyGhostPictureForTest(1);
+        const QImage e12 = engineAt(0.5), e18 = engineAt(0.75);
+        const int u12 = l3c::unlike(g12, e12, 2), u18 = l3c::unlike(g18, e18, 2);
+        const QImage alone = ghostsAlone();
+        const int uLaid = l3c::unlike(alone, laid({e12, e18}), 2);
+        const int uToday = l3c::unlike(alone, laid({statue().image, statue().image}), 2);
+        if (!pictures.isEmpty()) {
+            alone.save(pictures + QStringLiteral("/l4gc2_ghosts_alone.png"));
+            e12.save(pictures + QStringLiteral("/l4gc2_engine_frame12.png"));
+            e18.save(pictures + QStringLiteral("/l4gc2_engine_frame18.png"));
+        }
+        check(QStringLiteral("(l4g-c2) ANSWER 1 - FULL-SIZE PICTURES OF EACH KEY'S TURN: frame 12's ghost is the 3D engine's "
+                             "own picture of the model at orbit 90 and frame 18's at orbit 90 and tilt 30, each the layer's "
+                             "full size (not a smaller copy); the ghosts alone, as the canvas paints them, are those two "
+                             "pictures laid at 0.28 (0.22 x the keys' opacity + 0.06) where the layer lies, pixel for pixel - "
+                             "control: they are not today's ghosts (the layer's own picture twice)"),
+              !g12.isNull() && g12.size() == statue().image.size() && u12 == 0 && u18 == 0 && uLaid == 0 && uToday > 1000,
+              QStringLiteral("frame 12's %1 x %2 (the layer's %3 x %4), unlike the engine's %5 px, frame 18's %6 px; the ghosts "
+                             "alone unlike the pictures laid %7 px, unlike today's %8 px")
+                  .arg(g12.width()).arg(g12.height()).arg(statue().image.width()).arg(statue().image.height()).arg(u12)
+                  .arg(u18).arg(uLaid).arg(uToday));
+    }
+
+    // ---- (l4g-c3) SCRUBBING DRAWS NO GHOST PICTURE: each key's picture kept while its turn and the model stay.
+    {
+        const int asks0 = asked(), views0 = canvas->turnedPicturesDrawnForTest();
+        QStringList seenText;
+        QVector<QVector<int>> seen;
+        for (int frame : {12, 18, 6, 0}) {
+            rp->animatic->setPlayheadFrameInPanel(0, frame);
+            settle();
+            pump(100);
+            canvas->repaint();
+            seen << shown();
+            seenText << QStringLiteral("frame %1 %2").arg(frame).arg(shownText());
+        }
+        const int views = canvas->turnedPicturesDrawnForTest() - views0;
+        check(QStringLiteral("(l4g-c3) SCRUBBING DRAWS NO GHOST PICTURE: the playhead to frames 12, 18, 6 and back to 0 - no "
+                             "picture asked for a ghost; each ghost of a key that turns the model its own picture (at 12: "
+                             "frame 0's today's - no turn - and frame 18's; at 18: frame 0's and 12's; at 6: all three; at 0: "
+                             "12's and 18's); the view's own picture of the turn at the playhead drawn at 12, 18 and 6"),
+              asked() == asks0 && seen.size() == 4 && seen.at(0) == QVector<int>({0, 1})
+                  && seen.at(1) == QVector<int>({0, 1}) && seen.at(2) == QVector<int>({0, 1, 1})
+                  && seen.at(3) == QVector<int>({1, 1}) && views == 3,
+              QStringLiteral("asked %1; %2; the view drew %3").arg(asked() - asks0).arg(seenText.join(QLatin1String("; ")))
+                  .arg(views));
+    }
+
+    // ---- (l4g-c4) A KEY TURNED AGAIN BY THE RING AT ITS FRAME LEAVES ITS PICTURE FOR ITS GHOST: the view's one picture of
+    // the new turn is the ghost's too - no picture asked for a ghost.
+    {
+        rp->animatic->setPlayheadFrameInPanel(0, 18);
+        settle();
+        const int asks0 = asked(), views0 = canvas->turnedPicturesDrawnForTest(), steps = stack->index();
+        const shotcam::LayerKey *k18 = keyAt(0.75);
+        const double was = k18 ? k18->pose.orbit : 0.0;
+        const QPointF g = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        const bool onGreen = canvas->modelHitForTest(g) == DrawingCanvas::ModelOrbit;
+        ringDrag(g, QPointF(40.0, 0.0));
+        k18 = keyAt(0.75);
+        const double now = k18 ? k18->pose.orbit : was;
+        const QString stepText = stack->index() > 0 ? stack->text(stack->index() - 1) : QString();
+        rp->animatic->setPlayheadFrameInPanel(0, 0);
+        settle();
+        pump(100);
+        canvas->repaint();
+        const QVector<int> at0 = shown();
+        const int u = l3c::unlike(canvas->keyGhostPictureForTest(1), engineAt(0.75), 2);
+        const int views = canvas->turnedPicturesDrawnForTest() - views0;
+        check(QStringLiteral("(l4g-c4) A KEY TURNED AGAIN LEAVES ITS PICTURE FOR ITS GHOST: at frame 18 the green ring dragged "
+                             "40 px with the pen - one step \"Turn 3D Model\", frame 18's key turned further; the view draws "
+                             "its one picture of the new turn and, the playhead back at frame 0, frame 18's ghost shows that "
+                             "very turn (the engine's picture of it) - no picture asked for a ghost"),
+              onGreen && stack->index() == steps + 1 && stepText == QLatin1String("Turn 3D Model") && std::abs(now - was) > 5.0
+                  && views == 1 && at0 == QVector<int>({1, 1}) && u == 0 && asked() == asks0,
+              QStringLiteral("on the green ring %1; steps %2 ('%3'); frame 18's orbit %4 -> %5; the view drew %6; at frame 0 %7, "
+                             "frame 18's ghost unlike the engine's %8 px; asked %9")
+                  .arg(onGreen).arg(stack->index() - steps).arg(stepText).arg(was).arg(now).arg(views).arg(shownText()).arg(u)
+                  .arg(asked() - asks0));
+        while (stack->index() > steps)
+            stack->undo();
+        settle();
+        ghostsSettle({1, 1});
+    }
+
+    // ---- (l4g-c5) NOTHING DRAWN WHILE THE MODEL IS DRAGGED: the pictures kept are shown through the drag's live picture,
+    // a turn not kept waits for the pen to lift.
+    {
+        const int asks0 = asked(), steps = stack->index();
+        const qint64 own = statue().image.cacheKey();
+        const QVector<shotcam::LayerKey> keysBefore = statue().keys;
+        const QPointF g = canvas->modelRingPointForTest(DrawingCanvas::ModelOrbit, 53.13);
+        penHeld(g, Qt::NoButton);
+        penHeld(g, Qt::LeftButton);
+        penHeld(g + QPointF(20.0, 0.0), Qt::LeftButton);
+        penHeld(g + QPointF(40.0, 0.0), Qt::LeftButton);
+        const bool dragging = canvas->modelDrag() == DrawingCanvas::ModelOrbit;
+        const bool live = statue().image.cacheKey() != own;
+        canvas->repaint();
+        pump(200);
+        canvas->repaint();
+        const QVector<int> held = shown();
+        const QString heldText = shownText();
+        // A turn no picture is kept of, given to frame 18's key while the pen is still down.
+        if (keyAt(0.75))
+            statue().keys[2].pose.orbit = 150.0;
+        canvas->repaint();
+        pump(300);
+        canvas->repaint();
+        const QVector<int> heldNew = shown();
+        const QString heldNewText = shownText();
+        const int wantedHeld = canvas->keyGhostPicturesWantedForTest();
+        const int asksHeld = asked() - asks0;
+        l3k::key(Qt::Key_Escape);
+        pump(100);
+        penHeld(g + QPointF(40.0, 0.0), Qt::NoButton);
+        settle();
+        pump(200);
+        canvas->repaint();
+        bool keysSame = statue().keys.size() == keysBefore.size();
+        for (int i = 0; keysSame && i < keysBefore.size(); ++i)
+            keysSame = statue().keys.at(i).pose == keysBefore.at(i).pose && statue().keys.at(i).at == keysBefore.at(i).at;
+        check(QStringLiteral("(l4g-c5) NOTHING DRAWN WHILE THE MODEL IS DRAGGED: the green ring held with the pen at frame 0 "
+                             "(the layer holding the drag's live picture) - both ghosts keep their own pictures; frame 18's key "
+                             "given a turn no picture is kept of while the pen is down - its ghost today's, a picture wanted, "
+                             "nothing asked of the 3D host; Esc and the pen lifted - no step, the keys as they were, both ghosts "
+                             "their own pictures, still nothing asked"),
+              dragging && live && held == QVector<int>({1, 1}) && heldNew == QVector<int>({1, 0}) && wantedHeld >= 1
+                  && asksHeld == 0 && keysSame && stack->index() == steps && shown() == QVector<int>({1, 1})
+                  && asked() == asks0,
+              QStringLiteral("dragging %1, live picture %2; held %3; a new turn: %4, wanted %5, asked %6; after: keys same %7, "
+                             "steps %8, %9, asked %10")
+                  .arg(dragging).arg(live).arg(heldText).arg(heldNewText).arg(wantedHeld).arg(asksHeld).arg(keysSame)
+                  .arg(stack->index() - steps).arg(shownText()).arg(asked() - asks0));
+    }
+
+    // ---- (l4g-c6) ANSWER 3: A PICTURE THAT CANNOT BE DRAWN LEAVES TODAY'S GHOST - asked once, not again.
+    {
+        host.setNoOpenGlForTest(true); // a computer whose graphics driver has no OpenGL 3.3
+        const int asks0 = asked(), drawn0 = drawnNow();
+        statue().keys = {l4f::key(0.0), l4f::key(0.5, 0, 0, 0, 1, 135.0), l4f::key(0.75, 0, 0, 0, 1, 135.0, 40.0)};
+        const bool settled = ghostsSettle({0, 0});
+        pump(200);
+        canvas->repaint();
+        const int asks = asked() - asks0, drew = drawnNow() - drawn0;
+        const int uToday = l3c::unlike(ghostsAlone(), laid({statue().image, statue().image}), 2);
+        pump(300);
+        canvas->repaint();
+        const int asksLater = asked() - asks0;
+        check(QStringLiteral("(l4g-c6) ANSWER 3 - A PICTURE THAT CANNOT BE DRAWN LEAVES TODAY'S GHOST: the 3D drawing refused (a "
+                             "computer without OpenGL 3.3) and frames 12 and 18 given new turns - each picture asked once, none "
+                             "drawn, both ghosts today's (the layer's own picture laid at 0.28, pixel for pixel), nothing asked "
+                             "again while nothing changes"),
+              settled && shown() == QVector<int>({0, 0}) && asks == 2 && drew == 0 && uToday == 0 && asksLater == asks,
+              QStringLiteral("settled %1 %2; asked %3, drawn %4; unlike today's ghosts %5 px; asked later %6").arg(settled)
+                  .arg(shownText()).arg(asks).arg(drew).arg(uToday).arg(asksLater));
+        host.setNoOpenGlForTest(false);
+    }
+
+    // ---- (l4g-c7) THE PICTURES GO WITH THE VIEW: another layer chosen, or another tool.
+    {
+        const bool ready = keyedAt(0, turning);
+        const bool settled = ghostsSettle({1, 1});
+        const int keptBefore = canvas->keyGhostPicturesKeptForTest();
+        const bool other = select(indexOf("Wall"));
+        settle();
+        const int keptOther = canvas->keyGhostPicturesKeptForTest();
+        const int asks0 = asked();
+        const bool back = select(indexOf("Statue"));
+        const bool again = ghostsSettle({1, 1});
+        const int asksAgain = asked() - asks0, keptAgain = canvas->keyGhostPicturesKeptForTest();
+        press(camBtn);
+        const int keptCamera = canvas->keyGhostPicturesKeptForTest();
+        check(QStringLiteral("(l4g-c7) THE PICTURES GO WITH THE VIEW: the Statue's two ghost pictures kept; the Wall chosen with "
+                             "the pen - none kept; the Statue chosen again - its two drawn again; the Camera tool chosen - none "
+                             "kept"),
+              ready && settled && keptBefore == 2 && other && keptOther == 0 && back && again && asksAgain == 2
+                  && keptAgain == 2 && keptCamera == 0,
+              QStringLiteral("ready %1, settled %2, kept %3; the Wall %4: kept %5; the Statue %6: settled %7, asked %8, kept %9; "
+                             "the Camera tool: kept %10")
+                  .arg(ready).arg(settled).arg(keptBefore).arg(other).arg(keptOther).arg(back).arg(again).arg(asksAgain)
+                  .arg(keptAgain).arg(keptCamera));
+    }
+
+    // ---- (l4g-c8) control: TODAY'S GHOSTS EXACTLY where no key turns the model, and in a 2D scene.
+    {
+        const bool still = keyedAt(0, {l4f::key(0.0), l4f::key(0.5), l4f::key(0.75)});
+        const int asks0 = asked();
+        settle();
+        pump(200);
+        canvas->repaint();
+        const QVector<int> stillShown = shown();
+        const int uStill = l3c::unlike(ghostsAlone(), laid({statue().image, statue().image}), 2);
+        press(camBtn);
+        press(switch3D);
+        const bool flat = !scene->camera.is3D;
+        const bool turned2D = keyedAt(0, turning);
+        settle();
+        pump(200);
+        canvas->repaint();
+        const QVector<int> flatShown = shown();
+        const QString flatText = shownText();
+        const int uFlat = l3c::unlike(ghostsAlone(), laid({statue().image, statue().image}), 2);
+        const int asks = asked() - asks0;
+        press(camBtn);
+        press(switch3D);
+        check(QStringLiteral("(l4g-c8) control: TODAY'S GHOSTS EXACTLY where no key turns the model (keys at frames 12 and 18 "
+                             "that only stand) and in a 2D scene (keys with orbit 90 and tilt 30 - a 2D view never turns a "
+                             "model): both ghosts the layer's own picture laid at 0.28, pixel for pixel, nothing asked of the "
+                             "3D host"),
+              still && stillShown == QVector<int>({0, 0}) && uStill == 0 && flat && turned2D
+                  && flatShown == QVector<int>({0, 0}) && uFlat == 0 && asks == 0 && scene->camera.is3D,
+              QStringLiteral("standing keys %1: unlike today's %2 px; the 2D scene %3, keyed %4: %5, unlike today's %6 px; "
+                             "asked %7; 3D again %8")
+                  .arg(still).arg(uStill).arg(flat).arg(turned2D).arg(flatText).arg(uFlat).arg(asks)
+                  .arg(scene->camera.is3D));
+    }
+    atRest();
+    settle();
     finish();
 }
 
@@ -79819,6 +81914,438 @@ void runMem3Measurement()
     }
     pump(1000);
     say(QStringLiteral("SankoTV's window gone"));
+}
+
+// ---- (m4g) ROUND 4G: A REAL PROJECT'S SPEED AND MEMORY (the user's answer a of 2026-12-22: "Measure first: playback FPS
+// and frame times, export speed, CPU, GPU, RAM and VRAM use"). A MEASUREMENT, NOT A CHECK: it judges nothing, counts no
+// check, and runs only when asked for by name, on a COPY of a project (its MP4 is written beside the copy):
+//   SANKO_LIFECYCLE_ONLY=m4g   SANKO_M4G_PROJECT=<a copy of a project file>   SANKO_M4G_LABEL=<what this run is>
+//   SANKO_M4G_WINDOW=<w>x<h> (1920 x 1040 - a maximised window on a 1920 x 1080 screen - when not given)
+//   SANKO_M4G_CAP=<s> (the Play is paused after this many seconds; 60 when not given)
+// SankoTV's own window and pages, built in this program as every check builds them, open the copy; then A REAL PLAY of
+// the whole film from its first frame with Space (the stage cleared on Play, as the app comes) to its end or the cap -
+// the preview's paints, paint to paint in each scene, a paint's own time, the working set - and THE EXPORT (File > Export
+// > MP4, 1920 x 1080) timed. Each phase prints the clock (hh:mm:ss.zzz) at its start and its end, so an outside
+// sampler's GPU and VRAM readings (Windows' own counters) can be matched to it, and the process's CPU time over it (all
+// its threads, as Windows counts it) as cores kept busy on average, of the cores this process may use. While the film
+// plays this program WAITS as the app does (an event loop that sleeps until something happens), not with pump(), which
+// keeps one core busy asking.
+namespace m4g {
+double cpuSeconds()
+{
+    FILETIME created, ended, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user))
+        return 0.0;
+    auto seconds = [](const FILETIME &f) { return double((quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1.0e7; };
+    return seconds(kernel) + seconds(user);
+}
+int coresAllowed()
+{
+    DWORD_PTR mine = 0, system = 0;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &mine, &system))
+        return QThread::idealThreadCount();
+    int n = 0;
+    for (DWORD_PTR m = mine; m; m >>= 1)
+        n += int(m & 1);
+    return n;
+}
+QString now()
+{
+    return QTime::currentTime().toString(QStringLiteral("hh:mm:ss.zzz"));
+}
+// Waits `ms` as the app waits: an event loop that sleeps until an event comes.
+void idle(int ms)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+// A phase: the clock at its start and end, its wall time and the process's CPU time over it.
+struct Phase
+{
+    QString start;
+    QElapsedTimer wall;
+    double cpu0 = 0.0;
+    Phase() : start(now()), cpu0(cpuSeconds()) { wall.start(); }
+    double seconds() const { return wall.nsecsElapsed() / 1.0e9; }
+    QString done() const
+    {
+        const double s = seconds(), cpu = cpuSeconds() - cpu0;
+        return QStringLiteral("[%1 to %2, %3 s; CPU %4 s, %5 cores busy on average, of %6]")
+            .arg(start, now()).arg(s, 0, 'f', 2).arg(cpu, 0, 'f', 2).arg(cpu / qMax(0.001, s), 0, 'f', 2)
+            .arg(coresAllowed());
+    }
+};
+// The preview's paints: each one's scene, its start, its own time (to the next event's start - a paint of the preview
+// is not nested) and the working set after it.
+struct Paints : QObject
+{
+    QObject *display = nullptr;
+    AnimaticPage *page = nullptr;
+    QVector<int> sceneOfFlat;
+    struct One
+    {
+        int scene = -1, flat = -1;
+        bool playing = false, moving = false;
+        double atMs = 0.0, ms = 0.0, workingMb = 0.0;
+        double at = 0.0; // where in its panel the picture is (0 its first frame, 1 its end)
+    };
+    QVector<One> list;
+    bool timing = false;
+    One current;
+    QElapsedTimer since, clock;
+    Paints() { since.start(); }
+    void close()
+    {
+        if (!timing)
+            return;
+        current.ms = clock.nsecsElapsed() / 1.0e6;
+        double privateMb = 0.0;
+        gad::memoryNow(&privateMb, &current.workingMb);
+        list << current;
+        timing = false;
+    }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        close();
+        if (o == display && e->type() == QEvent::Paint) {
+            current = One();
+            current.flat = page->currentFlatIndex();
+            current.scene = sceneOfFlat.value(current.flat, -1);
+            current.playing = page->isPlaying();
+            current.moving = page->previewMovingForTest();
+            current.at = page->previewAtForTest();
+            current.atMs = since.nsecsElapsed() / 1.0e6;
+            timing = true;
+            clock.start();
+        }
+        return false;
+    }
+};
+QString stats(QVector<double> ms)
+{
+    if (ms.isEmpty())
+        return QStringLiteral("-");
+    std::sort(ms.begin(), ms.end());
+    double sum = 0.0;
+    for (double v : ms)
+        sum += v;
+    return QStringLiteral("median %1 ms, 9 in 10 under %2 ms, 99 in 100 under %3 ms, largest %4 ms, mean %5 ms")
+        .arg(ms.at(ms.size() / 2), 0, 'f', 1).arg(ms.at(qMin(int(ms.size()) - 1, int(ms.size() * 0.9))), 0, 'f', 1)
+        .arg(ms.at(qMin(int(ms.size()) - 1, int(ms.size() * 0.99))), 0, 'f', 1).arg(ms.last(), 0, 'f', 1)
+        .arg(sum / ms.size(), 0, 'f', 1);
+}
+} // namespace m4g
+
+void runRealProjectMeasurement()
+{
+    using namespace workspace;
+    const QString project = qEnvironmentVariable("SANKO_M4G_PROJECT");
+    const QString label = qEnvironmentVariable("SANKO_M4G_LABEL");
+    QSize window(1920, 1040);
+    {
+        const QStringList wh = qEnvironmentVariable("SANKO_M4G_WINDOW").split(QLatin1Char('x'));
+        if (wh.size() == 2 && wh.at(0).toInt() > 0 && wh.at(1).toInt() > 0)
+            window = QSize(wh.at(0).toInt(), wh.at(1).toInt());
+    }
+    const int cap = qMax(5, qEnvironmentVariable("SANKO_M4G_CAP", QStringLiteral("60")).toInt());
+    layer3d::Host &host = layer3d::Host::instance();
+    auto say = [&](const QString &what) { out() << QStringLiteral("M4G | %1 | %2").arg(label, what) << Qt::endl; };
+    auto memory = [&](const QString &when) {
+        double privateMb = 0, workingMb = 0;
+        gad::memoryNow(&privateMb, &workingMb);
+        say(QStringLiteral("memory %1 (%2): private %3 MB, working set %4 MB, OpenGL %5")
+                .arg(when, m4g::now()).arg(privateMb, 0, 'f', 1).arg(workingMb, 0, 'f', 1)
+                .arg(host.openGlOn() ? QStringLiteral("on (") + host.driver() + QLatin1Char(')') : QStringLiteral("off")));
+    };
+    out() << "--- (m4g) a measurement, not a check: a real project's open, Play, export and memory; " << label << ", "
+          << QFileInfo(project).fileName() << ", window " << window.width() << " x " << window.height()
+          << ", the cores this process may use " << m4g::coresAllowed() << " ---" << Qt::endl;
+    memory(QStringLiteral("before the open"));
+    std::unique_ptr<Rig> rig;
+    {
+        m4g::Phase phase;
+        rig = std::make_unique<Rig>(project, window);
+        if (!rig->ok) {
+            say(QStringLiteral("THE PROJECT DID NOT OPEN: ") + project);
+            return;
+        }
+        say(QStringLiteral("OPEN: the window made and the project read %1 (of it 1.5 s is the check program's own waiting)")
+                .arg(phase.done()));
+    }
+    Rig &r = *rig;
+    m4g::idle(2000);
+    memory(QStringLiteral("after the open and 2 s"));
+    const QList<Scene *> scenes = r.window.scenesForTest();
+    const int fps = r.animatic->projectFps();
+    QVector<int> sceneOfFlat;
+    QStringList sceneWords;
+    int filmFrames = 0, layers = 0, layers3D = 0;
+    QSize stage;
+    for (int s = 0; s < scenes.size(); ++s) {
+        int frames = 0;
+        for (const Panel *p : scenes.at(s)->panels) {
+            sceneOfFlat << s;
+            frames += shotcam::panelFrames(*p, fps);
+            layers += p->layers.size();
+            for (const Layer &layer : p->layers)
+                layers3D += layer.is3D() ? 1 : 0;
+            if (stage.isEmpty())
+                stage = p->canvasSize();
+        }
+        filmFrames += frames;
+        sceneWords << QStringLiteral("scene %1: %2 panels, %3 frames").arg(s + 1).arg(scenes.at(s)->panels.size()).arg(frames);
+    }
+    say(QStringLiteral("THE FILM: %1 scenes (%2), %3 frames at %4 fps (%5 s); stage %6 x %7; %8 layers in its panels, %9 of "
+                       "them 3D")
+            .arg(scenes.size()).arg(sceneWords.join(QStringLiteral("; "))).arg(filmFrames).arg(fps)
+            .arg(filmFrames / double(qMax(1, fps)), 0, 'f', 2).arg(stage.width()).arg(stage.height()).arg(layers)
+            .arg(layers3D));
+    QWidget *display = r.animatic->previewDisplayForTest();
+    if (!display || sceneOfFlat.isEmpty()) {
+        say(QStringLiteral("NO PREVIEW, OR NO PANEL"));
+        r.window.markCleanForTest();
+        return;
+    }
+
+    // THE PLAY: Space with the pen over the timeline, from the film's first frame, the stage cleared on Play.
+    const bool clearWas = r.storyboard->clearStageOnPlay();
+    r.storyboard->setClearStageOnPlay(true);
+    emit r.animatic->panelSelectRequested(0);
+    m4g::idle(250);
+    r.animatic->setPlayheadFrameInPanel(0, 0);
+    m4g::idle(200);
+    r.window.activateWindow();
+    pm::until([&] { return QApplication::activeWindow() == &r.window; }, 60);
+    r.canvas->setFocus(Qt::OtherFocusReason);
+    m4g::idle(100);
+    m4g::Paints paints;
+    paints.display = display;
+    paints.page = r.animatic;
+    paints.sceneOfFlat = sceneOfFlat;
+    bool started = false, ended = false;
+    double playedS = 0.0;
+    QString playPhase;
+    // THE EVENT LOOP'S WAITS (round 4G): a 10 ms tick on the UI thread (the default timer kind, so that the system's
+    // timer resolution is not changed for the app's own timers); a long time between two ticks is a time the program
+    // could not answer (a paint, a load). A jump of frames with no long wait in it is the picture held, not a frame lost.
+    struct Beat
+    {
+        double at = 0.0, since = 0.0;
+    };
+    QVector<Beat> beats;
+    double lastBeat = -1.0;
+    QTimer beat;
+    beat.setInterval(10);
+    QObject::connect(&beat, &QTimer::timeout, [&] {
+        const double now = paints.since.nsecsElapsed() / 1.0e6;
+        if (lastBeat >= 0.0)
+            beats << Beat{now, now - lastBeat};
+        lastBeat = now;
+    });
+    {
+        qApp->installEventFilter(&paints);
+        hover(r, r.animatic, true);
+        m4g::Phase phase;
+        beat.start();
+        pm::space();
+        started = pm::until([&] { return r.animatic->isPlaying(); }, 100);
+        QElapsedTimer t;
+        t.start();
+        while (started && r.animatic->isPlaying() && t.elapsed() < cap * 1000)
+            m4g::idle(50);
+        beat.stop();
+        ended = !r.animatic->isPlaying();
+        if (!ended)
+            pm::space(); // the cap: paused
+        pm::until([&] { return !r.animatic->isPlaying(); }, 100);
+        playedS = t.nsecsElapsed() / 1.0e9;
+        playPhase = phase.done();
+        m4g::idle(150);
+        qApp->removeEventFilter(&paints);
+        paints.close();
+    }
+    {
+        QVector<double> gaps, own;
+        QVector<QVector<double>> sceneGaps(scenes.size());
+        int playing = 0, over60 = 0, over100 = 0;
+        double lastAt = -1.0, first = -1.0, last = 0.0, wsLow = 1.0e9, wsHigh = 0.0;
+        int lastScene = -1;
+        for (const m4g::Paints::One &p : paints.list) {
+            if (!p.playing) {
+                lastAt = -1.0;
+                continue;
+            }
+            ++playing;
+            own << p.ms;
+            if (lastAt >= 0.0) {
+                const double gap = p.atMs - lastAt;
+                gaps << gap;
+                if (p.scene >= 0 && p.scene == lastScene)
+                    sceneGaps[p.scene] << gap;
+                over60 += gap > 60.0 ? 1 : 0;
+                over100 += gap > 100.0 ? 1 : 0;
+            }
+            if (first < 0.0)
+                first = p.atMs;
+            last = p.atMs;
+            lastAt = p.atMs;
+            lastScene = p.scene;
+            wsLow = qMin(wsLow, p.workingMb);
+            wsHigh = qMax(wsHigh, p.workingMb);
+        }
+        const double span = (last - first) / 1000.0;
+        say(QStringLiteral("PLAY: %1, %2 %3; the preview's picture %4 x %5")
+                .arg(started ? QStringLiteral("started") : QStringLiteral("DID NOT START"))
+                .arg(ended ? QStringLiteral("played to the film's end") : QStringLiteral("paused at the cap (%1 s)").arg(cap))
+                .arg(playPhase).arg(r.animatic->previewPictureRectForTest().width())
+                .arg(r.animatic->previewPictureRectForTest().height()));
+        say(QStringLiteral("PLAY: %1 playing paints in %2 s = %3 frames a second shown, of %4 (the film's %5 frames take "
+                           "%6 s); a playing paint's own time: %7")
+                .arg(playing).arg(span, 0, 'f', 2).arg(playing / qMax(0.001, span), 0, 'f', 1).arg(fps).arg(filmFrames)
+                .arg(filmFrames / double(qMax(1, fps)), 0, 'f', 2).arg(m4g::stats(own)));
+        say(QStringLiteral("PLAY: paint to paint, the whole film: %1; over 60 ms %2 times, over 100 ms %3 times (one frame at "
+                           "%4 fps is %5 ms)")
+                .arg(m4g::stats(gaps)).arg(over60).arg(over100).arg(fps).arg(1000.0 / qMax(1, fps), 0, 'f', 1));
+        {
+            // How even the frames are: the paint-to-paint times counted in bands (the pacing, not the speed).
+            int under25 = 0, band25 = 0, band36 = 0, band55 = 0;
+            for (double g : gaps)
+                (g < 25.0 ? under25 : g < 36.0 ? band25 : g < 55.0 ? band36 : band55) += 1;
+            say(QStringLiteral("PLAY: the pacing, paint to paint: under 25 ms %1 times, 25 to 36 ms %2, 36 to 55 ms %3, 55 ms "
+                               "and over %4")
+                    .arg(under25).arg(band25).arg(band36).arg(band55));
+        }
+        {
+            // FRAMES NOT SHOWN: between two playing paints of the same panel, the frames the picture jumped over (a
+            // frame dropped); the same frame painted twice; and the panels the Play passed with no paint at all - the
+            // preview paints only when its picture changes, so a panel where nothing moves keeps its first picture.
+            QVector<const Panel *> panelOfFlat;
+            for (const Scene *scene : scenes)
+                for (const Panel *p : scene->panels)
+                    panelOfFlat << p;
+            int skipped = 0, jumps = 0, twice = 0, still = 0, prevFlat = -1, prevFrame = -1;
+            double prevAtMs = 0.0;
+            QStringList where; // each jump: where, and the event loop's longest wait between its two paints
+            QVector<int> paintsInPanel(panelOfFlat.size(), 0);
+            for (const m4g::Paints::One &p : paints.list) {
+                if (!p.playing || p.flat < 0 || p.flat >= panelOfFlat.size()) {
+                    prevFlat = -1;
+                    continue;
+                }
+                ++paintsInPanel[p.flat];
+                still += p.moving ? 0 : 1;
+                const int frame = qRound(p.at * shotcam::panelFrames(*panelOfFlat.at(p.flat), fps));
+                if (p.flat == prevFlat) {
+                    if (frame - prevFrame > 1) {
+                        skipped += frame - prevFrame - 1;
+                        ++jumps;
+                        double longest = 0.0;
+                        for (const Beat &b : std::as_const(beats))
+                            if (b.at > prevAtMs && b.at <= p.atMs + 5.0)
+                                longest = qMax(longest, b.since);
+                        where << QStringLiteral("panel %1 (scene %2) frame %3 to %4, %5 ms between the two paints, the event "
+                                                "loop's longest wait in it %6 ms")
+                                     .arg(p.flat + 1).arg(p.scene + 1).arg(prevFrame + 1).arg(frame + 1)
+                                     .arg(p.atMs - prevAtMs, 0, 'f', 0).arg(longest, 0, 'f', 0);
+                    } else if (frame == prevFrame) {
+                        ++twice;
+                    }
+                }
+                prevFlat = p.flat;
+                prevFrame = frame;
+                prevAtMs = p.atMs;
+            }
+            for (const QString &w : std::as_const(where))
+                say(QStringLiteral("PLAY: a jump: ") + w);
+            {
+                QVector<double> waits;
+                int waitsOver60 = 0;
+                for (const Beat &b : std::as_const(beats)) {
+                    waits << b.since;
+                    waitsOver60 += b.since > 60.0 ? 1 : 0;
+                }
+                say(QStringLiteral("PLAY: the event loop's waits (a 10 ms tick on the UI thread; a paint of the preview counts "
+                                   "as a wait): %1; over 60 ms %2 times")
+                        .arg(m4g::stats(waits)).arg(waitsOver60));
+            }
+            QStringList unpainted;
+            for (int i = 0; i < panelOfFlat.size(); ++i)
+                if (paintsInPanel.at(i) == 0)
+                    unpainted << QStringLiteral("%1 (scene %2, %3 frames)").arg(i + 1).arg(sceneOfFlat.value(i) + 1)
+                                     .arg(shotcam::panelFrames(*panelOfFlat.at(i), fps));
+            say(QStringLiteral("PLAY: frames not shown inside a panel %1 (in %2 jumps); a frame painted twice %3 times; playing "
+                               "paints of a still picture %4; panels passed with no paint (their picture kept): %5")
+                    .arg(skipped).arg(jumps).arg(twice).arg(still)
+                    .arg(unpainted.isEmpty() ? QStringLiteral("none") : unpainted.join(QStringLiteral(", "))));
+        }
+        for (int s = 0; s < scenes.size(); ++s)
+            if (!sceneGaps.at(s).isEmpty())
+                say(QStringLiteral("PLAY: paint to paint in scene %1: %2 (%3 paints)")
+                        .arg(s + 1).arg(m4g::stats(sceneGaps.at(s))).arg(sceneGaps.at(s).size() + 1));
+        say(QStringLiteral("PLAY: the working set while playing %1 to %2 MB (played %3 s from Space)")
+                .arg(wsLow, 0, 'f', 0).arg(wsHigh, 0, 'f', 0).arg(playedS, 0, 'f', 2));
+    }
+    memory(QStringLiteral("after the Play"));
+    r.animatic->leavePreview();
+    r.storyboard->setClearStageOnPlay(clearWas);
+    m4g::idle(300);
+
+    // THE EXPORT: File > Export > MP4 of the whole film, 1920 x 1080.
+    {
+        const QString mp4 = QFileInfo(project).absolutePath() + QStringLiteral("/m4g_export.mp4");
+        QFile::remove(mp4);
+        layer3d::Host::instance().resetShotTimesForTest(); // (round 4G, P4: the 3D frames' own split, from here)
+        m4g::Phase phase;
+        const sankoexport::MovieResult movie = r.window.exportMp4ForTest(mp4);
+        const double seconds = phase.seconds();
+        say(QStringLiteral("EXPORT MP4 (1920 x 1080, the film's %1 frames): %2 %3; %4 ms a frame (%5 frames a second); %6 "
+                           "frames in the file, %7 MB%8")
+                .arg(filmFrames).arg(movie.ok ? QStringLiteral("written") : QStringLiteral("NOT WRITTEN")).arg(phase.done())
+                .arg(seconds * 1000.0 / qMax(1, filmFrames), 0, 'f', 1).arg(filmFrames / qMax(0.001, seconds), 0, 'f', 1)
+                .arg(movie.framesInFile).arg(QFileInfo(mp4).size() / 1048576.0, 0, 'f', 1)
+                .arg(movie.error.isEmpty() ? QString() : QStringLiteral(" - ") + movie.error));
+        // WHERE THE EXPORT'S TIME WENT (round 4G, P4; the user's answer 1 of 2026-12-23): the job's own split, the
+        // encoder's, and the 3D frames' - measured inside the export as it ran, never judged.
+        const auto ms = [](double v) { return QString::number(v, 'f', 1); };
+        const double rest = movie.totalMs - movie.renderMs - movie.handMs - movie.finalizeMs;
+        say(QStringLiteral("EXPORT PARTS: the whole %1 ms = pictures drawn %2 ms (%3 pictures, %4 ms each) + handed to the "
+                           "encoder %5 ms (%6 ms a frame: of it the colours turned to NV12 %7 ms, the writer %8 ms) + the "
+                           "file closed %9 ms + the rest (the sound, waiting for the encoder's turn, the file read back) %10 ms")
+                    .arg(ms(movie.totalMs)).arg(ms(movie.renderMs)).arg(movie.framesDrawn)
+                    .arg(ms(movie.renderMs / qMax(1, movie.framesDrawn))).arg(ms(movie.handMs))
+                    .arg(ms(movie.handMs / qMax(1, filmFrames))).arg(ms(movie.convertMs)).arg(ms(movie.writeMs))
+                    .arg(ms(movie.finalizeMs)).arg(ms(rest)));
+        const layer3d::Host::ShotTimes t = layer3d::Host::instance().shotTimesForTest();
+        if (t.frames > 0) {
+            const double n = t.frames;
+            say(QStringLiteral("EXPORT 3D FRAMES: %1 frames through a 3D camera, each on average %2 ms = the set worked out %3 "
+                               "ms + the set drawn on the graphics card %4 ms (the models %5 ms and the hidden parts' masks %6 "
+                               "ms, of which read back into memory %7 ms) + the cards and drawings painted %8 ms + the rest "
+                               "%9 ms")
+                        .arg(t.frames).arg(ms(t.wholeMs / n)).arg(ms(t.setOfMs / n)).arg(ms(t.setMs / n))
+                        .arg(ms(t.modelsMs / n)).arg(ms(t.masksMs / n)).arg(ms(t.readMs / n)).arg(ms(t.cardsMs / n))
+                        .arg(ms((t.wholeMs - t.setOfMs - t.setMs - t.cardsMs) / n)));
+        } else {
+            say(QStringLiteral("EXPORT 3D FRAMES: none (no scene with the 3D camera)"));
+        }
+    }
+    memory(QStringLiteral("after the export"));
+    m4g::idle(3000);
+    memory(QStringLiteral("3 s later, nothing done"));
+    say(QStringLiteral("KEPT COPIES before the close: %1 reduced copies (%2 MB), %3 clip and strip pictures")
+            .arg(shotcam::layerMipCountForTest()).arg(shotcam::layerMipBytesForTest() / 1048576.0, 0, 'f', 1)
+            .arg(shotcam::thumbCountForTest()));
+    r.window.markCleanForTest();
+    r.window.closeProjectForTest();
+    m4g::idle(2500);
+    say(QStringLiteral("KEPT COPIES after the close (round 4G, P1): %1 reduced copies (%2 MB), %3 clip and strip pictures")
+            .arg(shotcam::layerMipCountForTest()).arg(shotcam::layerMipBytesForTest() / 1048576.0, 0, 'f', 1)
+            .arg(shotcam::thumbCountForTest()));
+    memory(QStringLiteral("the project closed, the start window shown"));
+    rig.reset();
+    m4g::idle(1000);
+    memory(QStringLiteral("SankoTV's window gone"));
 }
 
 // ---- (ss) THE SAFE SAVE (saving step 1, 2026-11-23; approved by the user that day) -------------
@@ -82508,6 +85035,12 @@ int main(int argc, char **argv)
               << Qt::endl;
         return 0;
     }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("m4g")) {
+        runRealProjectMeasurement(); // round 4G: a measurement for the user, not a check - it judges nothing
+        out() << QStringLiteral("M4G done in %1 s (no checks: a measurement)").arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return 0;
+    }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4b")) {
         runMake4bCopy(); // the hand test's copy for round 4B: not a check
         return 0;
@@ -82527,6 +85060,65 @@ int main(int argc, char **argv)
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("make4f")) {
         runMake4fCopy(); // the hand test's copy for round 4F: not a check
         return 0;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4g")) {
+        run4gSoftPass(scratch);     // round 4G, part d: no "Soft" at a true 1.00x, the genuine warnings kept
+        run4gPartsPass(scratch);    // round 4G, P1, P4 and P5 (2026-12-23)
+        run4gFrameTimePass(scratch); // round 4G, the 60 fps fault: a frame's own millisecond at 24, 25, 30 and 60 fps (2026-12-26)
+        run4gPenKeysPass(scratch);  // round 4G, the Space fault: the pen gone from the timeline onto the canvas (2026-12-26)
+        run4gGhostPass(scratch);    // round 4G, part c: the key ghosts of a 3D model turned (Figma C4-10, 2026-12-23)
+        runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("ap")) {
+        // (ap) alone, as the full run calls it (round 4G, 2026-12-26: the check was changed on purpose with the 60 fps
+        // fault's mend, and this slice is its positive control's run - the timecode made to count in 24ths again).
+        runTimecodeRatePass(writeProject(projects, QStringLiteral("Timecode"),
+                                         QSize(960, 540), 30, 2, 2));
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("audio")) {
+        // The sound's passes alone (round 4G's quick check, 2026-12-23: (aq), (as) and (at) found the sound never
+        // moving - this slice runs them again apart from the rest, to tell the PC's sound output from the code).
+        runAudioTravelsPass(scratch);
+        runAudioSaysWhyPass(scratch);
+        runAudioKeepsStepPass(scratch);
+        runTimelineFollowsPass(scratch);
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4gk")) {
+        // The Space fault's pass alone (round 4G, 2026-12-26: its red runs), then (ct) for what it left in Qt.
+        run4gPenKeysPass(scratch);
+        runCameraToolPass(scratch);
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
+    }
+    if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4g2")) {
+        run4gPartsPass(scratch);    // round 4G's new passes alone (their red runs)
+        run4gFrameTimePass(scratch);
+        run4gPenKeysPass(scratch);
+        run4gGhostPass(scratch);
+        runCameraToolPass(scratch); // (ct) reads what the passes before it left in Qt
+        out() << QStringLiteral("RESULT %1 (checks=%2 failures=%3) in %4 s")
+                     .arg(g_failures == 0 ? "PASS" : "FAIL").arg(g_checks).arg(g_failures)
+                     .arg(total.elapsed() / 1000.0, 0, 'f', 1)
+              << Qt::endl;
+        return g_failures;
     }
     if (qEnvironmentVariable("SANKO_LIFECYCLE_ONLY") == QLatin1String("l4f")) {
         run4fPass(scratch);         // round 4F: turn and size keys on a 3D model, a folder carrying it, a riding card
@@ -83218,6 +85810,11 @@ int main(int argc, char **argv)
     run4e2bWaysPass(scratch);     // round 4E2b: a card keeps its place when drawn on; C4-8's answers 2 and 7 (2026-12-20)
     run4e2bHarbourPass(scratch);  // round 4E2b: C4-8's answers 1, 5 and 6 on the 2D Harbour (2026-12-20)
     run4fPass(scratch);           // round 4F: a 3D model's turn and size keys, a folder carrying it, a riding card (2026-12-21)
+    run4gSoftPass(scratch);       // round 4G, part d: no "Soft" at a true 1.00x, the genuine warnings kept (2026-12-22)
+    run4gPartsPass(scratch);      // round 4G, P1, P4 and P5: kept copies let go, export time split, the frame tick (2026-12-23)
+    run4gFrameTimePass(scratch);  // round 4G, the 60 fps fault: a frame's own millisecond at 24, 25, 30 and 60 fps (2026-12-26)
+    run4gPenKeysPass(scratch);    // round 4G, the Space fault: the pen gone from the timeline onto the canvas, whose keys (2026-12-26)
+    run4gGhostPass(scratch);      // round 4G, part c: a 3D model's key ghosts turned as its keys turn it (2026-12-23)
     runLibraryWorkCountPass(scratch);
     runAccentStatesPass();
     runOverrideMarkPass(scratch);

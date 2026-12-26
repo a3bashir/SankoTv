@@ -12851,6 +12851,24 @@ void StoryboardPage::notePointerAt(QObject *receiver, QPointerEvent *event)
     const bool over = widget == m_canvas || m_canvas->isAncestorOf(widget);
     const bool arrived = over && !m_pointerOverCanvas;
     m_pointerOverCanvas = over;
+    // "OVER THE TIMELINE" FOLLOWS THE PEN TOO (round 4G, the user's answer 1 of 2026-12-26 to
+    // the review of session 20261225-170819). Until now only Qt's Enter set it and only Qt's
+    // Leave cleared it (eventFilter) - and a pen that goes from the timeline straight onto the
+    // canvas makes no Leave: with the Brush and the Eraser the canvas takes the pen's moves
+    // itself (DrawingCanvas::tabletEvent; every other tool's it lets go by), so Qt builds no
+    // mouse move from them, and it is the mouse move that carries Enter and Leave. The timeline's
+    // keys then stayed on while the pen worked on the canvas: a Space held for a pan fired the
+    // timeline's Play on its press (12 times in that session; in 8 the user was panning, and
+    // lost the frame they were drawing), and Esc, Delete, Home, End and the zoom keys were the
+    // timeline's there in the same way. Now every real move and press says this as well: sent
+    // to the timeline section or anything in it, over the timeline; sent to anything else, in
+    // any window, not. A drag's moves go to the widget it began on, so a scrub that runs off
+    // the timeline is still the timeline's. Enter and Leave still count; the latest word wins.
+    const bool overTimeline = m_animatic && (widget == m_animatic || m_animatic->isAncestorOf(widget));
+    if (overTimeline != m_pointerOverTimeline) {
+        m_pointerOverTimeline = overTimeline;
+        updateTimelineKeys();
+    }
     if (arrived)
         pointerArrivedOverCanvas();
 }

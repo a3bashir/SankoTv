@@ -227,6 +227,18 @@ public:
     // renderer made only to ask is let go again. `*why`, when it does not: the greyed 3D switch's tooltip.
     bool canDraw3D(QString *why = nullptr);
     int shots3DForTest() const;
+    // WHERE A 3D SCENE'S FRAMES SPEND THEIR TIME (round 4G, P4; the user's answer 1 of 2026-12-23: "measure where 3D
+    // export spends its time and report it; no change from it without my approval"): summed over the shot3D frames since
+    // the last reset - the set worked out (each model read or found, placed: setOf), the set drawn on the graphics card
+    // (renderShot3D's setMs: the models, the hidden parts' masks, the pictures read back - the renderer's own split), the
+    // cards and drawings painted round it (cardsMs), and the whole call. Measured, never judged; it changes nothing drawn.
+    struct ShotTimes
+    {
+        int frames = 0;
+        double setOfMs = 0.0, setMs = 0.0, modelsMs = 0.0, masksMs = 0.0, readMs = 0.0, cardsMs = 0.0, wholeMs = 0.0;
+    };
+    ShotTimes shotTimesForTest() const;
+    void resetShotTimesForTest();
     // WHERE A RAY FIRST MEETS A 3D LAYER'S MODEL in a 3D scene's set (round 4C, Look At): `from` + `way` x `*along`,
     // `*on` from the model's centre in its own space, `*half` the half of its box there. By the faces the shot draws: a
     // single-sided one only from its front. False: it does not meet it, or the model cannot be read.

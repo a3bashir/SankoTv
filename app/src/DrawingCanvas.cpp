@@ -3230,11 +3230,58 @@ void DrawingCanvas::paintPoseGhosts(QPainter &painter) const
     const MotionView mv = motionView();
     const QPointF pivot = posePivot();
     const QTransform parent = poseParent(); // a layer of a moving group: the group's pose at the playhead (GA-a)
+    // A 3D MODEL'S KEYS TURN IT (round 4G, part c; Figma C4-10, the user's answers A, A, A of 2026-12-23): each ghost the
+    // model at its key's orbit and tilt - Panel::modelInSet at the key's own moment, as modelShownAt asks it at the
+    // playhead's - wherever the Move tool's view draws the model turned (a 3D scene's set). Elsewhere, and for a key whose
+    // turn is the model's own, today's ghost exactly.
+    if (m_keyGhostLayer != layer->id) {
+        letGoKeyGhosts(); // another layer chosen: its pictures go
+        m_keyGhostLayer = layer->id;
+    }
+    const bool turns = !isGroupLayer(*layer) && layer->is3D() && mv.valid && mv.inSet && m_panel->modelMovesInSet(*layer);
+    // While the model or its box is dragged the layer holds the drag's live picture: the pictures kept are shown still
+    // (its own model is as it was), none drawn, none let go.
+    const bool dragged = m_modelDrag != ModelNone || m_poseDrag != PoseNone;
+    QVector<Layer::Model3D> needed; // the turns the keys give now (the playhead's key's too: the view has its picture)
+    m_keyGhostShown.clear();
+    m_keyGhostUsed.clear();
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     const QTransform base = painter.worldTransform();
     for (const shotcam::LayerKey &key : layer->keys) {
-        if (layerKeyFrame(key, mv.frames) == mv.frame)
+        const bool here = layerKeyFrame(key, mv.frames) == mv.frame;
+        Layer::Model3D shown;
+        bool turned = false;
+        if (turns) {
+            const Layer::Model3D set = m_panel->modelInSet(*layer, key.at);
+            shown = layer->model;
+            shown.orbit = set.orbit;
+            shown.tilt = set.tilt;
+            turned = !(shown == layer->model);
+        }
+        if (turned) {
+            if (!needed.contains(shown))
+                needed.append(shown);
+            const KeyGhostPicture *kept = keyGhostOf(*layer, shown, dragged);
+            if (!kept) {
+                // The view's own picture of the playhead's turn, when it is this one: shared, never drawn again - so
+                // that the playhead leaving a key leaves its picture behind for its ghost.
+                const auto view = m_turnedPictures.constFind(layer->id);
+                if (view != m_turnedPictures.cend() && !view->image.isNull() && view->model == shown
+                    && view->own == layer->image.cacheKey()) {
+                    KeyGhostPicture seen;
+                    seen.model = shown;
+                    seen.own = view->own;
+                    seen.layerStage = layer->stageRect;
+                    seen.pictureStage = view->stageRect;
+                    seen.image = view->image;
+                    m_keyGhostPictures.append(seen);
+                } else if (!here && !m_keyGhostWanted.contains(shown)) {
+                    m_keyGhostWanted.append(shown); // drawn after the paint (answer 2: today's ghost until then)
+                }
+            }
+        }
+        if (here)
             continue; // the key at the playhead is the layer itself
         painter.setOpacity(0.22 * qBound(0.0, key.pose.opacity, 1.0) + 0.06);
         if (isGroupLayer(*layer)) {
@@ -3248,9 +3295,110 @@ void DrawingCanvas::paintPoseGhosts(QPainter &painter) const
             continue;
         }
         painter.setWorldTransform(layerPoseTransform(pivot, key.pose) * parent * base);
-        painter.drawImage(0, 0, layer->image);
+        const KeyGhostPicture *own = turned ? keyGhostOf(*layer, shown, dragged) : nullptr;
+        if (own && !own->image.isNull()) {
+            // Its key's own turn (round 4G, part c): the picture where the layer's would be, through the same pose.
+            painter.drawImage(QPointF(own->pictureStage.topLeft() - layer->stageRect.topLeft()), own->image);
+            m_keyGhostShown.append(1);
+            m_keyGhostUsed.append(own->image);
+        } else {
+            painter.drawImage(0, 0, layer->image); // today's ghost (before round 4G, every ghost)
+            m_keyGhostShown.append(0);
+            m_keyGhostUsed.append(QImage());
+        }
     }
     painter.restore();
+    // Only the turns the keys give now are kept (a key's turn changed: its old picture goes), and only they are wanted -
+    // the pictures not while the model or its box is dragged (the drag's live picture and turn are in the layer then, and
+    // a ring's drag puts the layer back as it was before its key is made: the pictures are wanted again after it).
+    for (int i = m_keyGhostPictures.size() - 1; i >= 0 && !dragged; --i)
+        if (!needed.contains(m_keyGhostPictures.at(i).model) || m_keyGhostPictures.at(i).layerStage != layer->stageRect
+            || m_keyGhostPictures.at(i).own != layer->image.cacheKey())
+            m_keyGhostPictures.remove(i);
+    for (int i = m_keyGhostWanted.size() - 1; i >= 0; --i)
+        if (!needed.contains(m_keyGhostWanted.at(i)) || keyGhostOf(*layer, m_keyGhostWanted.at(i)))
+            m_keyGhostWanted.remove(i);
+    // Drawn after this paint, one at a time - never while the model or its box is dragged (the paint after the drag asks).
+    if (!m_keyGhostWanted.isEmpty() && !m_keyGhostAsked && !dragged) {
+        m_keyGhostAsked = true;
+        QTimer::singleShot(0, const_cast<DrawingCanvas *>(this), [canvas = const_cast<DrawingCanvas *>(this)] {
+            canvas->drawWantedKeyGhost();
+        });
+    }
+}
+
+const DrawingCanvas::KeyGhostPicture *DrawingCanvas::keyGhostOf(const Layer &layer, const Layer::Model3D &shown,
+                                                                bool anyOwn) const
+{
+    // (Its own picture the same too: a new light, a model file read again or a sharper picture draws them again. A drag's
+    // live picture, `anyOwn`, is not its own.)
+    for (const KeyGhostPicture &kept : std::as_const(m_keyGhostPictures))
+        if (kept.model == shown && kept.layerStage == layer.stageRect && (anyOwn || kept.own == layer.image.cacheKey()))
+            return &kept;
+    return nullptr;
+}
+
+void DrawingCanvas::drawWantedKeyGhost()
+{
+    // (Round 4G, part c.) One wanted picture drawn, by the 3D host as the view's own turned pictures are, then a paint -
+    // which asks for the next. The layer gone or changed, a drag begun: nothing (the paint after asks again).
+    m_keyGhostAsked = false;
+    const Layer *layer = poseLayer();
+    if (!layer || !m_panel || layer->id != m_keyGhostLayer || m_keyGhostWanted.isEmpty() || m_modelDrag != ModelNone
+        || m_poseDrag != PoseNone)
+        return;
+    Layer::Model3D shown;
+    bool wanted = false;
+    while (!wanted && !m_keyGhostWanted.isEmpty()) { // (one kept since it was wanted - after a drag - is passed over)
+        shown = m_keyGhostWanted.takeFirst();
+        wanted = !keyGhostOf(*layer, shown);
+    }
+    if (!wanted)
+        return;
+    KeyGhostPicture kept;
+    kept.model = shown;
+    kept.own = layer->image.cacheKey();
+    kept.layerStage = layer->stageRect;
+    Layer copy = *layer;
+    copy.model = shown;
+    ++m_keyGhostAsks;
+    if (m_modelPictureDrawer && m_modelPictureDrawer(&copy, *m_panel) && !copy.image.isNull()) {
+        kept.image = copy.image;
+        kept.pictureStage = copy.stageRect;
+        ++m_keyGhostsDrawn;
+    } else {
+        kept.failed = true; // answer 3: today's ghost - asked again once its own picture changes
+    }
+    m_keyGhostPictures.append(kept);
+    update();
+}
+
+void DrawingCanvas::letGoKeyGhosts() const
+{
+    m_keyGhostPictures.clear();
+    m_keyGhostWanted.clear();
+    m_keyGhostLayer.clear();
+    m_keyGhostShown.clear();
+    m_keyGhostUsed.clear();
+}
+
+int DrawingCanvas::keyGhostPicturesKeptForTest() const
+{
+    int n = 0;
+    for (const KeyGhostPicture &kept : std::as_const(m_keyGhostPictures))
+        n += kept.image.isNull() ? 0 : 1;
+    return n;
+}
+
+QImage DrawingCanvas::poseGhostsImageForTest(const QSize &size, const QTransform &canvasToImage) const
+{
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setTransform(canvasToImage);
+    paintPoseGhosts(painter);
+    painter.end();
+    return image;
 }
 
 QVector<QPolygonF> DrawingCanvas::poseGhostsForTest() const
@@ -6472,6 +6620,8 @@ void DrawingCanvas::setTool(Tool tool)
     }
 
     const Tool previous = m_tool;
+    if (tool != Move)
+        letGoKeyGhosts(); // the Move tool left: a 3D model's key ghost pictures go (round 4G, part c)
     commitQuickShape(); // a pending QuickShape bakes before the tool changes
     commitFloating(); // an un-committed paste lands before the tool changes
     if (m_xformActive && tool != Move)
@@ -12865,6 +13015,8 @@ void DrawingCanvas::paintEvent(QPaintEvent *event)
     const bool depthView = depthCam.valid
         && shotcam::layeredPaint(*m_panel, shotCameraShownState(depthCam), stage());
     const bool poseView = !depthView && poseMode();
+    if (!poseView && !m_keyGhostLayer.isEmpty())
+        letGoKeyGhosts(); // the Move tool's view left: a 3D model's key ghost pictures go (round 4G, part c)
     const int activeIdx = m_panel->activeLayerIndex;
     // THE CAMERA TOOL IN A 3D SCENE (Camera Phase 4, round 4B; Figma C4-1 section 2, the user's answer 1): the canvas
     // looks through the camera - the frame holds still at the base framing and the set moves under it; round the frame,

@@ -3,6 +3,7 @@
 #include "MovieEncoder.h"
 #include "camera/ShotCamera.h"
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
 #include <QSize>
@@ -172,6 +173,22 @@ struct MovieResult
     double audioBitRate = 0.0;  // bits per second, MEASURED from the file
     bool colourTagged = false;  // the file says its colour is BT.709
     qint64 bytes = 0;
+    // WHERE THE EXPORT'S TIME WENT (round 4G, P4; the user's answer 1 of
+    // 2026-12-23: "measure where 3D export spends its time and report it;
+    // no change from it without my approval"). Measured, never judged; it
+    // changes nothing the export does. Milliseconds: the whole export
+    // (start to finished), the frames drawn (renderMs, over framesDrawn
+    // pictures - a held picture is drawn once), the frames handed to the
+    // encoder (handMs: addFrame, its colour conversion and write within it),
+    // and the encoder's own split (convertMs, writeMs, finalizeMs).
+    double totalMs = 0.0;
+    double renderMs = 0.0;
+    int framesDrawn = 0;
+    double handMs = 0.0;
+    double convertMs = 0.0;
+    double writeMs = 0.0;
+    double finalizeMs = 0.0;
+    int framesConverted = 0; // pictures the encoder turned to its colours (a held one once)
 };
 
 // THE MP4 EXPORT. Renders each panel once, hands the encoder one frame per
@@ -244,7 +261,15 @@ private:
     QImage m_flat;
     shotcam::CameraState m_imageCamera;
     bool m_imageMoving = false;
+    // (round 4G, P4 finding 1) In a panel that changes over time: the film
+    // frame m_image was drawn for. A frame the encoder refused is offered
+    // again as that picture, not drawn again.
+    int m_frameOfImage = -1;
     bool m_videoEnded = false;
+    QElapsedTimer m_spentClock; // (round 4G, P4: the whole export, from start)
+    double m_renderMs = 0.0;    // (round 4G, P4: kept here, put in the result at the end)
+    double m_handMs = 0.0;
+    int m_framesDrawn = 0;
 
     QAudioDecoder *m_decoder = nullptr;
     QByteArray m_pcm; // 16-bit interleaved, never longer than the film

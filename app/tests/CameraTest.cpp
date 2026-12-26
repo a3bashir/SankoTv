@@ -1175,7 +1175,11 @@ int main(int argc, char **argv)
         const bool playing = page.cameraTimerActiveForTest();
         page.togglePlay();
         pump(30);
-        check(QStringLiteral("(c10) the 60 Hz camera tick runs while the film plays "
+        // (Round 4G, P5, 2026-12-23: the tick is no longer a 60 Hz one but one precise single shot at each frame's own
+        // time, aimed again from there; what this check reads - running while the film plays, stopped when it pauses - is
+        // unchanged. Its wording until then: "(c10) the 60 Hz camera tick runs while the film plays and stops when it
+        // pauses".)
+        check(QStringLiteral("(c10) the camera tick (at each frame's own time) runs while the film plays "
                              "and stops when it pauses"),
               idle && playing && !page.cameraTimerActiveForTest());
 

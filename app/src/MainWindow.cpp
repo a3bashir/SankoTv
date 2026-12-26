@@ -3760,6 +3760,10 @@ void MainWindow::freeScenes()
     // answer A): the project is gone, so whatever was read and drawn with for its 3D layers goes,
     // and the renderer with its OpenGL context. A project without a 3D layer never made one.
     layer3d::Host::instance().close();
+    // THE SHOT CAMERA'S KEPT COPIES GO WITH THE PROJECT (round 4G, P1; the user's answer 1 of 2026-12-23): the layers'
+    // reduced copies, the clips' and strip's pictures and the notes of where art reaches, all of the scenes just deleted -
+    // here, where New, Open, Close and an applied script all pass. Nothing drawn changes (shotcam::releaseKeptCopies).
+    shotcam::releaseKeptCopies();
 }
 
 // The Script Editor's parse, arriving as scenes. A re-parse replaces every

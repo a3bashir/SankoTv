@@ -301,15 +301,32 @@ Ease easeFromName(const QString &name, bool *known)
 
 int frameInPanelFromMs(qint64 ms, int fps)
 {
-    // AnimaticTimeline::playheadFrame's expression, exactly.
-    return static_cast<int>(ms / (1000.0 / qMax(1, fps)));
+    // IN WHOLE NUMBERS (round 4G; the user's answer of 2026-12-25: "The 60
+    // fps fault (frame 63's 1050 ms read back as frame 62): fix it now in
+    // 4G"). Until 4G this was AnimaticTimeline::playheadFrame's expression,
+    //   static_cast<int>(ms / (1000.0 / qMax(1, fps)))
+    // and a frame that begins on a whole millisecond could be read as the
+    // frame before it: a double holds 1000.0 / 60 only nearly, and
+    // 1050 / 16.666... came to 62.99999999999999. Counted over an hour:
+    // 22847 such milliseconds at 60 fps, 11423 at 30, none at 24 or 25 -
+    // so at 30 and 60 fps the playhead could not be put on frame 63 (or
+    // 123, 126, 246 ...), and Right stopped at frame 62.
+    // ms x fps / 1000 in whole numbers is the frame, exactly, at every
+    // rate; the timeline's playhead and the timecode ask here too.
+    return int(ms * qint64(qMax(1, fps)) / 1000);
 }
 
 int msForFrameInPanel(int frame, int fps)
 {
     // The first whole millisecond inside the frame: frameInPanelFromMs of
-    // it gives the frame back (a frame is at least 16 ms long).
-    return int(std::ceil(frame * (1000.0 / qMax(1, fps))));
+    // it gives the frame back, and of the millisecond before it the frame
+    // before. In whole numbers too (round 4G); until then
+    //   int(std::ceil(frame * (1000.0 / qMax(1, fps))))
+    // which at 30 and 60 fps could name the millisecond after it (frame
+    // 15 at 30 fps: 501, not 500).
+    const qint64 rate = qMax(1, fps);
+    const qint64 n = qint64(frame) * 1000;
+    return int(n >= 0 ? (n + rate - 1) / rate : -((-n) / rate));
 }
 
 int framesAtRate(int frames, int fromFps, int toFps)
@@ -799,9 +816,17 @@ bool shotSoft(const Panel &panel, const CameraState &state, double at, double li
         times = softest.times;
         whose = QStringLiteral(" ") + QChar(0x2018) + softest.name + QChar(0x2019);
     }
-    const bool soft = times > limit + 1e-9;
+    // ROUND 4G (the user's answer d, 2026-12-22: "No false warning at a true 1.00x; keep genuine quality warnings").
+    // (1) THE THRESHOLD: soft is past the art's own size as well as past the film's pixels. A project smaller than the
+    // 1920 x 1080 film (the 4F copy is 1280 x 720, a limit of 0.67) is enlarged by the film whatever the camera does, so
+    // every shot in it said "Soft 1.00x 'Sign'" at its own size; that is the project's size, not the camera's to warn of.
+    // A larger project keeps its own limit (3840 x 2160: 2.00).
+    // (2) THE ROUNDING: judged at the hundredths the note shows, so the note can never say "Soft 1.00x" - a zoom of
+    // 1.004 (shown "1.00x") was soft by 1e-9 before.
+    const qint64 shown = qRound64(times * 100.0);
+    const bool soft = shown > qRound64(qMax(limit, 1.0) * 100.0);
     if (text)
-        *text = soft ? QStringLiteral("Soft ") + QString::number(times, 'f', 2) + QChar(0x00D7) + whose : QString();
+        *text = soft ? QStringLiteral("Soft ") + QString::number(shown / 100.0, 'f', 2) + QChar(0x00D7) + whose : QString();
     return soft;
 }
 
@@ -2139,7 +2164,54 @@ QVector<CutEdge> cutEdgesOf(const Layer &layer, bool withKept)
     }
     return edges;
 }
+
+int g_keptReleases = 0; // releaseKeptCopies's runs (round 4G, P1)
 } // namespace
+
+void releaseKeptCopies()
+{
+    // (Round 4G, P1: see ShotCamera.h.) The Play's plan goes first - its queue emptied, so the worker stops after the
+    // copy under way - then that copy is waited for, as clearDepthCachesForTest does: a copy finished after the clear
+    // would be kept again. Waiting sends no event (the worker never posts to this thread).
+    {
+        QMutexLocker lock(&g_depthMutex);
+        g_planHeld = false;
+        g_planCameraMoves = false;
+        g_plan.clear();
+        g_queue.clear();
+        g_planKey.clear();
+        g_planPanel.clear();
+    }
+    waitWarmIdleForTest();
+    // Swapped out under the lock and let go of after it: freeing hundreds of MB holds no other thread up.
+    QHash<QPair<qint64, int>, MipEntry> mips;
+    QHash<QVector<quint64>, ThumbEntry> thumbs;
+    QHash<qint64, QRect> hidden;
+    QHash<qint64, quint8> edges;
+    QHash<qint64, InkSpans> spans;
+    {
+        QMutexLocker lock(&g_depthMutex);
+        mips.swap(g_mips);
+        g_mipBytes = 0;
+        thumbs.swap(g_thumbs);
+        hidden.swap(g_hiddenBounds);
+        edges.swap(g_edgeBits);
+        spans.swap(g_inkSpans);
+        ++g_keptReleases;
+    }
+}
+
+int thumbCountForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    return g_thumbs.size();
+}
+
+int keptReleasesForTest()
+{
+    QMutexLocker lock(&g_depthMutex);
+    return g_keptReleases;
+}
 
 QVector<DepthEdge> depthEdges(const Panel &panel)
 {

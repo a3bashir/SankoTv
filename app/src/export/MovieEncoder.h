@@ -69,12 +69,30 @@ public:
     // the job's to delete.
     virtual void cancel() = 0;
 
+    // WHERE THE ENCODER'S TIME WENT (round 4G, P4; the user's answer 1 of
+    // 2026-12-23: "measure where 3D export spends its time and report it;
+    // no change from it without my approval"): milliseconds spent turning
+    // frames into the encoder's colours, handing them to the writer, and
+    // closing the file; how many frames were converted. Read for the report
+    // only - it decides nothing. An encoder that does not count says 0.
+    struct Spent
+    {
+        double convertMs = 0.0;
+        double writeMs = 0.0;
+        double finalizeMs = 0.0;
+        int converted = 0;
+    };
+    Spent spent() const { return m_spent; }
+
 signals:
     void videoWanted();
     void audioWanted();
     // Exactly once. ok means the encoder believes the file is complete -
     // the job reads the file back before it believes it too.
     void finished(bool ok, const QString &error);
+
+protected:
+    Spent m_spent; // (round 4G, P4: filled by an encoder that counts)
 };
 
 // The encoder this platform exports with (the caller owns it), or null

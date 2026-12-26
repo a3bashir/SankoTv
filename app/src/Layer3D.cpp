@@ -66,6 +66,7 @@ struct Host::Private
     int halfPictures = 0;
     int sharpPictures = 0; // round 3D: sharp pictures drawn (refreshSharp)
     int shots3D = 0;       // round 4B: frames drawn through a 3D scene's camera (shot3D)
+    ShotTimes shotTimes;   // round 4G, P4: where shot3D's time goes (reported only)
     int hiddenDrawn = 0;   // round 4E1b: the Drawing view's hidden parts worked out (hiddenParts)
     int driverChecked = 0; // round 4B: 0 not asked yet, 1 OpenGL 3.3 draws, -1 it does not (canDraw3D)
     int driverProbes = 0;  // renderers made only to ask the driver (canDraw3D), let go again
@@ -570,7 +571,10 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
     // (answer 10), or for a model that cannot be read, the layer's last picture stands as a card.
     // (Round 4E1b: worked out in setOf, which hiddenParts shares.)
     QVector<shotcam::SetLayer> set;
+    QElapsedTimer spent; // (round 4G, P4: where the frame's time goes, reported - it decides nothing)
+    spent.start();
     sanko3d::ModelRenderer *renderer = setOf(panel, stage, view.world, at, &set, error);
+    const double setOfMs = spent.nsecsElapsed() / 1.0e6;
     shotcam::Shot3DOptions options;
     options.at = at;
     options.cover = cover;
@@ -595,7 +599,24 @@ QImage Host::shot3D(const Panel &asked, const shotcam::Stage &stage, const shotc
         }
     }
     ++d->shots3D;
-    return shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, nullptr, error);
+    // (Round 4G, P4: until then the stats were not asked for - `..., options, nullptr, error);`. The same call, the
+    // same picture; its own times added up.)
+    shotcam::Shot3DStats stats;
+    const QImage frame = shotcam::renderShot3D(panel, stage, view.camera, view.world, set, renderer, out, options, &stats,
+                                               error);
+    ShotTimes &t = d->shotTimes;
+    ++t.frames;
+    t.setOfMs += setOfMs;
+    t.setMs += stats.setMs;
+    t.cardsMs += stats.cardsMs;
+    if (renderer && stats.models > 0) {
+        const sanko3d::ModelRenderer::SetTiming set3d = renderer->lastSetTiming();
+        t.modelsMs += set3d.modelsMs;
+        t.masksMs += set3d.masksMs;
+        t.readMs += set3d.readMs;
+    }
+    t.wholeMs += spent.nsecsElapsed() / 1.0e6;
+    return frame;
 }
 
 sanko3d::ModelRenderer *Host::setOf(const Panel &panel, const shotcam::Stage &stage, const shotcam::World &world,
@@ -683,6 +704,16 @@ bool Host::canDraw3D(QString *why)
 int Host::shots3DForTest() const
 {
     return d->shots3D;
+}
+
+Host::ShotTimes Host::shotTimesForTest() const
+{
+    return d->shotTimes;
+}
+
+void Host::resetShotTimesForTest()
+{
+    d->shotTimes = ShotTimes();
 }
 
 bool Host::rayMeets(const Layer &layer, const shotcam::World &world, const shotcam::Vec3 &from, const shotcam::Vec3 &way,

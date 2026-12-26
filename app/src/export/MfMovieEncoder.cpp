@@ -301,10 +301,15 @@ bool MfMovieEncoder::addFrame(const QImage &image, int index)
         return false;
     }
     const DWORD bytes = DWORD(image.width()) * DWORD(image.height()) * 3 / 2;
+    QElapsedTimer spent; // (round 4G, P4: where the time goes, reported - it decides nothing)
+    spent.start();
     if (image.cacheKey() != m_convertedKey) {
         m_nv12.resize(bytes);
         toNv12(image, reinterpret_cast<uchar *>(m_nv12.data()));
         m_convertedKey = image.cacheKey();
+        m_spent.convertMs += spent.nsecsElapsed() / 1.0e6;
+        ++m_spent.converted;
+        spent.start();
     }
     ComPtr<IMFMediaBuffer> buffer;
     ComPtr<IMFSample> sample;
@@ -329,6 +334,7 @@ bool MfMovieEncoder::addFrame(const QImage &image, int index)
         hr = sample->SetSampleDuration(end - start);
     if (SUCCEEDED(hr))
         hr = m_writer->sink->WriteSample(m_writer->video, sample.Get());
+    m_spent.writeMs += spent.nsecsElapsed() / 1.0e6; // the copy, the sample and the writer's own work
     if (FAILED(hr)) {
         finish(false, failure("write a frame of the film", hr));
         return false;
@@ -410,7 +416,10 @@ void MfMovieEncoder::finalizeIfComplete()
     if (m_finished || !m_writer || !m_videoEnded
         || (m_writer->hasAudio && !m_audioEnded))
         return;
+    QElapsedTimer spent; // (round 4G, P4: the file's closing, reported)
+    spent.start();
     const HRESULT hr = m_writer->sink->Finalize();
+    m_spent.finalizeMs += spent.nsecsElapsed() / 1.0e6;
     release();
     if (FAILED(hr))
         finish(false, failure("finish the file", hr));

@@ -1180,6 +1180,16 @@ public:
     void setModelPictureDrawer(std::function<bool(Layer *, const Panel &)> draw) { m_modelPictureDrawer = std::move(draw); }
     // For the checks: how many such pictures have been drawn, and the one kept for a layer (null: none).
     int turnedPicturesDrawnForTest() const { return m_turnedDrawn; }
+    // Round 4G, part c (Figma C4-10): the pictures drawn for key ghosts since the canvas was made, the pictures kept now,
+    // the last paint's ghosts in key order (1: its key's own turned picture, 0: today's - the layer's own) and the picture
+    // each used; and the Move tool's ghosts alone, painted through `canvasToImage` on a transparent `size` picture.
+    int keyGhostPicturesDrawnForTest() const { return m_keyGhostsDrawn; }
+    int keyGhostPicturesAskedForTest() const { return m_keyGhostAsks; }
+    int keyGhostPicturesWantedForTest() const { return m_keyGhostWanted.size(); }
+    int keyGhostPicturesKeptForTest() const;
+    QVector<int> keyGhostsShownForTest() const { return m_keyGhostShown; }
+    QImage keyGhostPictureForTest(int ghost) const { return m_keyGhostUsed.value(ghost); }
+    QImage poseGhostsImageForTest(const QSize &size, const QTransform &canvasToImage) const;
     QImage turnedPictureForTest(const QString &layerId) const { return m_turnedPictures.value(layerId).image; }
 
 signals:
@@ -2180,6 +2190,35 @@ private:
     };
     QHash<QString, TurnedPicture> m_turnedPictures;
     int m_turnedDrawn = 0;
+    // THE KEY GHOSTS OF A 3D MODEL, TURNED AS THEIR KEYS TURN IT (round 4G, part c; Figma C4-10 943:762, APPROVED
+    // 2026-12-23 with the user's answers A, A and A): in a 3D scene, a model whose keys turn it shows, at each of its other
+    // keys, the picture of the model at THAT key's orbit and tilt (the 3D host's own drawing, m_modelPictureDrawer, as
+    // showTurnedModels draws the playhead's), placed, rolled and sized by the key as today's ghost, at today's opacity.
+    // Full-size pictures (answer 1); until a key's picture is drawn its ghost is today's - the layer's own picture moved,
+    // rolled and sized - then its own (answer 2: drawn after the paint, one at a time, never inside it and never while
+    // the model or its box is dragged); a picture that cannot be drawn leaves today's ghost (answer 3). Kept while the
+    // turn and the model stay the same (scrubbing and playing draw none; the playhead's key takes the view's own picture),
+    // let go when another layer is chosen or the Move tool's view is left.
+    struct KeyGhostPicture
+    {
+        Layer::Model3D model; // the model drawn: its own, at a key's orbit and tilt
+        qint64 own = 0;       // the layer's own picture then (QImage::cacheKey): another, and it is drawn again
+        QRect layerStage;     // the layer's stage when it was drawn
+        QRect pictureStage;   // the picture's own stage
+        QImage image;         // null when it could not be drawn
+        bool failed = false;  // could not be drawn: today's ghost (answer 3) - asked again once its own picture changes
+    };
+    mutable QVector<KeyGhostPicture> m_keyGhostPictures;
+    mutable QString m_keyGhostLayer;               // the layer they are of
+    mutable QVector<Layer::Model3D> m_keyGhostWanted; // turns whose pictures are to be drawn, first seen first
+    mutable bool m_keyGhostAsked = false;          // a drawing asked for after the paint
+    int m_keyGhostsDrawn = 0;                       // pictures drawn for ghosts (the checks)
+    int m_keyGhostAsks = 0;                         // ... and asked of the 3D host, drawn or not (the checks)
+    mutable QVector<int> m_keyGhostShown;          // the last paint's ghosts, in key order: 1 its own picture, 0 today's
+    mutable QVector<QImage> m_keyGhostUsed;        // ... and the picture each used (null: the layer's own)
+    const KeyGhostPicture *keyGhostOf(const Layer &layer, const Layer::Model3D &shown, bool anyOwn = false) const;
+    void drawWantedKeyGhost();
+    void letGoKeyGhosts() const;
     std::function<bool(Layer *, const Panel &)> m_modelPictureDrawer;
     void showTurnedModels(Panel &walked, double at); // into the view's copy of the panel: the layers' own are left
     PoseDrag m_poseDrag = PoseNone;

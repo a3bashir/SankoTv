@@ -93,8 +93,10 @@ QString easeLabel(Ease e);  // the artist's ("Ease In/Out"): the Camera bar, the
 Ease easeFromName(const QString &name, bool *known = nullptr);
 
 // THE PLAYHEAD'S ROUNDING: the frame a time inside a panel falls in - the
-// timeline's own expression (AnimaticTimeline::playheadFrame), so the
-// camera and the playhead never disagree about which frame it is.
+// one reading the timeline's playhead (AnimaticTimeline::playheadFrame),
+// the timecode and the camera all take, so they never disagree about
+// which frame it is. In whole numbers since round 4G: exact at every
+// frame rate (the old expression in doubles is kept in ShotCamera.cpp).
 int frameInPanelFromMs(qint64 ms, int fps);
 // The first millisecond of a frame inside a panel (its inverse).
 int msForFrameInPanel(int frame, int fps);
@@ -240,10 +242,11 @@ void drawShot(QPainter &painter, const QPixmap &picture, const Stage &stage,
 // the FRAME's pixels against the output's.
 double sharpLimit(const Stage &stage, const QSize &out = kOutputFrame);
 // SOFT (the Camera tool's note, its frame, the panel strip's outline and the recorder): whether the shot at the place
-// `at` of the panel (0 its first frame, 1 its end) is enlarged past `limit` (sharpLimit). `*text`: what the note says
-// then, else nothing. A 2D scene: the camera's zoom, "Soft 1.43x", as it always was. A 3D scene (round 4C2; Figma C4-4
-// section 4): the drawing shown the most times its own size, from its own distance to the 3D camera (Camera3D.h,
-// softestDrawing), and which - "Soft 1.40x 'Hero'"; a 3D model is never soft.
+// `at` of the panel (0 its first frame, 1 its end) is enlarged past `limit` (sharpLimit) AND past its own size (since
+// round 4G: a project smaller than the film is never soft at 1.00x), judged at the hundredths the note shows (it never
+// says "Soft 1.00x"). `*text`: what the note says then, else nothing. A 2D scene: the camera's zoom, "Soft 1.43x", as it
+// always was. A 3D scene (round 4C2; Figma C4-4 section 4): the drawing shown the most times its own size, from its own
+// distance to the 3D camera (Camera3D.h, softestDrawing), and which - "Soft 1.40x 'Hero'"; a 3D model is never soft.
 bool shotSoft(const Panel &panel, const CameraState &state, double at, double limit, QString *text = nullptr);
 
 // DEPTH (Phase 2B, 2026-11-01; the Phase 2 spec's 4.3 / 4.4, Figma 2B-1 to
@@ -376,6 +379,19 @@ QImage stageThumb(const Panel &panel, const CameraState &state, const Stage &sta
 // Test hooks: the mip cache's entries, and emptying both caches.
 int layerMipCountForTest();
 void clearDepthCachesForTest();
+// THE KEPT COPIES LET GO OF WHEN A PROJECT CLOSES (round 4G, P1; the user's answer 1 of 2026-12-23: "release the shot
+// camera's kept copies when a project closes ... Each must keep every picture pixel-identical"). Round 4G's measurement
+// found the program keeping 782 MB with the start window after the crowd (about 540 after the other projects): the
+// layers' reduced copies (the mip cache, up to 256 MB, 768 MB while a Play held them), the SHOTS clips' and the strip's
+// pictures, and the small notes of where each layer's art reaches - all of the project that has gone, none of use to
+// the next (their keys are the pictures' own, which go with it). MainWindow's teardown (New, Open, Close, a script
+// applied) calls this after the scenes are gone: the Play's plan is dropped, the worker is let finish the one copy it
+// may be making (never under the lock), and everything kept is let go of. A copy let go of is made again, the same, by
+// the paint that needs it: nothing drawn changes.
+void releaseKeptCopies();
+// Test hooks (round 4G, P1): the clips' and strip's pictures kept, and how many times releaseKeptCopies has run.
+int thumbCountForTest();
+int keptReleasesForTest();
 // Round GA-d: how many reduced copies have been made since the app started (kept or not); the bytes the copies kept
 // hold; the cache's budget and the most one paint's copies may keep past it (0: its own 256 MB and 768 MB).
 int layerMipsMadeForTest();

@@ -456,6 +456,11 @@ public:
     QTransform previewTransformForTest() const;
     void cameraTickForTest() { onCameraTick(); }
     bool cameraTimerActiveForTest() const;
+    // Round 4G, P5: the camera's tick itself (its kind and whether it is aimed at one frame at a time), and how long it
+    // waits, `wallMs` after the panel's clock started at `baseMs` and running `speed` times the wall's, for the first
+    // millisecond at which the camera reads the next frame (wall ms, at least 1; 16 for a speed not above 0).
+    const QTimer *cameraTimerForTest() const { return m_cameraTimer; }
+    static int cameraTickDelayMs(qint64 baseMs, qint64 wallMs, int fps, double speed);
     // Put the playhead inside a panel without playing: the accuracy capture
     // (2026-10-18) needs 00:00:18:41 exactly, which no navigation key gives.
     void setPlayheadForTest(int flatIndex, int elapsedMs);
@@ -520,7 +525,8 @@ private:
     void onScrubbed(int index);     // playhead dragged: preview, select nothing
     void onScrubbedTo(int index, int frameInPanel); // ...to this frame of it
     void updatePreviewCamera(); // the preview's camera from cameraAtPlayhead()
-    void onCameraTick();        // 60 Hz while playing: a move is smooth
+    void onCameraTick();        // at each frame's own time while playing (round 4G, P5; until then 60 Hz)
+    void scheduleCameraTick();  // the tick aimed at the next frame's first millisecond (round 4G, P5)
     void enterPreview();
     void showPreviewFrame();
     // First / Previous / Next / Last asked for: Playback Mode kept while it is up (round PM).
@@ -638,6 +644,8 @@ private:
     // The shot camera's own tick while playing (16 ms): the playhead's 20 Hz
     // would show a camera move in steps. Does nothing in a scene without
     // keys (the camera there is neutral and the preview never repaints).
+    // (Round 4G, P5: one precise single shot at each frame's first
+    // millisecond, aimed again from there - scheduleCameraTick.)
     QTimer *m_cameraTimer = nullptr;
     int m_elapsedMsInCurrentPanel = 0;
     QElapsedTimer m_panelClock;

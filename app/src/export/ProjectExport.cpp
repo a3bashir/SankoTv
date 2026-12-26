@@ -552,6 +552,9 @@ void MovieExportJob::start()
     }
     m_result = MovieResult();
     m_result.framesExpected = m_totalFrames;
+    m_spentClock.start(); // (round 4G, P4)
+    m_renderMs = m_handMs = 0.0;
+    m_framesDrawn = 0;
     if (!m_encoder) {
         fail(QStringLiteral("MP4 export is not available on this system."));
         return;
@@ -712,7 +715,10 @@ void MovieExportJob::pumpVideo()
     if (m_done || !m_encoderRunning || m_cancelRequested || !m_result.error.isEmpty())
         return;
     kick();
+    QElapsedTimer spent; // (round 4G, P4: where the time goes, reported - it decides nothing)
     while (m_frame < m_totalFrames) {
+        spent.start();
+        const qint64 imageBefore = m_image.cacheKey();
         int panel = qMax(0, m_panelOfImage);
         while (panel < m_endFrame.size() - 1 && m_frame >= m_endFrame.at(panel))
             ++panel;
@@ -724,7 +730,20 @@ void MovieExportJob::pumpVideo()
             // canvas and the stills draw. A RUN OF DRAWINGS (batch I-2) the same way: at
             // every frame the drawing exposed there.
             const int start = panel > 0 ? m_endFrame.at(panel - 1) : 0;
-            m_image = renderMovieFrameAt(row, m_frame - start, m_request.frameSize);
+            // EACH FRAME DRAWN ONCE (round 4G, P4 finding 1; the user's
+            // answer of 2026-12-25: "Keep the drawn frame until the encoder
+            // takes it, so each frame is drawn once."). The encoder refuses
+            // a frame when its turn is over and the SAME frame is offered
+            // again: until 4G it was drawn again first (measured: 327
+            // pictures drawn for a film of 164 frames). The picture drawn
+            // for this frame is the one offered until it is taken - the
+            // very picture, so no pixel of the film changes.
+            // Until 4G, in place of the three lines below:
+            //   m_image = renderMovieFrameAt(row, m_frame - start, m_request.frameSize);
+            if (m_frameOfImage != m_frame) {
+                m_image = renderMovieFrameAt(row, m_frame - start, m_request.frameSize);
+                m_frameOfImage = m_frame;
+            }
             m_panelOfImage = panel;
             m_imageMoving = true;
             m_imageCamera = shotcam::CameraState();
@@ -767,7 +786,14 @@ void MovieExportJob::pumpVideo()
                 m_panelOfImage = panel;
             }
         }
-        if (!m_encoder->addFrame(m_image, m_frame))
+        if (m_image.cacheKey() != imageBefore) { // a picture drawn for this frame (a held one is not)
+            m_renderMs += spent.nsecsElapsed() / 1.0e6;
+            ++m_framesDrawn;
+        }
+        spent.start();
+        const bool taken = m_encoder->addFrame(m_image, m_frame);
+        m_handMs += spent.nsecsElapsed() / 1.0e6;
+        if (!taken)
             break; // refused: the SAME frame is offered again next time
         ++m_frame;
     }
@@ -926,6 +952,18 @@ void MovieExportJob::conclude()
     m_stall->stop();
     m_pcm.clear();
     m_image = QImage();
+    // WHERE THE TIME WENT (round 4G, P4): reported in the result, never judged.
+    m_result.totalMs = m_spentClock.isValid() ? m_spentClock.nsecsElapsed() / 1.0e6 : 0.0;
+    m_result.renderMs = m_renderMs;
+    m_result.framesDrawn = m_framesDrawn;
+    m_result.handMs = m_handMs;
+    if (m_encoder) {
+        const MovieEncoder::Spent spent = m_encoder->spent();
+        m_result.convertMs = spent.convertMs;
+        m_result.writeMs = spent.writeMs;
+        m_result.finalizeMs = spent.finalizeMs;
+        m_result.framesConverted = spent.converted;
+    }
     if (!m_result.ok) {
         m_result.cancelled = m_cancelRequested && m_result.error.isEmpty();
         if (!m_partial.isEmpty())

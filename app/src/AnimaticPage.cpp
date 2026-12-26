@@ -20,6 +20,7 @@
 #include <QFontMetrics>
 #include <QTabletEvent>
 #include <QWheelEvent>
+#include <cmath> // std::ceil (round 4G, P5)
 #include <functional>
 #include <QDir>
 #include <QEvent>
@@ -460,8 +461,15 @@ AnimaticPage::AnimaticPage(QWidget *parent)
     connect(m_playheadTimer, &QTimer::timeout, this, &AnimaticPage::onPlayheadTick);
 
     // The shot camera's tick while playing (see m_cameraTimer).
+    // ONE PRECISE TICK AT EACH FRAME'S OWN TIME (round 4G, P5; the user's answer 1 of 2026-12-23: "a precise camera tick
+    // for even frame spacing ... pixel-identical"). Until 4G: `m_cameraTimer->setInterval(16);` - a repeating coarse
+    // timer, which Windows runs on its 15.6 ms beat, so a new frame (every 41.7 ms at 24 fps) was noticed 0 to 16 ms
+    // late and round 4G's measurement saw the preview's paints 31 or 47 ms apart. Now each tick is aimed at the first
+    // whole millisecond of the next frame (cameraTickDelayMs), on a precise timer, and aimed again from there. The same
+    // frames are shown, each the same picture: only WHEN the preview is told of the next one changes.
     m_cameraTimer = new QTimer(this);
-    m_cameraTimer->setInterval(16);
+    m_cameraTimer->setSingleShot(true);
+    m_cameraTimer->setTimerType(Qt::PreciseTimer);
     connect(m_cameraTimer, &QTimer::timeout, this, &AnimaticPage::onCameraTick);
 
     // The cap on the film clock's wait for the sound to begin.
@@ -824,6 +832,45 @@ void AnimaticPage::updatePreviewCamera()
 void AnimaticPage::onCameraTick()
 {
     updatePreviewCamera();
+    if (m_playing && !m_waitingForAudio)
+        scheduleCameraTick(); // the next frame's (round 4G, P5)
+}
+
+int AnimaticPage::cameraTickDelayMs(qint64 baseMs, qint64 wallMs, int fps, double speed)
+{
+    // (Round 4G, P5.) The panel's clock as the camera reads it - liveElapsedMsInCurrentPanel's expression: the base
+    // plus the wall's milliseconds times the speed, rounded - the frame it is in (frameInPanelFromMs, the camera's own
+    // reading), and the wait, in the wall's milliseconds, to the first one at which that reading is the next frame:
+    // stepped up to from a wait known to fall short of it. (Not msForFrameInPanel's millisecond itself: it can be one
+    // off that reading - at 60 fps frame 63's 1050 ms reads as frame 62 - and the first try of P5, the wall's
+    // milliseconds to it rounded up, was found by its check (l4g-p5b) waking 1 ms early there.) At least 1 ms, at most
+    // 1000. A speed that is not above 0 never moves the clock: the old 16 ms.
+    // (Later in 4G, the user's answer of 2026-12-25, both readings were put in whole numbers and that frame's
+    // millisecond reads as its frame; the wait is still stepped up to, since the clock itself is rounded twice.)
+    if (!(speed > 0.0))
+        return 16;
+    const auto clockAt = [&](qint64 wall) { return qMax<qint64>(0, baseMs + qRound(wall * speed)); };
+    const qint64 now = clockAt(wallMs);
+    const int frame = shotcam::frameInPanelFromMs(now, fps);
+    const qint64 next = shotcam::msForFrameInPanel(frame + 1, fps);
+    // Short of it: the clock read after a wait d is at most now + d x speed + 1 (two roundings), and the next frame's
+    // first millisecond is at least next - 1.
+    const double shortOf = std::floor((next - now - 3) / speed);
+    int wait = shortOf < 1.0 ? 1 : shortOf > 1000.0 ? 1000 : int(shortOf);
+    while (wait < 1000 && shotcam::frameInPanelFromMs(clockAt(wallMs + wait), fps) <= frame)
+        ++wait;
+    return wait;
+}
+
+void AnimaticPage::scheduleCameraTick()
+{
+    if (!m_cameraTimer)
+        return;
+    // The clock as liveElapsedMsInCurrentPanel reads it: running from the panel's base, or standing where it is.
+    const bool running = m_playing && !m_waitingForAudio && m_panelClock.isValid();
+    m_cameraTimer->start(running ? cameraTickDelayMs(m_panelBaseMs, m_panelClock.elapsed(), projectFps(),
+                                                     double(m_panelSpeed))
+                                 : cameraTickDelayMs(m_elapsedMsInCurrentPanel, 0, projectFps(), double(m_panelSpeed)));
 }
 
 Panel *AnimaticPage::playheadPanel() const
@@ -2265,7 +2312,9 @@ void AnimaticPage::updateTimecodeLabel()
     // rate, counted 0-59.
     const int fps = m_timeline ? qMax(1, m_timeline->fps()) : 24;
     int frame = int(framesBefore(m_current));
-    frame += static_cast<int>(m_elapsedMsInCurrentPanel / (1000.0 / fps));
+    // (Round 4G, the 60 fps fault.) The playhead's and the camera's own reading, in whole numbers. Until 4G:
+    //   frame += static_cast<int>(m_elapsedMsInCurrentPanel / (1000.0 / fps));
+    frame += shotcam::frameInPanelFromMs(m_elapsedMsInCurrentPanel, fps);
     const int ff = frame % fps;
     const int totalSec = frame / fps;
     const int ss = totalSec % 60;
@@ -2438,8 +2487,7 @@ void AnimaticPage::startFilmClock(qint64 audioMs)
     scheduleTick();
     if (m_playheadTimer)
         m_playheadTimer->start();
-    if (m_cameraTimer)
-        m_cameraTimer->start();
+    scheduleCameraTick(); // at the next frame's own time (round 4G, P5; until then m_cameraTimer->start(), every 16 ms)
 }
 
 int AnimaticPage::liveElapsedMsInCurrentPanel() const
